@@ -46,8 +46,8 @@ void my_exit(Eint status);
  
 // function prototypes
  
-Eint32 compare_grid(const void *a, const void *b);
-Eint32 compare_star_grid(const void *a, const void *b);
+std::int32_t compare_grid(const void *a, const void *b);
+std::int32_t compare_star_grid(const void *a, const void *b);
 Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 				       Eint NumberOfGrids);
 Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,

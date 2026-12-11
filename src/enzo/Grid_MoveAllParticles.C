@@ -156,7 +156,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid* FromGrid[])
 
   ActiveParticleList<ActiveParticleType> MoveParticles(NumberOfSubgridActiveParticles);
 
-  Eint dlevel = nint(logf(RefinementFactors[0]) / logf(RefineBy));  /* Fix by JHW */
+  Eint dlevel = enzo::nint(logf(RefinementFactors[0]) / logf(RefineBy));  /* Fix by JHW */
   //int dlevel = logf(RefinementFactors[0]) / logf(RefineBy);
 
   for (grid = 0; grid < NumberOfGrids; grid++) {

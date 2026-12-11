@@ -31,7 +31,7 @@ Eint grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, Eint cellin
 
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick
-    dPIR = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
+    dPIR = (1.0+enzo::real_epsilon) * (*PP)->Photons;
   else if (tau > 1.e-4) //Exponential decline in photons
     dPIR = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else //Optically thin case

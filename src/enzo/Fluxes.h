@@ -28,10 +28,10 @@
 
 struct fluxes
 {
-  long_int LeftFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
-  long_int LeftFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
-  long_int RightFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
-  long_int RightFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
+  std::int64_t LeftFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
+  std::int64_t LeftFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
+  std::int64_t RightFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
+  std::int64_t RightFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   Real *LeftFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
   Real *RightFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
 };

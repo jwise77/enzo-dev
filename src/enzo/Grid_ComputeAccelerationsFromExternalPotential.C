@@ -72,7 +72,7 @@ Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType,
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
     CellSize[dim] = a * GravitatingMassFieldCellSize;
-    Offset[dim] = nint((CellLeftEdge[dim][0] - 
+    Offset[dim] = enzo::nint((CellLeftEdge[dim][0] - 
 			GravitatingMassFieldLeftEdge[dim])/ CellWidth[dim][0]);
   }
 

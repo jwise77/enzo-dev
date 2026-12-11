@@ -778,7 +778,7 @@ EXTERN Eint   BoundaryMassFluxFieldNumbers[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN Real BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
 EXTERN const char *BoundaryMassFluxFilename;
 
-EXTERN Eint64 TaskMemory[MAX_NUMBER_OF_TASKS];
+EXTERN std::int64_t TaskMemory[MAX_NUMBER_OF_TASKS];
 EXTERN Eint    TaskMap[MAX_NUMBER_OF_TASKS];
 
 EXTERN double NodeMem[MAX_NUMBER_OF_NODES];
@@ -957,7 +957,7 @@ EXTERN TestProblemDataType TestProblemData;
 
 /* Memory Limit */
 
-EXTERN long_int MemoryLimit;
+EXTERN std::int64_t MemoryLimit;
 
 /* Staged input */
 

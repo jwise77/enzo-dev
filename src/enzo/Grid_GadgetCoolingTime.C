@@ -161,7 +161,7 @@ Eint grid::GadgetCoolingTime(Real *d, Real *e, Real *ge,
 	ratefact = nHcgs * nHcgs / density;
 
 	// internal energy per unit mass in proper CGS
-	energy = u_old * POW( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
+	energy = u_old * enzo::pow( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
 
 
 	LambdaNet = GadgetCoolingRateFromU(energy, density, fne_guess, redshift);

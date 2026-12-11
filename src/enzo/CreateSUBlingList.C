@@ -179,8 +179,8 @@ Eint CreateSUBlingList(TopGridData *MetaData,
 
     SendCount = 1;
     RecvCount = 1;
-    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, IntDataType,
-		  SharedListCount, RecvCount, IntDataType,
+    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<Eint>(),
+		  SharedListCount, RecvCount, enzo::mpi_type<Eint>(),
 		  MPI_COMM_WORLD);
 
   /* Create a global displacement array and get all SUBling IDs across
@@ -197,9 +197,9 @@ Eint CreateSUBlingList(TopGridData *MetaData,
     GlobalSUBlingIDs = new Eint[2*TotalNumberOfSUBlings];
     SendCount = 2*LocalNumberOfSUBlings;
 
-    MPI_Allgatherv(SUBlingIDs, SendCount, IntDataType,
+    MPI_Allgatherv(SUBlingIDs, SendCount, enzo::mpi_type<Eint>(),
 		   GlobalSUBlingIDs, MPI_SharedListCount, MPI_SharedListDisplacements,
-		   IntDataType, MPI_COMM_WORLD);
+		   enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
 
     /* Cleanup */
 

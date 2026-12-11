@@ -71,7 +71,7 @@ Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level)
   Real ModifiedMinimumMassForRefinement =
     (MetallicityRefinementMinMetallicity*Zsun) * 
     MinimumMassForRefinement[MassFlaggingMethod] * 
-    POW(RefineBy, level*MinimumMassForRefinementLevelExponent[MassFlaggingMethod]);
+    enzo::pow(RefineBy, level*MinimumMassForRefinementLevelExponent[MassFlaggingMethod]);
 
   /* Metal cooling field numbers. */
 

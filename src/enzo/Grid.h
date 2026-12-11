@@ -282,11 +282,11 @@ class grid
 /* Read grid data from a group file (returns: success/failure) */
 
 #ifndef NEW_GRID_IO
-   Eint Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id, 
+   Eint Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, 
 		      char DataFilename[],
 		      Eint ReadText, Eint ReadData, bool ReadParticlesOnly=false);
 #else
-   Eint Group_ReadGrid(FILE *main_file_pointer, Eint GridID, HDF5_hid_t file_id, 
+   Eint Group_ReadGrid(FILE *main_file_pointer, Eint GridID, hid_t file_id, 
 		      char DataFilename[],
 		      Eint ReadText = TRUE, Eint ReadData = TRUE, 
 		      bool ReadParticlesOnly=false, Eint ReadEverything = FALSE);
@@ -321,9 +321,9 @@ class grid
 /* Write grid data to a group file (returns: success/failure) */
 
 #ifndef NEW_GRID_IO
-   Eint Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id);
+   Eint Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file_id);
 #else
-   Eint Group_WriteGrid(FILE *main_file_pointer, char *base_name, Eint grid_id, HDF5_hid_t file_id, Eint WriteEverything = FALSE);
+   Eint Group_WriteGrid(FILE *main_file_pointer, char *base_name, Eint grid_id, hid_t file_id, Eint WriteEverything = FALSE);
 #endif
 
    Eint WriteAllFluxes(hid_t grid_node);
@@ -379,7 +379,7 @@ class grid
    (returns: success/failure). */
 
    Eint Group_WriteGridInterpolate(FLOAT WriteTime, FILE *main_file_pointer,
-                            char *base_name, Eint grid_id, HDF5_hid_t file_id);
+                            char *base_name, Eint grid_id, hid_t file_id);
 
    Eint ComputeVectorAnalysisFields(field_type fx, field_type fy, field_type fz,
                                    Real* &curl_x, Real* &curl_y, Real* &curl_z,
@@ -1869,7 +1869,7 @@ Eint TransferSubgridActiveParticles(grid* Subgrids[], Eint NumberOfSubgrids,
 
   Eint ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, 
 		 Real dx[], Real dy[], Real dz[], 
-		 Eint gravity, Eint NumberOfSubgrids, long_int GridGlobalStart[],
+		 Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
 		 fluxes *SubgridFluxes[],
 		 Eint NumberOfColours, Eint colnum[], Eint bottom,
 		 Real minsupecoef);
@@ -1878,20 +1878,20 @@ Eint TransferSubgridActiveParticles(grid* Subgrids[], Eint NumberOfSubgrids,
 
 Eint SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, 
                 fluxes *SubgridFluxes[], Real *CellWidthTemp[],
-                Elong_int GridGlobalStart[], Eint GravityOn,
+                std::int64_t GridGlobalStart[], Eint GravityOn,
                 Eint NumberOfColours, Eint colnum[],
                 Real MinimumSupportEnergyCoefficient);
 
 Eint xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		std::int64_t GridGlobalStart[], Real *CellWidthTemp[], 
 		Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure);
 
 Eint yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		std::int64_t GridGlobalStart[], Real *CellWidthTemp[], 
 		Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure);
 
 Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		std::int64_t GridGlobalStart[], Real *CellWidthTemp[], 
 		Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure);
 
 // AccelerationHack
@@ -2753,7 +2753,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   // Flag cells that overlap a subgrid (used for analysis).
   Eint FlagRefinedCells(grid *Subgrid);
   
-  inline Eint IsInVolume( Eflt32 *LeftEdge, Eflt32 *RightEdge ){
+  inline Eint IsInVolume( float *LeftEdge, float *RightEdge ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( (GridLeftEdge[i] >= RightEdge[i]) ||
 	  (GridRightEdge[i] <= LeftEdge[i]) ){
@@ -2762,7 +2762,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
      return TRUE;
   }
-  inline Eint IsInVolume( Eflt64 *LeftEdge, Eflt64 *RightEdge ){
+  inline Eint IsInVolume( double *LeftEdge, double *RightEdge ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( (GridLeftEdge[i] >= RightEdge[i]) ||
 	  (GridRightEdge[i] <= LeftEdge[i]) ){
@@ -2771,7 +2771,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
      return TRUE;
   }
-  inline Eint IsInVolume( Eflt128 *LeftEdge, Eflt128 *RightEdge ){
+  inline Eint IsInVolume( long double *LeftEdge, long double *RightEdge ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( (GridLeftEdge[i] >= RightEdge[i]) ||
 	  (GridRightEdge[i] <= LeftEdge[i]) ){
@@ -2784,7 +2784,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 
 
   // Check to see if a FLOAT point is in the grid.
-  inline Eint PointInGrid( Eflt32 *point ){
+  inline Eint PointInGrid( float *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] >= GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -2792,7 +2792,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
     return TRUE;
   }
-  inline Eint PointInGrid( Eflt64 *point ){
+  inline Eint PointInGrid( double *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] >= GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -2800,7 +2800,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
     return TRUE;
   }
-  inline Eint PointInGrid( Eflt128 *point ){
+  inline Eint PointInGrid( long double *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] >= GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -2810,7 +2810,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   }
 
   // Check to see if a FLOAT point is in the grid (excluding boundaries)
-  inline Eint PointInGridNB( Eflt32 *point ){
+  inline Eint PointInGridNB( float *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] > GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -2818,7 +2818,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
     return TRUE;
   }
-  inline Eint PointInGridNB( Eflt64 *point ){
+  inline Eint PointInGridNB( double *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] > GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -2826,7 +2826,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }
     return TRUE;
   }
-  inline Eint PointInGridNB( Eflt128 *point ){
+  inline Eint PointInGridNB( long double *point ){
     for( Eint i = 0; i < GridRank; i++ ){
       if( ((point[i] > GridLeftEdge[i]) &&
 	  (point[i] < GridRightEdge[i])) == FALSE )
@@ -3272,7 +3272,7 @@ Eint zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   Eint SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
                  fluxes *SubgridFluxes[], Real *CellWidthTemp[],
-                 Elong_int GridGlobalStart[], Eint GravityOn,
+                 std::int64_t GridGlobalStart[], Eint GravityOn,
                  Eint NumberOfColours, Eint colnum[],
                  Real ** Fluxes);
 

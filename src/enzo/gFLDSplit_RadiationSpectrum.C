@@ -46,22 +46,22 @@ Real gFLDSplit::RadiationSpectrum(Real nu)
 
   case 1:
     // T = 1e5 K blackbody spectrum
-    sigma = 8.0*pi*h_planck*POW(nu/clight,3)/(exp(h_planck*nu/kboltz/1e5)-1.0);
+    sigma = 8.0*pi*h_planck*enzo::pow(nu/clight,3)/(exp(h_planck*nu/kboltz/1e5)-1.0);
     break;
 
   // SED with photons above 4 Ryd truncated
   case 2:
     if (nu < nu1)
-      sigma = 1/nu0/POW(nu/nu0, 1.8);
+      sigma = 1/nu0/enzo::pow(nu/nu0, 1.8);
     else if (nu < nu2)
-      sigma = 1/nu0/GBbrk/POW(nu/nu0, 1.8);
+      sigma = 1/nu0/GBbrk/enzo::pow(nu/nu0, 1.8);
     else
       sigma=0;
     break;
 
   default:
     // simple power law spectrum with power -1.5
-    sigma = POW((nu/nu0),-1.5);
+    sigma = enzo::pow((nu/nu0),-1.5);
   }
 
   return sigma;

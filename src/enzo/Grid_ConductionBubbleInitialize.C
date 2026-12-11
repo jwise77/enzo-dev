@@ -73,7 +73,7 @@ Eint grid::ConductionBubbleInitialize (FLOAT BubbleRadius, Eint PulseType, Real 
 
   Real delta, this_delta;
   
-  delta = POW(DeltaEntropy, 0.6);
+  delta = enzo::pow(DeltaEntropy, 0.6);
 
   FLOAT sig2 = BubbleRadius*BubbleRadius;
 
@@ -167,19 +167,19 @@ Eint grid::ConductionBubbleInitialize (FLOAT BubbleRadius, Eint PulseType, Real 
 	x=y=z=0.0;
 
 	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	r2 = POW(x-BubbleCenter[0], 2.0);  // currently distance^2
+	r2 = enzo::pow(x-BubbleCenter[0], 2.0);  // currently distance^2
 
 	if(GridRank>1){
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  r2 += POW(y-BubbleCenter[1], 2.0);
+	  r2 += enzo::pow(y-BubbleCenter[1], 2.0);
 	}
 
 	if(GridRank>2){
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	  r2 += POW(z-BubbleCenter[2], 2.0);
+	  r2 += enzo::pow(z-BubbleCenter[2], 2.0);
 	}
 
-	celldist = POW(r2,0.5);  // go from distance^2 to just plain distance
+	celldist = enzo::pow(r2,0.5);  // go from distance^2 to just plain distance
 
 	// figure out how far we are from the edge of the box in the x-direction
 	// (we're implicitly assuming that gravity points in the x-direction, but
@@ -264,24 +264,24 @@ Eint grid::ConductionBubbleInitialize (FLOAT BubbleRadius, Eint PulseType, Real 
 	// in ZEUS 'total energy' is really internal energy, so we don't have to worry about this.
 	if(HydroMethod != Zeus_Hydro){
 
-	  BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel1Num][ELT(i,j,k)], 2.0);
+	  BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel1Num][ELT(i,j,k)], 2.0);
 	  if(GridRank > 1)
-	    BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel2Num][ELT(i,j,k)], 2.0);
+	    BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel2Num][ELT(i,j,k)], 2.0);
 	  if(GridRank > 2)
-	    BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel3Num][ELT(i,j,k)], 2.0);
+	    BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel3Num][ELT(i,j,k)], 2.0);
 	  
 	  if(UseMHD)
-	    BaryonField[TENum][ELT(i,j,k)] += 0.5*(POW(BaryonField[iBx][ELT(i,j,k)],2.0) + 
-					    POW(BaryonField[iBy][ELT(i,j,k)],2.0) + 
-					    POW(BaryonField[iBz][ELT(i,j,k)],2.0))/BaryonField[DensNum][ELT(i,j,k)];	  
+	    BaryonField[TENum][ELT(i,j,k)] += 0.5*(enzo::pow(BaryonField[iBx][ELT(i,j,k)],2.0) + 
+					    enzo::pow(BaryonField[iBy][ELT(i,j,k)],2.0) + 
+					    enzo::pow(BaryonField[iBz][ELT(i,j,k)],2.0))/BaryonField[DensNum][ELT(i,j,k)];	  
 	} // if(HydroMethod != Zeus_Hydro)
 
 	// add magnetic field into total energy here - don't need to check for hydro method because we can't be 
 	// using ZEUS if MHD is turned on.
 	if(UseMHD)
-	  BaryonField[TENum][ELT(i,j,k)] += 0.5*(POW(BaryonField[iBx][ELT(i,j,k)],2.0) + 
-						 POW(BaryonField[iBy][ELT(i,j,k)],2.0) + 
-						 POW(BaryonField[iBz][ELT(i,j,k)],2.0))/BaryonField[DensNum][ELT(i,j,k)];
+	  BaryonField[TENum][ELT(i,j,k)] += 0.5*(enzo::pow(BaryonField[iBx][ELT(i,j,k)],2.0) + 
+						 enzo::pow(BaryonField[iBy][ELT(i,j,k)],2.0) + 
+						 enzo::pow(BaryonField[iBz][ELT(i,j,k)],2.0))/BaryonField[DensNum][ELT(i,j,k)];
 
 	// metallicity
 	if(TestProblemData.UseMetallicityField>0 && MetalNum != FALSE){
@@ -323,7 +323,7 @@ static void get_dens_temp(void){
   */
   
 
-  n_mid = POW(T_mid/KEV_KELVIN/K_mid, 1.5);
+  n_mid = enzo::pow(T_mid/KEV_KELVIN/K_mid, 1.5);
 
 
 
@@ -450,7 +450,7 @@ static void get_dens_temp(void){
 
   last_entropy=0;
   for(i=0;i<ncells;i++){
-    this_entropy = Tofr[i] / POW(nofr[i], 2.0/3.0);
+    this_entropy = Tofr[i] / enzo::pow(nofr[i], 2.0/3.0);
     dkdr=(this_entropy-last_entropy)/(-dr);
     enzo::print("{} r,n,t:  {:e}  {:e}  {:e}  K, dkdkr:  {:e}  {:e}\n", i, rad[i], nofr[i], Tofr[i], this_entropy, dkdr);
 
@@ -462,9 +462,9 @@ static void get_dens_temp(void){
 }
 
 static double dndr(double T, double n){
-  return -0.6*(n/T)*(bunch_of_constants + dKdr_cgs*POW(n,2.0/3.0));
+  return -0.6*(n/T)*(bunch_of_constants + dKdr_cgs*enzo::pow(n,2.0/3.0));
 }
 
 static double dtdr(double n){
-  return -0.4*(bunch_of_constants -1.5*dKdr_cgs*POW(n,2.0/3.0));
+  return -0.4*(bunch_of_constants -1.5*dKdr_cgs*enzo::pow(n,2.0/3.0));
 }

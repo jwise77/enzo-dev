@@ -141,8 +141,8 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
   if (ComovingCoordinates) {
     DensityConversion *= Real(double(DensityUnits)*double(LengthUnits)/
 			       SolarMass*Mpc_cm*Mpc_cm);
-    XrayConversion *= Real(1.0e-20*POW(double(DensityUnits),2)
-			      /POW(SolarMass,2)*POW(Mpc_cm,6)
+    XrayConversion *= Real(1.0e-20*enzo::pow(double(DensityUnits),2)
+			      /enzo::pow(SolarMass,2)*enzo::pow(Mpc_cm,6)
 			    *double(LengthUnits)/Mpc_cm);
     TempXrayConversion = XrayConversion;
   }
@@ -248,7 +248,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
       temp[i] = 0.0;
     Eint Offset[MAX_DIMENSION], bfindex, dmindex;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      Offset[dim] = -nint((GridFarLeftEdge[dim] -
+      Offset[dim] = -enzo::nint((GridFarLeftEdge[dim] -
                            GravitatingMassFieldParticlesLeftEdge[dim])/
                           CellWidth[dim][0]);
 //      printf("Offset[%" ISYM"] = %" ISYM"  GFLE = %" GSYM"  GMFPLE = %" GSYM"\n", dim, Offset[dim],
@@ -323,9 +323,9 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
   Eint PFStart[MAX_DIMENSION], PFStop[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
  
-    PFStart[dim] = enzo::max(nint((GridLeftEdge[dim] - ProjectedFieldLeftEdge[dim])/
+    PFStart[dim] = enzo::max(enzo::nint((GridLeftEdge[dim] - ProjectedFieldLeftEdge[dim])/
 			     ProjectedFieldCellSize), 0);
-    PFStop[dim]  = enzo::min(nint((GridRightEdge[dim] - ProjectedFieldLeftEdge[dim])/
+    PFStop[dim]  = enzo::min(enzo::nint((GridRightEdge[dim] - ProjectedFieldLeftEdge[dim])/
 		 	     ProjectedFieldCellSize),
 		       ProjectedFieldDims[dim]) - 1;
   }
@@ -439,7 +439,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[],
  StarParticleLabel:
  
   Real weight = DensityConversion*
-    POW(CellWidth[0][0]/ProjectedFieldCellSize, FLOAT(2.0));
+    enzo::pow(CellWidth[0][0]/ProjectedFieldCellSize, FLOAT(2.0));
   if (StarParticleCreation && NumberOfParticleAttributes > 0)
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleAttribute[0][i] > 0) {

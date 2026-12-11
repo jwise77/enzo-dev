@@ -78,17 +78,17 @@ Eint grid::AddStellarWind()
         r = sqrt(xpos*xpos + ypos*ypos + zpos*zpos);
         r = enzo::max(r, 0.1*CellWidth[0][0]);
         if (r<StellarWindRadius){
-          BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindDensity*POW(r/StellarWindRadius, -2);
+          BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindDensity*enzo::pow(r/StellarWindRadius, -2);
           BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindSpeed * (xpos/r)/VelocityUnits;
           BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindSpeed * (ypos/r)/VelocityUnits;
           BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindSpeed * (zpos/r)/VelocityUnits;
           BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] = StellarWindTemperature/TemperatureUnits/ ((Gamma-1.0)*Mu);
           if (HydroMethod != Zeus_Hydro){
-              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*POW(BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
+              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
             if(GridRank > 1)
-              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*POW(BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
+              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
             if(GridRank > 2)
-              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*POW(BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
+              BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i,j,k)], 2.0);
           }
         }
   }

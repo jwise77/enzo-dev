@@ -66,7 +66,7 @@ Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level)
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
     CellSize[dim] = a * GravitatingMassFieldCellSize;
-    Offset[dim] = nint((CellLeftEdge[dim][0] -
+    Offset[dim] = enzo::nint((CellLeftEdge[dim][0] -
 			GravitatingMassFieldLeftEdge[dim])/ CellWidth[dim][0]);
   }
  
@@ -101,7 +101,7 @@ Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level)
   if (nsmooth > 0) {
 
  
-    nsmooth = nint(0.5*POW(RefineBy, nsmooth-1));
+    nsmooth = enzo::nint(0.5*enzo::pow(RefineBy, nsmooth-1));
     FORTRAN_NAME(smooth)(AccelerationField[0], AccelerationField[1],
 			 AccelerationField[2], &GridRank,
 			 GridDimension, GridDimension+1, GridDimension+2,

@@ -82,12 +82,12 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
 #ifdef UNUSED
     if (fabs(AnyOffset) > 0 && EdgeOffset[dim] == 0) {
-      if (nint((OtherGrid->GridLeftEdge[dim]-DomainLeftEdge[dim])/
+      if (enzo::nint((OtherGrid->GridLeftEdge[dim]-DomainLeftEdge[dim])/
 	       CellWidth[dim][0]) == 0)
 	OtherGridLeft[dim] = OtherGrid->CellLeftEdge[dim][0];
       FLOAT OtherGridRE = OtherGrid->CellLeftEdge[dim][0] +
 	OtherGrid->GridDimension[dim]*OtherGrid->CellWidth[dim][0];
-      if (nint((OtherGridRE - DomainRightEdge[dim])/CellWidth[dim][0]) == 0)
+      if (enzo::nint((OtherGridRE - DomainRightEdge[dim])/CellWidth[dim][0]) == 0)
 	OtherGridRight[dim] = OtherGridRE;
     }
 #endif /* UNUSED */
@@ -126,15 +126,15 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
       /* Convert this to index positions in this grid */
  
-      Start[dim] = nint((Left  - GridLeft[dim]) / CellWidth[dim][0]);
-      End[dim]   = nint((Right - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+      Start[dim] = enzo::nint((Left  - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim]   = enzo::nint((Right - GridLeft[dim]) / CellWidth[dim][0]) - 1;
  
       if (End[dim] - Start[dim] < 0)
 	return SUCCESS;
  
       /* Compute index positions in the other grid */
  
-      StartOther[dim] = nint((Left -
+      StartOther[dim] = enzo::nint((Left -
 			      OtherGrid->GravitatingMassFieldLeftEdge[dim])/
 			     CellWidth[dim][0]);
  

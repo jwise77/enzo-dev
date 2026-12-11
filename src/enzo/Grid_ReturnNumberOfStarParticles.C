@@ -29,7 +29,7 @@ Eint grid::ReturnNumberOfStarParticles(void)
   Eint n, abstype;
   if (MyProcessorNumber == ProcessorNumber)
     for (n = 0; n < NumberOfParticles; n++) {
-      abstype = ABS(ParticleType[n]);
+      abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
 	  (abstype >= PARTICLE_TYPE_MUST_REFINE &&
 	   abstype != PARTICLE_TYPE_MBH)) np++;

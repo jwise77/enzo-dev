@@ -40,7 +40,7 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 
-void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 
 Eint anneal(Eint ngrids, Eint nnodes, Eint* &proc, double* cells, double* scells, 
 	   Real temperature, Real node_weight, Real same_node_prob);

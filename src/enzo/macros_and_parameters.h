@@ -2,10 +2,9 @@
 #define __macros_and_parameters_h_
 #include "string.h"
 
-#ifndef ENZO_CMODE
-#include <vector>
 #include <cassert>
-#endif
+#include <cstdint>
+#include <vector>
 
 /***********************************************************************
 /  
@@ -25,7 +24,6 @@
 #include "mpi.h"
 #endif
 
-#ifndef ENZO_CMODE
 #include "EnzoTypes.h"
 #include "EnzoTraits.h"
 #include "EnzoFormat.h"
@@ -37,7 +35,6 @@ using Eint  = enzo::Int;
 using Euint = enzo::UInt;
 using PINT  = enzo::ParticleID;
 using FLOAT = enzo::Coord;
-#endif
 
 
 /* Modifiable Parameters */
@@ -146,236 +143,6 @@ using FLOAT = enzo::Coord;
 #define PFORTRAN_NAME(NAME) FORTRAN_NAME(NAME)
 #endif
 
-/* Precision-related definitions. */
-
-#ifndef ENZO_CMODE
-#include <cstdint>
-typedef std::int64_t long_int;
-typedef long double long_double;
-typedef unsigned int unsigned_int;
-typedef std::uint64_t unsigned_long_int;
-
-/* Previously in hdf4.h */
-
-typedef float        float32;
-typedef double       float64;
-typedef long double  float128;
-
-/* Macro definitions for portability */
-
-typedef void           *VOIDP;
-typedef std::int32_t   Eint32;
-typedef std::int64_t   Eint64;
-typedef float          Eflt32;
-typedef double         Eflt64;
-typedef long double    Eflt128;
-typedef std::int64_t   Elong_int;
-
-typedef int            MPI_Arg;
-#else
-typedef long long long_int;
-typedef long double long_double;
-typedef unsigned int unsigned_int;
-typedef unsigned long long int unsigned_long_int;
-
-/* Previously in hdf4.h */
-
-typedef float        float32;
-typedef double       float64;
-typedef long double  float128;
-
-/* Macro definitions for portability */
-
-typedef void           *VOIDP;
-typedef int            Eint32;
-typedef long long int  Eint64;
-typedef float          Eflt32;
-typedef double         Eflt64;
-typedef long double    Eflt128;
-typedef long long int  Elong_int;
-
-typedef int            MPI_Arg;
-#endif
-
-typedef long long int   HDF5_hid_t;
-
-/* HDF5 definitions */
-
-#define HDF5_FILE_I4 H5T_STD_I32BE
-#define HDF5_FILE_I8 H5T_STD_I64BE
-#define HDF5_FILE_R4 H5T_IEEE_F32BE
-#define HDF5_FILE_R8 H5T_IEEE_F64BE
-#define HDF5_FILE_B8 H5T_STD_B8BE
-
-#define HDF5_I4  H5T_NATIVE_INT32
-#define HDF5_I8  H5T_NATIVE_INT64
-#define HDF5_R4  H5T_NATIVE_FLOAT
-#define HDF5_R8  H5T_NATIVE_DOUBLE
-#define HDF5_R16 H5T_NATIVE_LDOUBLE
-
-/* Precision-dependent definitions */
-
-#if defined(INITS32)
-#define inits_type float32
-#endif
-
-#if defined(INITS64)
-#define inits_type float64
-#endif
-
-#define ByteDataType MPI_BYTE
-
-#ifdef SMALL_INTS
-#ifdef ENZO_CMODE
-#define Eint int
-#endif
-#define Eunsigned_int unsigned_int
-#define IntDataType MPI_INT32_T
-#define HDF5_INT HDF5_I4
-#define HDF5_FILE_INT HDF5_FILE_I4
-#define nint(A) ( (Eint) ((A) + 0.5*sign(A)) )
-#define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) std::abs(static_cast<Eint>(A))
-#define ENPY_INT NPY_INT
-#define enpy_int npy_int
-#define EYT_INT YT_INT
-#endif
-
-#ifdef LARGE_INTS
-#ifdef ENZO_CMODE
-#define Eint long_int
-#endif
-#define Eunsigned_int unsigned_long_int
-#define IntDataType MPI_INT64_T
-#define HDF5_INT HDF5_I8
-#define HDF5_FILE_INT HDF5_FILE_I8
-#define nint(A) ( (Eint) ((A) + 0.5*sign(A)) )
-#define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) std::abs(static_cast<Eint>(A))
-#define ENPY_INT NPY_LONG
-#define enpy_int npy_long
-#define EYT_INT YT_LONG
-#endif
-
-#ifdef CONFIG_BFLOAT_4
-#define BFLOAT_EPSILON 1e-6f
-#define FloatDataType MPI_FLOAT
-#ifdef COMPACT_IO
-#define HDF5_REAL HDF5_R4
-#define HDF5_FILE_REAL HDF5_FILE_R4
-#else
-#define HDF5_REAL HDF5_R4
-#define HDF5_FILE_REAL HDF5_FILE_R8
-#endif
-#ifdef USE_PYTHON
-#define ENPY_BFLOAT NPY_FLOAT
-#define enpy_bfloat npy_float
-#endif
-#ifdef USE_LIBYT
-#define EYT_BFLOAT YT_FLOAT
-#endif
-#endif
-
-#ifdef CONFIG_BFLOAT_8
-#define BFLOAT_EPSILON 1e-12f
-#define FloatDataType MPI_DOUBLE
-#define HDF5_REAL HDF5_R8
-#define HDF5_FILE_REAL HDF5_FILE_R8
-#ifdef USE_PYTHON
-#define ENPY_BFLOAT NPY_DOUBLE
-#define enpy_bfloat npy_double
-#endif
-#ifdef USE_LIBYT
-#define EYT_BFLOAT YT_DOUBLE
-#endif
-#endif
-
-#ifdef CONFIG_PFLOAT_4
-#define PFLOAT_EPSILON 1e-6f
-#ifdef ENZO_CMODE
-#define FLOAT Eflt32
-#endif
-#define PEXP expf
-#define MY_MPIFLOAT MPI_FLOAT
-#define FLOATDataType MPI_FLOAT
-#define HDF5_PREC HDF5_R4
-#define HDF5_FILE_PREC HDF5_R4
-#ifdef USE_PYTHON
-#define ENPY_PFLOAT NPY_FLOAT
-#define enpy_pfloat npy_float
-#endif
-#ifdef USE_LIBYT
-#define EYT_PFLOAT YT_FLOAT
-#endif
-#endif
-
-#ifdef CONFIG_PFLOAT_8
-#define PFLOAT_EPSILON 1e-12f
-#ifdef ENZO_CMODE
-#define FLOAT double
-#endif
-#define PEXP exp
-#define MY_MPIFLOAT MPI_DOUBLE
-#define FLOATDataType MPI_DOUBLE
-#define HDF5_PREC HDF5_R8
-#define HDF5_FILE_PREC HDF5_R8
-#ifdef USE_PYTHON
-#define ENPY_PFLOAT NPY_DOUBLE
-#define enpy_pfloat npy_double
-#endif
-#ifdef USE_LIBYT
-#define EYT_PFLOAT YT_DOUBLE
-#endif
-#endif
-
-#ifdef CONFIG_PFLOAT_16
-#define PFLOAT_EPSILON 1e-16f
-#ifdef ENZO_CMODE
-#define FLOAT long_double
-#endif
-#define PEXP expl
-#define MY_MPIFLOAT MPI_LONG_DOUBLE
-#define FLOATDataType MPI_LONG_DOUBLE
-#define HDF5_PREC HDF5_R16
-#define HDF5_FILE_PREC HDF5_R16
-#ifdef USE_PYTHON
-#define ENPY_PFLOAT NPY_LONGDOUBLE
-#define enpy_pfloat npy_longdouble
-#endif
-#ifdef USE_LIBYT
-#define EYT_PFLOAT YT_LONGDOUBLE
-#endif
-#endif
-
-/* Definitions for controlling the integer type for particle IDs
-   (8-byte needed for >2 billion particle simulations) */
-
-#ifdef CONFIG_PINT_4
-#ifdef ENZO_CMODE
-#define PINT Eint32
-#endif
-#define PINTDataType MPI_INT
-#define HDF5_PINT HDF5_I4
-#define HDF5_FILE_PINT HDF5_FILE_I4
-#define ENPY_PINT NPY_INT
-#ifdef USE_LIBYT
-#define EYT_PINT YT_INT
-#endif
-#endif
-
-#ifdef CONFIG_PINT_8
-#ifdef ENZO_CMODE
-#define PINT Eint64
-#endif
-#define PINTDataType MPI_INT64_T
-#define HDF5_PINT HDF5_I8
-#define HDF5_FILE_PINT HDF5_FILE_I8
-#define ENPY_PINT NPY_LONG
-#ifdef USE_LIBYT
-#define EYT_PINT YT_LONGLONG
-#endif
-#endif
-
 /* Standard definitions (well, fairly standard) */
 
 #ifndef NULL
@@ -407,21 +174,7 @@ typedef long long int   HDF5_hid_t;
 #define PI 3.1415927
 #endif
 
-#define sign(A)  ((A) >  0  ?  1  : -1 )
-#define POW(X,Y) pow((double) (X), (double) (Y))
-#define COS(X) cos((double) (X))
-#define SIN(X) sin((double) (X))
 #define ceil_log2(size) ((size) > 1 ? ((size_t)pow(2, (int)log2(size-1)+1)) : 1 )
-
-#ifdef CONFIG_PFLOAT_4
-#define MODF(X,Y) modff((X), (Y))
-#elif CONFIG_PFLOAT_8
-#define MODF(X,Y) modf((X), (Y))
-#elif CONFIG_PFLOAT_16
-#define MODF(X,Y) modfl((X), (Y))
-#else
-#define MODF(X,Y) modf((X), (Y))
-#endif
 
 /* Macros for grid indices (with and without ghost zones, and
    vertex-centered data) */

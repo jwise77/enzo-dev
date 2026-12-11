@@ -31,8 +31,8 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
              Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-void mt_init(unsigned_int seed);
-unsigned_long_int mt_random();
+void mt_init(unsigned int seed);
+std::uint64_t mt_random();
 
 Eint grid::AddMagneticSupernovaeToList()
 {
@@ -90,7 +90,7 @@ Eint grid::AddMagneticSupernovaeToList()
       // adds it to supernova list                                                                                  
       if((this->Time > sn_birthtime) && (this->Time < sn_birthtime + sn_duration)){
 	SuperNova P = SuperNova();
-        mt_init((unsigned_int) this->ParticleNumber[star_id]);
+        mt_init((unsigned int) this->ParticleNumber[star_id]);
 
 	random_u = (Real)(mt_random()%32768)/32768.0; // random variable from 0 to 1                               
         random_v = (Real)(mt_random()%32768)/32768.0;

@@ -82,7 +82,7 @@ void ealFloat::Log(Real start, Real end){
   Array[Size - 1] = end;
 
   for( i=1; i < (Size - 1); i++)
-    Array[i] = Array[i-1]*POW(10., step); 
+    Array[i] = Array[i-1]*enzo::pow(10., step); 
 }
 
 
@@ -129,9 +129,9 @@ void ealFloat::ReduceSum(){
 
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       FloatDataType, MPI_SUM, MPI_COMM_WORLD );
+			       enzo::mpi_type<Real>(), MPI_SUM, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealFloat::ReduceSum, mpi_err = {}, exiting.\n", mpi_err);
@@ -150,9 +150,9 @@ void ealFloat::ReduceMin(){
 
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       FloatDataType, MPI_MIN, MPI_COMM_WORLD );
+			       enzo::mpi_type<Real>(), MPI_MIN, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
@@ -171,9 +171,9 @@ void ealFloat::ReduceMax(){
 
 #ifdef USE_MPI
   Real *RecvBuffer = new Real[Size];
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       FloatDataType, MPI_MAX, MPI_COMM_WORLD );
+			       enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealFloat::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
@@ -221,9 +221,9 @@ Real ealFloat::GlobalMax(){
 void ealFloat::Bcast(Eint FromProcessor){
 
 #ifdef USE_MPI
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err =   MPI_Bcast( Array, array_size, 
-			     FloatDataType, FromProcessor,
+			     enzo::mpi_type<Real>(), FromProcessor,
 			     MPI_COMM_WORLD);
 
   if( mpi_err != MPI_SUCCESS ){

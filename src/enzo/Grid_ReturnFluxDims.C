@@ -36,13 +36,13 @@ Eint grid::ReturnFluxDims(fluxes &Flux, Eint RefinementFactors[])
   for (Eint i = 0; i < GridRank; i++)
     for (Eint j = 0; j < GridRank; j++) {
       Flux.LeftFluxStartGlobalIndex[i][j] =
-	nlongint(BoundaryFluxes->LeftFluxStartGlobalIndex[i][j]/RefinementFactors[j]);
+	enzo::nint<std::int64_t>(BoundaryFluxes->LeftFluxStartGlobalIndex[i][j]/RefinementFactors[j]);
       Flux.LeftFluxEndGlobalIndex[i][j] =
-	nlongint(BoundaryFluxes->LeftFluxEndGlobalIndex[i][j]/RefinementFactors[j]);
+	enzo::nint<std::int64_t>(BoundaryFluxes->LeftFluxEndGlobalIndex[i][j]/RefinementFactors[j]);
       Flux.RightFluxStartGlobalIndex[i][j] =
-	nlongint(BoundaryFluxes->RightFluxStartGlobalIndex[i][j]/RefinementFactors[j]);
+	enzo::nint<std::int64_t>(BoundaryFluxes->RightFluxStartGlobalIndex[i][j]/RefinementFactors[j]);
       Flux.RightFluxEndGlobalIndex[i][j] =
-	nlongint(BoundaryFluxes->RightFluxEndGlobalIndex[i][j]/RefinementFactors[j]);
+	enzo::nint<std::int64_t>(BoundaryFluxes->RightFluxEndGlobalIndex[i][j]/RefinementFactors[j]);
     }
  
   /* set all to NULL for easier clean-up. */

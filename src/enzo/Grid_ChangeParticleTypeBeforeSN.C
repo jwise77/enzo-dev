@@ -118,7 +118,7 @@ Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level,
 		DesiredResolution = 
 		  Diameter / PopIIISupernovaMustRefineResolution;
 		MustRefineParticlesRefineToLevel = level +
-		  nint(ceil(logf(CellWidth[0][0]/DesiredResolution) /
+		  enzo::nint(ceil(logf(CellWidth[0][0]/DesiredResolution) /
 			    logf(RefineBy)));
 		enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} ({}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, enzo::full_prec(CellWidth[0][0]), MustRefineParticlesRefineToLevel);
 		MustRefineParticlesRefineToLevel =

@@ -121,7 +121,7 @@ Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((ShockInABoxSubgridRight - ShockInABoxSubgridLeft)/
+      enzo::nint((ShockInABoxSubgridRight - ShockInABoxSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    Real(MetaData.TopGridDims[dim])))
 	*RefineBy;
@@ -214,7 +214,7 @@ Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   InflowValue[TENum] = ShockInABoxPressure[0]/(Gamma-1.0)/ShockInABoxDensity[0];
   else
   InflowValue[TENum] = ShockInABoxPressure[0]/(Gamma-1.0)/ShockInABoxDensity[0]
-                   + 0.5*POW(ShockInABoxVelocity[0], 2);
+                   + 0.5*enzo::pow(ShockInABoxVelocity[0], 2);
  
   if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue,
 					      Dummy) == FAIL) {

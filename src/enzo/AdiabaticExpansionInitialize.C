@@ -143,7 +143,7 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr,
   if (MultiSpecies == FALSE) InitialGasEnergy /=  DEFAULT_MU;
   InitialTotalEnergy = InitialGasEnergy;
   InitialVels[0] = AdiabaticExpansionInitialVelocity/VelocityUnits*1.0e5;
-  InitialTotalEnergy += 0.5*POW(InitialVels[0],2);
+  InitialTotalEnergy += 0.5*enzo::pow(InitialVels[0],2);
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++){
     InitialTotalEnergy += 0.5*AdiabaticExpansionInitialUniformBField[dim]*AdiabaticExpansionInitialUniformBField[dim]; 
   }

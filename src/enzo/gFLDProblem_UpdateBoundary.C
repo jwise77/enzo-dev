@@ -143,7 +143,7 @@ Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag)
 	  // compute first entry of next Romberg row
 	  R1[k][0] = 0.0;
 	  R2[k][0] = 0.0;
-	  for (l=1; l<=POW(2,k-1); l++) {
+	  for (l=1; l<=enzo::pow(2,k-1); l++) {
 	    x = a - h + 2.0*h*l;
 	    g1 = x*sqrt(so_eps + 1.0/(1.0-x*x));
 	    f1 = exp(-tau*x*x)*(2.0*g1)/(x*(3.0+4.0*g1*g1));
@@ -157,8 +157,8 @@ Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag)
 	  
 	  // compute remaining entries of Romberg row
 	  for (m=1; m<=k; m++) {
-	    R1[k][m] = (R1[k][m-1]-R1[k-1][m-1])/(POW(4.0,m)-1.0) + R1[k][m-1];
-	    R2[k][m] = (R2[k][m-1]-R2[k-1][m-1])/(POW(4.0,m)-1.0) + R2[k][m-1];
+	    R1[k][m] = (R1[k][m-1]-R1[k-1][m-1])/(enzo::pow(4.0,m)-1.0) + R1[k][m-1];
+	    R2[k][m] = (R2[k][m-1]-R2[k-1][m-1])/(enzo::pow(4.0,m)-1.0) + R2[k][m-1];
 	  } // end m loop
 	} // end k loop
 	

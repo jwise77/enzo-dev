@@ -64,7 +64,7 @@ Eint ProtoSubgrid::AcceptableSubgrid()
      but if we are using multiple processors, then make sure it is
      not too big (for good load balancing). */
  
-  if (size <= POW(Real(MinimumSubgridEdge), GridRank))
+  if (size <= enzo::pow(Real(MinimumSubgridEdge), GridRank))
     return TRUE;
  
   if (size > MaximumSubgridSize && NumberOfProcessors > 1)

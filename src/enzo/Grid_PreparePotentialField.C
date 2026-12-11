@@ -103,7 +103,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid)
      the region dim (in parent units). */
  
   for (dim = 0; dim < GridRank; dim++) {
-    ParentOffset[dim] = nint((GravitatingMassFieldLeftEdge[dim] -
+    ParentOffset[dim] = enzo::nint((GravitatingMassFieldLeftEdge[dim] -
 		  ParentGrid->GravitatingMassFieldLeftEdge[dim])/
 			     GravitatingMassFieldCellSize);
     ParentStartIndex[dim] = ParentOffset[dim]/Refinement[dim] - 1;

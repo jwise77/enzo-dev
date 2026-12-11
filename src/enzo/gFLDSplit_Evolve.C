@@ -776,10 +776,10 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set)
   }
   
   // assemble matrix
-  Eint32 entries[7] = {0, 1, 2, 3, 4, 5, 6};   // matrix stencil entries
-  Eint32 ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
-  Eint32 iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
-  Eflt64 delta = sol_tolerance;    // used for setting HYPRE solver tolerance
+  std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};   // matrix stencil entries
+  std::int32_t ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
+  double delta = sol_tolerance;    // used for setting HYPRE solver tolerance
   HYPRE_StructMatrixSetBoxValues(P, ilower, iupper, stSize, entries, matentries); 
   HYPRE_StructMatrixAssemble(P);
   
@@ -830,7 +830,7 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set)
   HYPRE_StructPFMGCreate(MPI_COMM_WORLD, &preconditioner);
   
   // Multigrid solver: for periodic dims, only coarsen until grid no longer divisible by 2
-  Eint32 max_levels, level=-1;
+  std::int32_t max_levels, level=-1;
   Eint Ndir;
   if (BdryType[0][0] == 0) {
     level = 0;
@@ -944,8 +944,8 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set)
   }
   
   // extract solver & preconditioner statistics
-  Eflt64 finalresid=1.0;  // HYPRE solver statistics
-  Eint32 Sits=0, Pits=0;  // HYPRE solver statistics
+  double finalresid=1.0;  // HYPRE solver statistics
+  std::int32_t Sits=0, Pits=0;  // HYPRE solver statistics
   switch (Krylov_method) {
   case 0:   // PCG
     HYPRE_StructPCGGetFinalRelativeResidualNorm(solver, &finalresid);

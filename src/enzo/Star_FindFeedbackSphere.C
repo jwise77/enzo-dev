@@ -63,7 +63,7 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level,
 
   SphereContained = TRUE;
   SkipMassRemoval = FALSE;
-  StarType = ABS(this->type);
+  StarType = enzo::abs(this->type);
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     AvgVelocity[dim] = 0.0;
   tdyn_code = StarClusterMinDynamicalTime/(TimeUnits/yr_s);
@@ -253,7 +253,7 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level,
       //EjectaDensity = (MassEnclosed - AccretedMass) / MassEnclosed;
       EjectaDensity = (Real) 
 	(double(SolarMass * (MassEnclosed - AccretedMass)) / 
-	 double(4.0*pi/3.0 * POW(Radius*LengthUnits, 3)) /
+	 double(4.0*pi/3.0 * enzo::pow(Radius*LengthUnits, 3)) /
 	 DensityUnits);
     
     else 

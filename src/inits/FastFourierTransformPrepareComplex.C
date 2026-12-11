@@ -75,7 +75,7 @@ Eint FastFourierTransformPrepareComplex(FLOAT *buffer, Eint Rank,
  
     // Allocate temporary buffer.
  
-    long_int big = 2 * (long_int) size;
+    std::int64_t big = 2 * (std::int64_t) size;
  
     FLOAT *tempbuffer = new FLOAT[big];
     enzo::print("Allocate {} FLOATs for FFT temp buffer\n", big);

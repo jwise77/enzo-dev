@@ -35,7 +35,7 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 
 Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
 	     Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-	     inits_type **tempbuffer, Eint Part, Eint Npart);
+	     enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
 
 Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
 		Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
@@ -106,9 +106,9 @@ Eint grid::CosmologyInitializeParticles(
 	  skip = true;
       if (skip) break;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
-	StartRegion[dim] = (Eint) nint((StaticRefineRegionLeftEdge[region][dim] - 
+	StartRegion[dim] = (Eint) enzo::nint((StaticRefineRegionLeftEdge[region][dim] - 
 				       GridLeftEdge[dim]) / CellWidth[dim][0]);
-	EndRegion[dim] = (Eint) nint((StaticRefineRegionRightEdge[region][dim] - 
+	EndRegion[dim] = (Eint) enzo::nint((StaticRefineRegionRightEdge[region][dim] - 
 				     GridLeftEdge[dim]) / CellWidth[dim][0]);
 	StartRegion[dim] = enzo::max(StartRegion[dim], 0);
 	EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
@@ -144,7 +144,7 @@ Eint grid::CosmologyInitializeParticles(
 
   */
 
-  float32 vfact;
+  float vfact;
   Real disp_factor;
   hid_t grp_id = H5Gopen(file_id,"/");
   err |= readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact);
@@ -162,7 +162,7 @@ Eint grid::CosmologyInitializeParticles(
   Real *temp_vel[MAX_DIMENSION];
   Real *mass = NULL;
   Eint  *types = NULL;
-  inits_type *tempbuffer = NULL;
+  enzo::InitsReal *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
   for (dim = 0; dim < GridRank; dim++) {
     if (OneComponentPerFile) {
@@ -260,7 +260,7 @@ Eint grid::CosmologyInitializeParticles(
       }
 		
 		
-      inits_type *tempbuffer = new inits_type[size];
+      enzo::InitsReal *tempbuffer = new enzo::InitsReal[size];
 		
       for (dim = 0; dim < GridRank; dim++) {
 	if (CosmologySimulationParticleDisplacementNames[dim] != NULL) {
@@ -378,9 +378,9 @@ Eint grid::CosmologyInitializeParticles(
       if (StaticRefineRegionLevel[region] == level) {
 	for (dim = 0; dim < MAX_DIMENSION; dim++) {
 
-	  StartRegion[dim] = (Eint) nint((StaticRefineRegionLeftEdge[region][dim] - 
+	  StartRegion[dim] = (Eint) enzo::nint((StaticRefineRegionLeftEdge[region][dim] - 
 					 GridLeftEdge[dim]) / CellWidth[dim][0]);
-	  EndRegion[dim] = (Eint) nint((StaticRefineRegionRightEdge[region][dim] - 
+	  EndRegion[dim] = (Eint) enzo::nint((StaticRefineRegionRightEdge[region][dim] - 
 				       GridLeftEdge[dim]) / CellWidth[dim][0]);
 
 	  // Check if the faces (dim=StartRegion-1 and dim=EndRegion)

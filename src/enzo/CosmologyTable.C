@@ -24,7 +24,7 @@ FLOAT myageint(FLOAT a)
   FLOAT a2 = a * a;
   Real OmegaCurvatureNow = 1 - OmegaMatterNow -
     OmegaLambdaNow - OmegaRadiationNow;
-  return POW(((OmegaMatterNow / a) + (OmegaRadiationNow / a2) +
+  return enzo::pow(((OmegaMatterNow / a) + (OmegaRadiationNow / a2) +
               (OmegaLambdaNow * a2) + OmegaCurvatureNow), -0.5);
 }
 
@@ -44,11 +44,11 @@ Eint InitializeCosmologyTable()
     (CosmologyTableNumberOfBins - 1);
 
   // Use Simpson's Rule to integrate
-  a_1 = POW(10, (loga_i - dloga));
+  a_1 = enzo::pow(10, (loga_i - dloga));
   dadt_1 = myageint(a_1);
   for (Eint i = 0; i < CosmologyTableNumberOfBins; i++) {
     CosmologyTableLoga[i] = i * dloga + loga_i;
-    a_2 = POW(10, (i * dloga + loga_i));
+    a_2 = enzo::pow(10, (i * dloga + loga_i));
     a_12  = 0.5 * (a_1 + a_2);
     coef = (a_2 - a_1) / 6.;
     dadt_2  = myageint(a_2);
@@ -83,7 +83,7 @@ Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time)
 
   i = enzo::min(CosmologyTableNumberOfBins - 2,
           enzo::max(0, Eint((loga - CosmologyTableLogaInitial) / dloga)));
-  *time = POW(10, ((CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) *
+  *time = enzo::pow(10, ((CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) *
                    (loga - CosmologyTableLoga[i]) / dloga +
                    CosmologyTableLogt[i]));
 
@@ -127,7 +127,7 @@ Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a)
       CosmologyTableLogtIndex = i;
     }
 
-  *a = POW(10, (dloga * (logt - CosmologyTableLogt[i]) /
+  *a = enzo::pow(10, (dloga * (logt - CosmologyTableLogt[i]) /
                 (CosmologyTableLogt[i+1] - CosmologyTableLogt[i]) +
                 CosmologyTableLoga[i]));
 

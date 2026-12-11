@@ -120,7 +120,7 @@ Eint ExternalBoundary::SetWavePoolBoundary(FLOAT time)
 	    Perturbation    =  WavePoolAmplitude *
 	                       sin(Omega*deltime) / WavePoolDensity;
 	    WaveDensity     =  WavePoolDensity  *    (1+Perturbation);
-	    WavePressure    =  WavePoolPressure * POW(1+Perturbation, Gamma);
+	    WavePressure    =  WavePoolPressure * enzo::pow(1+Perturbation, Gamma);
 	    WaveVelocity    =  WaveAverageVelocity *      Perturbation;
 	    WaveTotalEnergy =  WavePressure/((Gamma-1)*WaveDensity);
 	    if (HydroMethod != Zeus_Hydro)

@@ -40,8 +40,8 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
-void mt_init(unsigned_int seed);
-unsigned_long_int mt_random();
+void mt_init(unsigned int seed);
+std::uint64_t mt_random();
 
 Real s49Lookup(Real m) {
   // Returns a broken power-law approximation to the ionizing luminosity emitted
@@ -654,7 +654,7 @@ Eint grid::StarParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
       GravitatingMassFieldParticles != NULL) {
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       StartIndex[dim] =
-      nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim])/
+      enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim])/
 	   GravitatingMassFieldParticlesCellSize);
     FORTRAN_NAME(copy3d)(GravitatingMassFieldParticles, dmfield,
 			 GravitatingMassFieldParticlesDimension,
@@ -1718,7 +1718,7 @@ Eint grid::StarParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
       Eint *willExplode = new Eint[NumberOfParticles];
       Real *soonestExplosion = new Real[NumberOfParticles];
       Real *s49_tot = new Real[NumberOfParticles];
-      unsigned_long_int rand_int;
+      std::uint64_t rand_int;
       Real year = 60*60*24*365.25;
 
       // Polynomial coefficients for the fit to the delay time distribution
@@ -1827,7 +1827,7 @@ Eint grid::StarParticleHandler(HierarchyEntry* SubgridPointer, Eint level,
                     p_mass[7]*td7*td7*td7*td7*td7*td7*td7 +
                     p_mass[8]*td7*td7*td7*td7*td7*td7*td7*td7 +
                     p_mass[9]*td7*td7*td7*td7*td7*td7*td7*td7*td7;
-                  progenitor_mass = POW(10, progenitor_mass); // in solar masses
+                  progenitor_mass = enzo::pow(10, progenitor_mass); // in solar masses
 
                   delayTime *= year/TimeUnits; // convert years -> seconds -> code units.                  
                   Real relativeTime = Time - ParticleAttribute[0][i]; // in simulation units.

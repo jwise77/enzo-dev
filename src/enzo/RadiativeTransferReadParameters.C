@@ -210,8 +210,8 @@ Eint RadiativeTransferReadParameters(FILE *fptr)
 #ifdef USE_GRACKLE
   // Set some radiative transfer grackle parameters.
   if (grackle_data->use_grackle == TRUE) {
-    grackle_data->radiative_transfer_coupled_rate_solver = (Eint32) RadiativeTransferCoupledRateSolver;
-    grackle_data->radiative_transfer_hydrogen_only       = (Eint32) RadiativeTransferHydrogenOnly;
+    grackle_data->radiative_transfer_coupled_rate_solver = (std::int32_t) RadiativeTransferCoupledRateSolver;
+    grackle_data->radiative_transfer_hydrogen_only       = (std::int32_t) RadiativeTransferHydrogenOnly;
   }
 #endif // USE_GRACKLE
 

@@ -27,7 +27,7 @@
 
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_3d)(
-   Eflt64 *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
+   double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
    Real *adjvec, Eint *LimType, Real *dt, FLOAT *a, Real *theta, 
    Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx, 
    Real *dy, Real *dz, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *x2s, 
@@ -36,7 +36,7 @@ extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_3d)(
    Eint *Model, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_2d)(
-   Eflt64 *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
+   double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
    Real *adjvec, Eint *LimType, Real *dt, FLOAT *a, Real *theta, 
    Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx, 
    Real *dy, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *Nx, Eint *Ny, 
@@ -44,14 +44,14 @@ extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_2d)(
    Eint *Model, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_1d)(
-   Eflt64 *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
+   double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, 
    Real *adjvec, Eint *LimType, Real *dt, FLOAT *a, Real *theta, 
    Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx, 
    Eint *x0s, Eint *x0e, Eint *Nx, Eint *NGxl, Eint *NGxr, Eint *xrface, 
    Eint *Model, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_3d)(
-   Eflt64 *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
+   double *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
    Real *LenUnits, Real *ErUnits, Real *dx, Real *dy, Real *dz, 
    Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *x2s, Eint *x2e, Eint *Nx, 
    Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, 
@@ -60,14 +60,14 @@ extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_3d)(
    Eint *yrface, Eint *zlface, Eint *zrface, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_2d)(
-   Eflt64 *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
+   double *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
    Real *LenUnits, Real *ErUnits, Real *dx, Real *dy, Eint *x0s, 
    Eint *x0e, Eint *x1s, Eint *x1e, Eint *Nx, Eint *Ny, Eint *NGxl, 
    Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *BCxL, Eint *BCxR, Eint *BCyL, 
    Eint *BCyR, Eint *xlface, Eint *xrface, Eint *ylface, Eint *yrface, Eint *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_1d)(
-   Eflt64 *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
+   double *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, 
    Real *LenUnits, Real *ErUnits, Real *dx, Eint *x0s, Eint *x0e, 
    Eint *Nx, Eint *NGxl, Eint *NGxr, Eint *BCxL, Eint *BCxR, Eint *xlface, 
    Eint *xrface, Eint *ier);
@@ -226,7 +226,7 @@ extern "C" void FORTRAN_NAME(gfldproblem_analyticresid)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-Eint gFLDProblem::MatrixEntries(Eflt64 *matentries, Real *Er, 
+Eint gFLDProblem::MatrixEntries(double *matentries, Real *Er, 
 			       Real *Er0, Real *Temperature, 
 			       Real *sigA, Real *adjvec) 
 {
@@ -271,7 +271,7 @@ Eint gFLDProblem::MatrixEntries(Eflt64 *matentries, Real *Er,
 }
 
 /********/
-Eint gFLDProblem::SetNewtonBCs(Eflt64 *matentries, Real *rhsentries) 
+Eint gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) 
 {
   Eint xlface = (OnBdry[0][0]) ? 1 : 0;
   Eint xrface = (OnBdry[0][1]) ? 1 : 0;

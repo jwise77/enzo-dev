@@ -98,7 +98,7 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
     if (HierarchyFileInputFormat % 2 == 0) {
       group_id = H5Gopen(Hfile_id, "/Level0");
       attr_id = H5Aopen_name(group_id, "NumberOfGrids");
-      H5Aread(attr_id, HDF5_INT, &NumberOfRootGrids);
+      H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfRootGrids);
       H5Aclose(attr_id);
       H5Gclose(group_id);
     } // ENDIF HDF5 input
@@ -124,7 +124,7 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
   // If we're doing normal load balancing, synchronize and exit.
   if (LoadBalancing == 1) {
 #ifdef USE_MPI
-    MPI_Bcast(&NumberOfRootGrids, 1, IntDataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif /* USE_MPI */
     return SUCCESS;
   } // ENDIF LoadBalancing == 1
@@ -172,30 +172,30 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
 	group_id = H5Gopen(Hfile_id, group_name);
 	
 	attr_id = H5Aopen_name(group_id, "Task");
-	H5Aread(attr_id, HDF5_INT, &ThisTask);
+	H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &ThisTask);
 	H5Aclose(attr_id);
 	
 	attr_id = H5Aopen_name(group_id, "GridRank");
-	H5Aread(attr_id, HDF5_INT, &Rank);
+	H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &Rank);
 	H5Aclose(attr_id);
 
 	dset_id = H5Dopen(group_id, "GridDimension");
-	H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) GridDims);
+	H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) GridDims);
 	H5Dclose(dset_id);
 
 	dset_id = H5Dopen(group_id, "GridLeftEdge");
-	H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) LeftEdge);
+	H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) LeftEdge);
 	H5Dclose(dset_id);
 
 	dset_id = H5Dopen(group_id, "GridRightEdge");
-	H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) RightEdge);
+	H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) RightEdge);
 	H5Dclose(dset_id);
 
 	// if LoadBalancing == 2 or 3, get number of cells in daughter
 	// grids
 	if (LoadBalancing == 2 || LoadBalancing == 3) {
 	  attr_id = H5Aopen_name(group_id, "NumberOfDaughterGrids");
-	  H5Aread(attr_id, HDF5_INT, &NumberOfDaughterGrids);
+	  H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfDaughterGrids);
 	  H5Aclose(attr_id);
 	  
 	  for (j=0;j<NumberOfDaughterGrids;j++) {
@@ -203,7 +203,7 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
 	    daughter_group_id = H5Gopen(group_id, group_name);
 
 	    dset_id = H5Dopen(daughter_group_id, "GridDimensions");
-	    H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) DaughterGridDims);
+	    H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) DaughterGridDims);
 	    H5Dclose(dset_id);
 
 	    for (dim = 0, size = 1; dim < Rank; dim++)
@@ -345,7 +345,7 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
 	
 	ThisCellWidth = (RightEdge[0] - LeftEdge[0]) /
 	  (GridDims[0] - 2*NumberOfGhostZones);
-	ThisLevel = nint(-logf(TopGridDim * ThisCellWidth) / M_LN2);
+	ThisLevel = enzo::nint(-logf(TopGridDim * ThisCellWidth) / M_LN2);
 	
 	if (ThisLevel == 1) {	  
 	  RootGridID = GridMap[grid_num];
@@ -389,11 +389,11 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
 
   
 #ifdef USE_MPI
-  MPI_Bcast(&NumberOfRootGrids, 1, IntDataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (NumberOfRootGrids > 1) {
     if (MyProcessorNumber != ROOT_PROCESSOR)
       RootProcessors = new Eint[NumberOfRootGrids];
-    MPI_Bcast(RootProcessors, NumberOfRootGrids, IntDataType, ROOT_PROCESSOR, 
+    MPI_Bcast(RootProcessors, NumberOfRootGrids, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, 
 	      MPI_COMM_WORLD);
   } else {
     delete [] RootProcessors;

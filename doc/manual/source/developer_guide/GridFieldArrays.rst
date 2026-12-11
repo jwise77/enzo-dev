@@ -197,7 +197,7 @@ some of the attributes:
 
 .. code-block:: c
 
-    Eint32 main(Eint32 argc, char *argv[]) {
+    int main(int argc, char *argv[]) {
     
       CommunicationInitialize(&argc, &argv);
     
@@ -205,18 +205,18 @@ some of the attributes:
     
       EnzoArrayFloat *dens = agrid->CreateFieldArrayFloat(Density);
     
-      Eint32 index = 7 + 8*134 + 9*134*134;
+      Eint index = 7 + 8*134 + 9*134*134;
     
-      printf("density rank = %"ISYM"\n", dens->Rank);
-      printf("density dim[0]  = %"ISYM"\n", dens->Dimension[0]);
-      printf("density start[0]  = %"ISYM"\n", dens->StartIndex[0]);
-      printf("density end[0]  = %"ISYM"\n", dens->EndIndex[0], 130);
-      printf("density field[7 + 8*134 + 9*134*134] = %"FSYM"\n", dens->Array[index]);
+      enzo::print("density rank = {}\n", dens->Rank);
+      enzo::print("density dim[0] = {}\n", dens->Dimension[0]);
+      enzo::print("density start[0] = {}\n", dens->StartIndex[0]);
+      enzo::print("density end[0] = {}\n", dens->EndIndex[0]);
+      enzo::print("density field[7 + 8*134 + 9*134*134] = {}\n", dens->Array[index]);
     
       delete dens;
       delete agrid;
     
-      // End the overall test suite                                                                                                  
+      // End the overall test suite
       CommunicationFinalize();
     
       return 0;

@@ -82,10 +82,10 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid)
 
   for (dim = 0; dim < GridRank; dim++) {
 
-    SubgridStart[dim] = nint(
+    SubgridStart[dim] = enzo::nint(
         (Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
 			       ) + GridStartIndex[dim];
-    SubgridEnd[dim] = nint(
+    SubgridEnd[dim] = enzo::nint(
 	(Subgrid->GridRightEdge[dim] - GridLeftEdge[dim])/CellWidth[dim][0]
 			       ) + GridStartIndex[dim] - 1;
 

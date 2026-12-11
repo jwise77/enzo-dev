@@ -58,7 +58,6 @@ Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-void CommunicationBroadcastValues(Eint *Value, Eint Number, Eint BroadcastProcessor);
 
 #define TIME_MESSAGING 
 

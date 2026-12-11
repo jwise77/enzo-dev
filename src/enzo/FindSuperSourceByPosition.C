@@ -147,7 +147,7 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result,
 /* SSE intrinsic approximate inverse sqrt.  IEEE precision isn't
    required to choose the correct leafs. */
 
-inline void vrsqrt(Eflt32* __x, Eflt32* __outrsqrt)
+inline void vrsqrt(float* __x, float* __outrsqrt)
 {
   __m128 x = _mm_set_ss(*__x);
   __m128 recip = _mm_rsqrt_ss(x);
@@ -166,7 +166,7 @@ Real CalculateLWFromTree(const FLOAT pos[],
   Eint dim;
   FLOAT dx, radius2;
   Real tan_angle, result;
-  Eflt32 temp, radius_inv;
+  float temp, radius_inv;
 
   if (Leaf == NULL) 
     return result0;
@@ -178,7 +178,7 @@ Real CalculateLWFromTree(const FLOAT pos[],
     radius2 += dx*dx;
   }
 
-  temp = (Eflt32)radius2;
+  temp = (float)radius2;
   temp = enzo::max(min_radius, temp);
   vrsqrt(&temp, &radius_inv);
   //radius_inv = 1.0 / sqrtf((float)radius2);

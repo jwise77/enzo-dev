@@ -83,27 +83,27 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
 // Begin
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
   {
  
     case 4:
-      mem_type_id = HDF5_R4;
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      mem_type_id = HDF5_R8;
-      float_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      mem_type_id = enzo::hdf5_mem_type<double>();
+      float_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
  
     default:
-      mem_type_id = HDF5_R4;
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
  
   }
  
@@ -113,18 +113,18 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
   {
  
     case 4:
-      FLOAT_type_id = HDF5_R4;
-      FILE_type_id = HDF5_FILE_R4;
+      FLOAT_type_id = enzo::hdf5_mem_type<float>();
+      FILE_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      FLOAT_type_id = HDF5_R8;
-      FILE_type_id = HDF5_FILE_R8;
+      FLOAT_type_id = enzo::hdf5_mem_type<double>();
+      FILE_type_id = enzo::hdf5_file_type<double>();
       break;
  
     case 16:
-      FLOAT_type_id = HDF5_R16;
-      FILE_type_id = H5Tcopy(HDF5_FILE_B8);
+      FLOAT_type_id = enzo::hdf5_mem_type<long double>();
+      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
                      H5Tset_size(FILE_type_id,16);
       break;
  
@@ -303,10 +303,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
     h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-    mem_dsp_id = H5Screate_simple((Eint32) 3, InDim, NULL);
+    mem_dsp_id = H5Screate_simple((std::int32_t) 3, InDim, NULL);
         if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    file_dsp_id = H5Screate_simple((Eint32) 3, OutDim, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 3, OutDim, NULL);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -322,7 +322,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
     // Write out co-ordinate values.  Use the centre of each cell.
  
     size = dbuff_size;
-    temp = new float32[size];
+    temp = new float[size];
  
     // Copy active part of field into grid
  
@@ -332,7 +332,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
 	    temp[(i-GridStartIndex[0])                           +
 	         (j-GridStartIndex[1])*ActiveDim[0]              +
 	         (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		       float32(
+		       float(
 	      BaryonField[field][i + j*GridDimension[0] +
 		                     k*GridDimension[0]*GridDimension[1]]
                               );
@@ -381,7 +381,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
     h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+    h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
     h5_status = H5Dclose(dset_id);
@@ -443,10 +443,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-      mem_dsp_id = H5Screate_simple((Eint32) 3, InDim, NULL);
+      mem_dsp_id = H5Screate_simple((std::int32_t) 3, InDim, NULL);
         if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      file_dsp_id = H5Screate_simple((Eint32) 3, OutDim, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 3, OutDim, NULL);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -462,7 +462,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       // Write out co-ordinate values.  Use the centre of each cell.
  
       size = dbuff_size;
-      temp = new float32[size];
+      temp = new float[size];
  
       Eint tsize;
       tsize = 1;
@@ -484,7 +484,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
 	    temp[(i-GridStartIndex[0])                           +
 	         (j-GridStartIndex[1])*ActiveDim[0]              +
 	         (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		     float32(
+		     float(
 		   temperature[(k*GridDimension[1] + j)*GridDimension[0] + i]
 			     );
  
@@ -530,7 +530,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
@@ -584,11 +584,11 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
       for (dim = 0; dim < GridRank; dim++) {
  
-	GravStartIndex[dim] = nint((GridLeftEdge[dim] -
+	GravStartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 			            GravitatingMassFieldParticlesLeftEdge[dim])/
 			           GravitatingMassFieldParticlesCellSize);
  
-	GravEndIndex[dim] = nint((GridRightEdge[dim] -
+	GravEndIndex[dim] = enzo::nint((GridRightEdge[dim] -
 			          GravitatingMassFieldParticlesLeftEdge[dim])/
 			         GravitatingMassFieldParticlesCellSize) - 1;
  
@@ -615,10 +615,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-      mem_dsp_id = H5Screate_simple((Eint32) 3, InDim, NULL);
+      mem_dsp_id = H5Screate_simple((std::int32_t) 3, InDim, NULL);
         if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      file_dsp_id = H5Screate_simple((Eint32) 3, OutDim, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 3, OutDim, NULL);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
       file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -635,7 +635,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
       size = dbuff_size;
  
-      temp = new float32[size];
+      temp = new float[size];
  
       // Copy active part of field into grid
  
@@ -645,7 +645,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
 	    temp[(i-GravStartIndex[0])                           +
 	         (j-GravStartIndex[1])*ActiveDim[0]              +
 	         (k-GravStartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		     float32(
+		     float(
 			     GravitatingMassFieldParticles[ i +
 			       j*GravitatingMassFieldParticlesDimension[0] +
 			       k*GravitatingMassFieldParticlesDimension[0]*
@@ -697,7 +697,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
       h5_status = H5Dclose(dset_id);
@@ -750,10 +750,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       // Particle positions are not converted to 32 bit first.
       // (128 bit numbers are not supported by HDF so convert to 64)
  
-      float64 *temp_pointer = NULL;
+      double *temp_pointer = NULL;
  
       if (sizeof(FLOAT) == 16)
-        temp_pointer = new float64[NumberOfParticles];
+        temp_pointer = new double[NumberOfParticles];
  
       TempIntArray[0] = NumberOfParticles;
  
@@ -767,9 +767,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         if (sizeof(FLOAT) == 16)
 	  for (i = 0; i < NumberOfParticles; i++)
-	    temp_pointer[i] = float64(ParticlePosition[dim][i]);
+	    temp_pointer[i] = double(ParticlePosition[dim][i]);
         else
-	  temp_pointer = (float64*) ParticlePosition[dim];
+	  temp_pointer = (double*) ParticlePosition[dim];
  
         m_size = TCount;
  
@@ -787,7 +787,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -804,7 +804,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -821,7 +821,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, FLOAT_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp_pointer);
+        h5_status = H5Dwrite(dset_id, FLOAT_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp_pointer);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);
@@ -861,7 +861,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
     // Create a temporary buffer (32 bit)
  
-    temp = new float32[NumberOfParticles];
+    temp = new float[NumberOfParticles];
  
     // Copy particle velocities to temp and write them
  
@@ -872,7 +872,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       if ( output_cube > -1 ) {
  
       for (i = 0; i < NumberOfParticles; i++)
-	temp[i] = float32(ParticleVelocity[dim][i]);
+	temp[i] = float(ParticleVelocity[dim][i]);
  
         strcpy(PartName, ParticleVelocityLabel[dim]);
         strcpy(GlueFile, base_name);
@@ -888,7 +888,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -905,7 +905,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -922,7 +922,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);
@@ -962,10 +962,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
     if ( output_cube > -1 ) {
  
-    temp = new float32[NumberOfParticles];
+    temp = new float[NumberOfParticles];
  
     for (i = 0; i < NumberOfParticles; i++)
-      temp[i] = float32(ParticleMass[i]);
+      temp[i] = float(ParticleMass[i]);
  
     strcpy(PartName, "particle_mass");
     strcpy(GlueFile, base_name);
@@ -980,7 +980,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -997,7 +997,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -1014,7 +1014,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);
@@ -1069,13 +1069,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
           if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        dset_id = H5Dcreate(file_id, PartName, HDF5_FILE_PINT, file_dsp_id, H5P_DEFAULT);
+        dset_id = H5Dcreate(file_id, PartName, enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         xfer_prop_list = H5Pcreate (H5P_DATASET_XFER);
@@ -1086,7 +1086,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -1103,7 +1103,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, HDF5_PINT, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) tempPINT);
+        h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) tempPINT);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);
@@ -1156,13 +1156,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
           if( file_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        dset_id = H5Dcreate(file_id, PartName, HDF5_FILE_INT, file_dsp_id, H5P_DEFAULT);
+        dset_id = H5Dcreate(file_id, PartName, enzo::hdf5_file_type<Eint>(), file_dsp_id, H5P_DEFAULT);
           if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         xfer_prop_list = H5Pcreate (H5P_DATASET_XFER);
@@ -1173,7 +1173,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -1190,7 +1190,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, HDF5_INT, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) tempint);
+        h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) tempint);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);
@@ -1224,7 +1224,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
     // particle attributes
  
-    temp = new float32[NumberOfParticles];
+    temp = new float[NumberOfParticles];
  
     for (j = 0; j < NumberOfParticleAttributes; j++) {
  
@@ -1233,7 +1233,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
       if ( output_cube > -1 ) {
  
       for (i = 0; i < NumberOfParticles; i++)
-	temp[i] = float32(ParticleAttribute[j][i]);
+	temp[i] = float(ParticleAttribute[j][i]);
  
       strcpy(PartName, ParticleAttributeLabel[j]);
       strcpy(GlueFile, base_name);
@@ -1249,7 +1249,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &m_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &m_size, NULL);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
@@ -1266,7 +1266,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
  
         l_size = nop[MyProcessorNumber];
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &l_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &l_size, NULL);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
         m_file_offset = pof[MyProcessorNumber];
@@ -1283,7 +1283,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[])
         h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, &m_file_offset, &m_file_stride, &m_file_count, NULL);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (VOIDP) temp);
+        h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *) temp);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
         h5_status = H5Sclose(mem_dsp_id);

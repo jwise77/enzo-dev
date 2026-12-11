@@ -34,8 +34,8 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-void mt_init(unsigned_int seed);
-unsigned_long_int mt_random();
+void mt_init(unsigned int seed);
+std::uint64_t mt_random();
 
 Eint grid::MHDSourceTerms(Real **dU, Real min_coeff)
 {

@@ -120,7 +120,7 @@ Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl)
 	  else if (TestType==5){ //projection greens function
 
 	    if (pow(magnitude, 0.5)<CellWidth[0][k]){
-	      if (p==B2) BaryonField[p][n]=-1*sign(x);
+	      if (p==B2) BaryonField[p][n]=-1*enzo::sign(x);
 	      else if (p==0) BaryonField[p][n]=1;
 	      else BaryonField[p][n]=0;
 	   

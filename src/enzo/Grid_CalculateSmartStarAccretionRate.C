@@ -102,7 +102,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   }
   VelUnits = LengthUnits/(TimeUnits*1e5); //convert to km/s
 #ifdef DEBUG_AP
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
 #endif
   /* Estimate the relative velocity */
   Real vInfinity = sqrt(pow(vparticle[0] - BaryonField[Vel1Num][cgindex],2) +
@@ -136,9 +136,9 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
       Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	radius2 =
-	  POW((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xparticle[0],2) +
-	  POW((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - xparticle[1],2) +
-	  POW((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - xparticle[2],2);
+	  enzo::pow((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xparticle[0],2) +
+	  enzo::pow((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - xparticle[1],2) +
+	  enzo::pow((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - xparticle[2],2);
 	
 	if ((AccretionRadius*AccretionRadius) > radius2) {
 	  //printf("Grid:index = %" ISYM "\n", index);
@@ -181,8 +181,8 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
       bondi_alpha(1.2*CellWidth[0][0] / BondiHoyleRadius);
 
     /* Bondi Hoyle */
-    AccretionRate = (4*pi*RhoInfinity*POW(BondiHoyleRadius,2)*
-			 sqrt(POW(lambda_c*cInfinity,2) + POW(vInfinity,2)));
+    AccretionRate = (4*pi*RhoInfinity*enzo::pow(BondiHoyleRadius,2)*
+			 sqrt(enzo::pow(lambda_c*cInfinity,2) + enzo::pow(vInfinity,2)));
     /* Include Vorticity component if specified */
     if(SPHERICAL_BONDI_HOYLE_FORMALISM_WITH_VORTICITY == SmartStarAccretion) {
 #ifdef DEBUG_AP
@@ -194,12 +194,12 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
       FLOAT vorticity_krumholz = sqrt(vorticity[0]*vorticity[0] +
 				      vorticity[1]*vorticity[1] +
 				      vorticity[2]*vorticity[2]) * BondiHoyleRadius / cInfinity;
-      FLOAT fw = 1.0/(1 + POW(vorticity_krumholz, 0.9));
+      FLOAT fw = 1.0/(1 + enzo::pow(vorticity_krumholz, 0.9));
       FLOAT AccretionRate_Vorticity = 4.0*M_PI*RhoInfinity*BondiHoyleRadius*BondiHoyleRadius*cInfinity*0.34*fw;
       //float AccretionRate_Vorticity =
       //	GetVorticityComponent(BondiHoyleRadius, xparticle, cInfinity, RhoInfinity);
       //printf("AccretionRate_Vorticity = %g\n", AccretionRate_Vorticity);
-      AccretionRate = POW(POW(AccretionRate, -2.0) + POW(AccretionRate_Vorticity, -2.0), -0.5);
+      AccretionRate = enzo::pow(enzo::pow(AccretionRate, -2.0) + enzo::pow(AccretionRate_Vorticity, -2.0), -0.5);
     }
   }
   
@@ -218,7 +218,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
   AccretionRate = 3.0 * M_PI * alpha * (c_s * c_s) * 
     (AverageDensity * AccretionRadius) /
     sqrt(Gcode * AverageDensity * 8.0 + 
-	 Gcode * (TotalGasMass) / POW(CellWidth[0][0], 3.0));
+	 Gcode * (TotalGasMass) / enzo::pow(CellWidth[0][0], 3.0));
   }
 
   /* 
@@ -249,15 +249,15 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType* ThisParticle,
     /* Bondi Hoyle */
     RhoInfinity = AverageDensity /
       bondi_alpha(1.2*CellWidth[0][0] / BondiHoyleRadius);
-    AccretionRate = (4*pi*RhoInfinity*POW(BondiHoyleRadius,2)*
-			 sqrt(POW(lambda_c*cInfinity,2) + POW(vInfinity,2)));
+    AccretionRate = (4*pi*RhoInfinity*enzo::pow(BondiHoyleRadius,2)*
+			 sqrt(enzo::pow(lambda_c*cInfinity,2) + enzo::pow(vInfinity,2)));
     //printf("AccretionRate = %g\n", AccretionRate);
     //printf("C_VISC = %g C_VISC^{1/3} = %g\t V_phi = %g\t c_s = %g km/s\n",
     //	   C_VISC, POW(C_VISC, 1.0/3.0), V_phi*VelUnits, c_s*VelUnits);
     Real Vphi_CGS = V_phi*VelUnits;
     Real soundspeed = c_s*VelUnits;
-    if(POW(C_VISC, 1.0/3.0)*Vphi_CGS > soundspeed) {
-      AccretionRate *= (POW(soundspeed/Vphi_CGS, 3.0)/C_VISC); //Rosas-Guevara et al (2013) Eq. 10
+    if(enzo::pow(C_VISC, 1.0/3.0)*Vphi_CGS > soundspeed) {
+      AccretionRate *= (enzo::pow(soundspeed/Vphi_CGS, 3.0)/C_VISC); //Rosas-Guevara et al (2013) Eq. 10
     }
   }
   
@@ -366,7 +366,7 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   /* Find fields: density, total energy, velocity1-3. */
 
@@ -495,7 +495,7 @@ Real grid::ConvergentMassFlow(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius,
 	FLOAT relx = pos[0] - (CellLeftEdge[0][i] + 0.5*CellWidth[0][i]);
 	FLOAT rely = pos[1] - (CellLeftEdge[1][j] + 0.5*CellWidth[1][j]);
 	FLOAT relz = pos[2] - (CellLeftEdge[2][k] + 0.5*CellWidth[2][k]);
-	FLOAT radius2 = POW(relx,2) + POW(rely,2) + POW(relz,2);
+	FLOAT radius2 = enzo::pow(relx,2) + enzo::pow(rely,2) + enzo::pow(relz,2);
 	if ((AccretionRadius*AccretionRadius) > radius2 &&
 	    ((AccretionRadius-epsilon)*(AccretionRadius-epsilon)) < radius2) {
 	  FLOAT relposmag = sqrt(radius2);
@@ -558,7 +558,7 @@ Real grid::CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius,
 	FLOAT relx = (CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - pos[0];
 	FLOAT rely = (CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - pos[1];
 	FLOAT relz = (CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - pos[2];
-	FLOAT radius2 = POW(relx,2) + POW(rely,2) + POW(relz,2);
+	FLOAT radius2 = enzo::pow(relx,2) + enzo::pow(rely,2) + enzo::pow(relz,2);
 	if ((AccretionRadius*AccretionRadius) > radius2 &&
 	    ((AccretionRadius-epsilon)*(AccretionRadius-epsilon)) < radius2) {
 

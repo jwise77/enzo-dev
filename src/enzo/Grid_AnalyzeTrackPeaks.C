@@ -90,7 +90,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel)
   Real MinimumPeakDensity = 0.9*MinimumMassForRefinement[0]/
     (CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0]);
   if (level > 0)
-    MinimumPeakDensity /= POW(Real(RefineBy), GridRank);
+    MinimumPeakDensity /= enzo::pow(Real(RefineBy), GridRank);
  
   /* Remove old peaks (more than 30 timesteps ago). */
  
@@ -192,21 +192,21 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel)
 		            (pos[dim] - PeakPosition[l][n1][dim]);
 		radius = sqrt(radius);
  
-		if (radius < CellWidth[0][0]*POW(Real(RefineBy), level-l))
+		if (radius < CellWidth[0][0]*enzo::pow(Real(RefineBy), level-l))
 		  enzo::print(fptr, "{}l{} ", l, n1);
 	      }
  
 	  enzo::print(fptr, "! {} ", enzo::full_prec(Time));
  
 	  enzo::print(fptr, "{:g} {:g} {:g} ", PeakDensity[level][n], temperature[index], temperature[index]/
-		  POW(BaryonField[DensNum][index], Gamma-1));
+		  enzo::pow(BaryonField[DensNum][index], Gamma-1));
 
 	  if (SelfGravity && GravitatingMassFieldParticles != NULL) {
 
 	    Eint gdims[3], gindex;
 	    for (dim = 0; dim < 3; dim++)
 	      gdims[dim] =
-		nint((pos[dim] - GravitatingMassFieldParticlesLeftEdge[dim])/
+		enzo::nint((pos[dim] - GravitatingMassFieldParticlesLeftEdge[dim])/
 		     GravitatingMassFieldParticlesCellSize);
 	    gindex = (gdims[2]*GravitatingMassFieldParticlesDimension[1] +
 		      gdims[1])*GravitatingMassFieldParticlesDimension[0] +

@@ -74,7 +74,7 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
     // Merge stars with separations less than a
     // StarClusterCombineRadius or a cell width
-    dx = TopGridDx[0] * POW(RefineBy, -ThisStar->ReturnLevel());
+    dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
     dx2 = dx*dx;
     rmerge2 = enzo::max(rmerge2o, dx2);
 
@@ -112,7 +112,7 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
 
     // If Pop III protostar
-    if (ABS(ThisStar->ReturnType()) == PopIII && 
+    if (enzo::abs(ThisStar->ReturnType()) == PopIII && 
 	!ThisStar->MarkedToDelete() &&
 	(TimeNow < ThisStar->ReturnBirthTime()+PopIIIRampTime ||
 	 ThisStar->IsUnborn())) {
@@ -121,14 +121,14 @@ Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 	   OtherStar = OtherStar->NextStar) {
 
 	// If Pop III protostar
-	if (ABS(OtherStar->ReturnType()) == PopIII &&
+	if (enzo::abs(OtherStar->ReturnType()) == PopIII &&
 	    !OtherStar->MarkedToDelete() &&
 	    (TimeNow < OtherStar->ReturnBirthTime()+PopIIIRampTime ||
 	     OtherStar->IsUnborn())) {
 
 	  // Separations less than a StarClusterCombineRadius or a
 	  // cell width
-	  dx = TopGridDx[0] * POW(RefineBy, -ThisStar->ReturnLevel());
+	  dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
 	  dx2 = dx*dx;
 	  rmerge2 = enzo::max(rmerge2o, dx2);
 

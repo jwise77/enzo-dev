@@ -114,7 +114,7 @@ Eint grid::SedovBlastInitializeGrid3D(const char * SedovBlastFileName)
     }
     radius = sqrt(zonex*zonex + zoney*zoney + zonez*zonez);
 
-    Eint num = nint((radius - r0)/dr);
+    Eint num = enzo::nint((radius - r0)/dr);
     if (num < nlines) {
 
       BaryonField[0][i] = den[num];

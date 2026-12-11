@@ -157,7 +157,7 @@ __forceinline__ __device__ void compute_deq(float qplus, float qmnus, float c1, 
     float qcent = c1*qplus + c2*qmnus;
     float qvanl = 2.0f*qplus*qmnus/(qmnus+qplus);
     float temp1 = min4(fabs(qcent), fabs(qvanl), 2.0f*fabs(qmnus), 2.0f*fabs(qplus));
-    deq = temp1*sign(qcent);
+    deq = temp1*enzo::sign(qcent);
   } else {
     deq = 0.0f;
   }
@@ -732,7 +732,7 @@ __global__ void flux_twoshock_kernel(float *dslice, float *eslice, float *geslic
     // Evaluate time-averaged quantities
     //  (see Colella, Siam J Sci Stat Comput 1982, 3, 77. Appendix)
     //
-    sn = sign(-ubar[idx3d]);
+    sn = enzo::sign(-ubar[idx3d]);
     //
     // Collect values of interest depending on which way fluid is flowing
     //

@@ -94,7 +94,7 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT* ParticlePosition,
   /* Find mass that will trigger refinement */
   
   MustRefineMass = 1.001*MinimumMassForRefinement[ParticleMassMethod] *
-    POW(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
+    enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
 
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the minimimum needed to trigger refinemtn */

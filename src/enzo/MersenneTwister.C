@@ -22,15 +22,15 @@
 #define MT_LEN       624
 
 Eint mt_index;
-unsigned_long_int mt_buffer[MT_LEN];
+std::uint64_t mt_buffer[MT_LEN];
 
-void mt_init(unsigned_int seed) {
+void mt_init(unsigned int seed) {
   Eint i;
 
   srand(seed);
 
   for (i = 0; i < MT_LEN; i++)
-    mt_buffer[i] = ((unsigned_long_int) rand() );
+    mt_buffer[i] = ((std::uint64_t) rand() );
   mt_index = 0;
 }
 
@@ -81,13 +81,13 @@ Eint mt_read(char *fname) {
 #define TWIST(b,i,j)    ((b)[i] & UPPER_MASK) | ((b)[j] & LOWER_MASK)
 #define MAGIC(s)        (((s)&1)*MATRIX_A)
 
-unsigned_long_int mt_random() {
-  unsigned_long_int * b = mt_buffer;
+std::uint64_t mt_random() {
+  std::uint64_t * b = mt_buffer;
   Eint idx = mt_index;
-  unsigned_long_int s;
+  std::uint64_t s;
   Eint i;
 
-  if (idx == MT_LEN*sizeof(unsigned_long_int))
+  if (idx == MT_LEN*sizeof(std::uint64_t))
     {
       idx = 0;
       i = 0;
@@ -103,8 +103,8 @@ unsigned_long_int mt_random() {
       s = TWIST(b, MT_LEN-1, 0);
       b[MT_LEN-1] = b[MT_IA-1] ^ (s >> 1) ^ MAGIC(s);
     }
-  mt_index = idx + sizeof(unsigned_long_int);
-  return *(unsigned_long_int *)((unsigned char *)b + idx);
+  mt_index = idx + sizeof(std::uint64_t);
+  return *(std::uint64_t *)((unsigned char *)b + idx);
   /*
     Matsumoto and Nishimura additionally confound the bits returned to the caller
     but this doesn't increase the randomness, and slows down the generator by

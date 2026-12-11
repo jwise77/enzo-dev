@@ -160,17 +160,17 @@ void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id,
 
   // WARN WARN WARN
   // harcoding 32-bit IO
-  hid_t float_type_id = HDF5_R4;
-  hid_t file_type_id = HDF5_FILE_R4;
+  hid_t float_type_id = enzo::hdf5_mem_type<float>();
+  hid_t file_type_id = enzo::hdf5_file_type<float>();
 
   Eint i, size = 1;
   for(i = 0; i < rank; i++)
     size *= Eint(dims[i]);
 
-  Eflt32 *buffer = new Eflt32[size];
+  float *buffer = new float[size];
 
   for(i = 0; i < size; i++)  
-    buffer[i] = Eflt32(data[i]);
+    buffer[i] = float(data[i]);
 
   hid_t file_dsp_id = H5Screate_simple(rank, dims, NULL);
 
@@ -224,17 +224,17 @@ void AnalysisBaseClass::HDF5MakeDataset( hid_t group_id,
 
   // WARN WARN WARN
   // harcoding 32-bit IO
-  hid_t float_type_id = HDF5_I4;
-  hid_t file_type_id = HDF5_FILE_I4;
+  hid_t float_type_id = enzo::hdf5_mem_type<std::int32_t>();
+  hid_t file_type_id = enzo::hdf5_file_type<std::int32_t>();
 
   Eint i, size = 1;
   for(i = 0; i < rank; i++)
     size *= Eint(dims[i]);
 
-  Eint32 *buffer = new Eint32[size];
+  std::int32_t *buffer = new std::int32_t[size];
 
   for(i = 0; i < size; i++)  
-    buffer[i] = Eint32(data[i]);
+    buffer[i] = std::int32_t(data[i]);
 
   hid_t file_dsp_id = H5Screate_simple(rank, dims, NULL);
 

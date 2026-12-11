@@ -93,14 +93,14 @@ class AnalysisBaseClass{
   HierarchyEntry **MyGridArray;
 
   Eint NumberOfGrids;
-  Eint32 *GridsPerProcessor;
+  std::int32_t *GridsPerProcessor;
 
  public:
   inline Real ReturnCurrentRedshift(void){ return CurrentRedshift;};
   inline Eint ReturnMaximumAnalysisLevel(void){ return MaximumAnalysisLevel;};
   inline void SetMaximumAnalysisLevel(Eint max_level)
   { MaximumAnalysisLevel = max_level;};
-  inline Eint32 ReturnGridsPerProcessor(Eint proc_id)
+  inline std::int32_t ReturnGridsPerProcessor(Eint proc_id)
   { return GridsPerProcessor[proc_id];};
 
 };

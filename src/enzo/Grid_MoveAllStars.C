@@ -50,7 +50,7 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDimens
 
   /* Determine level of this grid */
 
-  Eint ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  Eint ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 
@@ -143,7 +143,7 @@ Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid* FromGrid[], Eint TopGridDim
 
   /* Determine level of this grid */
 
-  Eint ThisLevel = nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  Eint ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 

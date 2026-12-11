@@ -33,7 +33,7 @@
 
 #define VCIRC_TABLE_LENGTH 10000
 
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 Eint RebuildHierarchy(TopGridData *MetaData,
 		     LevelHierarchyEntry *LevelArray[], Eint level);
@@ -457,13 +457,13 @@ public:
       if (TestProblemData.UseMetallicityField)
 	mu += TestProblemData.MetalFractionByMass / 16.0;
 
-      mu = POW(mu, -1);
+      mu = enzo::pow(mu, -1);
 
     }
 
     /* Find global physical properties */
     RhoZero = this->DiskMass * this->GasFraction / (4.*pi) /
-      (POW((this->ScaleLength),2)*(this->ScaleHeight));
+      (enzo::pow((this->ScaleLength),2)*(this->ScaleHeight));
 
     HaloGasEnergy = this->HaloTemperature / mu / (Gamma - 1) /
       TemperatureUnits;
@@ -494,17 +494,17 @@ public:
 	  y -= this->CenterPosition[1]*LengthUnits;
 	  z -= this->CenterPosition[2]*LengthUnits;
 
-	  radius = sqrt(POW(x, 2) +
-			POW(y, 2) +
-			POW(z, 2) );
+	  radius = sqrt(enzo::pow(x, 2) +
+			enzo::pow(y, 2) +
+			enzo::pow(z, 2) );
 
-	  xy_radius = sqrt(POW(x, 2) +
-			   POW(y, 2) );
+	  xy_radius = sqrt(enzo::pow(x, 2) +
+			   enzo::pow(y, 2) );
 
 	  /* Find disk density, halo density and internal energy */
 
 	  DiskDensity = gauss_mass(RhoZero, x/LengthUnits, y/LengthUnits,
-				   z/LengthUnits, cellwidth) / POW(cellwidth, 3);
+				   z/LengthUnits, cellwidth) / enzo::pow(cellwidth, 3);
 
 	  if ( HaloDensity*HaloTemperature > DiskDensity*DiskTemperature )
 	  {
@@ -537,9 +537,9 @@ public:
 	    thisgrid->BaryonField[TENum][index] = DiskGasEnergy; 
 	    if(HydroMethod != Zeus_Hydro) {
 	      thisgrid->BaryonField[TENum][index] +=  0.5 *
-		(POW(thisgrid->BaryonField[Vel1Num][index],2) +
-		 POW(thisgrid->BaryonField[Vel2Num][index],2) +
-		 POW(thisgrid->BaryonField[Vel3Num][index],2));
+		(enzo::pow(thisgrid->BaryonField[Vel1Num][index],2) +
+		 enzo::pow(thisgrid->BaryonField[Vel2Num][index],2) +
+		 enzo::pow(thisgrid->BaryonField[Vel3Num][index],2));
 	    }
 	    
 	    if (DualEnergyFormalism)
@@ -636,9 +636,9 @@ public:
 		thisgrid->BaryonField[B3Num][index] = Bfield[2];
 
 		thisgrid->BaryonField[TENum][index] += 
-		  0.5*(POW(thisgrid->BaryonField[B1Num][index], 2) +
-		       POW(thisgrid->BaryonField[B2Num][index], 2) + 
-		       POW(thisgrid->BaryonField[B3Num][index], 2))/thisgrid->BaryonField[DensNum][index];
+		  0.5*(enzo::pow(thisgrid->BaryonField[B1Num][index], 2) +
+		       enzo::pow(thisgrid->BaryonField[B2Num][index], 2) + 
+		       enzo::pow(thisgrid->BaryonField[B3Num][index], 2))/thisgrid->BaryonField[DensNum][index];
 	      }
 
 
@@ -737,13 +737,13 @@ public:
 	yResult[j] = 0.0;
 	for (k=0;k<5;k++)
 	{
-	  r = sqrt((POW(xpos+EvaluationPoints[i]*cellwidth/2.0, 2.0) +
-		    POW(ypos+EvaluationPoints[j]*cellwidth/2.0, 2.0) ) );
+	  r = sqrt((enzo::pow(xpos+EvaluationPoints[i]*cellwidth/2.0, 2.0) +
+		    enzo::pow(ypos+EvaluationPoints[j]*cellwidth/2.0, 2.0) ) );
 	  z = fabs(zpos+EvaluationPoints[k]*cellwidth/2.0);
 	  yResult[j] +=
 	    cellwidth/2.0 * Weights[k] * RhoZero *
-	    PEXP(-r/this->ScaleLength) *
-	    PEXP(-fabs(z)/this->ScaleHeight);
+	    enzo::exp(-r/this->ScaleLength) *
+	    enzo::exp(-fabs(z)/this->ScaleHeight);
 	}
 	xResult[i] += cellwidth/2.0*Weights[j]*yResult[j];
       }
@@ -795,7 +795,7 @@ public:
 
   Eint ReadParticlesFromFile(PINT *Number, Eint *Type, FLOAT *Position[],
 			    Real *Velocity[], Real* Mass, const char* fname,
-			    Eint32 particle_type, Eint &c, FLOAT dx)
+			    std::int32_t particle_type, Eint &c, FLOAT dx)
   {
     FILE *fptr;
     char line[MAX_LINE_LENGTH];

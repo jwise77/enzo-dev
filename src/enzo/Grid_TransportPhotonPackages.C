@@ -73,8 +73,8 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
 	       &TimeUnits, &VelocityUnits, PhotonTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
-  MassUnits = (double) DensityUnits * POW(LengthUnits, 3.0);
-  RT_Units = (double) TimeUnits * POW(LengthUnits, -3.0);
+  MassUnits = (double) DensityUnits * enzo::pow(LengthUnits, 3.0);
+  RT_Units = (double) TimeUnits * enzo::pow(LengthUnits, -3.0);
 
   /* speed of light in code units. note this one is independent of
      a(t), and Modify the photon propagation speed by this
@@ -126,10 +126,10 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
   for (i = 0; i < MAX_FLAGGING_METHODS; i++)
     if (CellFlaggingMethod[i] == 2) gmethod = i;
   if (gmethod == INT_UNDEFINED)
-    MinimumPhotonFlux = POW(TopGridDx[0], GridRank) * POW(RefineBy, level); // estimate
+    MinimumPhotonFlux = enzo::pow(TopGridDx[0], GridRank) * enzo::pow(RefineBy, level); // estimate
   else
     MinimumPhotonFlux = MinimumMassForRefinement[gmethod] * 
-      POW(RefineBy, level*MinimumMassForRefinementLevelExponent[gmethod]);
+      enzo::pow(RefineBy, level*MinimumMassForRefinementLevelExponent[gmethod]);
   if (ComovingCoordinates)
     MinimumPhotonFlux *= (Real) ((RT_Units / TimeUnits) * (MassUnits / mh) * dtPhoton / 
 				  (PhotonTime * RadiativeTransferHubbleTimeFraction));
@@ -161,7 +161,7 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
   if (RadiativeTransferAdaptiveTimestep)
     EndTime = PhotonTime+LightCrossingTime;
   else
-    EndTime = PhotonTime+dtPhoton-PFLOAT_EPSILON;
+    EndTime = PhotonTime+dtPhoton-enzo::coord_epsilon;
 
   while (PP != NULL) {
     if (PP->PreviousPackage == NULL)

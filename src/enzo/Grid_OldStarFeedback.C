@@ -59,7 +59,7 @@ Eint grid::OldStarFeedback()
   }
 
   Real EnergyUnits;
-  EnergyUnits = MassUnits* POW(VelocityUnits, 2.0);
+  EnergyUnits = MassUnits* enzo::pow(VelocityUnits, 2.0);
 
   a=(EllipticalGalaxyRe*kpc_cm/1.8153)/LengthUnits;  // in code unit
 
@@ -80,13 +80,13 @@ Eint grid::OldStarFeedback()
 
           /* Find distance from center (0.5, 0.5, 0.5). */
 
-        r = sqrt(POW(fabs(x-0.5), 2) +
-                   POW(fabs(y-0.5), 2) +
-                   POW(fabs(z-0.5), 2) );
+        r = sqrt(enzo::pow(fabs(x-0.5), 2) +
+                   enzo::pow(fabs(y-0.5), 2) +
+                   enzo::pow(fabs(z-0.5), 2) );
         r = enzo::max(r, 0.1*CellWidth[0][0]);
-        rho_star=ClusterSMBHBCG*SolarMass*1.0e11*a/(2.0*pi*r*POW((r+a)*LengthUnits,3)); //both r and a are in code units
+        rho_star=ClusterSMBHBCG*SolarMass*1.0e11*a/(2.0*pi*r*enzo::pow((r+a)*LengthUnits,3)); //both r and a are in code units
         BaryonField[TENum][GRIDINDEX_NOGHOST(i,j,k)] += (0.000475*rho_star*(dtFixed*TimeUnits)*SNIaFeedbackEnergy  //SNIa
-                                                        +rho_star*(dtFixed*TimeUnits)*OldStarFeedbackAlpha*1.0e-19*POW(300.0*1.0e5,2)) //Stellar
+                                                        +rho_star*(dtFixed*TimeUnits)*OldStarFeedbackAlpha*1.0e-19*enzo::pow(300.0*1.0e5,2)) //Stellar
                                                         /(EnergyUnits*BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)]);   
         BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)] += rho_star*(dtFixed*TimeUnits)*OldStarFeedbackAlpha*1.0e-19/DensityUnits;
   }

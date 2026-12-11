@@ -53,12 +53,12 @@ Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq
     for (Eint i = 0; i < ActiveSize+1; i++) {
       iprim = i + NumberOfGhostZones - 1;
       // density
-      dv[0][i] = sign(dv[0][i])*enzo::min(fabs(dv[0][i]), prim[0][iprim]/2);
+      dv[0][i] = enzo::sign(dv[0][i])*enzo::min(fabs(dv[0][i]), prim[0][iprim]/2);
       // pressure
-      dv[1][i] = sign(dv[1][i])*enzo::min(fabs(dv[1][i]), prim[1][iprim]/(1.+Gamma));
+      dv[1][i] = enzo::sign(dv[1][i])*enzo::min(fabs(dv[1][i]), prim[1][iprim]/(1.+Gamma));
       // velocities
       for (Eint field = 2; field < 5; field++) 
-	dv[field][i] = sign(dv[field][i])*enzo::min(fabs(dv[field][i]), 2./prim[9][iprim]) ;
+	dv[field][i] = enzo::sign(dv[field][i])*enzo::min(fabs(dv[field][i]), 2./prim[9][iprim]) ;
     }
 
 

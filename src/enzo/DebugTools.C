@@ -155,13 +155,13 @@ void WriteSingleCube(Real * array, Eint Dims[], char* string, Eint dNum, Eint gN
       float_type_id = H5T_NATIVE_INT;
       break;
     case 4:
-      float_type_id = HDF5_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
       break;
     case 8:
-      float_type_id = HDF5_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
       break;
     case 16:
-      float_type_id = HDF5_R16;
+      float_type_id = enzo::hdf5_mem_type<long double>();
       break;
     default:
       enzo::print("INCORRECT FLOAT DEFINITION\n");

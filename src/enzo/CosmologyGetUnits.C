@@ -64,17 +64,17 @@ Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits,
  
   /* Determine the units. */
  
-  *DensityUnits     = 1.8788e-29*OmegaMatterNow*POW(HubbleConstantNow,2)*
-                      POW(1 + CurrentRedshift,3);
+  *DensityUnits     = 1.8788e-29*OmegaMatterNow*enzo::pow(HubbleConstantNow,2)*
+                      enzo::pow(1 + CurrentRedshift,3);
  
   *LengthUnits      = Mpc_cm*ComovingBoxSize/HubbleConstantNow/
                       (1 + CurrentRedshift);
  
-  *TemperatureUnits = 1.81723e6*POW(ComovingBoxSize,2)*OmegaMatterNow*
+  *TemperatureUnits = 1.81723e6*enzo::pow(ComovingBoxSize,2)*OmegaMatterNow*
                       (1 + InitialRedshift);
  
   *TimeUnits        = 2.519445e17/sqrt(OmegaMatterNow)/HubbleConstantNow/
-                      POW(1 + InitialRedshift,FLOAT(1.5));
+                      enzo::pow(1 + InitialRedshift,FLOAT(1.5));
  
   *VelocityUnits    = 1.22475e7*ComovingBoxSize*sqrt(OmegaMatterNow)*
                       sqrt(1 + InitialRedshift);

@@ -61,7 +61,7 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id,
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 Eint ReadRadiationData(FILE *fptr);
-Eint AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, Eint Ngrids);
+Eint AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, Eint Ngrids);
 Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank,
 				Eint TopGridDim, Eint &NumberOfRootGrids,
 				Eint* &RootProcessors);
@@ -237,7 +237,7 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
     ENZO_VFAIL("Error opening MemoryMap file {}.\n", memorymapname)
   }
 
-  Eint64 GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
+  std::int64_t GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
   Eint i, ntask;
   i = 0;
 
@@ -383,20 +383,20 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
       metadata_group = H5Gopen(file_id, "Metadata");
     }H5E_END_TRY
     if(metadata_group != h5_error) {
-      readAttribute(metadata_group, HDF5_INT, "LevelCycleCount",
+      readAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), "LevelCycleCount",
           LevelCycleCount, TRUE);
       if(CheckpointRestart == TRUE) { // We only need these in a checkpoint
         FLOAT dtThisLevelCopy[MAX_DEPTH_OF_HIERARCHY];
         FLOAT dtThisLevelSoFarCopy[MAX_DEPTH_OF_HIERARCHY];
-        readAttribute(metadata_group, HDF5_PREC, "dtThisLevel",
+        readAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "dtThisLevel",
             dtThisLevelCopy, TRUE);
-        readAttribute(metadata_group, HDF5_PREC, "dtThisLevelSoFar",
+        readAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "dtThisLevelSoFar",
             dtThisLevelSoFarCopy, TRUE);
         for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
             dtThisLevel[level] = dtThisLevelCopy[level];
             dtThisLevelSoFar[level] = dtThisLevelSoFarCopy[level];
         }
-        readAttribute(metadata_group, HDF5_PREC, "Time",
+        readAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "Time",
             &MetaData.Time, TRUE);
       }
     } else if(CheckpointRestart == TRUE) {

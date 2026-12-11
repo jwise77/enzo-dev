@@ -7,53 +7,21 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
-Eflt32 CommunicationMinValue(Eflt32 Value);
-Eflt64 CommunicationMinValue(Eflt64 Value);
-Eflt128 CommunicationMinValue(Eflt128 Value);
-Eint32 CommunicationMinValue(Eint32 Value);
-Eint64 CommunicationMinValue(Eint64 Value);
-
-Eflt32 CommunicationMaxValue(Eflt32 Value);
-Eflt64 CommunicationMaxValue(Eflt64 Value);
-Eflt128 CommunicationMaxValue(Eflt128 Value);
-Eint32 CommunicationMaxValue(Eint32 Value);
-Eint64 CommunicationMaxValue(Eint64 Value);
-
-Eflt32 CommunicationSumValues(Eflt32 *Values, Eint Number);
-Eflt64 CommunicationSumValues(Eflt64 *Values, Eint Number);
-Eflt128 CommunicationSumValues(Eflt128 *Values, Eint Number);
-Eint32 CommunicationSumValues(Eint32 *Values, Eint Number);
-Eint64 CommunicationSumValues(Eint64 *Values, Eint Number);
-
-Eflt32 CommunicationAllSumValues(Eflt32 *Values, Eint Number);
-Eflt64 CommunicationAllSumValues(Eflt64 *Values, Eint Number);
-Eflt128 CommunicationAllSumValues(Eflt128 *Values, Eint Number);
-Eint32 CommunicationAllSumValues(Eint32 *Values, Eint Number);
-Eint64 CommunicationAllSumValues(Eint64 *Values, Eint Number);
+template <typename T> T CommunicationMinValue(T Value);
+template <typename T> T CommunicationMaxValue(T Value);
+template <typename T> Eint CommunicationSumValues(T *Values, Eint Number);
+template <typename T> Eint CommunicationAllSumValues(T *Values, Eint Number);
 
 #ifdef USE_MPI
-Eint CommunicationReduceValues(Eflt32 *Values, Eint Number, 
-			      MPI_Op ReduceOperation);
-Eint CommunicationReduceValues(Eflt64 *Values, Eint Number, 
-			      MPI_Op ReduceOperation);
-Eint CommunicationReduceValues(Eflt128 *Values, Eint Number, 
-			      MPI_Op ReduceOperation);
-Eint CommunicationReduceValues(Eint32 *Values, Eint Number, 
-			      MPI_Op ReduceOperation);
-Eint CommunicationReduceValues(Eint64 *Values, Eint Number, 
-			      MPI_Op ReduceOperation);
-
-Eint CommunicationAllReduceValues(Eflt32 *Values, Eint Number, 
-				 MPI_Op ReduceOperation);
-Eint CommunicationAllReduceValues(Eflt64 *Values, Eint Number, 
-				 MPI_Op ReduceOperation);
-Eint CommunicationAllReduceValues(Eflt128 *Values, Eint Number, 
-				 MPI_Op ReduceOperation);
-Eint CommunicationAllReduceValues(Eint32 *Values, Eint Number, 
-				 MPI_Op ReduceOperation);
-Eint CommunicationAllReduceValues(Eint64 *Values, Eint Number, 
-				 MPI_Op ReduceOperation);
+template <typename T> Eint CommunicationReduceValues(T *Values, Eint Number,
+                                                       MPI_Op ReduceOperation);
+template <typename T> Eint CommunicationAllReduceValues(T *Values, Eint Number,
+                                                          MPI_Op ReduceOperation);
 #endif /* USE_MPI */
+
+template <typename T> Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor);
+template <typename T> Eint CommunicationBroadcastValues(T *Values, Eint Number,
+                                                          Eint BroadcastProcessor);
 
 Eint CommunicationBarrier();
 Eint CommunicationShouldExit(Eint FromProc, Eint ToProc);

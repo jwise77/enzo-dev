@@ -24,7 +24,7 @@
 
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(fsprob_setupsystem)(
-   Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E, Real *E0,
+   double *mat, double *rhs, Real *rhsnorm, Real *E, Real *E0,
    Eint *kappa_h2on, Real *kappa_arr, Real *kappa_c, Real *eta, Real *dt, 
    FLOAT *a, FLOAT *a0, FLOAT *adot, FLOAT *adot0, Real *theta, 
    Real *LenUnits, Real *LenUnits0, Real *EUnits, Real *EUnits0, 
@@ -36,7 +36,7 @@ extern "C" void FORTRAN_NAME(fsprob_setupsystem)(
    Eint *zlface, Eint *zrface, Eint *ier);
 
 extern "C" void FORTRAN_NAME(fsprob_radiationsource)(
-   Real *Efsrc, Real *time, FLOAT *a, Eint *ProblemType, Eflt64 *NGammaDot, 
+   Real *Efsrc, Real *time, FLOAT *a, Eint *ProblemType, double *NGammaDot, 
    Real *EtaRadius, Real *EtaCenter, Real *aUnits, Real *LenUnits, 
    Real *TimeUnits, Real *EUnits, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, 
    Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Real *x0L, 
@@ -59,7 +59,7 @@ extern "C" void FORTRAN_NAME(fsprob_initialguess)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-Eint FSProb::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+Eint FSProb::SetupSystem(double *mat, double *rhs, Real *rhsnorm, 
 			Real *E, Real *E0, Real *eta, Real *opacity)
 {
   Eint xlface = (OnBdry[0][0]) ? 1 : 0;

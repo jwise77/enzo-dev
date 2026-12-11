@@ -139,7 +139,7 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
       /* Set the maximum particle mass to be deposited (cleared below). */
       
       DepositParticleMaximumParticleMass =
-	0.99999*MinimumMassForRefinement[ParticleMassMethod]*POW(RefineBy,
+	0.99999*MinimumMassForRefinement[ParticleMassMethod]*enzo::pow(RefineBy,
  	 level*MinimumMassForRefinementLevelExponent[ParticleMassMethod]);
  
       /* Deposit particles in this grid to MassFlaggingField. */

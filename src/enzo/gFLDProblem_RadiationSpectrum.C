@@ -44,7 +44,7 @@ Real gFLDProblem::RadiationSpectrum(Real nu)
 
   case 1:
     // T = 1e5 K blackbody spectrum
-    sigma = 8.0*pi*h_planck*POW(nu/clight,3)/(exp(h_planck*nu/kboltz/1e5)-1.0);
+    sigma = 8.0*pi*h_planck*enzo::pow(nu/clight,3)/(exp(h_planck*nu/kboltz/1e5)-1.0);
     break;
 
   // Add new spectrum choices here
@@ -54,7 +54,7 @@ Real gFLDProblem::RadiationSpectrum(Real nu)
 
   default:
     // simple power law spectrum with power -1.5
-    sigma = POW((nu/nu0),-1.5);
+    sigma = enzo::pow((nu/nu0),-1.5);
   }
 
   return sigma;

@@ -54,9 +54,9 @@ Eint grid::ComputeExternalNohBoundary()
   Eint dim, GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     if (dim < GridRank) {
-      GridOffsetLeft[dim]  = nint(( GridLeftEdge[dim] - DomainLeftEdge[dim])/
+      GridOffsetLeft[dim]  = enzo::nint(( GridLeftEdge[dim] - DomainLeftEdge[dim])/
                              CellWidth[dim][0]);
-      GridOffsetRight[dim] = nint((GridRightEdge[dim] - DomainRightEdge[dim])/
+      GridOffsetRight[dim] = enzo::nint((GridRightEdge[dim] - DomainRightEdge[dim])/
                              CellWidth[dim][0]);
     }
     else {
@@ -81,10 +81,10 @@ Eint grid::ComputeExternalNohBoundary()
 	 (GridDimension[1]%2 != 0 && GridRank > 1) || 
 	 (GridDimension[2]%2 != 0 && GridRank > 2))
 	ERROR_MESSAGE; // <= this must be eventually changed; works for serial runs only
-    ishift += nint((DomainRightEdge[0] - DomainLeftEdge[0])/CellWidth[0][0])/2;
-    jshift += nint((DomainRightEdge[1] - DomainLeftEdge[1])/CellWidth[1][0])/2;
+    ishift += enzo::nint((DomainRightEdge[0] - DomainLeftEdge[0])/CellWidth[0][0])/2;
+    jshift += enzo::nint((DomainRightEdge[1] - DomainLeftEdge[1])/CellWidth[1][0])/2;
     if (GridRank > 2)
-      kshift += nint((DomainRightEdge[2] - DomainLeftEdge[2])/CellWidth[2][0])/2;
+      kshift += enzo::nint((DomainRightEdge[2] - DomainLeftEdge[2])/CellWidth[2][0])/2;
   }
 
   Eint istart = 0, jstart = 0, kstart = 0;

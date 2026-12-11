@@ -105,17 +105,17 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
 	
 	// Rotation matrix s.t. u = R*z
 	// Handy algorithm on wikipedia page on rotation matrices
-	R[0][0] = cos_theta + POW(u[0], 2)*(1-cos_theta);
+	R[0][0] = cos_theta + enzo::pow(u[0], 2)*(1-cos_theta);
 	R[0][1] = u[0]*u[1]*(1-cos_theta) - u[2]*sin_theta;
 	R[0][2] = u[0]*u[2]*(1-cos_theta) + u[1]*sin_theta;
 	
 	R[1][0] = u[1]*u[0]*(1-cos_theta) + u[2]*sin_theta;
-	R[1][1] = cos_theta + POW(u[1], 2)*(1-cos_theta);
+	R[1][1] = cos_theta + enzo::pow(u[1], 2)*(1-cos_theta);
 	R[1][2] = u[1]*u[2]*(1-cos_theta) - u[0]*sin_theta;
 	
 	R[2][0] = u[2]*u[0]*(1-cos_theta) - u[1]*sin_theta;
 	R[2][1] = u[2]*u[1]*(1-cos_theta) + u[0]*sin_theta;
-	R[2][2] = cos_theta + POW(u[2], 2)*(1-cos_theta);
+	R[2][2] = cos_theta + enzo::pow(u[2], 2)*(1-cos_theta);
 	
 	// Multiplying R*v_to_rotate (essentially rotating v_to_rotate)
 	v_to_rotate[0] = R[0][0]*copy[0] + R[0][1]*copy[1] + R[0][2]*copy[2];
@@ -203,7 +203,7 @@ snsf_source_terms SuperNova::getSourceTerms(double dx, double dy, double dz, dou
 	// Rotate phi back to the orientation of the cell
 	Rotate_Vector(zHat, zhat_cell, phi);
 	
-	FLOAT norm_factor = 4*totalEnergy / (POW(characteristicLength, 3) * M_PI*M_PI);
+	FLOAT norm_factor = 4*totalEnergy / (enzo::pow(characteristicLength, 3) * M_PI*M_PI);
 	FLOAT dB_scale = sqrt(norm_factor)*sqrt(r_scale)*db_t_exp;
 	FLOAT B_scale = sqrt(norm_factor)*sqrt(r_scale)*b_t_exp;
 

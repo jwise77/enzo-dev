@@ -78,13 +78,13 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
      the region dim (in parent units). */
  
   for (dim = 0; dim < GridRank; dim++) {
-    SubGridExtra[dim] = nint((GridLeftEdge[dim] -
+    SubGridExtra[dim] = enzo::nint((GridLeftEdge[dim] -
 			      GravitatingMassFieldLeftEdge[dim])
     			     /GravitatingMassFieldCellSize);
     // SubGridExtra[dim] = nint((CellLeftEdge[dim][0] -
     //  			      GravitatingMassFieldLeftEdge[dim])
     //  			     /GravitatingMassFieldCellSize);
-    ParentOffset[dim] = nint((GravitatingMassFieldLeftEdge[dim] -
+    ParentOffset[dim] = enzo::nint((GravitatingMassFieldLeftEdge[dim] -
 		  ParentGrid->GravitatingMassFieldLeftEdge[dim])/
 			     GravitatingMassFieldCellSize);
     ParentStartIndex[dim] = ParentOffset[dim]/Refinement[dim] - 1;
@@ -152,14 +152,14 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid)
   if(ParentGrid->GravitatingMassField == NULL) ENZO_FAIL("NO GMF in PARENT");
   Eint iparent, jparent, kparent, parentindex;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
-    kparent = nint((k + ParentOffset[2])/Refinement[2]);
+    kparent = enzo::nint((k + ParentOffset[2])/Refinement[2]);
     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-      jparent = nint((j + ParentOffset[1])/Refinement[1]);
+      jparent = enzo::nint((j + ParentOffset[1])/Refinement[1]);
       parentindex = (kparent*ParentDim[1] + jparent)*ParentDim[0];
       gravityindex = (k*GravitatingMassFieldDimension[1] + j)*
 	GravitatingMassFieldDimension[0];
       for (i = 0; i < GravitatingMassFieldDimension[0]; i++, gravityindex++) {
-	iparent = nint((i+ParentOffset[0])/Refinement[0]);
+	iparent = enzo::nint((i+ParentOffset[0])/Refinement[0]);
 	
 	GravitatingMassField[gravityindex] =
 	  ParentGrid->GravitatingMassField[parentindex+iparent];

@@ -30,7 +30,7 @@ PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);
 PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
 
-Eint32 compare_pix (const void *a, const void *b)
+std::int32_t compare_pix (const void *a, const void *b)
 {
   PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
   PhotonPackageEntry *ib = (PhotonPackageEntry*) b;
@@ -40,7 +40,7 @@ Eint32 compare_pix (const void *a, const void *b)
     return 1;
   return 0;
 }
-Eint32 compare_lvl (const void *a, const void *b)
+std::int32_t compare_lvl (const void *a, const void *b)
 {
   PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
   PhotonPackageEntry *ib = (PhotonPackageEntry*) b;
@@ -50,7 +50,7 @@ Eint32 compare_lvl (const void *a, const void *b)
     return 1;
   return 0;
 }
-Eint32 compare_ss (const void *a, const void *b)
+std::int32_t compare_ss (const void *a, const void *b)
 {
   PhotonPackageEntry *ia = (PhotonPackageEntry*) a;
   PhotonPackageEntry *ib = (PhotonPackageEntry*) b;

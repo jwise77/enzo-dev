@@ -41,9 +41,9 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* stuff from BWO for this problem type */
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 
-unsigned_long_int mt_random();
+std::uint64_t mt_random();
 
 void calculate_radial_profiles(Real central_density, Real central_temperature, FLOAT outer_radius);
 Real dTdr(Real r, Real T);
@@ -247,7 +247,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
       }
       Real EnergyUnits;
       Real TempToEnergyConversion;
-      EnergyUnits = POW(LengthUnits, 2.0) / POW(TimeUnits, 2.0);
+      EnergyUnits = enzo::pow(LengthUnits, 2.0) / enzo::pow(TimeUnits, 2.0);
       TempToEnergyConversion =  kboltz/((Gamma - 1.0)*mu*mh);
 
       TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
@@ -295,10 +295,10 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType
 
         for (dim = 0; dim < MetaData.TopGridRank; dim++)
           NumberOfSubgridZones[dim] =
-            nint((CollapsingCoolingCloudSubgridRight - CollapsingCoolingCloudSubgridLeft)/
+            enzo::nint((CollapsingCoolingCloudSubgridRight - CollapsingCoolingCloudSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *Eint(POW(RefineBy, lev + 1));
+            *Eint(enzo::pow(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("CollapsingCoolingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -528,9 +528,9 @@ This is the grid-by-grid initializer.
       Real therandomfraction;
 
       if( CollapsingCoolingCloudRandomSeedInitialize == 0)
-	mt_init(((unsigned_int) CollapsingCoolingCloudRandomSeed));
+	mt_init(((unsigned int) CollapsingCoolingCloudRandomSeed));
       
-      unsigned_long_int therandominteger;
+      std::uint64_t therandominteger;
 
       /* set fields in the cylinder region */
 
@@ -576,10 +576,10 @@ This is the grid-by-grid initializer.
             /* Find distance from center. */
 
             // it's REALLY r^2 right now
-            xyradius = POW(x-CollapsingCoolingCloudCenterPosition[0], 2.0) +
-              POW(y-CollapsingCoolingCloudCenterPosition[1], 2.0);
+            xyradius = enzo::pow(x-CollapsingCoolingCloudCenterPosition[0], 2.0) +
+              enzo::pow(y-CollapsingCoolingCloudCenterPosition[1], 2.0);
 
-	    radius = xyradius + POW(z-CollapsingCoolingCloudCenterPosition[2], 2.0);
+	    radius = xyradius + enzo::pow(z-CollapsingCoolingCloudCenterPosition[2], 2.0);
 
             xyradius = sqrt(xyradius);  // ok, now it's just xy-radius
             radius = sqrt(radius);  // ok, now it's just radius

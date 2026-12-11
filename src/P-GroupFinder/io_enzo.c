@@ -329,7 +329,7 @@ void enzoCountLocalParticles (char *fname, int files)
       // Calculate and store grid level
       cellWidth = (GridRightEdge[0] - GridLeftEdge[0]) / (endIndex - startIndex + 1);
       if (grid == 0) rootCellWidth = cellWidth;
-      level[grid] = nint(log(rootCellWidth / cellWidth) / ln2);
+      level[grid] = enzo::nint<int>(log(rootCellWidth / cellWidth) / ln2);
       inside[grid] = 1;
       for (dim = 0; dim < 3; dim++)
 	inside[grid] &= (GridLeftEdge[dim] >= leftEdge[dim] &&

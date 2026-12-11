@@ -32,8 +32,8 @@ static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_StarMoveList;
 #endif
 
-Eint32 compare_star_proc(const void *a, const void *b);
-Eint32 compare_star_grid(const void *a, const void *b);
+std::int32_t compare_star_proc(const void *a, const void *b);
+std::int32_t compare_star_grid(const void *a, const void *b);
 
 Eint CommunicationShareStars(Eint *NumberToMove, star_data* &SendList,
 			    Eint &NumberOfReceives, star_data* &SharedList)

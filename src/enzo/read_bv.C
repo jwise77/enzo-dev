@@ -63,7 +63,7 @@ Eint READ_BV(Real *bv_buffer,
     bv_dims[1] = BoundaryRank;
     bv_dims[0] = NumberOfBaryonFields; 
 
-    mem_type_id = HDF5_R8;
+    mem_type_id = enzo::hdf5_mem_type<double>();
 
 /*
   fprintf(stderr, "rbv field = %" ISYM"\n", field);

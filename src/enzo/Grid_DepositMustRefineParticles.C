@@ -180,7 +180,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
 
   Real MustRefineMass = 
     1.001*MinimumMassForRefinement[pmethod] * 
-    POW(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);
+    enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[pmethod]);
   if (ProblemType == 28)
     MustRefineMass = 0;
 

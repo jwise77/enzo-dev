@@ -80,7 +80,7 @@ You'll need to install your code in three places.
           // Insert new problem intializer here...                                                                     
         
           if (ret == INT_UNDEFINED) {
-            fprintf(stderr, "Problem Type %"ISYM" undefined.\n", ProblemType);
+            enzo::print(stderr, "Problem Type {} undefined.\n", ProblemType);
             return FAIL;
           }
 
@@ -96,9 +96,9 @@ Also, don't forget to put the proto type at the top:
 
 .. code-block:: c
 
-    int MyProblemInitialize(FILE *fptr, FILE *Outfptr,
-                                       HierarchyEntry &TopGrid,
-                                       TopGridData &MetaData);
+    Eint MyProblemInitialize(FILE *fptr, FILE *Outfptr,
+                             HierarchyEntry &TopGrid,
+                             TopGridData &MetaData);
 
 We will revisit ``InitializeNew`` at the end. For almost all problems,
 this will be all you do for these three files.
@@ -181,9 +181,10 @@ standard headers <stdio.h> and <string.h>
 
 In brief, these are:
 
-- ``macros_and_parameters.h`` The standard set of macros. This takes
-    care of the float promotion so its inclusion is
-    **ABSOLUTELY ESSENTIAL**
+- ``macros_and_parameters.h`` The standard constants and Enzo precision
+    aliases (re-exporting ``Real``, ``Coord``/``FLOAT``, ``Eint``,
+    ``Euint``, and ``PINT`` from ``EnzoTypes.h``), plus formatting and
+    parameter-I/O helpers.
 
 - ``typedefs.h`` This takes
     care of enumerates for parameters like the hydro method.
@@ -306,21 +307,19 @@ this:
 
 .. code-block:: c
 
-      float MyVelocity, MyDensity;
+      Real MyVelocity, MyDensity;
       char line[MAX_LINE_LENGTH];
       while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
        ret = 0;
     
         /* read parameters */
     
-        ret += sscanf(line, "MyProblemVelocity      = %"FSYM,
-                      &MyVelocity);
-        ret += sscanf(line, "MyProblemDensity      = %"FSYM,
-                      &MyDensity);
+        ret += enzo::read_param(line, "MyProblemVelocity", MyVelocity);
+        ret += enzo::read_param(line, "MyProblemDensity", MyDensity);
         if (ret == 0 && strstr(line, "=") && strstr(line, "MyProblem") &&
             line[0] != '#' && MyProcessorNumber == ROOT_PROCESSOR)
-          fprintf(stderr,
-             "warning: the following parameter line was not interpreted:\n%s\n",
+          enzo::print(stderr,
+             "warning: the following parameter line was not interpreted:\n{}\n",
                   line);
       }
 
@@ -380,7 +379,7 @@ stores the actual data that the simulator is interested in.
 
 .. code-block:: c
 
-    float *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
+    Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
 
 There are three important events that need to happen in
 ``MyProblemInitializeGrid.``
@@ -454,17 +453,17 @@ Boiler plate code should look like this:
 
     //Care should be taken to ensure that BaryonField relations are not 
     //hard coded at any point: this should always be done
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
                                      Vel3Num, TENum, B1Num, B2Num, B3Num);
 
                             
     //And then set the values for the fields in the manner that suits your
     //problem.
-    int index=0;
-    for(int k=0; k<GridDimension[2];k++){
-        for(int j=0; j<GridDimension[1];j++){
-            for(int i=0; i<GridDimension[0]; i++){
+    Eint index = 0;
+    for (Eint k = 0; k < GridDimension[2]; k++) {
+        for (Eint j = 0; j < GridDimension[1]; j++) {
+            for (Eint i = 0; i < GridDimension[0]; i++) {
                index = i+GridDimension[0]*(j+GridDimension[1]*k);
                BaryonField[DensNum][index] = 46.2; //define your problem here.
             }

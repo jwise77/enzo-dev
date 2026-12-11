@@ -28,15 +28,14 @@ cimport numpy as np
 cimport cython
 cimport libc.stdlib
 
-ctypedef double Eflt
+from libc.stdint cimport int64_t
+
+ctypedef double Real
 ctypedef double FLOAT
 
-# Now the business with the ints
-ctypedef long long long_int
-ctypedef long_int Eint
-ctypedef int Eint32
-ctypedef long_int Eint64
-ctypedef long_int PINT
+# Modern precision integer typedefs
+ctypedef int64_t Eint
+ctypedef int64_t PINT
 
 cdef extern from "math.h":
     pass
@@ -111,7 +110,7 @@ cdef extern from "ProblemType_Python.h":
     void PyArray_NOOWNDATA(np.ndarray)
 
     cdef cppclass PythonGrid:
-        Eflt *BaryonField[]
+        Real *BaryonField[]
         int Level
 
     cdef cppclass ProblemType_Python:
@@ -121,16 +120,16 @@ cdef extern from "ProblemType_Python.h":
 
         grid *CreateNewUniformGrid(grid *ParentGrid,
                 Eint Rank, Eint Dimensions[], 
-                Eflt LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
-                Eflt UniformDensity,
-                Eflt UniformTotalEnergy,
-                Eflt UniformInternalEnergy,
-                Eflt UniformVelocity[], 
-                Eflt UniformBField[])
+                Real LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
+                Real UniformDensity,
+                Real UniformTotalEnergy,
+                Real UniformInternalEnergy,
+                Real UniformVelocity[], 
+                Real UniformBField[])
 
-        void SetField(PythonGrid *grid, Eint field_index, Eflt *data,
+        void SetField(PythonGrid *grid, Eint field_index, Real *data,
                       Eint field_type)
-        Eflt *GetField(PythonGrid *grid, Eint field_index)
+        Real *GetField(PythonGrid *grid, Eint field_index)
 
         void GetGridInformation(PythonGrid *grid, Eint *ActiveDimensions,
             FLOAT *GridLeftEdge, FLOAT *GridRightEdge)
@@ -197,7 +196,7 @@ cdef class GridHolder:
             <ProblemType_Python *> self.problem_creator.prob
         if field_name not in self.fields: raise KeyError(field_name)
         cdef int field_index = self.fields.index(field_name)
-        cdef Eflt *field = prob.GetField(self.this_grid, field_index)
+        cdef Real *field = prob.GetField(self.this_grid, field_index)
         if field is NULL: raise RuntimeError
 
     def __setitem__(self, key, value):

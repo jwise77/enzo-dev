@@ -5,17 +5,18 @@
 import CppHeaderParser
 
 libyt_functions = {
-    #"int" : "yt_set_UserParameterInt",
-    "int" : "yt_set_UserParameterLongLong",
-    "long" : "yt_set_UserParameterLong",
-    "uint" : "yt_set_UserParameterUint",
-    "Ulong" : "yt_set_UserParameterUlong",
-    #"float" : "yt_set_UserParameterFloat",
-    "float" : "yt_set_UserParameterDouble",
-    "double" : "yt_set_UserParameterDouble",
-    "FLOAT" : "yt_set_UserParameterDouble",
+    "Eint" : "enzo::set_libyt_user_param",
+    "Euint" : "enzo::set_libyt_user_param",
+    "PINT" : "enzo::set_libyt_user_param",
+    "Real" : "enzo::set_libyt_user_param",
+    "Coord" : "enzo::set_libyt_user_param",
+    "FLOAT" : "enzo::set_libyt_user_param",
+    "int" : "enzo::set_libyt_user_param",
+    "long" : "enzo::set_libyt_user_param",
+    "float" : "enzo::set_libyt_user_param",
+    "double" : "enzo::set_libyt_user_param",
     "char" : "yt_set_UserParameterString", # This will need special case
-    "hydro_method" : "yt_set_UserParameterLong"
+    "hydro_method" : "enzo::set_libyt_user_param"
 }
 
 skip_variables = [
@@ -55,7 +56,7 @@ def preprocess_header_file(fn = "global_data.h"):
 def handle_loop(param_name, loop_length):
     prefix = []
     prefix.append(f"for (i = 0; i < {loop_length}; i++)" "{")
-    prefix.append(f"    snprintf(tempname, 255, \"{param_name}_%d\", i);")
+    prefix.append(f"    enzo::format_to_buf(tempname, \"{param_name}_{{}}\", i);")
     suffix = ["}"]
     return prefix, suffix
 

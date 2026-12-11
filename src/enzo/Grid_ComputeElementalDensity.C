@@ -343,7 +343,7 @@ Eint grid::ComputeElementalDensity(Real *temperature,
     /* This is a fit to Cen & Ostriker metallicity function from simul. */
  
     Real baryonfraction = 0.1333;
-    Metallicity = POW(10.0,
+    Metallicity = enzo::pow(10.0,
               0.34*log10(BaryonField[DensNum][i]/baryonfraction) - 1.62);
  
 #endif /* USE_DENSITY_DEPENDENT_METALLICITY */
@@ -392,7 +392,7 @@ Eint grid::ComputeElementalDensity(Real *temperature,
        LookupTable[ilogt  ]*(1.0-dt) +
        LookupTable[ilogt+1]*     dt;
  
-      Fraction = POW(10, -LogFraction);
+      Fraction = enzo::pow(10, -LogFraction);
  
     }
  
@@ -426,7 +426,7 @@ Eint grid::ComputeElementalDensity(Real *temperature,
  
       /* Set density based on fraction. */
  
-      elemental_density[i] = nElement * POW(10.0, -LogFraction);
+      elemental_density[i] = nElement * enzo::pow(10.0, -LogFraction);
  
     } else
       elemental_density[i] = tiny_number;

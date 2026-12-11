@@ -86,7 +86,7 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
 #endif /* USE_MPI */
   Eint Dimension[] = {1,1,1};
   Eint OriginalDimension[] = {1,1,1};
-  long_int Offset[] = {0,0,0};
+  std::int64_t Offset[] = {0,0,0};
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
   FLOAT CellSize, CloudSize;
   Real *ParticleMassPointerSink = NULL;
@@ -172,8 +172,8 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime,
     size = 1;
 #endif /* USE_MPI */
     for (dim = 0; dim < GridRank; dim++) {
-      LeftEdge[dim] = (long_int((FLOAT)GridLeftEdge[dim]/CellSize)-2)*CellSize;
-      Offset[dim] = nlongint((LeftEdge[dim] - OriginalLeftEdge[dim])/CellSize);
+      LeftEdge[dim] = (std::int64_t((FLOAT)GridLeftEdge[dim]/CellSize)-2)*CellSize;
+      Offset[dim] = enzo::nint<std::int64_t>((LeftEdge[dim] - OriginalLeftEdge[dim])/CellSize);
       if (Offset[dim] < 0) {
 	enzo::print(stderr, "P({})(1): dx={}/{} = {}\n", MyProcessorNumber, enzo::full_prec(CellSize), enzo::full_prec(CellWidth[0][0]), enzo::full_prec(CellSize/CellWidth[0][0]));
 	enzo::print(stderr, "P({})(2): {} {} {}\n", MyProcessorNumber, enzo::full_prec(OriginalLeftEdge[0]), enzo::full_prec(OriginalLeftEdge[1]), enzo::full_prec(OriginalLeftEdge[2]));

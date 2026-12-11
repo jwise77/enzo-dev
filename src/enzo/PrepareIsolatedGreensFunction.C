@@ -53,9 +53,9 @@ Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc,
   /* Create a slab of size DomainDim[0]/nproc * DomainDim[1] * DomainDim[2]. */
 
   x = Real(proc) / Real(NumberOfProcessors);
-  GreensFunction->StartIndex[0] = nint(x/(2.0*DomainCellSize))*2;
+  GreensFunction->StartIndex[0] = enzo::nint(x/(2.0*DomainCellSize))*2;
   x += 1.0/Real(NumberOfProcessors);
-  GreensFunction->RegionDim[0] = nint(x/(2.0*DomainCellSize))*2 - 
+  GreensFunction->RegionDim[0] = enzo::nint(x/(2.0*DomainCellSize))*2 - 
                                  GreensFunction->StartIndex[0];
   for (dim = 1; dim < MAX_DIMENSION; dim++) {
     GreensFunction->StartIndex[dim] = 0;

@@ -269,9 +269,9 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime)
       file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			  H5P_DEFAULT);
       group_id = H5Gcreate(file_id, "/Parameters", 0);
-      writeScalarAttribute(group_id, HDF5_REAL, "Redshift", &redshift);
-      writeScalarAttribute(group_id, HDF5_PREC, "Time", &EnzoTime);
-      writeScalarAttribute(group_id, HDF5_INT, "Number of groups", &AllVars.NgroupsAll);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups", &AllVars.NgroupsAll);
       H5Gclose(group_id);
 
     } // ENDIF output particle list
@@ -316,29 +316,29 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime)
 
 	enzo::format_to_buf(halo_name, "Halo{:08d}", AllVars.NgroupsAll-1-gr);
 	group_id = H5Gcreate(file_id, halo_name, 0);
-	writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
-	writeScalarAttribute(group_id, HDF5_REAL, "Stellar Mass", &mstars);
-	writeScalarAttribute(group_id, HDF5_REAL, "Spin parameter", &spin);
-	writeScalarAttribute(group_id, HDF5_REAL, "Velocity dispersion", &vrms);
-	writeArrayAttribute(group_id, HDF5_PREC, 3, "Center of mass", cm);
-	writeArrayAttribute(group_id, HDF5_REAL, 3, "Mean velocity [km/s]", cmv);
-	writeArrayAttribute(group_id, HDF5_REAL, 3, "Angular momentum [Mpc * km/s]", AM);
+	writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
+	writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
+	writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
+	writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Velocity dispersion", &vrms);
+	writeArrayAttribute(group_id, enzo::hdf5_mem_type<Coord>(), 3, "Center of mass", cm);
+	writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Mean velocity [km/s]", cmv);
+	writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Angular momentum [Mpc * km/s]", AM);
 
 	hdims[0] = 3;
 	hdims[1] = (hsize_t) len;
 	dspace_id = H5Screate_simple(2, hdims, NULL);
 	dset_id = H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id,
 			    H5P_DEFAULT);
-	H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
 	H5Sclose(dspace_id);
 	H5Dclose(dset_id);
 	
 	hdims[0] = (hsize_t) len;
 	hdims[1] = 1;
 	dspace_id = H5Screate_simple(1, hdims, NULL);
-	dset_id = H5Dcreate(group_id, "Particle ID", HDF5_PINT, dspace_id,
+	dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
 			    H5P_DEFAULT);
-	H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) TempPINT);
+	H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) TempPINT);
 	H5Sclose(dspace_id);
 	H5Dclose(dset_id);
 
@@ -397,8 +397,8 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf,
 
 
 #ifdef USE_MPI
-  MPI_Bcast(&minid,  1, IntDataType, dest, MPI_COMM_WORLD);
-  MPI_Bcast(&len,    1, IntDataType, dest, MPI_COMM_WORLD);
+  MPI_Bcast(&minid,  1, enzo::mpi_type<Eint>(), dest, MPI_COMM_WORLD);
+  MPI_Bcast(&len,    1, enzo::mpi_type<Eint>(), dest, MPI_COMM_WORLD);
 #endif
 
   localbuf = new FOF_particle_data[len];
@@ -456,7 +456,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf,
       buf[i] = localbuf[i];
     for (i = 0; i < NumberOfProcessors; i++) {
       if (i != MyProcessorNumber) {
-	MPI_Recv(&nrecv, 1, IntDataType, i, i, MPI_COMM_WORLD, &status);
+	MPI_Recv(&nrecv, 1, enzo::mpi_type<Eint>(), i, i, MPI_COMM_WORLD, &status);
 	if (nrecv) {
 	  MPI_Recv(&buf[nlocal], nrecv*sizeof(FOF_particle_data), 
 		   MPI_BYTE, i, i, MPI_COMM_WORLD, &status);
@@ -466,7 +466,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf,
     } // ENDFOR processors
   }
   else {
-    MPI_Ssend(&nlocal, 1, IntDataType, dest, MyProcessorNumber, MPI_COMM_WORLD);
+    MPI_Ssend(&nlocal, 1, enzo::mpi_type<Eint>(), dest, MyProcessorNumber, MPI_COMM_WORLD);
     if (nlocal)
       MPI_Ssend(localbuf, nlocal*sizeof(FOF_particle_data), 
 		MPI_BYTE, dest, MyProcessorNumber, MPI_COMM_WORLD);
@@ -590,7 +590,7 @@ Eint link_across(FOFData &AllVars)
   delete [] buftoleft;
 
 #ifdef USE_MPI
-  MPI_Allreduce(&AllVars.NLinkAcross, &nlinktot, 1, IntDataType, MPI_SUM, 
+  MPI_Allreduce(&AllVars.NLinkAcross, &nlinktot, 1, enzo::mpi_type<Eint>(), MPI_SUM, 
 		MPI_COMM_WORLD);
 #else
   nlinktot = AllVars.NLinkAcross;
@@ -631,9 +631,9 @@ void compile_group_catalogue(FOFData &AllVars)
   }
   else {
 #ifdef USE_MPI
-  MPI_Allreduce(&AllVars.Ngroups, &AllVars.NgroupsAll, 1, IntDataType, MPI_SUM, 
+  MPI_Allreduce(&AllVars.Ngroups, &AllVars.NgroupsAll, 1, enzo::mpi_type<Eint>(), MPI_SUM, 
 		MPI_COMM_WORLD);
-  MPI_Allreduce(&nbound, &Nbound, 1, IntDataType, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(&nbound, &Nbound, 1, enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
 #endif
   } // ENDELSE serial
 
@@ -670,8 +670,8 @@ void compile_group_catalogue(FOFData &AllVars)
     AllVars.NgroupsList[0] = AllVars.Ngroups;
 #ifdef USE_MPI
   else
-    MPI_Allgather(&AllVars.Ngroups, 1, IntDataType, AllVars.NgroupsList, 1, 
-		  IntDataType, MPI_COMM_WORLD);
+    MPI_Allgather(&AllVars.Ngroups, 1, enzo::mpi_type<Eint>(), AllVars.NgroupsList, 1, 
+		  enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
 #endif /* USE_MPI */
 
   AllVars.GroupDatAll = new gr_data[AllVars.NgroupsAll];

@@ -87,7 +87,7 @@ Eint SetStellarFeedbackEfficiency(FLOAT time)
     if(StarFeedbackThermalEfficiencyRamp == 1){
       StarEnergyToThermalFeedback = current_fbeff;
     } else {
-      StarEnergyToThermalFeedback = POW(10.0,current_fbeff);
+      StarEnergyToThermalFeedback = enzo::pow(10.0,current_fbeff);
     }
 
   } else if(StarFeedbackThermalEfficiencyRamp == 2 || StarFeedbackThermalEfficiencyRamp == 4){  // interpolation in redshift
@@ -115,7 +115,7 @@ Eint SetStellarFeedbackEfficiency(FLOAT time)
     if(StarFeedbackThermalEfficiencyRamp == 2){
       StarEnergyToThermalFeedback = current_fbeff;
     } else {
-      StarEnergyToThermalFeedback = POW(10.0,current_fbeff);
+      StarEnergyToThermalFeedback = enzo::pow(10.0,current_fbeff);
     }
 
   } else {  // user has made a poor choice

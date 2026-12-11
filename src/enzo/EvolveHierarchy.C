@@ -121,8 +121,6 @@ Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 Eint StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]);
 Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], 
 				      Eint TopGridRank, Eint CycleNumber);
-Eint CommunicationBroadcastValue(Eint32 *Value, Eint BroadcastProcessor);
-Eint CommunicationBroadcastValue(Eint64 *Value, Eint BroadcastProcessor);
 Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
 		     TopGridData *MetaData); 
 Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
@@ -136,7 +134,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                     Eint level, Eint from_topgrid);
 
 #ifdef MEM_TRACE
-Eint64 mused(void);
+std::int64_t mused(void);
 #endif
 #ifdef USE_PYTHON
 Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
@@ -319,7 +317,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
   StarParticleCountOnly(LevelArray);
  
 #ifdef USE_LCAPERF
-  Eint32 lcaperf_iter;
+  std::int32_t lcaperf_iter;
 #endif
 
   LCAPERF_STOP("EvolveHierarchy");
@@ -697,7 +695,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData,
     }
 
 #ifdef MEM_TRACE
-    Eint64 MemInUse;
+    std::int64_t MemInUse;
     if (MetaData.WroteData) {
       MemInUse = mused();
       MemInUse = CommunicationMaxValue(MemInUse);

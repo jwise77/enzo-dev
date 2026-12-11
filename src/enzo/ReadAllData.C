@@ -47,7 +47,7 @@ Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, Eint
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 Eint ReadRadiationData(FILE *fptr);
-Eint AssignGridToTaskMap(Eint64 *GridIndex, Eint64 *Mem, Eint Ngrids);
+Eint AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, Eint Ngrids);
 Eint mt_read(char *fname);
  
 extern char RadiationSuffix[];
@@ -212,7 +212,7 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
     ENZO_VFAIL("Error opening MemoryMap file {}.\n", memorymapname)
   }
 
-  Eint64 GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
+  std::int64_t GridIndex[MAX_NUMBER_OF_TASKS], OldPN, Mem[MAX_NUMBER_OF_TASKS];
   Eint i, ntask;
   i = 0;
 

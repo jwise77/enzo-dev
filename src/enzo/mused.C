@@ -15,27 +15,27 @@
 #include "CommunicationUtilities.h"
 
 
-Eint64 mused(void)
+std::int64_t mused(void)
 {
 
 #ifdef MEM_TRACE
   struct rusage temp;
 #if defined (__APPLE__)
-  Eint64 bytes = 1;
+  std::int64_t bytes = 1;
 #else
-  Eint64 bytes = 1024;
+  std::int64_t bytes = 1024;
 #endif
   Eint result;
 
   result = getrusage(RUSAGE_SELF, &temp);
   if( result == 0 ) {
-    bytes *= (Eint64) temp.ru_maxrss;
+    bytes *= (std::int64_t) temp.ru_maxrss;
   } else {
-    bytes = ((Eint64) (0));
+    bytes = ((std::int64_t) (0));
   }
   return(bytes);
 #else
-  return((Eint64) 0);
+  return((std::int64_t) 0);
 #endif
 
 }
@@ -55,7 +55,7 @@ Eint64 mused(void)
 
 void my_exit(Eint status);
 
-Eint64 mused(void)
+std::int64_t mused(void)
 {
 
 #ifdef MEM_TRACE
@@ -63,17 +63,17 @@ Eint64 mused(void)
   Eint ps = getpagesize();
 
   char procname[120];
-  Eint64 kb, res;
+  std::int64_t kb, res;
   FILE* ptr;
 
-  enzo::format_to_buf(procname, "/proc/{}/statm", ((Eint64) this_pid));
+  enzo::format_to_buf(procname, "/proc/{}/statm", ((std::int64_t) this_pid));
   ptr = fopen(procname, "r");
   fscanf(ptr, "%lld %lld", &kb, &res);
   fclose(ptr);
   //fprintf(stderr, "Proc statm Bytes: %lld\n", ((Eint64) kb*ps));
-  return ((Eint64) ps*res);
+  return ((std::int64_t) ps*res);
 #else
-  return ((Eint64) 0);
+  return ((std::int64_t) 0);
 #endif
 
 }
@@ -89,9 +89,9 @@ Eint64 mused(void)
 
 // Default case return zero bytes
 
-Eint64 mused(void)
+std::int64_t mused(void)
 {
-  return((Eint64) 0);
+  return((std::int64_t) 0);
 }
 
 #endif
@@ -99,7 +99,7 @@ Eint64 mused(void)
 void PrintMemoryUsage(const char *str)
 {
 #ifdef MEM_TRACE
-  Eint64 MemInUse, MinMem, MaxMem, MeanMem;
+  std::int64_t MemInUse, MinMem, MaxMem, MeanMem;
   MemInUse = mused();
   MinMem = CommunicationMinValue(MemInUse);
   MaxMem = CommunicationMaxValue(MemInUse);

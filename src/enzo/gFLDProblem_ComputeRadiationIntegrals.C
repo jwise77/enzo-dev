@@ -78,8 +78,8 @@ Eint gFLDProblem::ComputeRadiationIntegrals()
   // set integration parameters
   Real FreqH = 1e-4;        // normalized width of quadrature bins
   Real Llimit, Ulimit;           // limits of integration, shift away 
-  Llimit = POW(epsilon,0.35);     // from [0,1] to avoid overflow/underflow
-  Ulimit = 1.0-POW(epsilon,0.47); //  errors in calculations.
+  Llimit = enzo::pow(epsilon,0.35);     // from [0,1] to avoid overflow/underflow
+  Ulimit = 1.0-enzo::pow(epsilon,0.47); //  errors in calculations.
 
   // initialize integrals
   intSigE = intSigESigHI = intSigESigHeI = intSigESigHeII = 0.0;

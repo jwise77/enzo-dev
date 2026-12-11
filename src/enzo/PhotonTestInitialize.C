@@ -335,7 +335,7 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
       if (Reinitialize) 
 	TotalRefinement = -1;
       else
-	TotalRefinement = nint(POW(RefineBy, level+1));
+	TotalRefinement = enzo::nint(enzo::pow(RefineBy, level+1));
 
       while (Temp != NULL) {
 	if (Temp->GridData->PhotonTestInitializeGrid(
@@ -389,7 +389,7 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr,
 	if (Reinitialize) 
 	  TotalRefinement = -1;
 	else
-	  TotalRefinement = nint(POW(RefineBy, level2+1));
+	  TotalRefinement = enzo::nint(enzo::pow(RefineBy, level2+1));
 
 	while (Temp != NULL) {
 	  

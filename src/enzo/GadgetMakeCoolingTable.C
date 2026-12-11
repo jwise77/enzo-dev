@@ -68,7 +68,7 @@ void GadgetMakeCoolingTable(void)
 
   deltaT = (Tmax - Tmin) / NCOOLTAB;
 
-  ethmin = POW(10.0, Tmin) * (1. + yhelium) / ((1. + 4. * yhelium) *
+  ethmin = enzo::pow(10.0, Tmin) * (1. + yhelium) / ((1. + 4. * yhelium) *
            mhboltz * GAMMA_MINUS1);
 
   for(i = 0; i <= NCOOLTAB; i++)
@@ -78,7 +78,7 @@ void GadgetMakeCoolingTable(void)
 	Betaff[i] =
 	AlphaHp[i] = AlphaHep[i] = AlphaHepp[i] = Alphad[i] = GammaeH0[i] = GammaeHe0[i] = GammaeHep[i] = 0;
 
-      T = POW(10.0, Tmin + deltaT * i);
+      T = enzo::pow(10.0, Tmin + deltaT * i);
 
       Tfact = 1.0 / (1 + sqrt(T / 1.0e5));
 
@@ -86,18 +86,18 @@ void GadgetMakeCoolingTable(void)
 	BetaH0[i] = 7.5e-19 * exp(-118348 / T) * Tfact;
 
       if(473638 / T < 70)
-	BetaHep[i] = 5.54e-17 * POW(T, -0.397) * exp(-473638 / T) * Tfact;
+	BetaHep[i] = 5.54e-17 * enzo::pow(T, -0.397) * exp(-473638 / T) * Tfact;
 
       Betaff[i] = 1.43e-27 * sqrt(T) * (1.1 + 0.34 * exp(-(5.5 - log10(T)) * (5.5 - log10(T)) / 3));
 
-      AlphaHp[i] = 8.4e-11 * POW(T / 1000, -0.2) / (1. + POW(T / 1.0e6, 0.7)) / sqrt(T);
+      AlphaHp[i] = 8.4e-11 * enzo::pow(T / 1000, -0.2) / (1. + enzo::pow(T / 1.0e6, 0.7)) / sqrt(T);
 
-      AlphaHep[i] = 1.5e-10 * POW(T, -0.6353);
+      AlphaHep[i] = 1.5e-10 * enzo::pow(T, -0.6353);
 
       AlphaHepp[i] = 4. * AlphaHp[i];
 
       if(470000 / T < 70)
-	Alphad[i] = 1.9e-3 * POW(T, -1.5) * exp(-470000 / T) * (1. + 0.3 * exp(-94000 / T));
+	Alphad[i] = 1.9e-3 * enzo::pow(T, -1.5) * exp(-470000 / T) * (1. + 0.3 * exp(-94000 / T));
 
       if(157809.1 / T < 70)
 	GammaeH0[i] = 5.85e-11 * sqrt(T) * exp(-157809.1 / T) * Tfact;

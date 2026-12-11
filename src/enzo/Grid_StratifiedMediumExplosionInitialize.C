@@ -82,7 +82,7 @@ Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseTyp
   enzo::print("ExplosionEnergy is {:e} (pre-conversion)\n", ExplosionEnergy);
   
   // now in Enzo internal units
-  ExplosionEnergy /= (double(DensityUnits) * POW(double(LengthUnits),5.0) * POW(double(TimeUnits),-2.0) );
+  ExplosionEnergy /= (double(DensityUnits) * enzo::pow(double(LengthUnits),5.0) * enzo::pow(double(TimeUnits),-2.0) );
  
   enzo::print("ExplosionEnergy is {:e} (post-conversion)\n", ExplosionEnergy);
 
@@ -93,11 +93,11 @@ Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseTyp
   }
 
   if(GridRank==2){
-    Mass = GroundDensity * pi * POW(BubbleRadius,3.0);
+    Mass = GroundDensity * pi * enzo::pow(BubbleRadius,3.0);
   }
 
   if(GridRank==3){
-    Mass = GroundDensity * 4.0*pi/3.0 * POW(BubbleRadius,3.0);
+    Mass = GroundDensity * 4.0*pi/3.0 * enzo::pow(BubbleRadius,3.0);
   }
 
   // energy per mass
@@ -134,19 +134,19 @@ Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseTyp
 	x=y=z=0.0;
 
 	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	r2 = POW(x-BubbleCenter[0], 2.0);  // currently distance^2
+	r2 = enzo::pow(x-BubbleCenter[0], 2.0);  // currently distance^2
 
 	if(GridRank>1){
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  r2 += POW(y-BubbleCenter[1], 2.0);
+	  r2 += enzo::pow(y-BubbleCenter[1], 2.0);
 	}
 
 	if(GridRank>2){
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	  r2 += POW(z-BubbleCenter[2], 2.0);
+	  r2 += enzo::pow(z-BubbleCenter[2], 2.0);
 	}
 
-	celldist = POW(r2,0.5);  // go from distance^2 to just plain distance
+	celldist = enzo::pow(r2,0.5);  // go from distance^2 to just plain distance
 
 	// set baryon density
 	BaryonField[DensNum][ELT(i,j,k)] = GroundDensity * exp(-1.0*y/ScaleHeight);  // background
@@ -184,11 +184,11 @@ Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseTyp
 	// in ZEUS 'total energy' is really internal energy, so we don't have to worry about this.
 	if(HydroMethod != Zeus_Hydro){
 
-	  BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel1Num][ELT(i,j,k)], 2.0);
+	  BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel1Num][ELT(i,j,k)], 2.0);
 	  if(GridRank > 1)
-	    BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel2Num][ELT(i,j,k)], 2.0);
+	    BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel2Num][ELT(i,j,k)], 2.0);
 	  if(GridRank > 2)
-	    BaryonField[TENum][ELT(i,j,k)] += 0.5*POW(BaryonField[Vel3Num][ELT(i,j,k)], 2.0);
+	    BaryonField[TENum][ELT(i,j,k)] += 0.5*enzo::pow(BaryonField[Vel3Num][ELT(i,j,k)], 2.0);
 	  
 	} // if(HydroMethod != Zeus_Hydro)
 

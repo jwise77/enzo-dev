@@ -32,11 +32,11 @@
 #include "PhotonCommunication.h"
 
 #ifdef USE_MPI
-static Eint32 PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
+static std::int32_t PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
 static MPI_Status PH_ListOfStatuses[MAX_PH_RECEIVE_BUFFERS];
-Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
-				 Eint32 nrequests, Eint32 index, 
-				 Eint32 &max_index);
+Eint CommunicationFindOpenRequest(MPI_Request *requests, std::int32_t last_free,
+				 std::int32_t nrequests, std::int32_t index, 
+				 std::int32_t &max_index);
 #endif /* USE_MPI */
 
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);

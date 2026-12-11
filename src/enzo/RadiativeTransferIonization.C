@@ -38,7 +38,7 @@ Eint grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint
 #else
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick
-    dPi[species] = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
+    dPi[species] = (1.0+enzo::real_epsilon) * (*PP)->Photons;
   else if (tau > 1.e-4) //Exponential decline in photons
     dPi[species] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else //Optically thin case

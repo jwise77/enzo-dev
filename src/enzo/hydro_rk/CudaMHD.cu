@@ -19,8 +19,6 @@
 #include "CUDAUtil.h"
 #include "CudaMHD.h"
 
-#define sign(A)  ((A) >  0  ?  1  : -1 )
-
 dim3 CudaBlock, CudaGrid;
 
 /***********************************************************
@@ -99,14 +97,14 @@ Real Min3Device(const Real &a, const Real &b, const Real &c)
   }
 }
 
-#define FABS(A) ((A)*sign(A))
+#define FABS(A) ((A)*enzo::sign(A))
 
 // minmod limiter function
 __forceinline__ __device__ 
 Real MinmodDevice(const Real &a, const Real &b, const Real &c)
 {
-  return 0.25f*(sign(a)+sign(b))*
-    FABS((sign(a)+sign(c)))*Min3Device(FABS(a), FABS(b), FABS(c));
+  return 0.25f*(enzo::sign(a)+enzo::sign(b))*
+    FABS((enzo::sign(a)+enzo::sign(c)))*Min3Device(FABS(a), FABS(b), FABS(c));
 }
 
 

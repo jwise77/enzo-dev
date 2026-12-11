@@ -47,9 +47,9 @@ Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits)
   avgdensity *= DensityUnits/mh;   //in cm^-3
   //printf("%s: avgdensity = %g\t avgtemp = %g\n", __FUNCTION__,
   //	avgdensity, avgtemp);
-  JeansMass = 3e4*sqrt(POW(avgtemp, 3.0)/(avgdensity*1e6)); //In Msolar
+  JeansMass = 3e4*sqrt(enzo::pow(avgtemp, 3.0)/(avgdensity*1e6)); //In Msolar
 #else
-  JeansMass = 3e4*sqrt(POW(T[maxindex], 3.0)/(maxdensity*1e6)); //In Msolar  
+  JeansMass = 3e4*sqrt(enzo::pow(T[maxindex], 3.0)/(maxdensity*1e6)); //In Msolar  
 #endif
   //printf("%s: JeansMass = %g\n", __FUNCTION__, JeansMass);
   return JeansMass; 

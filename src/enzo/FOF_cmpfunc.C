@@ -17,7 +17,7 @@
 #include "FOF_proto.h"
 
 
-Eint32 comp_func_partminid(void const *a, void const *b)
+std::int32_t comp_func_partminid(void const *a, void const *b)
 {
   FOF_particle_data *pa, *pb;
   
@@ -35,7 +35,7 @@ Eint32 comp_func_partminid(void const *a, void const *b)
 
 
 
-Eint32 comp_func_partcoord(void const *a, void const *b)
+std::int32_t comp_func_partcoord(void const *a, void const *b)
 {
   FOF_particle_data *pa, *pb;
   
@@ -64,7 +64,7 @@ Eint32 comp_func_partcoord(void const *a, void const *b)
 }
 
 
-Eint32 comp_func(void const *a, void const *b)
+std::int32_t comp_func(void const *a, void const *b)
 {
   id_data *pa, *pb;
   pa = (id_data*) a;
@@ -81,7 +81,7 @@ Eint32 comp_func(void const *a, void const *b)
 
 
 
-Eint32 comp_func2(void const *a, void const *b)
+std::int32_t comp_func2(void const *a, void const *b)
 {
   idmin_data *pa, *pb;
   pa = (idmin_data*) a;
@@ -98,7 +98,7 @@ Eint32 comp_func2(void const *a, void const *b)
 
 
 
-Eint32 comp_func_gr(void const *a, void const *b)
+std::int32_t comp_func_gr(void const *a, void const *b)
 {
   gr_data *pa, *pb;
   pa = (gr_data*) a;
@@ -119,7 +119,7 @@ Eint32 comp_func_gr(void const *a, void const *b)
   return 0;
 }
 
-Eint32 compare_slab(const void *a, const void *b)
+std::int32_t compare_slab(const void *a, const void *b)
 {
   struct FOF_particle_data *ia = (struct FOF_particle_data*) a;
   struct FOF_particle_data *ib = (struct FOF_particle_data*) b;

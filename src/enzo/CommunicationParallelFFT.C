@@ -55,9 +55,9 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions,
  
   region *strip0 = new region[NumberOfProcessors];
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
-    strip0[i].StartIndex[0] = nint(x/(2.0*DomainCellSize[0]))*2;
+    strip0[i].StartIndex[0] = enzo::nint(x/(2.0*DomainCellSize[0]))*2;
     x += (DomainRightEdge[0]-DomainLeftEdge[0])/Real(NumberOfProcessors);
-    strip0[i].RegionDim[0] = nint(x/(2.0*DomainCellSize[0]))*2 -
+    strip0[i].RegionDim[0] = enzo::nint(x/(2.0*DomainCellSize[0]))*2 -
       strip0[i].StartIndex[0];
     for (dim = 1; dim < MAX_DIMENSION; dim++) {
       strip0[i].StartIndex[dim] = 0;
@@ -73,10 +73,10 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions,
   region *strip1 = new region[NumberOfProcessors];
   Eint LastIndex = enzo::max(Rank-1, 1);
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
-    strip1[i].StartIndex[LastIndex] = nint(x/DomainCellSize[LastIndex]);
+    strip1[i].StartIndex[LastIndex] = enzo::nint(x/DomainCellSize[LastIndex]);
     x += (DomainRightEdge[LastIndex] - DomainLeftEdge[LastIndex])/
       Real(NumberOfProcessors);
-    strip1[i].RegionDim[LastIndex] = nint(x/DomainCellSize[LastIndex]) -
+    strip1[i].RegionDim[LastIndex] = enzo::nint(x/DomainCellSize[LastIndex]) -
                                    strip1[i].StartIndex[LastIndex];
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       if (dim != LastIndex) {

@@ -79,14 +79,14 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
 
-  double coef = (5.9157166856e27*TimeUnits/POW(LengthUnits,2));
+  double coef = (5.9157166856e27*TimeUnits/enzo::pow(LengthUnits,2));
 
   FLOAT x=0,y=0,z=0;
   Real xv;
 
   Real alpha = 1./500;
   Real initialtime=-0.1;
-  Real sumsquare = pow(alpha,2)+POW(coef*initialtime,2);
+  Real sumsquare = pow(alpha,2)+enzo::pow(coef*initialtime,2);
 
   Real a = 0.1;  // offset of Gaussian packets for (4) collision
   Real expa, expb;
@@ -108,7 +108,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
 
     if (LightBosonProblemType == 1) {
       Real r1,i1,phase,r2,i2;
-      phase = -POW(x,2)/sumsquare/2*coef*initialtime;
+      phase = -enzo::pow(x,2)/sumsquare/2*coef*initialtime;
       r1 = cos(phase);
       i1 = -sin(phase);
       r2 = sqrt((sqrt(sumsquare)+alpha)/2.);

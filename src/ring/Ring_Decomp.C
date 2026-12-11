@@ -349,8 +349,8 @@ int main(int argc, char *argv[])
   if (lex > 0)
     strcat(PType, Extension);
  
-  mem_type_id = HDF5_R8;
-  file_type_id = HDF5_FILE_R8;
+  mem_type_id = enzo::hdf5_mem_type<double>();
+  file_type_id = enzo::hdf5_file_type<double>();
  
   file_id = H5Fopen(PPin, H5F_ACC_RDONLY, H5P_DEFAULT);
     if (io_log) enzo::print(log, "H5Fopen with Name = {}\n", PPin);
@@ -364,7 +364,7 @@ int main(int argc, char *argv[])
     if (io_log) enzo::print(log, "H5Aopen with Name = Component_Rank\n");
     assert( attr_id != h5_error );
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &ParticleRank);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &ParticleRank);
     if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
@@ -376,7 +376,7 @@ int main(int argc, char *argv[])
    if (io_log) enzo::print(log, "H5Aopen with Name = Component_Size\n");
    assert( attr_id != h5_error );
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &TotalParticleCount);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
     if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
@@ -386,7 +386,7 @@ int main(int argc, char *argv[])
  
   attr_count = 3;
  
-  attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+  attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
     assert( attr_dsp_id != h5_error );
  
@@ -394,7 +394,7 @@ int main(int argc, char *argv[])
    if (io_log) enzo::print(log, "H5Aopen with Name = TopGridStart\n");
    assert( attr_id != h5_error );
  
-  h5_status = H5Aread(attr_id, HDF5_INT, Starts);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), Starts);
     if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
@@ -406,7 +406,7 @@ int main(int argc, char *argv[])
    if (io_log) enzo::print(log, "H5Aopen with Name = TopGridEnd\n");
    assert( attr_id != h5_error );
  
-  h5_status = H5Aread(attr_id, HDF5_INT, Ends);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), Ends);
     if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
@@ -418,7 +418,7 @@ int main(int argc, char *argv[])
    if (io_log) enzo::print(log, "H5Aopen with Name = TopGridDims\n");
    assert( attr_id != h5_error );
  
-  h5_status = H5Aread(attr_id, HDF5_INT, TopGridDims);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), TopGridDims);
     if (io_log) enzo::print(log, "H5Aread: {}\n", h5_status);
     assert( h5_status != h5_error );
  
@@ -602,15 +602,15 @@ int main(int argc, char *argv[])
  
   // Particle mask array - one bit per particle
  
-  Eunsigned_int *BitArray = NULL;
-  Eunsigned_int *BitMask = NULL;
-  Eunsigned_int BitsPerInt;
-  Eunsigned_int BitMaskSize;
-  Eunsigned_int BitMaskTrue;
-  Eunsigned_int TestBit;
-  Eunsigned_int MaskAddr;
-  Eunsigned_int WordAddr;
-  Eunsigned_int BitAddr;
+  Euint *BitArray = NULL;
+  Euint *BitMask = NULL;
+  Euint BitsPerInt;
+  Euint BitMaskSize;
+  Euint BitMaskTrue;
+  Euint TestBit;
+  Euint MaskAddr;
+  Euint WordAddr;
+  Euint BitAddr;
  
  
   Eint XMask;
@@ -619,10 +619,10 @@ int main(int argc, char *argv[])
   BitsPerInt = 8 * sizeof(BitsPerInt);
   BitMaskSize = (FakeParticleCount/BitsPerInt)+1;
  
-  BitMask = new Eunsigned_int[BitMaskSize];
-  BitArray = new Eunsigned_int[BitsPerInt];
+  BitMask = new Euint[BitMaskSize];
+  BitArray = new Euint[BitsPerInt];
  
-  for (Eunsigned_int ui = 0; ui < BitMaskSize; ui++)
+  for (Euint ui = 0; ui < BitMaskSize; ui++)
     BitMask[ui] = 0;
  
   BitArray[BitsPerInt-1] = 1;
@@ -634,7 +634,7 @@ int main(int argc, char *argv[])
     BitMaskTrue = (BitMaskTrue | BitArray[i-1]);
   }
  
-  for (Eunsigned_int ui = 0; ui < BitMaskSize; ui++)
+  for (Euint ui = 0; ui < BitMaskSize; ui++)
     BitMask[ui] = BitMaskTrue;
  
   hits = 0;  // count direct hits on grid boundaries
@@ -647,7 +647,7 @@ int main(int argc, char *argv[])
     dims[0] = 3;
     dims[1] = TotalParticleCount;
  
-    mem_type_id = HDF5_R8;
+    mem_type_id = enzo::hdf5_mem_type<double>();
  
     //  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
     //    if (io_log) fprintf(log, "H5Pcreate file_access_template\n");
@@ -677,7 +677,7 @@ int main(int argc, char *argv[])
       mem_count = ParticlesPerCPU - Fakes;
     }
  
-    mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+    mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
       assert( mem_dsp_id != h5_error );
  
@@ -685,7 +685,7 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 2, dims, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
       assert( file_dsp_id != h5_error );
  
@@ -983,7 +983,7 @@ int main(int argc, char *argv[])
   dims[0] = 3;
   dims[1] = TotalParticleCount;
  
-  mem_type_id = HDF5_R8;
+  mem_type_id = enzo::hdf5_mem_type<double>();
  
   //  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
   //    if (io_log) fprintf(log, "H5Pcreate file_acc_template\n");
@@ -1013,7 +1013,7 @@ int main(int argc, char *argv[])
     mem_count = ParticlesPerCPU - Fakes;
   }
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -1021,7 +1021,7 @@ int main(int argc, char *argv[])
     if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
-  file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) 2, dims, NULL);
    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
    assert( file_dsp_id != h5_error );
  
@@ -1214,7 +1214,7 @@ int main(int argc, char *argv[])
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -1239,7 +1239,7 @@ int main(int argc, char *argv[])
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != h5_error );
  
@@ -1259,15 +1259,15 @@ int main(int argc, char *argv[])
  
     attr_count = 1;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1275,11 +1275,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1293,15 +1293,15 @@ int main(int argc, char *argv[])
  
     attr_count = 3;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridLeft", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Left);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Left);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1309,11 +1309,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridRight", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Right);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Right);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1380,7 +1380,7 @@ int main(int argc, char *argv[])
   dims[0] = 3;
   dims[1] = TotalParticleCount;
  
-  mem_type_id = HDF5_R8;
+  mem_type_id = enzo::hdf5_mem_type<double>();
  
   //  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
   //    if (io_log) fprintf(log, "H5Pcreate file_access_template\n");
@@ -1410,7 +1410,7 @@ int main(int argc, char *argv[])
     mem_count = ParticlesPerCPU - Fakes;
   }
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -1418,7 +1418,7 @@ int main(int argc, char *argv[])
     if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
-  file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) 2, dims, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != h5_error );
  
@@ -1611,7 +1611,7 @@ int main(int argc, char *argv[])
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -1636,7 +1636,7 @@ int main(int argc, char *argv[])
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
    assert( file_dsp_id != h5_error );
  
@@ -1656,15 +1656,15 @@ int main(int argc, char *argv[])
  
     attr_count = 1;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1672,11 +1672,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1690,15 +1690,15 @@ int main(int argc, char *argv[])
  
     attr_count = 3;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridLeft", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Left);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Left);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1706,11 +1706,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridRight", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Right);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Right);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -1779,8 +1779,8 @@ int main(int argc, char *argv[])
   dims[0] = 1;
   dims[1] = TotalParticleCount;
  
-  mem_type_id = HDF5_R8;
-  file_type_id = HDF5_FILE_R8;
+  mem_type_id = enzo::hdf5_mem_type<double>();
+  file_type_id = enzo::hdf5_file_type<double>();
  
   //  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
   //    if (io_log) fprintf(log, "H5Pcreate file_access_template\n");
@@ -1810,7 +1810,7 @@ int main(int argc, char *argv[])
     mem_count = ParticlesPerCPU - Fakes;
   }
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -1818,7 +1818,7 @@ int main(int argc, char *argv[])
     if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
-  file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) 2, dims, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != h5_error );
  
@@ -2004,7 +2004,7 @@ int main(int argc, char *argv[])
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -2029,7 +2029,7 @@ int main(int argc, char *argv[])
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
    assert( file_dsp_id != h5_error );
  
@@ -2049,15 +2049,15 @@ int main(int argc, char *argv[])
  
     attr_count = 1;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2065,11 +2065,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2083,15 +2083,15 @@ int main(int argc, char *argv[])
  
     attr_count = 3;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridLeft", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Left);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Left);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2099,11 +2099,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridRight", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Right);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Right);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2174,8 +2174,8 @@ int main(int argc, char *argv[])
   dims[0] = 1;
   dims[1] = TotalParticleCount;
  
-  int_mem_type_id = HDF5_INT;
-  int_file_type_id = HDF5_FILE_INT;
+  int_mem_type_id = enzo::hdf5_mem_type<Eint>();
+  int_file_type_id = enzo::hdf5_file_type<Eint>();
  
   //  file_acc_template = H5Pcreate (H5P_FILE_ACCESS);
   //    if (io_log) fprintf(log, "H5Pcreate file_access_template\n");
@@ -2205,7 +2205,7 @@ int main(int argc, char *argv[])
     mem_count = ParticlesPerCPU - Fakes;
   }
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -2213,7 +2213,7 @@ int main(int argc, char *argv[])
     if (io_log) enzo::print(log, "H5Sselect_hyperslab: {}\n", h5_status);
     assert( h5_status != h5_error );
  
-  file_dsp_id = H5Screate_simple((Eint32) 2, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) 2, dims, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != h5_error );
  
@@ -2307,7 +2307,7 @@ int main(int argc, char *argv[])
   Count = ParticlesPerCPU;
   Source = nextnode;
   Tag = ltype;
-  Type = IntDataType;
+  Type = enzo::mpi_type<Eint>();
  
 //  ier = MPI_Irecv( ibuff[j], ParticlesPerCPU, MPI_INT, nextnode, ltype, MPI_COMM_WORLD, req1 );
   ier = MPI_Irecv( ibuff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1 );
@@ -2316,7 +2316,7 @@ int main(int argc, char *argv[])
   Count = ParticlesPerCPU;
   Dest = prevnode;
   Tag = stype;
-  Type = IntDataType;
+  Type = enzo::mpi_type<Eint>();
  
 //  ier = MPI_Isend( ibuff[i], ParticlesPerCPU, MPI_INT, prevnode, stype, MPI_COMM_WORLD, req2 );
   ier = MPI_Isend( ibuff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2 );
@@ -2406,7 +2406,7 @@ int main(int argc, char *argv[])
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != h5_error );
  
@@ -2431,7 +2431,7 @@ int main(int argc, char *argv[])
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
    if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) file_dsp_id);
    assert( file_dsp_id != h5_error );
  
@@ -2451,15 +2451,15 @@ int main(int argc, char *argv[])
  
     attr_count = 1;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "NumberOfParticles", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &NumberOfParticles);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2467,11 +2467,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "TotalParticleCount", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_INT, &TotalParticleCount);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2485,15 +2485,15 @@ int main(int argc, char *argv[])
  
     attr_count = 3;
  
-    attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+    attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
       if (io_log) enzo::print(log, "H5Screate_simple: {}\n", (long) attr_dsp_id);
       assert( attr_dsp_id != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridLeft", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridLeft", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridLeft\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Left);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Left);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  
@@ -2501,11 +2501,11 @@ int main(int argc, char *argv[])
       if (io_log) enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert( h5_status != h5_error );
  
-    attr_id = H5Acreate(dset_id, "GridRight", HDF5_FILE_R8, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "GridRight", enzo::hdf5_file_type<double>(), attr_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log, "H5Acreate with Name = GridRight\n");
       assert( attr_id != h5_error );
  
-    h5_status = H5Awrite(attr_id, HDF5_R8, Right);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<double>(), Right);
       if (io_log) enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert( h5_status != h5_error );
  

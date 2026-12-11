@@ -55,9 +55,9 @@ Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[],
   for (dim = 0; dim < GridRank; dim++) {
     ActiveLeft[dim] = enzo::max(GridLeftEdge[dim],LeftEdge[dim]);
     ActiveRight[dim] = enzo::min(GridRightEdge[dim], RightEdge[dim]);
-    ActiveDims[dim] = nint( (ActiveRight[dim]-ActiveLeft[dim])/Spacing );
+    ActiveDims[dim] = enzo::nint( (ActiveRight[dim]-ActiveLeft[dim])/Spacing );
     NumberToAllocate *= ActiveDims[dim];
-    Dims[dim] = nint((RightEdge[dim] - LeftEdge[dim])/Spacing);
+    Dims[dim] = enzo::nint((RightEdge[dim] - LeftEdge[dim])/Spacing);
     NumberOfTracerParticles *= Dims[dim];
   }
  

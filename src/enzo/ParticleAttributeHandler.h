@@ -58,30 +58,10 @@ class Handler : public ParticleAttributeHandler
         this->name = name;
         this->offset = offset;
 
-        /* Can't use a switch */
-        if (typeid(Type) == typeid(Eint)) {
 #ifdef USE_MPI
-            this->mpitype = IntDataType;
+        this->mpitype = enzo::mpi_type<Type>();
 #endif
-            this->hdf5type = HDF5_INT;
-        } else if (typeid(Type) == typeid(Real)) {
-#ifdef USE_MPI
-            this->mpitype = FloatDataType;
-#endif
-            this->hdf5type = HDF5_REAL;
-        } else if (typeid(Type) == typeid(double)) {
-#ifdef USE_MPI
-            this->mpitype = MPI_DOUBLE;
-#endif
-            this->hdf5type = HDF5_R8;
-        } else if (typeid(Type) == typeid(FLOAT)) {
-#ifdef USE_MPI
-            this->mpitype = FLOATDataType;
-#endif
-            this->hdf5type = HDF5_PREC;
-        } else {
-            ENZO_FAIL("Unrecognized data type");
-        }
+        this->hdf5type = enzo::hdf5_mem_type<Type>();
         this->element_size = sizeof(Type);
     }
 
@@ -116,30 +96,10 @@ class ArrayHandler : public ParticleAttributeHandler
         this->name = name;
         this->offset = offset;
 
-        /* Can't use a switch */
-        if (typeid(Type) == typeid(Eint)) {
 #ifdef USE_MPI
-            this->mpitype = IntDataType;
+        this->mpitype = enzo::mpi_type<Type>();
 #endif
-            this->hdf5type = HDF5_INT;
-        } else if (typeid(Type) == typeid(Real)) {
-#ifdef USE_MPI
-            this->mpitype = FloatDataType;
-#endif
-            this->hdf5type = HDF5_REAL;
-        } else if (typeid(Type) == typeid(double)) {
-#ifdef USE_MPI
-            this->mpitype = MPI_DOUBLE;
-#endif
-            this->hdf5type = HDF5_R8;
-        } else if (typeid(Type) == typeid(FLOAT)) {
-#ifdef USE_MPI
-            this->mpitype = FLOATDataType;
-#endif
-            this->hdf5type = HDF5_PREC;
-        } else {
-            ENZO_FAIL("Unrecognized data type");
-        }
+        this->hdf5type = enzo::hdf5_mem_type<Type>();
 	const char *_name = this->name.c_str();
 	/* particle_position and particle_velocity are not actually stored as arrays */
 	if(strncmp(_name, "particle_", 9) == 0)

@@ -144,8 +144,8 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   ShockPoolShockTotalEnergy = ShockPoolShockPressure/((Gamma - 1.0)*
 						      ShockPoolShockDensity);
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-    ShockPoolTotalEnergy      += 0.5*POW(ShockPoolVelocity[dim], 2);
-    ShockPoolShockTotalEnergy += 0.5*POW(ShockPoolShockVelocity[dim], 2);
+    ShockPoolTotalEnergy      += 0.5*enzo::pow(ShockPoolVelocity[dim], 2);
+    ShockPoolShockTotalEnergy += 0.5*enzo::pow(ShockPoolShockVelocity[dim], 2);
   }
  
   /* Compute the speed of the shock itself. */
@@ -170,7 +170,7 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((ShockPoolSubgridRight - ShockPoolSubgridLeft)/
+      enzo::nint((ShockPoolSubgridRight - ShockPoolSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    Real(MetaData.TopGridDims[dim])))
 	*RefineBy;
@@ -241,8 +241,8 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   if (HydroMethod == Zeus_Hydro)
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-      ShockPoolTotalEnergy      -= 0.5*POW(ShockPoolVelocity[dim], 2);
-      ShockPoolShockTotalEnergy -= 0.5*POW(ShockPoolShockVelocity[dim], 2);
+      ShockPoolTotalEnergy      -= 0.5*enzo::pow(ShockPoolVelocity[dim], 2);
+      ShockPoolShockTotalEnergy -= 0.5*enzo::pow(ShockPoolShockVelocity[dim], 2);
     }
  
   return SUCCESS;

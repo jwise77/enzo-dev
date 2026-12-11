@@ -65,10 +65,10 @@ Eint ProtoSubgrid::ComputeSecondDerivative(Eint CheckDim,
  
   for (i = 1; i < GridDimension[CheckDim]-2; i++)
     if (SecondDerivative[i]*SecondDerivative[i+1] <= 0) {
-      Strength = ABS(SecondDerivative[i] - SecondDerivative[i+1]);
+      Strength = enzo::abs(SecondDerivative[i] - SecondDerivative[i+1]);
       if (Strength > ZeroCrossStrength ||
-	  (Strength == ZeroCrossStrength && ABS(Center - i) <
-	                                    ABS(Center - ZeroCrossPosition))) {
+	  (Strength == ZeroCrossStrength && enzo::abs(Center - i) <
+	                                    enzo::abs(Center - ZeroCrossPosition))) {
 	ZeroCrossStrength = Strength;
 	ZeroCrossPosition = i;
       }

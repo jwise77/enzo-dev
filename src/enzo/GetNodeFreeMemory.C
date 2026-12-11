@@ -31,7 +31,7 @@
 void my_exit(Eint status);
 
 
-extern "C" Eint64 FreeRealMem(char *name);
+extern "C" std::int64_t FreeRealMem(char *name);
 
 
 
@@ -42,12 +42,12 @@ Eint GetNodeFreeMemory(void)
   Eint i, j, k, l, m, n;
   Eint err;
 
-  Eint64 free;
+  std::int64_t free;
 
   Eint *actual_node;
   Eint *node_input;
-  Eint64 *free_input;
-  Eint64 *actual_free;
+  std::int64_t *free_input;
+  std::int64_t *actual_free;
   double *freemem;
 
   char node_name[80];
@@ -58,7 +58,7 @@ Eint GetNodeFreeMemory(void)
   int nn;
   int lname;
   int node_number;
-  MPI_Datatype DataTypeInt = (sizeof(Eint64) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(std::int64_t) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
     if( err != 0 ){my_exit(EXIT_FAILURE);}
@@ -88,8 +88,8 @@ Eint GetNodeFreeMemory(void)
   freemem = new double[MAX_NUMBER_OF_NODES];
   actual_node = new Eint[MAX_NUMBER_OF_NODES];
   node_input = new Eint[MAX_NUMBER_OF_NODES];
-  actual_free = new Eint64[MAX_NUMBER_OF_NODES];
-  free_input = new Eint64[MAX_NUMBER_OF_NODES];
+  actual_free = new std::int64_t[MAX_NUMBER_OF_NODES];
+  free_input = new std::int64_t[MAX_NUMBER_OF_NODES];
 
   for ( i = 0; i < MAX_NUMBER_OF_NODES; i++ ) {
     NodeMem[i] = 0.0;

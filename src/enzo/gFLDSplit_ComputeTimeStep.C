@@ -122,7 +122,7 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag)
 	      diff = Enew[(k*x1len + j)*x0len + i] 
 		   - Eold[(k*x1len + j)*x0len + i];
 	      tmp = fabs(diff/w);
-	      loc_est[0] += POW(tmp,dtnorm);
+	      loc_est[0] += enzo::pow(tmp,dtnorm);
 	    }
       }
       else {
@@ -154,7 +154,7 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag)
 			    + atol);
 	      diff = ec[(k*x1len + j)*x0len + i];
 	      tmp = fabs(diff/w);
-	      loc_est[1] += POW(tmp,dtnorm);
+	      loc_est[1] += enzo::pow(tmp,dtnorm);
 	    }
       }
       else {
@@ -189,7 +189,7 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag)
 		diff = ninew[(k*x1len + j)*x0len + i] 
 		     - niold[(k*x1len + j)*x0len + i];
 		tmp = fabs(diff/w);
-		loc_est[l] += POW(tmp,dtnorm);
+		loc_est[l] += enzo::pow(tmp,dtnorm);
 	      }
 	}
 	else {
@@ -230,7 +230,7 @@ Real gFLDSplit::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint flag)
     if (dtnorm > 0.0) 
       for (l=0; l<Nvar; l++) {
 	glob_est[l] /= Nglobal;
-	glob_est[l] = POW(glob_est[l],1.0/dtnorm);
+	glob_est[l] = enzo::pow(glob_est[l],1.0/dtnorm);
       }
 
     // compute variable-specific time step estimates (physical units)

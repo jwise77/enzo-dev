@@ -31,7 +31,6 @@
 #include "Star.h"
 #include "CommunicationUtilities.h"
 
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], 
 		       TopGridData *MetaData, Eint EL_level)

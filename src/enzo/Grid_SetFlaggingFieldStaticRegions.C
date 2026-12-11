@@ -66,9 +66,9 @@ Eint grid::SetFlaggingFieldStaticRegions(Eint level, Eint &NumberOfFlaggedCells)
       if (Overlap == TRUE) {
 	Eint Start[] = {0,0,0}, End[] = {0,0,0};
 	for (dim = 0; dim < GridRank; dim++) {
-	  Start[dim] = nint((Left[dim] - CellLeftEdge[dim][0])/
+	  Start[dim] = enzo::nint((Left[dim] - CellLeftEdge[dim][0])/
 			    CellWidth[dim][0]);
-	  End[dim] = nint((Right[dim] - CellLeftEdge[dim][0])/
+	  End[dim] = enzo::nint((Right[dim] - CellLeftEdge[dim][0])/
 			  CellWidth[dim][0]) - 1;
 	}
  

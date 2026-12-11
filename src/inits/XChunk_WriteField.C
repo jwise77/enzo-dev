@@ -176,16 +176,16 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
   {
  
     case 4:
-      int_mem_type_id = HDF5_I4;
-      int_file_type_id = HDF5_FILE_I4;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
       break;
     case 8:
-      int_mem_type_id = HDF5_I8;
-      int_file_type_id = HDF5_FILE_I8;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
       break;
     default:
-      int_mem_type_id = HDF5_I8;
-      int_file_type_id = HDF5_FILE_I8;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
   }
  
   Eint ii = sizeof(FLOAT);
@@ -194,18 +194,18 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
   {
 
     case 4:
-      mem_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
 
     case 8:
-      mem_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      mem_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
 
     default:
-      mem_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
 
   }
 
@@ -241,7 +241,7 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
     file_offset[dim] = 0;                   // complete field, no offset
   }
 
-  file_dsp_id = H5Screate_simple((Eint32) slab_rank, slab_dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) slab_rank, slab_dims, NULL);
     if (io_log) enzo::print(log, "H5Screate file_dsp_id: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != HDF_FAIL );
 

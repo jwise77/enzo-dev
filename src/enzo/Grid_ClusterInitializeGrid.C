@@ -97,9 +97,9 @@ Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
 	   &TimeUnits, &VelocityUnits, &MassUnits, Time);
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
-    CriticalDensity = 2.78e11*POW(HubbleConstantNow, 2); // in Msolar/Mpc^3
+    CriticalDensity = 2.78e11*enzo::pow(HubbleConstantNow, 2); // in Msolar/Mpc^3
   } else {
-    CriticalDensity = 2.78e11*POW(0.74,2); // in Msolar/Mpc^3 for h=0.74
+    CriticalDensity = 2.78e11*enzo::pow(0.74,2); // in Msolar/Mpc^3 for h=0.74
     HubbleConstantNow = 1.0;
     OmegaMatterNow = 1.0;
   }
@@ -115,7 +115,7 @@ Eint grid::ClusterInitializeGrid(Eint NumberOfSpheres,
     PointSourceGravityCoreRadius = SphereCoreRadius[0]*LengthUnits; // in CGS
 enzo::print("begin calculating PointSourceGravityConstant");
     PointSourceGravityConstant = 4.0*pi*SphereDensity[0]*DensityUnits *
-                POW(SphereCoreRadius[0]*LengthUnits, 3) *
+                enzo::pow(SphereCoreRadius[0]*LengthUnits, 3) *
                (log(1.0+1.0) - 1.0/(1.0+1.0))/SolarMass;// in Msun. Not Mvir, but Ms.
     BaryonMeanDensity = 0.15; // 15% baryon fraction
 enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
@@ -144,25 +144,25 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
   FILE *fptr = fopen("NFWProfile.out", "w");
 
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*POW(10, -5*(Real(i)/NFW_POINTS));
+    NFWRadius[i] = SphereRadius[sphere]*enzo::pow(10, -5*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/SphereCoreRadius[sphere];
     NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));    // DM Density
     if (SphereType[sphere]>=6 && SphereType[sphere] <= 8) {  //aka 6, 7, 8: Perseus Cluster
     rkpc=NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm);
     /*  Initial Temperature */
     if (rkpc > 300.0){
-      NFWTemp[i]=7.0594*1.3*POW((1.0+1.5*NFWRadius[i]/SphereRadius[sphere]),-1.6)*keV;  // in K
+      NFWTemp[i]=7.0594*1.3*enzo::pow((1.0+1.5*NFWRadius[i]/SphereRadius[sphere]),-1.6)*keV;  // in K
     } else{
-      NFWTemp[i]=8.12e7*(1.0+POW(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3))/(2.3 + pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3));
+      NFWTemp[i]=8.12e7*(1.0+enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3))/(2.3 + pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm*71),3));
       if (SphereType[sphere]==8)
          NFWTemp[i]=8.12e7;
     }
    /*  Set Gravity. NFW Dark Matter, BCG+BH */
     Allg[i]=GravConst*PointSourceGravityConstant*SolarMass*
-            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/POW(NFWRadius[i]*LengthUnits, 2.0)  +
-            ClusterSMBHBCG*POW((POW(POW(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-            POW(POW(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) +
-            GravConst*SolarMass* ClusterSMBHMass / POW(NFWRadius[i]*LengthUnits, 2)  ;
+            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/enzo::pow(NFWRadius[i]*LengthUnits, 2.0)  +
+            ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
+            enzo::pow(enzo::pow(NFWRadius[i]*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) +
+            GravConst*SolarMass* ClusterSMBHMass / enzo::pow(NFWRadius[i]*LengthUnits, 2)  ;
   }//end Perseus
     else{ //Elliptical galaxies
   if (SphereType[sphere]==1) {  //NGC 4472
@@ -172,9 +172,9 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
      NFWTemp[i]=1.16059e7*(0.4+0.4*exp(-NFWRadius[i]*LengthUnits/(2.0*8.0*1.0e-3*Mpc_cm)));
   }
      Allg[i]=GravConst*PointSourceGravityConstant*SolarMass*
-            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/POW(NFWRadius[i]*LengthUnits, 2.0)  +
-            GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/POW(NFWRadius[i]*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2) +  //ClusterSMBHBCG is M_* here
-            GravConst*SolarMass* ClusterSMBHMass / POW(NFWRadius[i]*LengthUnits, 2)  ;
+            ((log(1.0+x1)-x1/(1.0+x1)) /(log(1.0+1.0)-1.0/(1.0+1.0)))/enzo::pow(NFWRadius[i]*LengthUnits, 2.0)  +
+            GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/enzo::pow(NFWRadius[i]*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2) +  //ClusterSMBHBCG is M_* here
+            GravConst*SolarMass* ClusterSMBHMass / enzo::pow(NFWRadius[i]*LengthUnits, 2)  ;
   }
 
     if (i==0){
@@ -235,9 +235,9 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
 
           /* Find distance from center. */
 
-          r = sqrt(POW(fabs(x-SpherePosition[sphere][0]), 2) +
-                   POW(fabs(y-SpherePosition[sphere][1]), 2) +
-                   POW(fabs(z-SpherePosition[sphere][2]), 2) );
+          r = sqrt(enzo::pow(fabs(x-SpherePosition[sphere][0]), 2) +
+                   enzo::pow(fabs(y-SpherePosition[sphere][1]), 2) +
+                   enzo::pow(fabs(z-SpherePosition[sphere][2]), 2) );
           r = enzo::max(r, 0.1*CellWidth[0][0]);
 
           if (r < SphereRadius[sphere]) {
@@ -252,8 +252,8 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
                   temp1 = NFWTemp[m] + (NFWTemp[m-1] - NFWTemp[m])*
                     (r - NFWRadius[m])/(NFWRadius[m-1] - NFWRadius[m]);               // in K
                     if (SphereType[sphere] == 6) {
-                     gas_dens1 =mh*(0.0192/(1.0+POW(r*LengthUnits/(18.0e-3*Mpc_cm),3.0))+0.046/pow((1.0+pow(r*LengthUnits/(57.0e-3*Mpc_cm), 2.0)), 1.8)+
-                     0.0048/POW((1.0+pow(r*LengthUnits/(200.0e-3*Mpc_cm), 2.0)), 1.1))/DensityUnits/0.88;
+                     gas_dens1 =mh*(0.0192/(1.0+enzo::pow(r*LengthUnits/(18.0e-3*Mpc_cm),3.0))+0.046/pow((1.0+pow(r*LengthUnits/(57.0e-3*Mpc_cm), 2.0)), 1.8)+
+                     0.0048/enzo::pow((1.0+pow(r*LengthUnits/(200.0e-3*Mpc_cm), 2.0)), 1.1))/DensityUnits/0.88;
                     }
                      else{
                      gas_dens1 = (GasDensity[m] + (GasDensity[m-1] - GasDensity[m])*
@@ -274,7 +274,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
 
               vc = ClusterInitialSpinParameter*sqrt(GravConst*PointSourceGravityConstant*SolarMass/(PointSourceGravityCoreRadius)); /*in GCS unit*/
 
-              rz = sqrt(POW(fabs(xpos), 2) + pow(fabs(ypos), 2));
+              rz = sqrt(enzo::pow(fabs(xpos), 2) + pow(fabs(ypos), 2));
               rz = enzo::max(rz, 0.1*CellWidth[0][0]);
               
               if (r > 6.25e-4) {  //10kpc
@@ -331,7 +331,7 @@ enzo::print("PointSourceGravityConstant= {:g}\n", PointSourceGravityConstant);
 
 	if (HydroMethod != Zeus_Hydro)
 	  for (dim = 0; dim < GridRank; dim++)
-	    BaryonField[1][n] += 0.5*POW(BaryonField[ivel+dim][n], 2);
+	    BaryonField[1][n] += 0.5*enzo::pow(BaryonField[ivel+dim][n], 2);
 
       } // end loop over grid
 

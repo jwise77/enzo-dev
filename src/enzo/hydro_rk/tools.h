@@ -3,25 +3,25 @@ inline Eint array3d_index(Eint i, Eint j, Eint k, Eint dimx, Eint dimy, Eint dim
   return i+dimx*(j+k*dimy);
 }
 
-inline Eflt32 my_MIN(Eflt32 a, Eflt32 b, Eflt32 c)
+inline float my_MIN(float a, float b, float c)
 {
-  Eflt32 r;
+  float r;
   r = (a < b) ? a : b;
   r = (r < c) ? r : c;
   return r;
 }
 
-inline Eflt64 my_MIN(Eflt64 a, Eflt64 b, Eflt64 c)
+inline double my_MIN(double a, double b, double c)
 {
-  Eflt64 r;
+  double r;
   r = (a < b) ? a : b;
   r = (r < c) ? r : c;
   return r;
 }
 
-inline Eflt128 my_MIN(Eflt128 a, Eflt128 b, Eflt128 c)
+inline long double my_MIN(long double a, long double b, long double c)
 {
-  Eflt128 r;
+  long double r;
   r = (a < b) ? a : b;
   r = (r < c) ? r : c;
   return r;

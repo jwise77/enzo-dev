@@ -9,7 +9,7 @@
 
 // External C prototype for MPICH v1.0 routine
 
-extern "C" Eint32 XXMPI_Dims_create(Eint32 nnodes, Eint32 ndims, Eint32 dims[]);
+extern "C" std::int32_t XXMPI_Dims_create(std::int32_t nnodes, std::int32_t ndims, std::int32_t dims[]);
 
 
 
@@ -26,7 +26,7 @@ Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims)
     one_third = 1.0/3.0;
     eps = 0.1;
     xn = ((double)(nnodes)) + eps;
-    yn = POW(xn, one_third);
+    yn = enzo::pow(xn, one_third);
     nn = (Eint)(yn);
     mm = nn * nn * nn;
 

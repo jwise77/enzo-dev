@@ -63,11 +63,7 @@ Eint InitializePythonInterface(Eint argc, char **argv);
 Eint FinalizePythonInterface();
 #endif
 #ifdef USE_LIBYT
-#ifdef SMALL_INTS
-Eint InitializeLibytInterface(Eint argc, char **argv);
-#else
-Eint InitializeLibytInterface(long long argc, char **argv);
-#endif
+Eint InitializeLibytInterface(int argc, char **argv);
 Eint FinalizeLibytInterface();
 #endif
 
@@ -613,7 +609,7 @@ int MAIN_NAME(int argc, char *argv[])
     dim2 = (ProjectionDimension == -1) ? 
       MetaData.TopGridRank : ProjectionDimension+1;
     for (dim = dim1; dim < dim2; dim++) {
-      enzo::format_to_buf(proj_name, "project_{:04d}_{:c}.h5", MetaData.CycleNumber, (Eint32)(120+dim));
+      enzo::format_to_buf(proj_name, "project_{:04d}_{:c}.h5", MetaData.CycleNumber, (std::int32_t)(120+dim));
       if (MyProcessorNumber == ROOT_PROCESSOR)
 	enzo::print("ProjectToPlane: dimension {}.  Output {}\n", dim, proj_name);
       if (ProjectToPlane2(ParameterFile, TopGrid, MetaData, LevelArray, 

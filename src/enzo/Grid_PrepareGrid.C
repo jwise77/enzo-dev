@@ -70,7 +70,7 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[],
   for (dim = 0; dim < GridRank; dim++) {
     GridDimension[dim]  = GridDim[dim];
     GridStartIndex[dim] = enzo::min(NumberOfGhostZones, GridDim[dim]-1);
-    GridEndIndex[dim]   = enzo::min(ABS(GridDim[dim]-NumberOfGhostZones-1),
+    GridEndIndex[dim]   = enzo::min(enzo::abs(GridDim[dim]-NumberOfGhostZones-1),
 			      GridDim[dim]-1);
     GridLeftEdge[dim]   = LeftEdge[dim];
     GridRightEdge[dim]  = RightEdge[dim];

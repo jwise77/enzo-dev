@@ -96,24 +96,24 @@ Eint grid::ConductHeat(){
     // convert total energy into internal energy
     if(HydroMethod==PPM_DirectEuler && DualEnergyFormalism==0) {
       for (i = 0; i < size; i++) {
-	e[i] = BaryonField[TENum][i] - 0.5*POW(BaryonField[Vel1Num][i], 2.0);
+	e[i] = BaryonField[TENum][i] - 0.5*enzo::pow(BaryonField[Vel1Num][i], 2.0);
 	if(GridRank > 1)
-	  e[i] -= 0.5*POW(BaryonField[Vel2Num][i], 2.0);
+	  e[i] -= 0.5*enzo::pow(BaryonField[Vel2Num][i], 2.0);
 	if(GridRank > 2)
-	  e[i] -= 0.5*POW(BaryonField[Vel3Num][i], 2.0);
+	  e[i] -= 0.5*enzo::pow(BaryonField[Vel3Num][i], 2.0);
       }
     }
 
     if( UseMHD ){  // convert total energy into internal energy: subract off kinetic, magnetic energy
       
       for (i = 0; i < size; i++) {
-	e[i] = BaryonField[TENum][i] - 0.5*POW(BaryonField[Vel1Num][i], 2.0);
+	e[i] = BaryonField[TENum][i] - 0.5*enzo::pow(BaryonField[Vel1Num][i], 2.0);
 	if(GridRank > 1)
-	  e[i] -= 0.5*POW(BaryonField[Vel2Num][i], 2.0);
+	  e[i] -= 0.5*enzo::pow(BaryonField[Vel2Num][i], 2.0);
 	if(GridRank > 2)
-	  e[i] -= 0.5*POW(BaryonField[Vel3Num][i], 2.0);
+	  e[i] -= 0.5*enzo::pow(BaryonField[Vel3Num][i], 2.0);
 	
-	e[i] -= 0.5*(POW(BaryonField[iBx][i],2.0) + POW(BaryonField[iBy][i],2.0) + POW(BaryonField[iBz][i],2.0))/BaryonField[DensNum][i];
+	e[i] -= 0.5*(enzo::pow(BaryonField[iBx][i],2.0) + enzo::pow(BaryonField[iBy][i],2.0) + enzo::pow(BaryonField[iBz][i],2.0))/BaryonField[DensNum][i];
       }
     }
 
@@ -155,16 +155,16 @@ Eint grid::ConductHeat(){
 	  // energy needs to be updated here if hydro is PPM or MHD
 	  if(HydroMethod != Zeus_Hydro){
 
-	    BaryonField[TENum][idx] = e[idx] + 0.5*POW(BaryonField[Vel1Num][idx], 2.0);
+	    BaryonField[TENum][idx] = e[idx] + 0.5*enzo::pow(BaryonField[Vel1Num][idx], 2.0);
 	    if(GridRank > 1)
-	      BaryonField[TENum][idx] += 0.5*POW(BaryonField[Vel2Num][idx], 2.0);
+	      BaryonField[TENum][idx] += 0.5*enzo::pow(BaryonField[Vel2Num][idx], 2.0);
 	    if(GridRank > 2)
-	      BaryonField[TENum][idx] += 0.5*POW(BaryonField[Vel3Num][idx], 2.0);
+	      BaryonField[TENum][idx] += 0.5*enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
 	    if(UseMHD)
-	      BaryonField[TENum][idx] += 0.5*(POW(BaryonField[iBx][idx],2.0) + 
-					      POW(BaryonField[iBy][idx],2.0) + 
-					      POW(BaryonField[iBz][idx],2.0))/BaryonField[DensNum][idx];
+	      BaryonField[TENum][idx] += 0.5*(enzo::pow(BaryonField[iBx][idx],2.0) + 
+					      enzo::pow(BaryonField[iBy][idx],2.0) + 
+					      enzo::pow(BaryonField[iBz][idx],2.0))/BaryonField[DensNum][idx];
 
 	  } // if(HydroMethod != Zeus_Hydro)
 

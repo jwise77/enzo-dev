@@ -38,12 +38,12 @@ Two more rules:
 -  If you change something, change the comments. Now. Wrong
    comments are worse than no comments.
 
-float is double
----------------
+Explicit precision aliases
+------------------------
 
-One must constantly be wary of the possibility of built in C types
-to be re-defined to higher precision types. This is outlined
-in :ref:`FloatIsDouble`.
+Enzo uses explicit type aliases (``Real``, ``Coord`` / ``FLOAT``, ``Eint``,
+``Euint``, and ``PINT``) defined in ``src/include/EnzoTypes.h`` rather than
+overriding built-in C++ keywords. This is outlined in :ref:`FloatIsDouble`.
 
 Allocating arrays with ``new``
 ------------------------------
@@ -72,10 +72,10 @@ pass through the C/Fortran interface.  This is discussed in detail in
 Header Files
 ------------
 
-Header files must be included in the correct order. This is due, among other
-things, to the redefinition of float which is done in
-``macros_and_parameters.h``. This must be done before Enzo headers, but after
-external libraries. The order should be as follows:
+Header files should follow the standard Enzo order. Place
+``macros_and_parameters.h`` (which re-exports ``EnzoTypes.h``,
+``EnzoTraits.h``, ``EnzoFormat.h``, and ``EnzoParamIO.h``) before Enzo
+class/struct headers:
 
 .. code-block:: c
 
@@ -121,12 +121,7 @@ files. The typical idiom should be:
 
 .. code-block:: c
 
-    #ifdef SMALL_INTS
-    typedef int hydro_method;
-    #endif
-    #ifdef LARGE_INTS
-    typedef long_int hydro_method;
-    #endif
+    using hydro_method = Eint;
     const hydro_method
       PPM_DirectEuler      = 0,
       PPM_LagrangeRemap    = 1,

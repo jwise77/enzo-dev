@@ -127,9 +127,9 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
 	  /* Compute the distance along the wave propogation vector
      *    |d| = |v_wind . x|/|v_wind| */ 		
 
-		Real vMag = sqrt( POW(GalaxySimulationRPSWindVelocity[0],2.0) +
-                       POW(GalaxySimulationRPSWindVelocity[1],2.0) +
-                       POW(GalaxySimulationRPSWindVelocity[2],2.0) );
+		Real vMag = sqrt( enzo::pow(GalaxySimulationRPSWindVelocity[0],2.0) +
+                       enzo::pow(GalaxySimulationRPSWindVelocity[1],2.0) +
+                       enzo::pow(GalaxySimulationRPSWindVelocity[2],2.0) );
 		distance = 0.0;
 		if( vMag > 0.0 )
 			distance = fabs( GalaxySimulationRPSWindVelocity[0]*pos[0] +
@@ -161,11 +161,11 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
                                   BoundaryValue[GENum][dim][0][index] = BoundaryValue[TENum][dim][0][index];
                                 if (HydroMethod != Zeus_Hydro) {
                                   if (BoundaryRank == 1)
-                                    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel1Num][dim][0][index],2);
+                                    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel1Num][dim][0][index],2);
                                   if (BoundaryRank > 1)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel2Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel2Num][dim][0][index],2);
 				  if (BoundaryRank > 2)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel3Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel3Num][dim][0][index],2);
 				}
 			} else { // If not, set pre-shock values
 				BoundaryValue[DensNum][dim][0][index] = GalaxySimulationPreWindDensity;
@@ -179,11 +179,11 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
                                   BoundaryValue[GENum][dim][0][index] = BoundaryValue[TENum][dim][0][index];
                                 if (HydroMethod != Zeus_Hydro) {
                                   if (BoundaryRank == 1)
-                                    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel1Num][dim][0][index],2);
+                                    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel1Num][dim][0][index],2);
                                   if (BoundaryRank > 1)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel2Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel2Num][dim][0][index],2);
 				  if (BoundaryRank > 2)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel3Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel3Num][dim][0][index],2);
 				}
 			}
 
@@ -258,11 +258,11 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
                                   BoundaryValue[GENum][dim][0][index] = BoundaryValue[TENum][dim][0][index];
                                 if (HydroMethod != Zeus_Hydro) {
                                   if (BoundaryRank == 1)
-                                    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel1Num][dim][0][index],2);
+                                    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel1Num][dim][0][index],2);
                                   if (BoundaryRank > 1)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel2Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel2Num][dim][0][index],2);
 				  if (BoundaryRank > 2)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel3Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel3Num][dim][0][index],2);
 				}
 
 			} else {
@@ -300,11 +300,11 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time)
                                   BoundaryValue[GENum][dim][0][index] = BoundaryValue[TENum][dim][0][index];
                                 if (HydroMethod != Zeus_Hydro) {
                                   if (BoundaryRank == 1)
-                                    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel1Num][dim][0][index],2);
+                                    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel1Num][dim][0][index],2);
                                   if (BoundaryRank > 1)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel2Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel2Num][dim][0][index],2);
 				  if (BoundaryRank > 2)
-				    BoundaryValue[TENum][dim][0][index] += 0.5*POW(BoundaryValue[Vel3Num][dim][0][index],2);
+				    BoundaryValue[TENum][dim][0][index] += 0.5*enzo::pow(BoundaryValue[Vel3Num][dim][0][index],2);
 				}
 				// update RPS Wind Vector for time delay calc
 				if( index == 0.0 ){

@@ -31,9 +31,9 @@
 /* including mersennes twister random number generator; allows
    reproducible behavior with same seed */
 
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 
-unsigned_long_int mt_random();
+std::uint64_t mt_random();
 
 Eint grid::KHInitializeGrid(Real KHInnerDensity, 
                            Real KHInnerInternalEnergy,
@@ -54,7 +54,7 @@ Eint grid::KHInitializeGrid(Real KHInnerDensity,
   Real rand_x, rand_y;
 
   /* initialize random number generator from seed */
-  mt_init(((unsigned_int) KHRandomSeed)); 
+  mt_init(((unsigned int) KHRandomSeed)); 
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
@@ -78,18 +78,18 @@ Eint grid::KHInitializeGrid(Real KHInnerDensity,
     rand_y = (Real)(mt_random()%32768)/(32768.0) - 0.5;
 
     BaryonField[Vel2Num][i] = KHPerturbationAmplitude * rand_y;
-    BaryonField[TENum][i] = POW(BaryonField[Vel2Num][i],2) / 2.0;
+    BaryonField[TENum][i] = enzo::pow(BaryonField[Vel2Num][i],2) / 2.0;
       
     if (jndex >= GridDimension[1]/4 && jndex < 3*GridDimension[1]/4) { //AK
       BaryonField[DensNum][i]  = KHInnerDensity;
       BaryonField[Vel1Num][i]  = KHInnerVx + KHPerturbationAmplitude * rand_x;
       BaryonField[TENum][i] += KHInnerInternalEnergy + 
-                               POW(BaryonField[Vel1Num][i],2) / 2.0;
+                               enzo::pow(BaryonField[Vel1Num][i],2) / 2.0;
     }
     else {
       BaryonField[Vel1Num][i]  = KHOuterVx + KHPerturbationAmplitude * rand_x;
       BaryonField[TENum][i] += KHOuterInternalEnergy + 
-                               POW(BaryonField[Vel1Num][i],2) / 2.0;
+                               enzo::pow(BaryonField[Vel1Num][i],2) / 2.0;
     }
   }
       

@@ -184,7 +184,7 @@ Eint grid::ComputeXrayEmissivity(Real *temperature,
  
     if (BaryonField[DensNum][i] > 0.04/OmegaMatterNow*200.0) {
       //      ne = min(ne, POW(temperature[i]/(100*1.16e7), 1.5));
-      ne = POW((POW(ne, -0.666666) + 200*1.16e7/temperature[i]), -1.5);
+      ne = enzo::pow((enzo::pow(ne, -0.666666) + 200*1.16e7/temperature[i]), -1.5);
       nH = ne*2.0*fh/(1.0+fh);
     }
  

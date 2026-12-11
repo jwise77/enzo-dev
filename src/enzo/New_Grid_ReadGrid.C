@@ -54,7 +54,7 @@ void MHDCTSetupFieldLabels(void);
  
  
 #ifdef NEW_GRID_IO
-Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id, 
+Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, 
 			 char DataFilename[],
 			 Eint ReadText, Eint ReadData, bool ReadParticlesOnly,
 			 Eint ReadEverything)
@@ -294,9 +294,9 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
     if(ReadEverything == TRUE) {
       old_fields = H5Gopen(group_id, "OldFields");
       FLOAT dtFixedCopy;
-      readAttribute(old_fields, HDF5_PREC, "Time", &this->Time, TRUE);
-      readAttribute(old_fields, HDF5_PREC, "OldTime", &this->OldTime, TRUE);
-      readAttribute(old_fields, HDF5_PREC, "dtFixed", &dtFixedCopy, TRUE);
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "Time", &this->Time, TRUE);
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "OldTime", &this->OldTime, TRUE);
+      readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "dtFixed", &dtFixedCopy, TRUE);
       this->dtFixed = dtFixedCopy;
     }
  
@@ -309,11 +309,11 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
 
       if(ReadOnlyActive == TRUE) {
         this->read_dataset(GridRank, OutDims, DataLabel[field],
-            group_id, HDF5_REAL, (VOIDP) temp,
+            group_id, enzo::hdf5_mem_type<Real>(), (void *) temp,
             TRUE, BaryonField[field], ActiveDim);
       } else {
         this->read_dataset(GridRank, FullOutDims, DataLabel[field],
-            group_id, HDF5_REAL, BaryonField[field],
+            group_id, enzo::hdf5_mem_type<Real>(), BaryonField[field],
             FALSE, NULL, NULL);
 
         OldBaryonField[field] = new Real[size];
@@ -322,7 +322,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
 
        if(ReadEverything == TRUE)
         this->read_dataset(GridRank, OutDims, DataLabel[field],
-            old_fields, HDF5_REAL, OldBaryonField[field],
+            old_fields, enzo::hdf5_mem_type<Real>(), OldBaryonField[field],
             FALSE, NULL, NULL);
 
       }
@@ -357,7 +357,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
           for( i=0; i<MagneticSize[field]; i++) MagneticField[field][i] = 0.0;
 
           this->read_dataset(GridRank, MHDOutDims, MHDLabel[field],
-            group_id, HDF5_REAL, (VOIDP) MHDtmp,
+            group_id, enzo::hdf5_mem_type<Real>(), (void *) MHDtmp,
             TRUE, MagneticField[field], MHDActive, MHDStartIndex[field], MHDEndIndex[field],
             MagneticDims[field]);
  
@@ -463,23 +463,23 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
  
     for (Eint dim = 0; dim < GridRank; dim++) {
       this->read_dataset(1, TempIntArray, ParticlePositionLabel[dim],
-            group_id, HDF5_FILE_PREC, (VOIDP) ParticlePosition[dim], FALSE);
+            group_id, enzo::hdf5_mem_type<Coord>(), (void *) ParticlePosition[dim], FALSE);
     }
  
     /* Read ParticleVelocity. */
  
     for (Eint dim = 0; dim < GridRank; dim++) {
       this->read_dataset(1, TempIntArray, ParticleVelocityLabel[dim],
-            group_id, HDF5_REAL, (VOIDP) ParticleVelocity[dim], FALSE);
+            group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleVelocity[dim], FALSE);
     }
  
     this->read_dataset(1, TempIntArray, "particle_mass",
-          group_id, HDF5_REAL, (VOIDP) ParticleMass, FALSE);
+          group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleMass, FALSE);
 
     /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
  
     this->read_dataset(1, TempIntArray, "particle_index",
-          group_id, HDF5_PINT, (VOIDP) ParticleNumber, FALSE);
+          group_id, enzo::hdf5_mem_type<PINT>(), (void *) ParticleNumber, FALSE);
 
     // Read ParticleType if present
 
@@ -493,11 +493,11 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
 
       /* Read ParticleType into temporary buffer and Copy to ParticleType. */
       this->read_dataset(1, TempIntArray, "particle_type",
-            group_id, HDF5_INT, (VOIDP) ParticleType, FALSE);
+            group_id, enzo::hdf5_mem_type<Eint>(), (void *) ParticleType, FALSE);
  
       Eint abs_type;
       for (i = 0; i < NumberOfParticles; i++) {
-	abs_type = ABS(ParticleType[i]);
+	abs_type = enzo::abs(ParticleType[i]);
         if (abs_type < PARTICLE_TYPE_GAS ||
             abs_type > NUM_PARTICLE_TYPES-1) {
           ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
@@ -531,7 +531,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
       if (dset_id != h5_error) {
 	H5Dclose(dset_id);
 	this->read_dataset(1, TempIntArray, ParticleAttributeLabel[j],
-			   group_id, HDF5_REAL, (VOIDP) ParticleAttribute[j], 
+			   group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleAttribute[j], 
 			   FALSE);
       } else {
 	ParticleAttribute[j] = new Real[NumberOfParticles];
@@ -590,7 +590,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, HDF5_hid_t file_id,
 
     Real dx = (GridRightEdge[0] - GridLeftEdge[0]) /
       (GridEndIndex[0] - GridStartIndex[0] + 1);
-    Eint level = nint(logf(TopGridDx[0]/dx) / logf(RefineBy));
+    Eint level = enzo::nint(logf(TopGridDx[0]/dx) / logf(RefineBy));
 
     for (i = 0; i < NumberOfActiveParticles; i++) {
       this->ActiveParticles[i]->AssignCurrentGrid(this); // this->ID not defined yet
@@ -631,13 +631,13 @@ Eint grid::read_dataset(Eint ndims, hsize_t *dims, const char *name, hid_t group
   Eint i, j, k;
   /* get data into temporary array */
 
-  file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) ndims, dims, NULL);
   if( file_dsp_id == h5_error ){ENZO_FAIL("Error creating file dataspace");}
 
   dset_id =  H5Dopen(group, name);
   if( dset_id == h5_error )ENZO_VFAIL("Error opening {}", name)
 
-  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) read_to);
+  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) read_to);
   if( dset_id == h5_error )ENZO_VFAIL("Error reading {}", name)
 
   H5Sclose(file_dsp_id);
@@ -681,7 +681,7 @@ Eint grid::ReadAllFluxes(hid_t grid_node)
   hid_t h5_error = -1;
   char name[255];
 
-  readAttribute(grid_node, HDF5_INT, "NumberOfSubgrids", 
+  readAttribute(grid_node, enzo::hdf5_mem_type<Eint>(), "NumberOfSubgrids", 
             (void *) &this->NumberOfSubgrids, 1);
 
   /* Now for every subgrid, we read a flux group, and all of its associated
@@ -739,14 +739,14 @@ Eint grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
     right_group = H5Gopen(axis_group, "Right");
     if(right_group == h5_error){ENZO_FAIL("IO Problem with Right");}
 
-    readAttribute(left_group, HDF5_I8, "StartIndex",
+    readAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), "StartIndex",
         fluxgroup->LeftFluxStartGlobalIndex[dim], TRUE);
-    readAttribute(left_group, HDF5_I8, "EndIndex",
+    readAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), "EndIndex",
         fluxgroup->LeftFluxEndGlobalIndex[dim], TRUE);
 
-    readAttribute(right_group, HDF5_I8, "StartIndex",
+    readAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), "StartIndex",
         fluxgroup->RightFluxStartGlobalIndex[dim], TRUE);
-    readAttribute(right_group, HDF5_I8, "EndIndex",
+    readAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), "EndIndex",
         fluxgroup->RightFluxEndGlobalIndex[dim], TRUE);
 
     for (j = 0; j < GridRank; j++) {
@@ -763,11 +763,11 @@ Eint grid::ReadFluxGroup(hid_t flux_group, fluxes *fluxgroup)
       fluxgroup->RightFluxes[field][dim]  = new Real[size];
 
       this->read_dataset(1, &size, DataLabel[field], left_group,
-          HDF5_REAL, (void *) fluxgroup->LeftFluxes[field][dim],
+          enzo::hdf5_mem_type<Real>(), (void *) fluxgroup->LeftFluxes[field][dim],
           FALSE);
     
       this->read_dataset(1, &size, DataLabel[field], right_group,
-          HDF5_REAL, (void *) fluxgroup->RightFluxes[field][dim],
+          enzo::hdf5_mem_type<Real>(), (void *) fluxgroup->RightFluxes[field][dim],
           FALSE);
 
     }
@@ -813,7 +813,7 @@ Eint grid::ReadExtraFields(hid_t group_id)
       }
       enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
       this->read_dataset(GridRank, FullOutDims, acc_name,
-          acc_node, HDF5_REAL, (VOIDP) AccelerationField[dim],
+          acc_node, enzo::hdf5_mem_type<Real>(), (void *) AccelerationField[dim],
           FALSE, NULL, NULL);
     }
     delete [] temp;
@@ -835,7 +835,7 @@ Eint grid::ReadExtraFields(hid_t group_id)
       //fprintf(stderr, "ALLOCATING %" ISYM" for GMF\n", size);
       this->GravitatingMassField = new Real[size];
       this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField",
-          group_id, HDF5_REAL, (VOIDP) this->GravitatingMassField, FALSE);
+          group_id, enzo::hdf5_mem_type<Real>(), (void *) this->GravitatingMassField, FALSE);
   }
 
   H5E_BEGIN_TRY{
@@ -853,7 +853,7 @@ Eint grid::ReadExtraFields(hid_t group_id)
       //fprintf(stderr, "ALLOCATING %" ISYM" for PF\n", size);
       this->PotentialField = new Real[size];
       this->read_dataset(GridRank, GMFOutDims, "PotentialField",
-          group_id, HDF5_REAL, (VOIDP) this->PotentialField, FALSE);
+          group_id, enzo::hdf5_mem_type<Real>(), (void *) this->PotentialField, FALSE);
   }
 
   this->ReadAllFluxes(group_id);

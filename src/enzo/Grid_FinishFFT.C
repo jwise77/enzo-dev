@@ -51,7 +51,7 @@ Eint grid::FinishFFT(region *InitialRegion, Eint Field, Eint DomainDim[])
  
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     GravDim[dim] = GravitatingMassFieldDimension[dim];
-    GravStart[dim] = nint((GridLeftEdge[dim] -
+    GravStart[dim] = enzo::nint((GridLeftEdge[dim] -
 	       GravitatingMassFieldLeftEdge[dim])/DomainCellSize[dim]);
     size *= GravDim[dim];
   }

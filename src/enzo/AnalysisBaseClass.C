@@ -192,7 +192,7 @@ void AnalysisBaseClass::LoopCountGridsPerProcessor( HierarchyEntry *Grid,
 
 void AnalysisBaseClass::CountGridsPerProcessor(){
   if(!GridsPerProcessor)
-    GridsPerProcessor = new Eint32[NumberOfProcessors];
+    GridsPerProcessor = new std::int32_t[NumberOfProcessors];
   
   for(Eint i = 0; i < NumberOfProcessors; i++)
     GridsPerProcessor[i] = 0;

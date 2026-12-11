@@ -123,7 +123,7 @@ Eint RadiativeTransferInitialize(char *ParameterFile,
   if (RadiativeTransferPhotonEscapeRadius > 0) {
     PhotonEscapeFilename = new char[80];
     enzo::format_to_buf(PhotonEscapeFilename, 80, "fesc{:04d}.dat",
-			static_cast<Eint32>(MetaData.DataDumpNumber - 1));
+			static_cast<std::int32_t>(MetaData.DataDumpNumber - 1));
   }
 
 

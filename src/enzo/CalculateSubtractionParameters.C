@@ -31,7 +31,6 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);   
 
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,

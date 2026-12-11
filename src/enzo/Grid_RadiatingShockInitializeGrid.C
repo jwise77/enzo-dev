@@ -27,9 +27,9 @@
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 
-unsigned_long_int mt_random();
+std::uint64_t mt_random();
 
 Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz, FLOAT dx, FLOAT radius, Eint GridRank);
 
@@ -144,14 +144,14 @@ Eint grid::RadiatingShockInitializeGrid(FLOAT dr,
     enzo::print("rho_ambient is {:e}\n", rho_ambient);
     enzo::print("p_ambient is {:e}\n", p_ambient);
 
-    shocktime = POW( explosion_energy / rho_ambient, -0.5)
-      * POW( double(RadiatingShockSedovBlastRadius) * LengthUnits, 2.5) / POW( 1.15, 2.5);
+    shocktime = enzo::pow( explosion_energy / rho_ambient, -0.5)
+      * enzo::pow( double(RadiatingShockSedovBlastRadius) * LengthUnits, 2.5) / enzo::pow( 1.15, 2.5);
 
     if(debug)
       enzo::print("shock time is {:e} for radius {:e}\n", shocktime, double(RadiatingShockSedovBlastRadius) * LengthUnits);
     
     for(Eint i=0; i<numbins; i++){
-      sedovradius[i] = POW(10.0, logminrad + (double(i)+1.0)*logdeltar);
+      sedovradius[i] = enzo::pow(10.0, logminrad + (double(i)+1.0)*logdeltar);
     }
 
     // here's where all of the magic happens
@@ -197,9 +197,9 @@ Eint grid::RadiatingShockInitializeGrid(FLOAT dr,
   Real therandomfraction = 0.5;
 
   if( RadiatingShockRandomSeedInitialize == 0)
-    mt_init(((unsigned_int) RadiatingShockRandomSeed));
+    mt_init(((unsigned int) RadiatingShockRandomSeed));
 
-  unsigned_long_int therandominteger;
+  std::uint64_t therandominteger;
 
   Real outside_rho=0.0, outside_TE=0.0, outside_GE=0.0, cellfraction;
 
@@ -270,11 +270,11 @@ Eint grid::RadiatingShockInitializeGrid(FLOAT dr,
 	/* Find distance from center. */
  
 	// it's REALLY r^2 right now
-	r = POW(x-RadiatingShockCenterPosition[0], 2.0) +
-	  POW(y-RadiatingShockCenterPosition[1], 2.0);
+	r = enzo::pow(x-RadiatingShockCenterPosition[0], 2.0) +
+	  enzo::pow(y-RadiatingShockCenterPosition[1], 2.0);
       
 	if(GridRank > 2)
-	  r+= POW(z-RadiatingShockCenterPosition[2], 2.0 );
+	  r+= enzo::pow(z-RadiatingShockCenterPosition[2], 2.0 );
   
 	r = sqrt(r);  // ok, now it's just r
 	
@@ -719,11 +719,11 @@ Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT sh
 	  thisz = cellleftedge_z + dx * (0.5 + Real(k) )/20.0;  
 
 	// it's REALLY r^2 right now
-	thisradius = POW(thisx-shockx, 2.0) +
-	  POW(thisy-shocky, 2.0);
+	thisradius = enzo::pow(thisx-shockx, 2.0) +
+	  enzo::pow(thisy-shocky, 2.0);
       
 	if(GridRank > 2)
-	  thisradius += POW(thisz-shockz, 2.0 );
+	  thisradius += enzo::pow(thisz-shockz, 2.0 );
   
 	thisradius = sqrt(thisradius);  // ok, now it's just r
 	
@@ -772,8 +772,8 @@ void set_analytic_sedov(Eint Nbins, double *radius, double *density,
   k = gamp1 / gamm1;
 
   // shock radii, velocity, pressure
-  R2 = beta * POW(explosion_energy / rho_ambient, 0.2) * POW(timesolve, 0.4);
-  u1 = 0.4 * beta * POW( explosion_energy/rho_ambient, 0.2) / POW(timesolve, 0.6);
+  R2 = beta * enzo::pow(explosion_energy / rho_ambient, 0.2) * enzo::pow(timesolve, 0.4);
+  u1 = 0.4 * beta * enzo::pow( explosion_energy/rho_ambient, 0.2) / enzo::pow(timesolve, 0.6);
   v2 = 2.0 / gamp1 * u1;
   p2 = 2.0 * rho_ambient * u1 * u1  / gamp1;
 
@@ -793,12 +793,12 @@ void set_analytic_sedov(Eint Nbins, double *radius, double *density,
       
       VV = compute_sedov_v(xi,gamma,alpha1,alpha2);
 
-      density[i] = rho_ambient * k * POW(k*(5.0*gamma/2.0*VV-1.0), alpha3)  
-	* POW(k*(1.0 - 5.0*VV/2.0), alpha5)
-	* POW(5.0 * gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1))*(1.0-(2.0+3.0*gamm1)/2.0*VV),  alpha4);
+      density[i] = rho_ambient * k * enzo::pow(k*(5.0*gamma/2.0*VV-1.0), alpha3)  
+	* enzo::pow(k*(1.0 - 5.0*VV/2.0), alpha5)
+	* enzo::pow(5.0 * gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1))*(1.0-(2.0+3.0*gamm1)/2.0*VV),  alpha4);
 
-      pressure[i] = p2* POW( (5.0*gamp1*VV/4.0), 6.0/5.0) * POW( k*(1.0-5.0*VV/2.0), alpha5 + 1.0)
-	* POW( 5.0*gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1))*1 - (2.0+3.0*gamm1)*VV/2.0, alpha4 - 2.0*alpha1);
+      pressure[i] = p2* enzo::pow( (5.0*gamp1*VV/4.0), 6.0/5.0) * enzo::pow( k*(1.0-5.0*VV/2.0), alpha5 + 1.0)
+	* enzo::pow( 5.0*gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1))*1 - (2.0+3.0*gamm1)*VV/2.0, alpha4 - 2.0*alpha1);
 
       velocity[i] = 5.0 * gamp1 * VV * xi * v2/4.0;
 
@@ -881,8 +881,8 @@ double sedov_vfunc(double V, double gamma, double alpha1, double alpha2){
   gamp1 = gamma + 1.0;
   gamm1 = gamma - 1.0;
 
-  tmp = POW( (5.0*gamp1*V/4.0) , -2.0/5.0 ) * POW( gamp1/gamm1*(5.0*gamma*V/2.0-1.0), -1.0*alpha2);
-  tmp = tmp * POW( (5.0*gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1)) *( 1.0 - (2.0+3.0*gamm1)*V/2.0)), -1.0*alpha1);
+  tmp = enzo::pow( (5.0*gamp1*V/4.0) , -2.0/5.0 ) * enzo::pow( gamp1/gamm1*(5.0*gamma*V/2.0-1.0), -1.0*alpha2);
+  tmp = tmp * enzo::pow( (5.0*gamp1 / (5.0*gamp1 - 2.0*(2.0+3.0*gamm1)) *( 1.0 - (2.0+3.0*gamm1)*V/2.0)), -1.0*alpha1);
 
   return tmp;
 

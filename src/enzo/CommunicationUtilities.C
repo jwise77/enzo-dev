@@ -9,17 +9,19 @@
 /  PURPOSE:
 /
 ************************************************************************/
- 
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
- 
+
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
- 
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -42,618 +44,129 @@
 #define END_TIMING ;
 #endif
 
- 
 /***********************************************************************
                              MINIMUM VALUE
 ************************************************************************/
- 
-Eflt32 CommunicationMinValue(Eflt32 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eflt32 ReturnValue = Value;
-#ifdef USE_MPI
-  START_TIMING;
-  MPI_Datatype DataType = MPI_FLOAT;
-  int Count = 1;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
 
-Eflt64 CommunicationMinValue(Eflt64 Value)
+template <typename T>
+T CommunicationMinValue(T Value)
 {
- 
   if (NumberOfProcessors == 1)
     return Value;
- 
-  Eflt64 ReturnValue = Value;
+
+  T ReturnValue = Value;
 #ifdef USE_MPI
-   MPI_Datatype DataType = MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<T>();
   int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
   END_TIMING;
- 
 #endif /* USE_MPI */
- 
-  return ReturnValue;
-}
 
-Eflt128 CommunicationMinValue(Eflt128 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eflt128 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = 1;
-  
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
-
-Eint32 CommunicationMinValue(Eint32 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eint32 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_INT;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
- 
-Eint64 CommunicationMinValue(Eint64 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eint64 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MIN, MPI_COMM_WORLD);
-  END_TIMING;
-
-#endif /* USE_MPI */
- 
   return ReturnValue;
 }
 
 /***********************************************************************
                              MAXIMUM VALUE
 ************************************************************************/
- 
-Eflt32 CommunicationMaxValue(Eflt32 Value)
+
+template <typename T>
+T CommunicationMaxValue(T Value)
 {
- 
   if (NumberOfProcessors == 1)
     return Value;
- 
- 
-  Eflt32 ReturnValue = Value;
+
+  T ReturnValue = Value;
 #ifdef USE_MPI
-  MPI_Datatype DataType = MPI_FLOAT;
+  MPI_Datatype DataType = enzo::mpi_type<T>();
   int Count = 1;
 
   START_TIMING;
   MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
   END_TIMING;
- 
 #endif /* USE_MPI */
- 
-  return ReturnValue;
-}
 
-Eflt64 CommunicationMaxValue(Eflt64 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eflt64 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_DOUBLE;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
-
-Eflt128 CommunicationMaxValue(Eflt128 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eflt128 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
-Eint32 CommunicationMaxValue(Eint32 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
-  Eint32 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_INT;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
-  return ReturnValue;
-}
-
-Eint64 CommunicationMaxValue(Eint64 Value)
-{
- 
-  if (NumberOfProcessors == 1)
-    return Value;
- 
- 
-  Eint64 ReturnValue = Value;
-#ifdef USE_MPI
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = 1;
-
-  START_TIMING;
-  MPI_Allreduce(&Value, &ReturnValue, Count, DataType, MPI_MAX, MPI_COMM_WORLD);
-  END_TIMING;
- 
-#endif /* USE_MPI */
- 
   return ReturnValue;
 }
 
 /***********************************************************************
                               SUM VALUES
-************************************************************************/ 
- 
-Eint CommunicationSumValues(Eflt32 *Values, Eint Number)
+************************************************************************/
+
+template <typename T>
+Eint CommunicationSumValues(T *Values, Eint Number)
 {
- 
   if (NumberOfProcessors == 1)
     return SUCCESS;
- 
+
 #ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_FLOAT;
-  int Count = Number;
- 
-  Eint i;
-  Eflt32 *buffer = new Eflt32[Number];
-  for (i = 0; i < Number; i++)
+  MPI_Datatype DataType = enzo::mpi_type<T>();
+  int Count = enzo::mpi_count(Number);
+
+  T *buffer = new T[Number];
+  for (Eint i = 0; i < Number; i++)
     buffer[i] = Values[i];
- 
+
   START_TIMING;
   MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
   END_TIMING;
- 
+
   delete [] buffer;
- 
 #endif /* USE_MPI */
- 
+
   return SUCCESS;
 }
 
-Eint CommunicationSumValues(Eflt64 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_DOUBLE;
-  int Count = Number;
- 
-  Eint i;
-  Eflt64 *buffer = new Eflt64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
-
-Eint CommunicationSumValues(Eflt128 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = Number;
- 
-  Eint i;
-  Eflt128 *buffer = new Eflt128[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
-
-Eint CommunicationSumValues(Eint32 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_INT;
-  int Count = Number;
- 
-  Eint i;
-  Eint32 *buffer = new Eint32[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
-
-Eint CommunicationSumValues(Eint64 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = Number;
- 
-  Eint i;
-  Eint64 *buffer = new Eint64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
-
- 
 /***********************************************************************
                            SUM ALL VALUES
-************************************************************************/ 
- 
-Eint CommunicationAllSumValues(Eflt32 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_FLOAT;
-  int Count = Number;
- 
-  Eint i;
-  Eflt32 *buffer = new Eflt32[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
+************************************************************************/
 
-Eint CommunicationAllSumValues(Eflt64 *Values, Eint Number)
+template <typename T>
+Eint CommunicationAllSumValues(T *Values, Eint Number)
 {
- 
   if (NumberOfProcessors == 1)
     return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_DOUBLE;
-  int Count = Number;
- 
-  Eint i;
-  Eflt64 *buffer = new Eflt64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
 
-Eint CommunicationAllSumValues(Eflt128 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
 #ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = Number;
- 
-  Eint i;
-  Eflt128 *buffer = new Eflt128[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
+  MPI_Datatype DataType = enzo::mpi_type<T>();
+  int Count = enzo::mpi_count(Number);
 
-Eint CommunicationAllSumValues(Eint32 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_INT;
-  int Count = Number;
- 
-  Eint i;
-  Eint32 *buffer = new Eint32[Number];
-  for (i = 0; i < Number; i++)
+  T *buffer = new T[Number];
+  for (Eint i = 0; i < Number; i++)
     buffer[i] = Values[i];
- 
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
-  END_TIMING;
- 
-  delete [] buffer;
- 
-#endif /* USE_MPI */
- 
-  return SUCCESS;
-}
 
-Eint CommunicationAllSumValues(Eint64 *Values, Eint Number)
-{
- 
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
- 
-#ifdef USE_MPI
- 
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = Number;
- 
-  Eint i;
-  Eint64 *buffer = new Eint64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
- 
   START_TIMING;
   MPI_Allreduce(buffer, Values, Count, DataType, MPI_SUM, MPI_COMM_WORLD);
   END_TIMING;
- 
+
   delete [] buffer;
- 
 #endif /* USE_MPI */
- 
+
   return SUCCESS;
 }
 
 #ifdef USE_MPI
 /***********************************************************************
                         GENERAL REDUCE CALL
-************************************************************************/ 
+************************************************************************/
 
-Eint CommunicationReduceValues(Eflt32 *Values, Eint Number, 
-			      MPI_Op ReduceOperation)
+template <typename T>
+Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
 {
-  
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
-  MPI_Datatype DataType = MPI_FLOAT;
-  int Count = Number;
-  
-  Eint i;
-  Eflt32 *buffer = new Eflt32[Number];
-  for (i = 0; i < Number; i++)
+  MPI_Datatype DataType = enzo::mpi_type<T>();
+  int Count = enzo::mpi_count(Number);
+
+  T *buffer = new T[Number];
+  for (Eint i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
   MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-	     MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-
-Eint CommunicationReduceValues(Eflt64 *Values, Eint Number, 
-			      MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_DOUBLE;
-  int Count = Number;
-  
-  Eint i;
-  Eflt64 *buffer = new Eflt64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-	     MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationReduceValues(Eflt128 *Values, Eint Number, 
-			      MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = Number;
-  
-  Eint i;
-  Eflt128 *buffer = new Eflt128[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-	     MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationReduceValues(Eint32 *Values, Eint Number, 
-			      MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_INT;
-  int Count = Number;
-  
-  Eint i;
-  Eint32 *buffer = new Eint32[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-	     MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationReduceValues(Eint64 *Values, Eint Number, 
-			      MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = Number;
-  
-  Eint i;
-  Eint64 *buffer = new Eint64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Reduce(buffer, Values, Count, DataType, ReduceOperation, ROOT_PROCESSOR,
-	     MPI_COMM_WORLD);
+             MPI_COMM_WORLD);
   END_TIMING;
 
   delete [] buffer;
@@ -663,134 +176,71 @@ Eint CommunicationReduceValues(Eint64 *Values, Eint Number,
 
 /***********************************************************************
                         GENERAL ALLREDUCE CALL
-************************************************************************/ 
+************************************************************************/
 
-Eint CommunicationAllReduceValues(Eflt32 *Values, Eint Number, 
-				 MPI_Op ReduceOperation)
+template <typename T>
+Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation)
 {
-  
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
-  MPI_Datatype DataType = MPI_FLOAT;
-  int Count = Number;
-  
-  Eint i;
-  Eflt32 *buffer = new Eflt32[Number];
-  for (i = 0; i < Number; i++)
+  MPI_Datatype DataType = enzo::mpi_type<T>();
+  int Count = enzo::mpi_count(Number);
+
+  T *buffer = new T[Number];
+  for (Eint i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
   MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-		MPI_COMM_WORLD);
+                MPI_COMM_WORLD);
   END_TIMING;
 
   delete [] buffer;
 
   return SUCCESS;
 }
-
-Eint CommunicationAllReduceValues(Eflt64 *Values, Eint Number, 
-				 MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_DOUBLE;
-  int Count = Number;
-  
-  Eint i;
-  Eflt64 *buffer = new Eflt64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-		MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationAllReduceValues(Eflt128 *Values, Eint Number, 
-				 MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_LONG_DOUBLE;
-  int Count = Number;
-  
-  Eint i;
-  Eflt128 *buffer = new Eflt128[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-		MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationAllReduceValues(Eint32 *Values, Eint Number, 
-				 MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_INT;
-  int Count = Number;
-  
-  Eint i;
-  Eint32 *buffer = new Eint32[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-		MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
-Eint CommunicationAllReduceValues(Eint64 *Values, Eint Number, 
-				 MPI_Op ReduceOperation)
-{
-  
-  if (NumberOfProcessors == 1)
-    return SUCCESS;
-
-  MPI_Datatype DataType = MPI_LONG_LONG_INT;
-  int Count = Number;
-  
-  Eint i;
-  Eint64 *buffer = new Eint64[Number];
-  for (i = 0; i < Number; i++)
-    buffer[i] = Values[i];
-
-  START_TIMING;
-  MPI_Allreduce(buffer, Values, Count, DataType, ReduceOperation,
-		MPI_COMM_WORLD);
-  END_TIMING;
-
-  delete [] buffer;
-
-  return SUCCESS;
-}
-
 #endif /* USE_MPI */
+
+// Explicit instantiations for supported precision configurations
+template float CommunicationMinValue<float>(float);
+template double CommunicationMinValue<double>(double);
+template long double CommunicationMinValue<long double>(long double);
+template std::int32_t CommunicationMinValue<std::int32_t>(std::int32_t);
+template std::int64_t CommunicationMinValue<std::int64_t>(std::int64_t);
+
+template float CommunicationMaxValue<float>(float);
+template double CommunicationMaxValue<double>(double);
+template long double CommunicationMaxValue<long double>(long double);
+template std::int32_t CommunicationMaxValue<std::int32_t>(std::int32_t);
+template std::int64_t CommunicationMaxValue<std::int64_t>(std::int64_t);
+
+template Eint CommunicationSumValues<float>(float *, Eint);
+template Eint CommunicationSumValues<double>(double *, Eint);
+template Eint CommunicationSumValues<long double>(long double *, Eint);
+template Eint CommunicationSumValues<std::int32_t>(std::int32_t *, Eint);
+template Eint CommunicationSumValues<std::int64_t>(std::int64_t *, Eint);
+
+template Eint CommunicationAllSumValues<float>(float *, Eint);
+template Eint CommunicationAllSumValues<double>(double *, Eint);
+template Eint CommunicationAllSumValues<long double>(long double *, Eint);
+template Eint CommunicationAllSumValues<std::int32_t>(std::int32_t *, Eint);
+template Eint CommunicationAllSumValues<std::int64_t>(std::int64_t *, Eint);
+
+#ifdef USE_MPI
+template Eint CommunicationReduceValues<float>(float *, Eint, MPI_Op);
+template Eint CommunicationReduceValues<double>(double *, Eint, MPI_Op);
+template Eint CommunicationReduceValues<long double>(long double *, Eint, MPI_Op);
+template Eint CommunicationReduceValues<std::int32_t>(std::int32_t *, Eint, MPI_Op);
+template Eint CommunicationReduceValues<std::int64_t>(std::int64_t *, Eint, MPI_Op);
+
+template Eint CommunicationAllReduceValues<float>(float *, Eint, MPI_Op);
+template Eint CommunicationAllReduceValues<double>(double *, Eint, MPI_Op);
+template Eint CommunicationAllReduceValues<long double>(long double *, Eint, MPI_Op);
+template Eint CommunicationAllReduceValues<std::int32_t>(std::int32_t *, Eint, MPI_Op);
+template Eint CommunicationAllReduceValues<std::int64_t>(std::int64_t *, Eint, MPI_Op);
+#endif /* USE_MPI */
+
 /***********************************************************************
                                BARRIER
 ************************************************************************/ 

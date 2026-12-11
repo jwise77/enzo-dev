@@ -49,7 +49,7 @@ Real bondi_alpha(Real x) {
     xtablep1 = exp(log(XMIN) + (idx+1)*log(XMAX/XMIN)/(NTABLE-1));
     alpha_exp = log(x/xtable) / log(xtablep1/xtable);
 
-    return alphatable[idx] * POW(alphatable[idx+1]/alphatable[idx],alpha_exp);
+    return alphatable[idx] * enzo::pow(alphatable[idx+1]/alphatable[idx],alpha_exp);
   }
 
 #undef NTABLE

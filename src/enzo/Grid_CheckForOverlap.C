@@ -189,7 +189,7 @@ Eint grid::CheckForOverlap(grid *OtherGrid,
 	  // partial periodic case (6 checks)
 	    
 	  if ((GridRank > 2 || k == 0) && (GridRank > 1 || j == 0) &&
-	      (FullPeriod==FALSE && ShearingBoundaryDirection==-1) && (ABS(i)+ABS(j)+ABS(k) == 1)) {
+	      (FullPeriod==FALSE && ShearingBoundaryDirection==-1) && (enzo::abs(i)+enzo::abs(j)+enzo::abs(k) == 1)) {
 
 	    
 	    if ((this->*CopyFunction)(OtherGrid, EdgeOffset) == FAIL) {

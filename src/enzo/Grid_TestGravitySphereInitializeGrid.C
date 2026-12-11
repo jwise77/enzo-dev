@@ -96,14 +96,14 @@ Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
  
       /* Compute random r, phi and theta. */
  
-      r     = POW(10, (r2 - r1)*Real(rand())/Real(RAND_MAX) + r1);
+      r     = enzo::pow(10, (r2 - r1)*Real(rand())/Real(RAND_MAX) + r1);
       phi   = 2.0*pi*Real(rand())/Real(RAND_MAX);
       theta =     pi*Real(rand())/Real(RAND_MAX);
  
       /* Turn these into x/y/z. */
  
       if (GridRank == 1)
-	ParticlePosition[0][i] = r*sign(phi - pi);
+	ParticlePosition[0][i] = r*enzo::sign(phi - pi);
  
       if (GridRank == 2) {
 	ParticlePosition[0][i] = r*cos(phi);
@@ -172,9 +172,9 @@ Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity,
 	    if (SphereType == 0)
 	      density = SphereInteriorDensity;
 	    if (SphereType == 1)
-	      density = SphereInteriorDensity*POW(r/SphereRadius, -2);
+	      density = SphereInteriorDensity*enzo::pow(r/SphereRadius, -2);
 	    if (SphereType == 2)
-	      density = SphereInteriorDensity*POW(r/SphereRadius,
+	      density = SphereInteriorDensity*enzo::pow(r/SphereRadius,
 						  Real(-2.25));
 	  }
 	  else

@@ -44,10 +44,10 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				TopGridData* MetaData = NULL);
 double ReturnWallTime(void);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
-void fpcol(Eflt32 *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(float *x, Eint n, Eint m, FILE *log_fptr);
 void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 
-Eint32 _compare(const void * a, const void * b)
+std::int32_t _compare(const void * a, const void * b)
 {
   return ( *(Real*)a - *(Real*)b );
 }
@@ -176,7 +176,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 #ifdef USE_MPI
   int Root = ROOT_PROCESSOR;
   int Count = TotalNumberOfGrids;
-  MPI_Bcast ((void*) NewProcessorNumber, Count, IntDataType,
+  MPI_Bcast ((void*) NewProcessorNumber, Count, enzo::mpi_type<Eint>(),
 	     Root, MPI_COMM_WORLD);
 #endif
 

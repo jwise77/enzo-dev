@@ -1,7 +1,7 @@
 #ifndef ENZO_INCLUDE_ENZO_FORMAT_H_
 #define ENZO_INCLUDE_ENZO_FORMAT_H_
 
-// Must be included BEFORE any legacy `#define int` / `#define float` macros.
+// Type-safe string formatting and stdio output built on std::format / {fmt}.
 
 #if defined(ENZO_USE_STD_FORMAT)
 #  include <format>

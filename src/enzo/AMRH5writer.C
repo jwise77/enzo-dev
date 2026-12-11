@@ -198,7 +198,7 @@ herr_t AMRHDF5Writer::WriteTextures(  const Eint    timeStep,
 				      
 				      const double *physicalOrigin,
 				      const double *gridCenter,
-				      const Eint64    *integerOrigin,
+				      const std::int64_t    *integerOrigin,
 				      
 				      const Eint    *dims,
 				      const Eint    dim,
@@ -227,7 +227,7 @@ herr_t AMRHDF5Writer::WriteTextures(  const Eint    timeStep,
     fwrite(&gridId, sizeof(Eint), 1, index_file);
     fwrite(&physicalTime, sizeof(double), 1, index_file);
     fwrite(&level8bit, sizeof(char), 1, index_file);
-    fwrite(integerOrigin, sizeof(Eint64), 3, index_file);
+    fwrite(integerOrigin, sizeof(std::int64_t), 3, index_file);
     fwrite(shortdims, sizeof(short), 3, index_file);
   } // ENDIF dim == 0
 
@@ -314,7 +314,7 @@ herr_t AMRHDF5Writer::WriteFlat(  const Eint    timeStep,
 				  const double *delta,
 				  
 				  const double *physicalOrigin,
-				  const Eint64    *integerOrigin,
+				  const std::int64_t    *integerOrigin,
 				  const Eint    *bboxflags,
 				  const Eint    *nghostzones,
 				  
@@ -347,7 +347,7 @@ herr_t AMRHDF5Writer::WriteFlat(  const Eint    timeStep,
     fwrite(&timeStep, sizeof(Eint), 1, index_file);
     fwrite(&redshift, sizeof(double), 1, index_file);
     fwrite(&level8bit, sizeof(char), 1, index_file);
-    fwrite(integerOrigin, sizeof(Eint64), 3, index_file);
+    fwrite(integerOrigin, sizeof(std::int64_t), 3, index_file);
     fwrite(shortdims, sizeof(short), 3, index_file);
     fwrite(&nParticles, sizeof(Eint), 1, index_file);
   }
@@ -513,9 +513,9 @@ herr_t AMRHDF5Writer::writeParticles ( const Eint nPart,
 
   // ID
   dataspace = H5Screate_simple(1, &hdims, &hdims);
-  dataset = H5Dcreate(gridGrp, "particle_index", HDF5_FILE_PINT,
+  dataset = H5Dcreate(gridGrp, "particle_index", enzo::hdf5_file_type<PINT>(),
 		      dataspace, H5P_DEFAULT);
-  H5Dwrite(dataset, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
+  H5Dwrite(dataset, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
   H5Dclose(dataset);
   H5Sclose(dataspace);
 
@@ -592,7 +592,7 @@ herr_t AMRHDF5Writer::writeParticles2( const Eint nPart,
 				       const double *delta,
 				       
 				       const double *physicalOrigin,
-				       const Eint64    *integerOrigin,
+				       const std::int64_t    *integerOrigin,
 				       const Eint    *bboxflags,
 				       const Eint    *nghostzones )
 {
@@ -725,9 +725,9 @@ herr_t AMRHDF5Writer::writeParticles2( const Eint nPart,
     H5Dclose(dataset);
     
     // ID
-    dataset = H5Dcreate(gridGrp, "particle_index", HDF5_FILE_PINT,
+    dataset = H5Dcreate(gridGrp, "particle_index", enzo::hdf5_file_type<PINT>(),
 			dataspace, H5P_DEFAULT);
-    H5Dwrite(dataset, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
     H5Dclose(dataset);
     
     // Mass
@@ -786,7 +786,7 @@ herr_t AMRHDF5Writer::writeParticles2( const Eint nPart,
     
     // ID
     dataset = H5Dopen(gridGrp, "particle_index");
-    H5Dwrite(dataset, HDF5_PINT, dataspace2, dataspace, H5P_DEFAULT, ID);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<PINT>(), dataspace2, dataspace, H5P_DEFAULT, ID);
     H5Dclose(dataset);
     
     // Mass
@@ -1050,9 +1050,9 @@ herr_t AMRHDF5Writer::writeSeparateParticles ( const Eint nPart,
     H5Dclose(dataset);
     
     // ID
-    dataset = H5Dcreate(partGrp, "particle_index", HDF5_FILE_PINT,
+    dataset = H5Dcreate(partGrp, "particle_index", enzo::hdf5_file_type<PINT>(),
 			dataspace, H5P_DEFAULT);
-    H5Dwrite(dataset, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, ID);
     H5Dclose(dataset);
     
     // Mass
@@ -1111,7 +1111,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles ( const Eint nPart,
     
     // ID
     dataset = H5Dopen(partGrp, "particle_index");
-    H5Dwrite(dataset, HDF5_PINT, dataspace2, dataspace, H5P_DEFAULT, ID);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<PINT>(), dataspace2, dataspace, H5P_DEFAULT, ID);
     H5Dclose(dataset);
     
     // Mass

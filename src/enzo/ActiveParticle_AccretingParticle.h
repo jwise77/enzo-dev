@@ -268,7 +268,7 @@ Eint ActiveParticleType_AccretingParticle::AfterEvolveLevel(
 
       // This assumes a cubic box and may not work for simulations with MinimumMassForRefinementLevelExponent
       FLOAT dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
-        (MetaData->TopGridDims[0]*POW(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
+        (MetaData->TopGridDims[0]*enzo::pow(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
 
       /* Do Merging   */
 

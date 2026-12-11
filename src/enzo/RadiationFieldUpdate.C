@@ -305,7 +305,7 @@ Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level,
     if (RadiationFieldType == 11)
       enzo::print(fptr, "# Averaged CrossSections = {:g} {:g} {:g}   {:g} {:g} {:g}\n", RadiationData.HIAveragePhotoionizationCrossSection, RadiationData.HeIAveragePhotoionizationCrossSection, RadiationData.HeIIAveragePhotoionizationCrossSection, RadiationData.HIAveragePhotoHeatingCrossSection, RadiationData.HeIAveragePhotoHeatingCrossSection, RadiationData.HeIIAveragePhotoHeatingCrossSection);
     for (i = 0; i < RadiationData.NumberOfFrequencyBins; i++)
-      enzo::print(fptr, "{:g}   {:g} {:g} {:g} {:g}    {:g} {:g} {:g} {:g}\n", POW(10, RadiationData.FrequencyBinWidth*i), RadiationData.Spectrum[0][i], RadiationData.Spectrum[1][i], RadiationData.Spectrum[2][i], RadiationData.Spectrum[3][i], RadiationData.Emissivity[0][i], RadiationData.Emissivity[1][i], RadiationData.Emissivity[2][i], RadiationData.Emissivity[3][i]);
+      enzo::print(fptr, "{:g}   {:g} {:g} {:g} {:g}    {:g} {:g} {:g} {:g}\n", enzo::pow(10, RadiationData.FrequencyBinWidth*i), RadiationData.Spectrum[0][i], RadiationData.Spectrum[1][i], RadiationData.Spectrum[2][i], RadiationData.Spectrum[3][i], RadiationData.Emissivity[0][i], RadiationData.Emissivity[1][i], RadiationData.Emissivity[2][i], RadiationData.Emissivity[3][i]);
  
     fclose(fptr);
   }

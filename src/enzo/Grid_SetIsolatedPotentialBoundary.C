@@ -40,9 +40,9 @@ Eint grid::SetIsolatedPotentialBoundary()
 
   Eint dim, i, j, k, GravStart[] = {0,0,0}, GravEnd[] = {0,0,0};
   for (dim = 0; dim < GridRank; dim++) {
-    GravStart[dim] = nint((GridLeftEdge[dim] -
+    GravStart[dim] = enzo::nint((GridLeftEdge[dim] -
 	       GravitatingMassFieldLeftEdge[dim])/GravitatingMassFieldCellSize);
-    GravEnd[dim] = nint((GridRightEdge[dim] -
+    GravEnd[dim] = enzo::nint((GridRightEdge[dim] -
 	       GravitatingMassFieldLeftEdge[dim])/GravitatingMassFieldCellSize)-1;
   }
 

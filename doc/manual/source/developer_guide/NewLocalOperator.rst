@@ -55,7 +55,7 @@ complex than Gadget or Zeus, and much much easier to break.
        
              JBPERF_STOP("evolve-level-13"); // SolveHydroEquations()
        
-       //      fprintf(stderr, "%"ISYM": Called Hydro\n", MyProcessorNumber);
+       //      enzo::print(stderr, "{}: Called Hydro\n", MyProcessorNumber);
        
              /* Solve the cooling and species rate equations. */
 
@@ -76,7 +76,7 @@ This is in the primary grid loop on this level.
        
              JBPERF_STOP("evolve-level-13"); // SolveHydroEquations()
        
-       //      fprintf(stderr, "%"ISYM": Called Hydro\n", MyProcessorNumber);
+       //      enzo::print(stderr, "{}: Called Hydro\n", MyProcessorNumber);
        
              /* Solve the cooling and species rate equations. */
        

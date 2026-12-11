@@ -52,13 +52,13 @@
 #include <time.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "phys_constants.h"
 
 #define USE
 
 /* function prototypes */
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
@@ -111,13 +111,13 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
   /* Convert mass threshold to density */
 
-  densthresh = *massthresh / POW(*dx,3);
+  densthresh = *massthresh / enzo::pow(*dx,3);
   //densthresh = 1e-12/(*d1);
   dx2 = (*dx)*(*dx);
   //printf("Star Maker 8: densthresh = %g\n", densthresh);
   if (*jlrefine > 0) {
     jlsquared = ((double)((*gamma) * pi * kboltz / GravConst) / 
-		 ((double)(*d1) * mh)) / POW(*x1,2) / (*mu) / POW((*jlrefine),2);
+		 ((double)(*d1) * mh)) / enzo::pow(*x1,2) / (*mu) / enzo::pow((*jlrefine),2);
   }
 
   /* Set new particle index to number of created star particles */
@@ -154,13 +154,13 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
   /* Merge any sink particles that are close enough to each other - MOVED*/
 
 //   double mfrac_b, mfrac_c, total_mass, mi, mj;
-     double umass = (*d1)*POW(*x1,3)/SolarMass;
+     double umass = (*d1)*enzo::pow(*x1,3)/SolarMass;
 
 
 
   /* sink particle accretes gas from parent cell according to modified Bondi-Hoyle formula. 
    Reference: M. Ruffert, ApJ (1994) 427 342. Kernal section from Krumholtz et al 2004 */
-     double G = GravConst*(*d1)*POW(*t1,2);    //MassUnits*POW(TimeUnits,2)/POW(LengthUnits,3)
+     double G = GravConst*(*d1)*enzo::pow(*t1,2);    //MassUnits*POW(TimeUnits,2)/POW(LengthUnits,3)
      //printf("note:   G = %" FSYM" in code units \n",G);
      double csgrid2, radius2, radius;
   Real densgrid, tempgrid, msink, drho, usink, vsink, wsink, vrel2, vrelc2, vreld2, mdot;
@@ -189,14 +189,14 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       vgrid     = v[index];
       wgrid     = w[index];
       tempgrid  = temp[index];    
-      msink     = mpold[bb] * POW(*dx,3);
+      msink     = mpold[bb] * enzo::pow(*dx,3);
       usink     = upold[bb];
       vsink     = vpold[bb];
       wsink     = wpold[bb];
       // printf("sink velocity = %" FSYM",%" FSYM", %" FSYM" cgs \n", usink*(*v1), vsink*(*v1),  wsink*(*v1) );
       // printf("gas velocity = %g, %g, %g cgs \n", ugrid*(*v1), vgrid*(*v1),  wgrid*(*v1) );
-      csgrid2 = kboltz * tempgrid / mh / POW(*v1,2); 
-      vrel2 = POW(ugrid-usink,2) + POW(vgrid-vsink,2) + POW(wgrid-wsink,2);
+      csgrid2 = kboltz * tempgrid / mh / enzo::pow(*v1,2); 
+      vrel2 = enzo::pow(ugrid-usink,2) + enzo::pow(vgrid-vsink,2) + enzo::pow(wgrid-wsink,2);
       r_bh = G*msink / (csgrid2 + vrel2);
       // printf("star_maker8: msink = %g = %g SolarMass, G = %g, csgrid2 = %g, vrel2 = %g, csgrid = %g cm/s, vrel = %g cm/s \n", msink, msink*umass, G, csgrid2, vrel2, pow(csgrid2,0.5)*(*v1), pow(vrel2,0.5)*(*v1));
       // printf("star_maker8: Accretion routine, r_bh = %g = %g pc, dx = %g = %g pc, r_bh/dx = %" FSYM"\n",r_bh, r_bh*(*x1)/pc_cm,*dx, *dx*(*x1)/pc_cm, r_bh/(*dx));
@@ -217,14 +217,14 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	for (Eint jj = -4; jj <= 4; jj++) {
 	  for (Eint ii = -4; ii <= 4; ii++) {
  	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
- 	    radius2 = POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2);
+ 	    radius2 = enzo::pow(x_cell,2) + enzo::pow(y_cell,2) + enzo::pow(z_cell,2);
  	    radius = sqrt(radius2);
 	    radius_cell[n_cell] = radius;
 	    radius2_cell[n_cell] = radius2 ;
 	    ind_cell[n_cell] = i+ii+(j+jj+(k+kk)*(*ny))*(*nx);
 	    if (radius > 4.0*(*dx)) weight_cell[n_cell] = 0.0;
 	    else{
-	      weight_cell[n_cell] = d[ind_cell[n_cell]]*exp((-radius2_cell[n_cell])/POW(r_k,2));
+	      weight_cell[n_cell] = d[ind_cell[n_cell]]*exp((-radius2_cell[n_cell])/enzo::pow(r_k,2));
 	      density_sum += d[ind_cell[n_cell]]*weight_cell[n_cell];
 	      ugridc += u[ind_cell[n_cell]]*weight_cell[n_cell];
 	      vgridc += v[ind_cell[n_cell]]*weight_cell[n_cell];
@@ -240,7 +240,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       ugridc /= weight_total;
       vgridc /= weight_total;
       wgridc /= weight_total;
-      vrelc2 = POW(ugridc-usink,2) + POW(vgridc-vsink,2) + POW(wgridc-wsink,2);
+      vrelc2 = enzo::pow(ugridc-usink,2) + enzo::pow(vgridc-vsink,2) + enzo::pow(wgridc-wsink,2);
       // printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1),  wgridc*(*v1), vrelc2, vrel2 );
 
 /* Loop for finding correct vrel */
@@ -269,14 +269,14 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	  for (Eint jj = -4; jj <= 4; jj++) {
 	    for (Eint ii = -4; ii <= 4; ii++) {
 	      x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
-	      radius2 = POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2);
+	      radius2 = enzo::pow(x_cell,2) + enzo::pow(y_cell,2) + enzo::pow(z_cell,2);
 	      radius = sqrt(radius2);
 	      radius_cell[n_cell] = radius;
 	      radius2_cell[n_cell] = radius2 ;
 	      ind_cell[n_cell] = i+ii+(j+jj+(k+kk)*(*ny))*(*nx);
 	      if (radius > 4.0*(*dx)) weight_cell[n_cell] = 0.0;
 	      else{
-		weight_cell[n_cell] = exp((-radius2_cell[n_cell])/POW(r_k,2));
+		weight_cell[n_cell] = exp((-radius2_cell[n_cell])/enzo::pow(r_k,2));
 		density_sum += d[ind_cell[n_cell]]*weight_cell[n_cell];
 		ugridc += u[ind_cell[n_cell]]*weight_cell[n_cell];
 		vgridc += v[ind_cell[n_cell]]*weight_cell[n_cell];
@@ -291,7 +291,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	ugridc /= weight_total;
 	vgridc /= weight_total;
 	wgridc /= weight_total;
-	vrelc2 = POW(ugridc-usink,2) + POW(vgridc-vsink,2) + POW(wgridc-wsink,2);
+	vrelc2 = enzo::pow(ugridc-usink,2) + enzo::pow(vgridc-vsink,2) + enzo::pow(wgridc-wsink,2);
 	// printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1), wgridc*(*v1), vrelc2, vrel2 );
 	if(vrelc2/vrel2 < 0.5 || vrel2/vrelc2 < 0.5 )enzo::print("XXXX need another loop!!! \n");
 	if(vreld2/vrel2 > 0.95 && vrel2/vreld2 > 0.95) {
@@ -303,9 +303,9 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       }
       
      
-      densgrid *= enzo::min(POW((*dx)/r_bh, 1.5), 1.0);
-      mdot = 4.0 * pi * densgrid * POW(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
-      drho = mdot * (*dt) / POW(*dx,3);
+      densgrid *= enzo::min(enzo::pow((*dx)/r_bh, 1.5), 1.0);
+      mdot = 4.0 * pi * densgrid * enzo::pow(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
+      drho = mdot * (*dt) / enzo::pow(*dx,3);
       /* printf("dt = %g, mdot * (*dt) / POW(*dx,3) = %g, 0.25 * d[index] =%g  \n",(*dt),mdot * (*dt) / POW(*dx,3),0.25 * d[index] );
       printf("    star_maker8: densgrid = %g cgs \n",densgrid*(*d1));
 	printf("weight_total  = %" FSYM"\n",weight_total);
@@ -334,7 +334,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       vpold[bb] = 0.0; //(mpold[bb]*vsink + drho*vgridc) / (mpold[bb] + drho);
       wpold[bb] = 0.0; //(mpold[bb]*wsink + drho*wgridc) / (mpold[bb] + drho);
       mpold[bb] += dens_sum;
-      dmold[bb] += dens_sum*POW(*dx,3);
+      dmold[bb] += dens_sum*enzo::pow(*dx,3);
 
       //      d[index]  -= drho;
 
@@ -357,21 +357,21 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       vgrid     = v[index];
       wgrid     = w[index];
       tempgrid  = temp[index];    
-      msink     = mpold[bb] * POW(*dx,3);
+      msink     = mpold[bb] * enzo::pow(*dx,3);
       usink     = upold[bb];
       vsink     = vpold[bb];
       wsink     = wpold[bb];
 
-      csgrid2 = kboltz * tempgrid / mh / POW(*v1,2);
-      vrel2 = POW(ugrid-usink,2) + POW(vgrid-vsink,2) + POW(wgrid-wsink,2);
+      csgrid2 = kboltz * tempgrid / mh / enzo::pow(*v1,2);
+      vrel2 = enzo::pow(ugrid-usink,2) + enzo::pow(vgrid-vsink,2) + enzo::pow(wgrid-wsink,2);
       //printf("star_maker8: Accretion routine, csgrid2 = %" FSYM", vrel2 = %" FSYM", Mach = %" FSYM"\n", csgrid2, vrel2, POW(vrel2/csgrid2,0.5));
       //printf("star_maker8: Accretion routine, CGS csgrid = %" FSYM", vrel = %" FSYM"\n", POW(csgrid2*POW(*v1,2),0.5), POW(vrel2*POW(*v1,2),0.5));
       //printf("star_maker8: Accretion routine, msink = %" FSYM" = %" FSYM" SolarMass\n", msink, msink*umass );
       r_bh = G*msink / (csgrid2 + vrel2);
       // printf("star_maker8: Accretion routine, r_bh = %" FSYM" = %" FSYM" pc, dx = %" FSYM" = %" FSYM" pc, r_bh/dx = %" FSYM"\n",r_bh, r_bh*(*x1)/pc_cm,*dx, *dx*(*x1)/pc_cm, r_bh/(*dx));
-      densgrid *= enzo::min(POW((*dx)/r_bh, 1.5), 1.0);
-      mdot = 4.0 * pi * densgrid * POW(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
-      drho = enzo::min(mdot * (*dt) / POW(*dx,3), 0.25 * d[index]);
+      densgrid *= enzo::min(enzo::pow((*dx)/r_bh, 1.5), 1.0);
+      mdot = 4.0 * pi * densgrid * enzo::pow(r_bh, 2) * sqrt(1.2544*csgrid2 + vrel2);
+      drho = enzo::min(mdot * (*dt) / enzo::pow(*dx,3), 0.25 * d[index]);
     
       /*maxdens = jlsquared * temp[index] / dx2;
 	drho = max(0.0, d[index] - maxdens);*/        
@@ -381,7 +381,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       vpold[bb] = (mpold[bb]*vsink + drho*vgrid) / (mpold[bb] + drho);
       wpold[bb] = (mpold[bb]*wsink + drho*wgrid) / (mpold[bb] + drho);
       mpold[bb] += drho;
-      dmold[bb] += drho*POW(*dx,3);
+      dmold[bb] += drho*enzo::pow(*dx,3);
       d[index]  -= drho;
 
     }
@@ -422,11 +422,11 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       /* Decide whether mass increase reached the ejection threshold */
 
       if (dmold[bb] < m_wind) continue;
-      if (mpold[bb]*POW(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s) continue;
+      if (mpold[bb]*enzo::pow(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s) continue;
     enzo::print("Feedback 1 running.........\n");
 
       Eint first = 0;
-      if (dmold[bb] > 0.99*mpold[bb]*POW(*dx,3)) first = 1;
+      if (dmold[bb] > 0.99*mpold[bb]*enzo::pow(*dx,3)) first = 1;
       // if (nx_jet[bb]+ny_jet[bb]+nz_jet[bb] < 0.1) first = 1;
 
       /* Decide whether the current grid contains the whole supercell */
@@ -438,7 +438,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
       /* Cacluate the total wind momentum */
 
-      p_wind = p_star*sqrt(mpold[bb]*POW(*dx,3)*umass/10.0)*(1-fe)*dmold[bb];
+      p_wind = p_star*sqrt(mpold[bb]*enzo::pow(*dx,3)*umass/10.0)*(1-fe)*dmold[bb];
 
       n_cell = 0;      
       m_cell = 0;
@@ -447,7 +447,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
       if (first == 1) {
 	bx_c = bx[index], by_c = by[index], bz_c = bz[index];
-	b_c = sqrt(POW(bx_c,2) + POW(by_c,2) + POW(bz_c,2));
+	b_c = sqrt(enzo::pow(bx_c,2) + enzo::pow(by_c,2) + enzo::pow(bz_c,2));
 	nx_b = bx_c/b_c, ny_b = by_c/b_c, nz_b = bz_c/b_c;
 	enzo::print("StellarWindFeedback = 1 l219, nx_b = {:f}, ny_b = {:f}, nz_b = {:f}\n", nx_b, ny_b, nz_b);	
 	nx_jet[bb] = nx_b;
@@ -464,17 +464,17 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       for (Eint kk = -2; kk <= 2; kk++) {
 	for (Eint jj = -2; jj <= 2; jj++) {
 	  for (Eint ii = -2; ii <= 2; ii++) {
-	    if (ABS(ii) != 2 && ABS(jj) != 2 && ABS(kk) != 2) continue;
+	    if (enzo::abs(ii) != 2 && enzo::abs(jj) != 2 && enzo::abs(kk) != 2) continue;
 
 	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
-	    r_cell = sqrt(POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2));	    
+	    r_cell = sqrt(enzo::pow(x_cell,2) + enzo::pow(y_cell,2) + enzo::pow(z_cell,2));	    
 
 	    if (fabs((x_cell*nx_b + y_cell*ny_b + z_cell*nz_b)/r_cell) > costheta) { 
 	      ind_cell[n_cell] = i+ii+(j+jj+(k+kk)*(*ny))*(*nx);
 	      nx_cell[n_cell]  = x_cell / r_cell;
 	      ny_cell[n_cell]  = y_cell / r_cell;
 	      nz_cell[n_cell]  = z_cell / r_cell;
-	      m_cell += d[ind_cell[n_cell]] * POW(*dx,3);
+	      m_cell += d[ind_cell[n_cell]] * enzo::pow(*dx,3);
 	      n_cell++;
 	    }
 	  }
@@ -485,7 +485,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       v_wind = p_wind / (m_cell + fe * dmold[bb]);
 
       /* Calculate the jet density */
-      rho_wind = (m_cell + fe * dmold[bb]) / (n_cell * POW(*dx,3));
+      rho_wind = (m_cell + fe * dmold[bb]) / (n_cell * enzo::pow(*dx,3));
 
       enzo::print("Wind injected: id={}, vwind={:g}, n_cell={}, x=({}, {}, {}), n=({:g},{:g},{:g},), ", idold[bb], v_wind*(*v1), n_cell, enzo::full_prec(xpold[bb]), enzo::full_prec(ypold[bb]), enzo::full_prec(zpold[bb]), nx_b, ny_b, nz_b);
       enzo::print(" m_cell={:g}, dm={:g}, rho_wind={:g}, p_wind={:g}\n", m_cell*umass, dmold[bb]*umass, rho_wind*(*d1), p_wind);
@@ -505,18 +505,18 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
 	/* Parallel jet */
 	
-	Eint temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
-	te[ind_cell[ic]] -= 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
+	Eint temp = enzo::sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
+	te[ind_cell[ic]] -= 0.5*(enzo::pow(u[ind_cell[ic]],2) + enzo::pow(v[ind_cell[ic]],2) + enzo::pow(w[ind_cell[ic]],2));
 	u[ind_cell[ic]] = temp*nx_b*v_wind;
 	v[ind_cell[ic]] = temp*ny_b*v_wind;
 	w[ind_cell[ic]] = temp*nz_b*v_wind;
-	te[ind_cell[ic]] += 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
+	te[ind_cell[ic]] += 0.5*(enzo::pow(u[ind_cell[ic]],2) + enzo::pow(v[ind_cell[ic]],2) + enzo::pow(w[ind_cell[ic]],2));
       }
 
       /* Substract the ejected mass and set dm to be zero */
 
       dmold[bb] = 0.0;
-      mpold[bb] -= fe*dmold[bb]/POW(*dx,3);
+      mpold[bb] -= fe*dmold[bb]/enzo::pow(*dx,3);
     }
   }
 
@@ -538,11 +538,11 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       /* Decide whether mass increase reached the ejection threshold */
 
       if (dmold[bb] < m_wind)	continue;
-      if (mpold[bb]*POW(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s)	continue;
+      if (mpold[bb]*enzo::pow(*dx,3)*umass < StellarWindTurnOnMass && (*t - tcpold[bb])*(*t1) < 1e5*yr_s)	continue;
   
       
       Eint first = 0;
-      if (dmold[bb] > 0.99*mpold[bb]*POW(*dx,3)) first = 1;
+      if (dmold[bb] > 0.99*mpold[bb]*enzo::pow(*dx,3)) first = 1;
      
       
       /* Decide whether the current grid contains the whole supercell */
@@ -554,7 +554,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
       /* Cacluate the total wind momentum */
 
-      p_wind = p_star*sqrt(mpold[bb]*POW(*dx,3)*umass/10.0)*(1-fe)*dmold[bb];
+      p_wind = p_star*sqrt(mpold[bb]*enzo::pow(*dx,3)*umass/10.0)*(1-fe)*dmold[bb];
 
       n_cell = 0;      
       m_cell = 0;
@@ -565,7 +565,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	//srand((unsigned)time(NULL));
 	
 	bx_c = rand()/332767.0, by_c = rand()/332767.0 , bz_c = rand()/332767.0 ;
-	b_c = sqrt(POW(bx_c,2) + POW(by_c,2) + POW(bz_c,2));
+	b_c = sqrt(enzo::pow(bx_c,2) + enzo::pow(by_c,2) + enzo::pow(bz_c,2));
 	nx_b = bx_c/b_c, ny_b = by_c/b_c, nz_b = bz_c/b_c;
 	nx_jet[bb] = nx_b;
 	ny_jet[bb] = ny_b;
@@ -581,17 +581,17 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       for (Eint kk = -2; kk <= 2; kk++) {
 	for (Eint jj = -2; jj <= 2; jj++) {
 	  for (Eint ii = -2; ii <= 2; ii++) {
-	    if (ABS(ii) != 2 && ABS(jj) != 2 && ABS(kk) != 2) continue;
+	    if (enzo::abs(ii) != 2 && enzo::abs(jj) != 2 && enzo::abs(kk) != 2) continue;
 
 	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
-	    r_cell = sqrt(POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2));	    
+	    r_cell = sqrt(enzo::pow(x_cell,2) + enzo::pow(y_cell,2) + enzo::pow(z_cell,2));	    
 
 	    if (fabs((x_cell*nx_b + y_cell*ny_b + z_cell*nz_b)/r_cell) > costheta) { 
 	      ind_cell[n_cell] = i+ii+(j+jj+(k+kk)*(*ny))*(*nx);
 	      nx_cell[n_cell]  = x_cell / r_cell;
 	      ny_cell[n_cell]  = y_cell / r_cell;
 	      nz_cell[n_cell]  = z_cell / r_cell;
-	      m_cell += d[ind_cell[n_cell]] * POW(*dx,3);
+	      m_cell += d[ind_cell[n_cell]] * enzo::pow(*dx,3);
 	      n_cell++;
 	    }
 	  }
@@ -602,7 +602,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       v_wind = p_wind / (m_cell + fe * dmold[bb]);
 
       /* Calculate the jet density */
-      rho_wind = (m_cell + fe * dmold[bb]) / (n_cell * POW(*dx,3));
+      rho_wind = (m_cell + fe * dmold[bb]) / (n_cell * enzo::pow(*dx,3));
 
       /*printf("Wind injected: id=%" PISYM", vwind=%g, n_cell=%" ISYM", x=(%g, %g, %g), n=(%g,%g,%g,), ",
 	     idold[bb], v_wind*(*v1), n_cell, xpold[bb], ypold[bb], zpold[bb], 
@@ -625,19 +625,19 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 
 	/* Parallel jet */
 	
-	Eint temp = sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
-	te[ind_cell[ic]] -= 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
+	Eint temp = enzo::sign(nx_cell[ic]*nx_b + ny_cell[ic]*ny_b + nz_cell[ic]*nz_b);
+	te[ind_cell[ic]] -= 0.5*(enzo::pow(u[ind_cell[ic]],2) + enzo::pow(v[ind_cell[ic]],2) + enzo::pow(w[ind_cell[ic]],2));
 	u[ind_cell[ic]] = temp*nx_b*v_wind;
 	v[ind_cell[ic]] = temp*ny_b*v_wind;
 	w[ind_cell[ic]] = temp*nz_b*v_wind;
-	te[ind_cell[ic]] += 0.5*(POW(u[ind_cell[ic]],2) + POW(v[ind_cell[ic]],2) + POW(w[ind_cell[ic]],2));
+	te[ind_cell[ic]] += 0.5*(enzo::pow(u[ind_cell[ic]],2) + enzo::pow(v[ind_cell[ic]],2) + enzo::pow(w[ind_cell[ic]],2));
 
       }
 
       /* Substract the ejected mass and set dm to be zero */
 
       dmold[bb] = 0.0;
-      mpold[bb] -= fe*dmold[bb]/POW(*dx,3);
+      mpold[bb] -= fe*dmold[bb]/enzo::pow(*dx,3);
     }
   }
 
@@ -656,18 +656,18 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       
       bb = sink_index[n];
 
-      if (mpold[bb]*POW(*dx,3)*umass < MSStellarWindTurnOnMass) {
+      if (mpold[bb]*enzo::pow(*dx,3)*umass < MSStellarWindTurnOnMass) {
 	continue;
       }
       
-      v_wind = 1.e5*(-355.554+892.32*log10(mpold[bb]*POW(*dx,3)*umass - 5.24765))/(*v1);
-      mdot_wind1 = (POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427))*((*t1)*(*dx)/v_wind)/(yr_s*umass);
-      mdot_wind2 = (POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427))*(*dt)*(*t1)/(yr_s*umass);
+      v_wind = 1.e5*(-355.554+892.32*log10(mpold[bb]*enzo::pow(*dx,3)*umass - 5.24765))/(*v1);
+      mdot_wind1 = (enzo::pow(10,-9.47)*enzo::pow(mpold[bb]*enzo::pow(*dx,3)*umass,2.2427))*((*t1)*(*dx)/v_wind)/(yr_s*umass);
+      mdot_wind2 = (enzo::pow(10,-9.47)*enzo::pow(mpold[bb]*enzo::pow(*dx,3)*umass,2.2427))*(*dt)*(*t1)/(yr_s*umass);
       mdot_wind = enzo::max(mdot_wind1,mdot_wind2);
       //(POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427)) - mass loss in SolarMass/yr (from N. Smith 2006 table 1)
       mdot_wind = mdot_wind/(4.0*pi);/* mass Per solid angle */
 
-      enzo::print("\n Mass star = {:e} SolarMass, Mdot_wind = {:e} SolarMass/yr, and v_wind = {:e} cm/s \n \n", mpold[bb]*POW(*dx,3)*umass, (4.0*pi)*mdot_wind/((*dt)*(*t1)/(yr_s*umass)), v_wind*(*v1));
+      enzo::print("\n Mass star = {:e} SolarMass, Mdot_wind = {:e} SolarMass/yr, and v_wind = {:e} cm/s \n \n", mpold[bb]*enzo::pow(*dx,3)*umass, (4.0*pi)*mdot_wind/((*dt)*(*t1)/(yr_s*umass)), v_wind*(*v1));
       
       i = (xpold[bb] - *xstart)/(*dx);
       j = (ypold[bb] - *ystart)/(*dx);
@@ -689,19 +689,19 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	for (Eint jj = -3; jj <= 3; jj++) {
 	  for (Eint ii = -3; ii <= 3; ii++) {
 	    if (ii == 0 && jj == 0 && kk == 0) continue;
-	    if (ABS(ii) != 3 && ABS(jj) != 3 && ABS(kk) != 3) continue;
+	    if (enzo::abs(ii) != 3 && enzo::abs(jj) != 3 && enzo::abs(kk) != 3) continue;
 	    
 	    x_cell = ii*(*dx), y_cell = jj*(*dx), z_cell = kk*(*dx);
-	    radius2 = POW(x_cell,2) + POW(y_cell,2) + POW(z_cell,2);
+	    radius2 = enzo::pow(x_cell,2) + enzo::pow(y_cell,2) + enzo::pow(z_cell,2);
 	    radius = sqrt(radius2);
 	    radius_cell[n_cell] = radius;
-	    radius2_cell[n_cell] = POW(ii,2)+POW(jj,2)+POW(kk,2);
+	    radius2_cell[n_cell] = enzo::pow(ii,2)+enzo::pow(jj,2)+enzo::pow(kk,2);
 	    // printf("Radius Squared = %f\n",radius2_cell[n_cell]);
 	    ind_cell[n_cell] = i+ii+(j+jj+(k+kk)*(*ny))*(*nx);
 	    nx_cell[n_cell]  = x_cell/radius_cell[n_cell];
 	    ny_cell[n_cell]  = y_cell/radius_cell[n_cell];
 	    nz_cell[n_cell]  = z_cell/radius_cell[n_cell];
-	    m_cell += d[ind_cell[n_cell]]*POW(*dx,3);
+	    m_cell += d[ind_cell[n_cell]]*enzo::pow(*dx,3);
 	    n_cell++;
 	  
 	  }
@@ -738,9 +738,9 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	  SolidAngle = 4.*pi/n_cell; 
 	  enzo::print("star_maker8.C line 373: Radius squared is wrong?!? radius ={:f}, n_cell = {}\n", radius2_cell[ic], n_cell);
 	 }
-	rho_wind = mdot_wind*SolidAngle/(POW((*dx),3));
+	rho_wind = mdot_wind*SolidAngle/(enzo::pow((*dx),3));
 	//printf("rho_wind = %e cgs\n",rho_wind*(*d1));
-	m_wind += rho_wind*POW(*dx,3);
+	m_wind += rho_wind*enzo::pow(*dx,3);
 	d[ind_cell[ic]] = rho_wind;
 	u[ind_cell[ic]] = nx_cell[ic]*v_wind;
 	v[ind_cell[ic]] = ny_cell[ic]*v_wind;
@@ -757,7 +757,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
       printf("Iso-wind injected: volume = %e code, %e cgs\n",cells_volume, cells_volume*POW((*x1),3));*/
 
 
-      mpold[bb] += (m_cell - m_wind)/POW(*dx,3);
+      mpold[bb] += (m_cell - m_wind)/enzo::pow(*dx,3);
 
       /*dmold[bb] = 0.0;
 	mpold[bb] -= fe*dmold[bb]/POW(*dx,3);*/
@@ -803,7 +803,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	      dist2 = delx*delx + dely*dely + delz*delz;
 
 		/* If sink is within 5 cells of the closest one, then add to it */
-	      if (dist2 < POW(BigStarSeparation,2) && dist2 < nearestdx2) {
+	      if (dist2 < enzo::pow(BigStarSeparation,2) && dist2 < nearestdx2) {
 		nearestdx2 = dist2;
 	      }
 
@@ -871,7 +871,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 	      
 	      tcp[ii] = (Real) *t;
 	      tdp[ii] = 0.0;
-	      dm[ii]  = adddens*POW(*dx,3);
+	      dm[ii]  = adddens*enzo::pow(*dx,3);
 
 	      ii++;
 

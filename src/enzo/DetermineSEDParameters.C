@@ -142,7 +142,7 @@ Eint DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT 
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   double MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g from a density
   double ParticleMass =  SS->ReturnMass()*MassConversion/SolarMass; //In solar masses
 
@@ -279,9 +279,9 @@ Real MadauFit(Real a, Real mdot, Real medddot)
 
   Real A = 0.0, B = 0.0, C = 0.0;
 
-  A = POW(0.9663 - 0.9292*a, -0.5639);
-  B = POW(4.627 - 4.445*a, -0.5524);
-  C = POW(827.3 - 718.1*a, -0.7060);
+  A = enzo::pow(0.9663 - 0.9292*a, -0.5639);
+  B = enzo::pow(4.627 - 4.445*a, -0.5524);
+  C = enzo::pow(827.3 - 718.1*a, -0.7060);
   Real m_ratio = medddot/mdot;
   Real L = A*(0.985/ (m_ratio + B) + 0.015/(m_ratio + C));
 

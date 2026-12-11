@@ -41,7 +41,7 @@ Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
    when full is written to the file pointed to by fptr. */
  
  
-Eint grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id)
+Eint grid::Group_WriteGridInterpolate(FLOAT WriteTime, FILE *fptr, char *base_name, Eint grid_id, hid_t file_id)
 {
  
   Eint dim, i, field, size = 1;

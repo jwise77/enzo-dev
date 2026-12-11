@@ -39,7 +39,7 @@ void c_error (const char *sourcefile, int linenumber)
   int id;
   MPI_Comm_rank( MPI_COMM_WORLD, &id);
 #else
-  Eint32 id = 0;
+  std::int32_t id = 0;
 #endif
  
   enzo::print("==================\n");
@@ -68,7 +68,7 @@ void c_warning (const char *sourcefile, int linenumber)
   int id;
   MPI_Comm_rank( MPI_COMM_WORLD, &id);
 #else
-  Eint32 id = 0;
+  std::int32_t id = 0;
 #endif
  
   enzo::print("--- ENZO WARNING #{} ---   {}: {}   node {}\n", warning_count, sourcefile, linenumber, id);

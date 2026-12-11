@@ -19,7 +19,7 @@ void DeleteSourceClusteringTree(SuperSourceEntry * &leaf);
 Eint ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
-Eint32 compare_x (const void *a, const void *b)
+std::int32_t compare_x (const void *a, const void *b)
 {
   SuperSourceData *ia = (SuperSourceData*) a;
   SuperSourceData *ib = (SuperSourceData*) b;
@@ -29,7 +29,7 @@ Eint32 compare_x (const void *a, const void *b)
     return 1;
   return 0;
 }
-Eint32 compare_y (const void *a, const void *b)
+std::int32_t compare_y (const void *a, const void *b)
 {
   SuperSourceData *ia = (SuperSourceData*) a;
   SuperSourceData *ib = (SuperSourceData*) b;
@@ -39,7 +39,7 @@ Eint32 compare_y (const void *a, const void *b)
     return 1;
   return 0;
 }
-Eint32 compare_z (const void *a, const void *b)
+std::int32_t compare_z (const void *a, const void *b)
 {
   SuperSourceData *ia = (SuperSourceData*) a;
   SuperSourceData *ib = (SuperSourceData*) b;

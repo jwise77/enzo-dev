@@ -124,13 +124,13 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
        grid.  It must not extended beyond the active region of TargetGrid
        (if we are depositing in self). */
     
-    GridOffset[dim] = nint((GridLeftEdge[dim] -
+    GridOffset[dim] = enzo::nint((GridLeftEdge[dim] -
 			    TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 			   TargetGrid->GravitatingMassFieldCellSize) - 1;
     
     if (TargetGrid == this)
       GridOffset[dim] = enzo::max(GridOffset[dim],
-	nint((TargetGrid->GridLeftEdge[dim] -
+	enzo::nint((TargetGrid->GridLeftEdge[dim] -
 	      TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 	     TargetGrid->GravitatingMassFieldCellSize) );
  
@@ -146,13 +146,13 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime)
        to be deposited. It must not extend beyond the edge of the active
        region of TargetGrid. */
  
-    GridOffsetEnd[dim] = nint((GridRightEdge[dim] -
+    GridOffsetEnd[dim] = enzo::nint((GridRightEdge[dim] -
 			    TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 			   TargetGrid->GravitatingMassFieldCellSize);
 
     if (TargetGrid == this)
       GridOffsetEnd[dim] = enzo::min(GridOffsetEnd[dim],
-	nint((TargetGrid->GridRightEdge[dim] -
+	enzo::nint((TargetGrid->GridRightEdge[dim] -
 	      TargetGrid->GravitatingMassFieldLeftEdge[dim])/
 	     TargetGrid->GravitatingMassFieldCellSize)-1 );
 

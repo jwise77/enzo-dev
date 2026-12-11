@@ -165,11 +165,11 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     sam = vx_l - cf_l;
     sap = vx_l + cf_l;
       
-    if ((fabs(S_M - vx_l) <= BFLOAT_EPSILON) and 
-        (fabs(By_l) <= BFLOAT_EPSILON) and 
-        (fabs(Bz_l) <= BFLOAT_EPSILON) and 
+    if ((fabs(S_M - vx_l) <= enzo::real_epsilon) and 
+        (fabs(By_l) <= enzo::real_epsilon) and 
+        (fabs(Bz_l) <= enzo::real_epsilon) and 
         (Bx*Bx >= Gamma * p_l) and
-        ((fabs(S_l - sam) <= BFLOAT_EPSILON) or (fabs(S_l - sap) <= BFLOAT_EPSILON)) ) {
+        ((fabs(S_l - sam) <= enzo::real_epsilon) or (fabs(S_l - sap) <= enzo::real_epsilon)) ) {
       vy_ls = vy_l;
       vz_ls = vz_l;
       By_ls = By_l;
@@ -186,11 +186,11 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     sam = vx_r - cf_r;
     sap = vx_r + cf_r;
       
-    if ((fabs(S_M - vx_r) <= BFLOAT_EPSILON) and 
-        (fabs(By_r) <= BFLOAT_EPSILON) and 
-        (fabs(Bz_r) <= BFLOAT_EPSILON) and 
+    if ((fabs(S_M - vx_r) <= enzo::real_epsilon) and 
+        (fabs(By_r) <= enzo::real_epsilon) and 
+        (fabs(Bz_r) <= enzo::real_epsilon) and 
         (Bx*Bx >= Gamma * p_r) and
-        ((fabs(S_r - sam) <= BFLOAT_EPSILON) or (fabs(S_r - sap) <= BFLOAT_EPSILON)) ) {
+        ((fabs(S_r - sam) <= enzo::real_epsilon) or (fabs(S_r - sap) <= enzo::real_epsilon)) ) {
       vy_rs = vy_r;
       vz_rs = vz_r;
       By_rs = By_r;
@@ -260,13 +260,13 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
 
     //do U** stuff
     rho_savg = sqrt(rho_ls) + sqrt(rho_rs);
-    vy_ss = (sqrt(rho_ls) * vy_ls + sqrt(rho_rs) * vy_rs + (By_rs - By_ls) * sign(Bx))/rho_savg;
-    vz_ss = (sqrt(rho_ls) * vz_ls + sqrt(rho_rs) * vz_rs + (Bz_rs - Bz_ls) * sign(Bx))/rho_savg;
-    By_ss = (sqrt(rho_ls) * By_rs + sqrt(rho_rs) * By_ls + sqrt(rho_ls * rho_rs) * (vy_rs - vy_ls) * sign(Bx))/rho_savg;
-    Bz_ss = (sqrt(rho_ls) * Bz_rs + sqrt(rho_rs) * Bz_ls + sqrt(rho_ls * rho_rs) * (vz_rs - vz_ls) * sign(Bx))/rho_savg;
+    vy_ss = (sqrt(rho_ls) * vy_ls + sqrt(rho_rs) * vy_rs + (By_rs - By_ls) * enzo::sign(Bx))/rho_savg;
+    vz_ss = (sqrt(rho_ls) * vz_ls + sqrt(rho_rs) * vz_rs + (Bz_rs - Bz_ls) * enzo::sign(Bx))/rho_savg;
+    By_ss = (sqrt(rho_ls) * By_rs + sqrt(rho_rs) * By_ls + sqrt(rho_ls * rho_rs) * (vy_rs - vy_ls) * enzo::sign(Bx))/rho_savg;
+    Bz_ss = (sqrt(rho_ls) * Bz_rs + sqrt(rho_rs) * Bz_ls + sqrt(rho_ls * rho_rs) * (vz_rs - vz_ls) * enzo::sign(Bx))/rho_savg;
     Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
-    etot_lss = etot_ls - sqrt(rho_ls) * (Bv_ls - Bv_ss) * sign(Bx);
-    etot_rss = etot_rs + sqrt(rho_rs) * (Bv_rs - Bv_ss) * sign(Bx);
+    etot_lss = etot_ls - sqrt(rho_ls) * (Bv_ls - Bv_ss) * enzo::sign(Bx);
+    etot_rss = etot_rs + sqrt(rho_rs) * (Bv_rs - Bv_ss) * enzo::sign(Bx);
 
     if (S_ls <= 0 && S_M >= 0) {
       // USE F_lss

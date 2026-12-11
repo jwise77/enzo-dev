@@ -27,7 +27,7 @@ typedef struct {
   Eint DensNum, TENum, Vel1Num, Vel2Num, Vel3Num, GENum;
   Eint MaxNumberOfBaryonFields;
   // Grid parameters
-  Elong_int GridGlobalStart[3];
+  std::int64_t GridGlobalStart[3];
   Eint GridStartIndex[3];
   Eint GridEndIndex[3];
   Eint GridDimension[3];
@@ -57,7 +57,7 @@ void cuPPMInitParameter(cuPPMParameter *Para,
                         Eint DensNum, Eint TENum,
                         Eint Vel1Num, Eint Vel2Num, Eint Vel3Num,
                         Eint GENum, Eint MaxNumberOfBaryonFields,
-                        Elong_int GridGlobalStart[],
+                        std::int64_t GridGlobalStart[],
                         Eint GridStartIndex[],
                         Eint GridEndIndex[],
                         Eint GridDimension[], 
@@ -100,7 +100,7 @@ void cuPPMSweep(cuPPMData &Data, cuPPMParameter &Para, Real dtFixed, Eint dir);
 
 extern "C"
 void cuPPMSaveSubgridFluxes(
-  fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Elong_int GridGlobalStart[],
+  fluxes *SubgridFluxes[], Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
   cuPPMData &Data, cuPPMParameter &Para, Eint dir);
 
 #endif

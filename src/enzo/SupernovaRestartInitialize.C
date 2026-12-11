@@ -158,7 +158,7 @@ Eint SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr,
  
   Real EjectaRadius = SupernovaRestartEjectaRadius * LengthConversion;
   Real EjectaDensity = SupernovaRestartEjectaMass * MassConversion/
-                        (4.0/3.0*pi*POW(EjectaRadius, 3));
+                        (4.0/3.0*pi*enzo::pow(EjectaRadius, 3));
   Real EjectaThermalEnergy = SupernovaRestartEjectaEnergy * EnergyConversion /
         (SupernovaRestartEjectaMass * MassConversion);
  

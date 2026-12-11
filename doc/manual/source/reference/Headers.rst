@@ -91,10 +91,16 @@ description of what they do.
   Structure for a linked list of particle lists.  Used in
   ``OutputAsParticleData.C``.
 
+``src/include/EnzoTypes.h``, ``EnzoTraits.h``, ``EnzoFormat.h``, ``EnzoParamIO.h``
+
+  Core compile-time precision aliases (``Real``, ``Coord``, ``Eint``,
+  ``Euint``, ``PINT``), MPI/HDF5/math traits, ``std::format``/``{fmt}``
+  output helpers, and type-safe parameter readers/writers.
+
 ``src/enzo/macros_and_parameters.h`` 
 
-  This is the home for all preprocessor directives, and is responsible
-  for overloading floating point precision keywords.
+  Standard Enzo constants, macros, and re-exports of the ``src/include/``
+  precision types and utilities.
 
 ``src/enzo/message.h`` 
 

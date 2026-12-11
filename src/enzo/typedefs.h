@@ -303,7 +303,7 @@ const star_type
 /* Define a float/int union. */
 
 union float_int {
-  long_int ival;
+  std::int64_t ival;
   PINT IVAL;
   Real fval;
   FLOAT FVAL;

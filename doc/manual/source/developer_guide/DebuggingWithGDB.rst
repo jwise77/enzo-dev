@@ -69,9 +69,8 @@ begins) so it looks like the following:
 
 .. code-block:: c
 
-   Eint32 MAIN_NAME(Eint32 argc, char *argv[])
+   int MAIN_NAME(int argc, char *argv[])
      {
-     int i;
      // Initialize Communications
      CommunicationInitialize(&argc, &argv);
 

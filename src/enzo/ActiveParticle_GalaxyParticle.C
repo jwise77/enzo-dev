@@ -320,7 +320,7 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(Eint nParticles,
   
   FeedbackRadius = new Eint[nParticles];
   for (i = 0; i < nParticles; i++) {
-    FeedbackRadius[i] = nint(static_cast<ActiveParticleType_GalaxyParticle*>(
+    FeedbackRadius[i] = enzo::nint(static_cast<ActiveParticleType_GalaxyParticle*>(
             ParticleList[i])->Radius / dx);
   }
   
@@ -373,7 +373,7 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(Eint nParticles,
   
   FeedbackRadius = new Eint[nParticles];
   for (i = 0; i < nParticles; i++) {
-    FeedbackRadius[i] = nint(static_cast<ActiveParticleType_GalaxyParticle*>(
+    FeedbackRadius[i] = enzo::nint(static_cast<ActiveParticleType_GalaxyParticle*>(
             ParticleList[i])->Radius / dx);
   }
   

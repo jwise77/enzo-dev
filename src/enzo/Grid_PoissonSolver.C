@@ -508,13 +508,13 @@ Eint grid::PoissonSolverSOR2()
 	  
 
 	
-	    sumerror+=POW(old-Phi_p[index],2); 
+	    sumerror+=enzo::pow(old-Phi_p[index],2); 
 
 	  }}}
 
       counter++;
 
-      sumerror=POW(sumerror,0.5);
+      sumerror=enzo::pow(sumerror,0.5);
       if (sumerror>0.00001) notconverge=true;
 	  
       if (debug&& counter%maxdim== maxdim-1) 
@@ -575,7 +575,7 @@ Eint grid::PoissonSolverMultigrid()
 
 
 
-  Real tol_dim = (5.0e-4) * POW(0.1, 3-GridRank);
+  Real tol_dim = (5.0e-4) * enzo::pow(0.1, 3-GridRank);
   tol_dim = enzo::max(sqrt(Real(size))*1e-6, tol_dim);
 
   Real norm = huge_number, mean = norm;

@@ -51,8 +51,8 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				Eint FluxFlag = FALSE,
 				TopGridData* MetaData = NULL);
 Eint CommunicationBufferPurge(void);
-Eint32 compare_proc1(const void *a, const void *b);
-Eint32 compare_grid1(const void *a, const void *b);
+std::int32_t compare_proc1(const void *a, const void *b);
+std::int32_t compare_grid1(const void *a, const void *b);
 
 #ifdef USE_MPI
 static Eint FirstTimeCalled = TRUE;
@@ -395,7 +395,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry* LevelArray[],
 
 /***********************************************************************/
 
-Eint32 compare_grid1(const void *a, const void *b)
+std::int32_t compare_grid1(const void *a, const void *b)
 {
   struct two_int *ia = (struct two_int*) a;
   struct two_int *ib = (struct two_int*) b;
@@ -407,7 +407,7 @@ Eint32 compare_grid1(const void *a, const void *b)
 }
 /***********************************************************************/
 
-Eint32 compare_proc1(const void *a, const void *b)
+std::int32_t compare_proc1(const void *a, const void *b)
 {
   struct two_int *ia = (struct two_int*) a;
   struct two_int *ib = (struct two_int*) b;

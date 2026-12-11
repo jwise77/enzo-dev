@@ -142,7 +142,7 @@ Eint grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
 
 	/* set energy */
 	BaryonField[1][index] = MinimumEnergy * 
-	  POW((MaximumEnergy / MinimumEnergy), (Real(i - GridStartIndex[0]) / 
+	  enzo::pow((MaximumEnergy / MinimumEnergy), (Real(i - GridStartIndex[0]) / 
 						(GridEndIndex[0] - GridStartIndex[0])));
 	if (DualEnergyFormalism) 
 	  BaryonField[2][index] = BaryonField[1][index];
@@ -151,7 +151,7 @@ Eint grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity,
 	if (TestProblemData.UseMetallicityField && (GridRank > 1)) {
 	  BaryonField[MetalNum][index] = BaryonField[0][index] * 
 	    CoolData.SolarMetalFractionByMass *
-	    MinimumMetallicity * POW((MaximumMetallicity / MinimumMetallicity), 
+	    MinimumMetallicity * enzo::pow((MaximumMetallicity / MinimumMetallicity), 
 				     (Real(j - GridStartIndex[1]) / 
 				      (GridEndIndex[1] - GridStartIndex[1])));
 	  if (MultiMetals) {

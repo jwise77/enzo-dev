@@ -56,7 +56,7 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
     if (dim < Rank)
       Dims[dim] -= 2*NumberOfGhostZones;
     CellSize[dim] = (Right[dim] - Left[dim])/FLOAT(Dims[dim]);
-    NewDims[dim] = nint((DomainRightEdge[dim] - DomainLeftEdge[dim])/
+    NewDims[dim] = enzo::nint((DomainRightEdge[dim] - DomainLeftEdge[dim])/
 			CellSize[dim])
                    + ((dim < Rank) ? 2*NumberOfGhostZones : 0);
   }
@@ -90,7 +90,7 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       SendOffset[dim] = (dim < Rank)? NumberOfGhostZones : 0;
       TempDims[dim] -= 2*SendOffset[dim];
-      StartIndex[dim] = nint((Left[dim] - DomainLeftEdge[dim])/CellSize[dim])
+      StartIndex[dim] = enzo::nint((Left[dim] - DomainLeftEdge[dim])/CellSize[dim])
 	              + SendOffset[dim];
     }
  
@@ -125,7 +125,7 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy,
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
 	SendOffset[dim] = 0;
 	TempDims[dim] -= 2*NumberOfGhostZones;
-	StartIndex[dim] = nint((Left[dim] - DomainLeftEdge[dim])/CellSize[dim])
+	StartIndex[dim] = enzo::nint((Left[dim] - DomainLeftEdge[dim])/CellSize[dim])
 	  + SendOffset[dim];
       }
       if (NewGrid->CommunicationReceiveRegion(OldGrid, OldProc, INTERPOLATED_FIELDS,

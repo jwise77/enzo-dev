@@ -22,7 +22,7 @@ void PrintUsage(char *myname);
 void my_exit(Eint status);
 void WriteConfigure(FILE *fp);
 
-Eint32 hide_isdigit(Eint32 c);
+int hide_isdigit(int c);
 
 Eint InterpretCommandLine(Eint argc, char *argv[], char *myname,
 			 Eint &restart, Eint &debug, Eint &extract,

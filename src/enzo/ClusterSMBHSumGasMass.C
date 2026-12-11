@@ -79,7 +79,7 @@ Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-  MassUnits = DensityUnits*POW(LengthUnits,3);
+  MassUnits = DensityUnits*enzo::pow(LengthUnits,3);
 
   Real ColdGasMassMsun=ClusterSMBHColdGasMass*MassUnits/SolarMass;
   if (ClusterSMBHCalculateGasMass >1 ){   //2-calculate&remove,3-calculate&remove&re-orient,4-Bondi
@@ -90,11 +90,11 @@ Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
        ClusterSMBHFeedbackSwitch = TRUE;
       if (ClusterSMBHCalculateGasMass == 4){  // no matter how much cold gas there is; accretiontime is now =dtFixed
          ClusterSMBHJetMdot = (ColdGasMassMsun/(ClusterSMBHAccretionTime))/2.0;  // AccretionTime already in s; Mdot in Msun/s. Devide it by 2 because Mdot is for only one jet.
-         ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass) * POW(clight,2)/1.0e44;   //for one jet
+         ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass) * enzo::pow(clight,2)/1.0e44;   //for one jet
          } 
          else {
        ClusterSMBHJetMdot = (ColdGasMassMsun/(ClusterSMBHAccretionTime*1e6))/2.0;  // AccretionTime from Myr to yr; reset Mdot, still in Msun/yr. Devide it by 2 because Mdot is for only one jet.
-       ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass/yr_s) * POW(clight,2)/1.0e44;   //for one jet
+       ClusterSMBHJetEdot = (ClusterSMBHAccretionEpsilon*ClusterSMBHJetMdot * SolarMass/yr_s) * enzo::pow(clight,2)/1.0e44;   //for one jet
        }
       }
     else

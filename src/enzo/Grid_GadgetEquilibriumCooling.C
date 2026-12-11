@@ -76,7 +76,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
      see:  http://zeus.ncsa.uiuc.edu/~gbryan/amr_guide/output.html
      for units.
      This is now physical CGS units!  */
-  u_old *= POW( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
+  u_old *= enzo::pow( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
 
   //if(debug) printf("in Gadget_EquilibriumCooling:2\n");
 
@@ -163,7 +163,7 @@ Real grid::Gadget_EquilibriumCooling(Real u_old, Real rho, Real dt,
   /* u *= All.UnitDensity_in_cgs / All.UnitPressure_in_cgs; */	 /* to internal units */
 
   /* back into code units */
-  u /= POW( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
+  u /= enzo::pow( ( (*uxyz)*(1.0+redshift)/(*utim)/(1.0+InitialRedshift)),2.0);
 
   //if(debug) printf("exiting Gadget_EquilibriumCooling\n");
 

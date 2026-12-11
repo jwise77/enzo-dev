@@ -54,7 +54,7 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
  
   Eint dim, field, i, j, index, size;
   Eint BoundaryValuePresent[MAX_DIMENSION*2], Temp[MAX_DIMENSION];
-  float32 *buffer;
+  float *buffer;
  
   FILE *log_fptr;
  
@@ -101,24 +101,24 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Dims[dim] = OutDims[dim] = 0;
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
   {
  
     case 4:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
  
   }
  
@@ -265,7 +265,7 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
         mem_size = size;
         file_size  = mem_size * 2 * NumberOfBaryonFields;
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &file_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &file_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -283,11 +283,11 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
  
         file_offset = 0;
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &file_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &file_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -295,15 +295,15 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
  
         n_attr = 1;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &n_attr, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &n_attr, NULL);
          if (io_log) enzo::print(log_fptr, "H5Screate_simple: {}\n", attr_dsp_id);
          if( attr_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        attr_id = H5Acreate(dset_id1, "NumberOfBaryonFields", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+        attr_id = H5Acreate(dset_id1, "NumberOfBaryonFields", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
           if (io_log) enzo::print(log_fptr, "H5Acreate: {}\n", attr_id);
           if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Awrite(attr_id,  HDF5_INT, &NumberOfBaryonFields);
+        h5_status = H5Awrite(attr_id,  enzo::hdf5_mem_type<Eint>(), &NumberOfBaryonFields);
           if (io_log) enzo::print(log_fptr, "H5Awrite: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -311,11 +311,11 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
           if (io_log) enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        attr_id = H5Acreate(dset_id1, "BoundaryRank", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+        attr_id = H5Acreate(dset_id1, "BoundaryRank", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
           if (io_log) enzo::print(log_fptr, "H5Acreate: {}\n", attr_id);
           if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Awrite(attr_id,  HDF5_INT, &BoundaryRank);
+        h5_status = H5Awrite(attr_id,  enzo::hdf5_mem_type<Eint>(), &BoundaryRank);
           if (io_log) enzo::print(log_fptr, "H5Awrite: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -323,11 +323,11 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
           if (io_log) enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        attr_id = H5Acreate(dset_id1, "Index", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+        attr_id = H5Acreate(dset_id1, "Index", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
           if (io_log) enzo::print(log_fptr, "H5Acreate: {}\n", attr_id);
           if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Awrite(attr_id,  HDF5_INT, &index);
+        h5_status = H5Awrite(attr_id,  enzo::hdf5_mem_type<Eint>(), &index);
           if (io_log) enzo::print(log_fptr, "H5Awrite: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -335,11 +335,11 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
           if (io_log) enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-        attr_id = H5Acreate(dset_id1, "Size", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+        attr_id = H5Acreate(dset_id1, "Size", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
           if (io_log) enzo::print(log_fptr, "H5Acreate: {}\n", attr_id);
           if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Awrite(attr_id,  HDF5_INT, &size);
+        h5_status = H5Awrite(attr_id,  enzo::hdf5_mem_type<Eint>(), &size);
           if (io_log) enzo::print(log_fptr, "H5Awrite: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -353,15 +353,15 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
  
         n_attr = BoundaryRank;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &n_attr, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &n_attr, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate_simple: {}\n", attr_dsp_id);
           if( attr_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        attr_id = H5Acreate(dset_id1, "BoundaryDimension", HDF5_FILE_INT, attr_dsp_id, H5P_DEFAULT);
+        attr_id = H5Acreate(dset_id1, "BoundaryDimension", enzo::hdf5_file_type<Eint>(), attr_dsp_id, H5P_DEFAULT);
           if (io_log) enzo::print(log_fptr, "H5Acreate: {}\n", attr_id);
           if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-        h5_status = H5Awrite(attr_id,  HDF5_INT, Dims);
+        h5_status = H5Awrite(attr_id,  enzo::hdf5_mem_type<Eint>(), Dims);
           if (io_log) enzo::print(log_fptr, "H5Awrite: {}\n", h5_status);
           if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -385,7 +385,7 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
     buffer[j] = float32(bv_buffer[j]);
 */
 
-	buffer = new float32[size];
+	buffer = new float[size];
 
 #ifdef OOC_BOUNDARY
         bt_buffer = new boundary_type[size];
@@ -408,17 +408,17 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
               if ( ! SimpleConstantBoundary ) {
                 READ_BT(bt_buffer, field, dim, face, slabsize, BoundaryDimension, BoundaryRank, NumberOfBaryonFields);
                 for (j = 0; j < size; j++)
-                  buffer[j] = float32(bt_buffer[j]);
+                  buffer[j] = float(bt_buffer[j]);
               } else {
                 for (j = 0; j < size; j++)
-                  buffer[j] = float32( SimpleConstantBoundaryType );
+                  buffer[j] = float( SimpleConstantBoundaryType );
               }
             }
 
 #else
  
 	    for (j = 0; j < size; j++)
-	      buffer[j] = float32(BoundaryType[field][dim][i][j]);
+	      buffer[j] = float(BoundaryType[field][dim][i][j]);
 #endif
  
             mem_offset = 0;
@@ -438,7 +438,7 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
  
             file_offset = file_offset + size;
  
-            h5_status = H5Dwrite(dset_id1, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+            h5_status = H5Dwrite(dset_id1, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
               if (io_log) enzo::print(log_fptr, "H5Dwrite boundary type: {}\n", h5_status);
               if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -454,9 +454,9 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
               READ_BV(bv_buffer, field, dim, face, slabsize, BoundaryDimension, BoundaryRank, NumberOfBaryonFields); 
 
               for (j = 0; j < size; j++)
-                buffer[j] = float32(bv_buffer[j]);
+                buffer[j] = float(bv_buffer[j]);
 
-              h5_status = H5Dwrite(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+              h5_status = H5Dwrite(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
                 if (io_log) enzo::print(log_fptr, "H5Dwrite boundary value: {}\n", h5_status);
                 if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
@@ -467,10 +467,10 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname)
             if (BoundaryValue[field][dim][i] != NULL) {
 
 	      for (j = 0; j < size; j++)
-		buffer[j] = float32(BoundaryValue[field][dim][i][j]);
+		buffer[j] = float(BoundaryValue[field][dim][i][j]);
 
  
-              h5_status = H5Dwrite(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+              h5_status = H5Dwrite(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
                 if (io_log) enzo::print(log_fptr, "H5Dwrite boundary value: {}\n", h5_status);
                 if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

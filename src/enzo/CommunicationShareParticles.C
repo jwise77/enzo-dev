@@ -32,8 +32,8 @@ static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_ParticleMoveList;
 #endif
 
-Eint32 compare_proc(const void *a, const void *b);
-Eint32 compare_grid(const void *a, const void *b);
+std::int32_t compare_proc(const void *a, const void *b);
+std::int32_t compare_grid(const void *a, const void *b);
 
 Eint CommunicationShareParticles(Eint *NumberToMove, particle_data* &SendList,
 				Eint &NumberOfReceives,

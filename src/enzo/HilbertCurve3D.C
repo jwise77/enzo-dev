@@ -26,7 +26,7 @@ double HilbertCurve3D(FLOAT *coord)
 {
 
   const Eint MAXLEVEL = 19;
-  const unsigned_int IMAX = ~0;
+  const unsigned int IMAX = ~0;
 
   static const char idata3d[] = {
     0,  7,  3,  4,  1,  6,  2,  5,
@@ -81,7 +81,7 @@ double HilbertCurve3D(FLOAT *coord)
     14, 23,  2,  9, 22, 23, 21,  0};
 
   Eint dim, level, idx;
-  unsigned_int temp, state, c[3], key[2];
+  unsigned int temp, state, c[3], key[2];
 
   /* Error check */
   
@@ -92,7 +92,7 @@ double HilbertCurve3D(FLOAT *coord)
   /* Convert xyz to intergers in the range [0,IMAX] */
   
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    c[dim] = (unsigned_int) (coord[dim] * (double) IMAX);
+    c[dim] = (unsigned int) (coord[dim] * (double) IMAX);
 
   /* Use state tables to convert nested quadrant's coordinates level
      by level */

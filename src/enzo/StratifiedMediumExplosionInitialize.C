@@ -130,10 +130,10 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
  
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	nint((StratifiedMediumExplosionSubgridRight[dim] - StratifiedMediumExplosionSubgridLeft[dim])/
+	enzo::nint((StratifiedMediumExplosionSubgridRight[dim] - StratifiedMediumExplosionSubgridLeft[dim])/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	      Real(MetaData.TopGridDims[dim])))
-        *Eint(POW(RefineBy, lev + 1));
+        *Eint(enzo::pow(RefineBy, lev + 1));
  
     if (debug)
       enzo::print("StratifiedMediumExplosion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);

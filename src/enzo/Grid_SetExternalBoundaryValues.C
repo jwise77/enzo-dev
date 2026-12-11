@@ -86,7 +86,7 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior)
   Eint GridOffset[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     if (dim < GridRank)
-      GridOffset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
+      GridOffset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
 			     CellWidth[dim][0]);
     else
       GridOffset[dim] = 0;

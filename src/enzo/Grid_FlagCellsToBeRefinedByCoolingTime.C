@@ -96,7 +96,7 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime()
   /* Loop over grid, looking for cells for which tcool/tsound < 1
      where tsound = dx/csound. */
  
-  Real Coef = Gamma*(Gamma - 1.0) / POW(a*CellWidth[0][0], 2);
+  Real Coef = Gamma*(Gamma - 1.0) / enzo::pow(a*CellWidth[0][0], 2);
   Real gas_energy;
  
   Eint FieldIndex = TENum;

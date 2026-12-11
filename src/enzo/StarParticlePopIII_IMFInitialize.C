@@ -24,8 +24,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-void mt_init(unsigned_int seed);
-unsigned_long_int mt_random(void);
+void mt_init(unsigned int seed);
+std::uint64_t mt_random(void);
 
 Eint StarParticlePopIII_IMFInitialize(void)
 {
@@ -45,9 +45,9 @@ Eint StarParticlePopIII_IMFInitialize(void)
   m0 = log10(PopIIILowerMassCutoff);
   total_fn = 0;
   for (i = 0; i < IMF_TABLE_ENTRIES; i++) {
-    m = POW(10.0, m0 + i*dm);
-    total_fn += POW(m, PopIIIInitialMassFunctionSlope) * 
-      exp(-POW((PopIIIStarMass / m), CutoffExponent));
+    m = enzo::pow(10.0, m0 + i*dm);
+    total_fn += enzo::pow(m, PopIIIInitialMassFunctionSlope) * 
+      exp(-enzo::pow((PopIIIStarMass / m), CutoffExponent));
     IMFData[i] = total_fn;
   } // ENDFOR i
 

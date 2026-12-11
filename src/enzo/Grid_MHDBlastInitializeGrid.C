@@ -160,7 +160,7 @@ void eigen( Real d, Real vx, Real vy, Real vz,
   Real sqrt2i= 1.0/sqrt2;
   Real sqrtD = sqrt(d);
   Real sqrtDi = 1.0/sqrtD;
-  Real sbx  = sign(bx);
+  Real sbx  = enzo::sign(bx);
   Real og1  = 1.0/(Gamma - 1);
 
   if( EquationOfState == 0 ){

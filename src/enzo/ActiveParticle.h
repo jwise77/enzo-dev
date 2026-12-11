@@ -520,7 +520,7 @@ namespace ActiveParticleHelpers {
         if (InList[i]->GetEnabledParticleID() == ParticleTypeID) Count++;
       }
 
-      writeScalarAttribute(node, HDF5_INT, "Count", &Count);
+      writeScalarAttribute(node, enzo::hdf5_mem_type<Eint>(), "Count", &Count);
 
       if(Count == 0) {
         H5Gclose(node);
@@ -584,7 +584,7 @@ namespace ActiveParticleHelpers {
       }
       /* We now have a reference to the top level node. */
       Eint Count;
-      readAttribute(node, HDF5_INT, "Count", &Count, false);
+      readAttribute(node, enzo::hdf5_mem_type<Eint>(), "Count", &Count, false);
       if(Count == 0) {
         H5Gclose(node);
         return offset;

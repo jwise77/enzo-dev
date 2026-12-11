@@ -77,19 +77,19 @@ Eint grid::ConductionTestInitialize (Real PulseHeight, FLOAT PulseWidth, Eint Pu
 	// radius squared: assume we always want to be at center of 
 	// box
 	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	r2 = POW(x-PulseCenter[0], 2.0);
+	r2 = enzo::pow(x-PulseCenter[0], 2.0);
 
 	if(GridRank>1){
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  r2 += POW(y-PulseCenter[1], 2.0);
+	  r2 += enzo::pow(y-PulseCenter[1], 2.0);
 	}
 
 	if(GridRank>2){
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	  r2 += POW(z-PulseCenter[2], 2.0);
+	  r2 += enzo::pow(z-PulseCenter[2], 2.0);
 	}
 
-	celldist = POW(r2,0.5);
+	celldist = enzo::pow(r2,0.5);
 
 	Real val=1.0;
 
@@ -135,8 +135,8 @@ Eint grid::ConductionTestInitialize (Real PulseHeight, FLOAT PulseWidth, Eint Pu
 	if(FieldGeometry==1){
 
 	  if(celldist > tiny_number){
-	    BaryonField[iBx][ELT(i,j,k)] = -1.0*BField*(y-.5)/POW( (POW(x-.5,2.0)+POW(y-.5,2.0)), 0.5);
-	    BaryonField[iBy][ELT(i,j,k)] = BField*(x-.5)/POW( (POW(x-.5,2.0)+POW(y-.5,2.0)), 0.5);
+	    BaryonField[iBx][ELT(i,j,k)] = -1.0*BField*(y-.5)/enzo::pow( (enzo::pow(x-.5,2.0)+enzo::pow(y-.5,2.0)), 0.5);
+	    BaryonField[iBy][ELT(i,j,k)] = BField*(x-.5)/enzo::pow( (enzo::pow(x-.5,2.0)+enzo::pow(y-.5,2.0)), 0.5);
 	    BaryonField[iBz][ELT(i,j,k)] = 0.0;
 	  } else {
 	    BaryonField[iBx][ELT(i,j,k)] = 

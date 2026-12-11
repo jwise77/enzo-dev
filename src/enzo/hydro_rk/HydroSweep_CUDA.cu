@@ -742,7 +742,7 @@ __device__ void LLF_PLM_CUDA3(Real *Prim, Real *Flux, const Eint &tx)
 // minmod_cu limiter function
 __device__ Real minmod_cu(const Real &a, const Real &b, const Real &c)
 {
-  return 0.25*(sign(a)+sign(b))*ABS((sign(a)+sign(c)))*Min_cu(ABS(a), ABS(b), ABS(c));
+  return 0.25*(enzo::sign(a)+enzo::sign(b))*enzo::abs((enzo::sign(a)+enzo::sign(c)))*Min_cu(enzo::abs(a), enzo::abs(b), enzo::abs(c));
 }
 
 // do PLM reconstruction for a point

@@ -97,7 +97,7 @@ Eint grid::SGSUtil_FilterFields() {
 
 
                 ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];
-                totalWeight =  SGSFilterWeights[ABS(l)] * SGSFilterWeights[ABS(m)] * SGSFilterWeights[ABS(n)];
+                totalWeight =  SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] * SGSFilterWeights[enzo::abs(n)];
             
                 // rho
                 FilteredFields[0][igrid] += totalWeight * BaryonField[DensNum][ifilter];
@@ -283,7 +283,7 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
 
                 ifilter = i + l + (j + m + (k+n)*GridDimension[1])*GridDimension[0];
-                  totalWeight =  SGSFilterWeights[ABS(l)] * SGSFilterWeights[ABS(m)] * SGSFilterWeights[ABS(n)];
+                  totalWeight =  SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] * SGSFilterWeights[enzo::abs(n)];
             
                 FltrhoUU[SGSXX][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
                   BaryonField[Vel1Num][ifilter] * BaryonField[Vel1Num][ifilter];

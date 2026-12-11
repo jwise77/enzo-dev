@@ -81,7 +81,7 @@ Eint StarParticleSetRefinementLevel(Star *AllStars)
 	DesiredResolution = Diameter / PopIIISupernovaMustRefineResolution;
 
 	RefinementLevel = 
-	  nint(ceil(logf(TopGridDx[0]/DesiredResolution) / logf(RefineBy)));
+	  enzo::nint(ceil(logf(TopGridDx[0]/DesiredResolution) / logf(RefineBy)));
 
 	enzo::print("Diameter = {:g}, factor = {:f}, Need_dx = {:g} (lvl {}), MustRefineTo = {}\n", Diameter, factor, DesiredResolution, cstar->ReturnLevel(), RefinementLevel);
 	RefinementLevel = enzo::min(enzo::max(RefinementLevel, 0), RefinementLevel);

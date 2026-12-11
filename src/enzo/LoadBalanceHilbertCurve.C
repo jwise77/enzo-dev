@@ -36,7 +36,7 @@
 #include "SortCompareFunctions.h"
 
 double HilbertCurve3D(FLOAT *coord);
-Eint32 compare_hkey(const void *a, const void *b);
+std::int32_t compare_hkey(const void *a, const void *b);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 				Eint NumberOfSubgrids[] = NULL,
 				Eint FluxFlag = FALSE,
@@ -144,8 +144,8 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 
     // Determine if removing the last grid results in a closer match
     if (grid_num > 1)
-      if (ABS(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  ABS(WorkThisProcessor - WorkPerProcessor)) {
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
+	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
 	WorkThisProcessor -= GridWork[grid_num-1];
 	grid_num--;
       }
@@ -433,8 +433,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
 
     // Determine if removing the last grid results in a closer match
     if (grid_num > 1)
-      if (ABS(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  ABS(WorkThisProcessor - WorkPerProcessor)) {
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
+	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
 	WorkThisProcessor -= GridWork[grid_num-1];
 	grid_num--;
       }
@@ -681,8 +681,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids,
 
     // Determine if removing the last grid results in a closer match
     if (GridsThisProcessor > 1)
-      if (ABS(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
-	  ABS(WorkThisProcessor - WorkPerProcessor)) {
+      if (enzo::abs(WorkThisProcessor - GridWork[grid_num-1] - WorkPerProcessor) <
+	  enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
 	WorkThisProcessor -= GridWork[grid_num-1];
 	grid_num--;
 	GridsLeft++;

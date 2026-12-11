@@ -18,10 +18,10 @@
 //#include "ReconstructionRoutines.h"
 #define GHOST_ZONES 3
 
-#define FABS(A) (A*sign(A))
+#define FABS(A) (A*enzo::sign(A))
 __device__  Real minmod(Real a, Real b, Real c)
 {
-  return 0.25*(sign(a)+sign(b))*FABS((sign(a)+sign(c)))*enzo::min(enzo::min(FABS(a), FABS(b)), FABS(c));
+  return 0.25*(enzo::sign(a)+enzo::sign(b))*FABS((enzo::sign(a)+enzo::sign(c)))*enzo::min(enzo::min(FABS(a), FABS(b)), FABS(c));
 }
 
 

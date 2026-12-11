@@ -293,7 +293,7 @@ Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
 
   bool local_transport;
   Eint NumberOfMessages, Offset;
-  Eint32 tag, SizeOfGroupPhotonList, Size;
+  std::int32_t tag, SizeOfGroupPhotonList, Size;
   
   local_transport = (localCounter > 0);
   MPI_Type_size(MPI_PhotonList, &SizeOfGroupPhotonList);

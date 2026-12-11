@@ -106,7 +106,7 @@ Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center,
 	     Bz = bz; 
 	   }
 	   else{
-	     Bx = sign(y)*bx;
+	     Bx = enzo::sign(y)*bx;
 	     By = by;
 	     Bz = bz;
 	   }

@@ -376,7 +376,7 @@ Eint CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
   if (CosmologySimulationInitialTemperature == FLOAT_UNDEFINED)
     CosmologySimulationInitialTemperature = 550.0 *
-      POW((1.0 + InitialRedshift)/(1.0 + 200), 2);
+      enzo::pow((1.0 + InitialRedshift)/(1.0 + 200), 2);
  /* Convert from Gauss */
   Real DensityUnits=1, LengthUnits=1, TemperatureUnits=1, TimeUnits=1, VelocityUnits=1, PressureUnits=1., MagneticUnits=1.;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
@@ -438,20 +438,20 @@ Eint CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
     for (dim = 0; dim < MetaData.TopGridRank; dim++) {
       FLOAT SubgridCellSize = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
 	FLOAT(MetaData.TopGridDims[dim]*
-	      POW(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
+	      enzo::pow(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
       if (debug1) {
 	enzo::print("{}\n", enzo::full_prec(SubgridCellSize));
-	enzo::print("{:g}\n", POW(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
+	enzo::print("{:g}\n", enzo::pow(FLOAT(RefineBy), CosmologySimulationGridLevel[gridnum]));
 	enzo::print("{} {}\n", MetaData.TopGridDims[dim], dim);
 	enzo::print("{} {}\n", enzo::full_prec(CosmologySimulationGridRightEdge[gridnum][dim]), enzo::full_prec(CosmologySimulationGridLeftEdge[gridnum][dim]));
-	enzo::print("{}\n", nint((CosmologySimulationGridRightEdge[gridnum][dim] -
+	enzo::print("{}\n", enzo::nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 				  CosmologySimulationGridLeftEdge[gridnum][dim]   )
 				 /SubgridCellSize));
       } // ENDIF debug1
  
       // Check if declared size matches left/right edges
  
-      if (nint((CosmologySimulationGridRightEdge[gridnum][dim] -
+      if (enzo::nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 		CosmologySimulationGridLeftEdge[gridnum][dim]   )
 	       /SubgridCellSize) !=
 	  CosmologySimulationGridDimension[gridnum][dim]) {
@@ -462,10 +462,10 @@ Eint CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
       // Check if left/right edge fall on Parent cell boundary
  
-      if (nint((CosmologySimulationGridLeftEdge[gridnum][dim] -
+      if (enzo::nint((CosmologySimulationGridLeftEdge[gridnum][dim] -
 		CosmologySimulationGridLeftEdge[ParentGrid][dim])/
 	       SubgridCellSize) % RefineBy != 0 ||
-	  nint((CosmologySimulationGridRightEdge[gridnum][dim] -
+	  enzo::nint((CosmologySimulationGridRightEdge[gridnum][dim] -
 		CosmologySimulationGridLeftEdge[ParentGrid][dim])/
 	       SubgridCellSize) % RefineBy != 0 ) {
 	enzo::print(stderr, "Subgrid inconsistency: grid {}, dim {}\n", gridnum, dim);
@@ -623,7 +623,7 @@ Eint CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr,
  
     // Initialize the grid by reading in data
  
-    Eint TotalRefinement = nint(POW(FLOAT(RefineBy),
+    Eint TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy),
 				   CosmologySimulationGridLevel[gridnum]));
     if (GridsList[gridnum]->GridData->CosmologySimulationInitializeGrid(
 			     gridnum,

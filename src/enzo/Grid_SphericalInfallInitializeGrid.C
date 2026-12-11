@@ -82,7 +82,7 @@ Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
  
     /* Error check number of particles. */
  
-    if (POW(nint(POW(NumberOfParticles, 1.0/Real(GridRank))),
+    if (enzo::pow(enzo::nint(enzo::pow(NumberOfParticles, 1.0/Real(GridRank))),
 	    Real(GridRank)) != NumberOfParticles) {
       ENZO_VFAIL("NumberOfParticles must be N^{}.\n", GridRank)
     }
@@ -91,7 +91,7 @@ Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
  
     for (dim = 0; dim < GridRank; dim++)
       ParticleDimension[dim] =
-	nint(POW(NumberOfParticles, 1.0/Real(GridRank)));
+	enzo::nint(enzo::pow(NumberOfParticles, 1.0/Real(GridRank)));
     for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
       ParticleDimension[dim] = 1;
       ParticleCenter[dim] = 0;
@@ -229,8 +229,8 @@ Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation,
 	  ypos = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
 	  for (i = 0; i < GridDimension[0]; i++, n++) {
 	    xpos = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	    radius = sqrt(POW((zpos - Center), 2) + POW((ypos - Center),2) +
-			  POW((xpos - Center), 2));
+	    radius = sqrt(enzo::pow((zpos - Center), 2) + enzo::pow((ypos - Center),2) +
+			  enzo::pow((xpos - Center), 2));
 	    if (radius > Center - DomainLeftEdge[0] - 4.1*CellWidth[0][0]) {
 	      BaryonField[0][n] *= 1.0e-5;
 	      BaryonField[1][n] *= 1.0e+5; // to keep pressure balance

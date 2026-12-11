@@ -116,7 +116,7 @@ Eint AssignActiveParticlesToGrids(
       /* Find the processor which has the maximum value of
 	  LevelMax and assign the particle to the
 	  SavedGrid on that processor.  */
-      struct { Eint32 value; Eint32 rank; } sendbuf;
+      struct { std::int32_t value; std::int32_t rank; } sendbuf;
       MPI_Comm_rank(MPI_COMM_WORLD, &sendbuf.rank);
       NumberOfGrids = GenerateGridArray(LevelArray, GlobalLevelMax, &LevelGrids); 
       // We're moving it, make sure that the particle position is fixed (if required).

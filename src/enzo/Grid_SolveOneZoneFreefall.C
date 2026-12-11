@@ -130,7 +130,7 @@ Eint grid::SolveOneZoneFreefall()
   /* Calculate new density and energy. */
 
   Real NewDensity, DensityRatio;
-  Real FreefallTimeConstant = POW(((32 * GravitationalConstant) /
+  Real FreefallTimeConstant = enzo::pow(((32 * GravitationalConstant) /
                                     (3 * pi)), 0.5);
 
   /* Initialize pressure and density history. */
@@ -181,15 +181,15 @@ Eint grid::SolveOneZoneFreefall()
 	   taking into account the ratio of pressure gradient force 
 	   to gravity following Equation 9 from Omukai et al. (2005). */
 
-	NewDensity = POW((POW(BaryonField[DensNum][index], -0.5) - 
+	NewDensity = enzo::pow((enzo::pow(BaryonField[DensNum][index], -0.5) - 
                           (0.5 * FreefallTimeConstant * dtFixed *
-                           POW((1 - force_factor[index]), 0.5))), -2.);
+                           enzo::pow((1 - force_factor[index]), 0.5))), -2.);
 	DensityRatio = NewDensity / BaryonField[DensNum][index];
 
         /* Update enegy. */
 
         BaryonField[TENum][index] += (Gamma - 1) * BaryonField[TENum][index] * 
-          FreefallTimeConstant * POW(BaryonField[DensNum][index], 0.5) * dtFixed;
+          FreefallTimeConstant * enzo::pow(BaryonField[DensNum][index], 0.5) * dtFixed;
         if (DualEnergyFormalism) {
           BaryonField[GENum][index] = BaryonField[TENum][index];
         }

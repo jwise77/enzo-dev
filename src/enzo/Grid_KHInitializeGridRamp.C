@@ -102,8 +102,8 @@ Eint grid::KHInitializeGridRamp(Real KHInnerDensity,
 
     /* set the energy in the "inner region" to be thermal + kinetic */
       BaryonField[TENum][n] = KHInnerPressure/((Gamma - 1.0)*BaryonField[DensNum][n]) + 
-                       (POW(BaryonField[Vel1Num][n],2) +
-                        POW(BaryonField[Vel2Num][n],2)) / 2.0;
+                       (enzo::pow(BaryonField[Vel1Num][n],2) +
+                        enzo::pow(BaryonField[Vel2Num][n],2)) / 2.0;
 
     /* set density and velocity fields in "outer region" */
     } else {
@@ -131,8 +131,8 @@ Eint grid::KHInitializeGridRamp(Real KHInnerDensity,
 
     /* set the energy in the "outer region" to be thermal + kinetic */
       BaryonField[TENum][n] = KHOuterPressure/((Gamma - 1.0)*BaryonField[DensNum][n]) + 
-                       (POW(BaryonField[Vel1Num][n],2) +
-                        POW(BaryonField[Vel2Num][n],2)) / 2.0;
+                       (enzo::pow(BaryonField[Vel1Num][n],2) +
+                        enzo::pow(BaryonField[Vel2Num][n],2)) / 2.0;
     }
   }
   return SUCCESS;

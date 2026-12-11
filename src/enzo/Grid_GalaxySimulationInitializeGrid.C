@@ -396,9 +396,9 @@ Eint grid::GalaxySimulationInitializeGrid(double DiskRadius,
 
 	/* Find distance from center. */
 
-	r_sph = sqrt(POW(fabs(x-DiskPosition[0]), 2) +
-		     POW(fabs(y-DiskPosition[1]), 2) +
-		     POW(fabs(z-DiskPosition[2]), 2) );
+	r_sph = sqrt(enzo::pow(fabs(x-DiskPosition[0]), 2) +
+		     enzo::pow(fabs(y-DiskPosition[1]), 2) +
+		     enzo::pow(fabs(z-DiskPosition[2]), 2) );
 	r_sph = enzo::max(r_sph, 0.1*CellWidth[0][0]);
     
 	/*
@@ -456,7 +456,7 @@ Eint grid::GalaxySimulationInitializeGrid(double DiskRadius,
 	    theta = acos(zheight/r_sph);
 
 	    halo_vmag = RotationScaleVelocity // code units
-	      * POW(r_sph/RotationScaleRadius, 
+	      * enzo::pow(r_sph/RotationScaleRadius, 
 		    RotationPowerLawIndex);
 
 	    if (r_sph <= RotationScaleRadius)
@@ -514,7 +514,7 @@ Eint grid::GalaxySimulationInitializeGrid(double DiskRadius,
 	      }
 
 	    DiskDensity = (GasMass * SolarMass
-			   / (8.0*pi*ScaleHeightz*Mpc_cm*POW(ScaleHeightR*Mpc_cm,2.0)))
+			   / (8.0*pi*ScaleHeightz*Mpc_cm*enzo::pow(ScaleHeightR*Mpc_cm,2.0)))
 	      / DensityUnits;   //Code units (rho_0) 
 
 	    CellMass = gauss_mass(rcyl*LengthUnits, zheight*LengthUnits,
@@ -524,7 +524,7 @@ Eint grid::GalaxySimulationInitializeGrid(double DiskRadius,
 				  ScaleHeightR*Mpc_cm, ScaleHeightz*Mpc_cm, 
 				  CellWidth[0][0]*LengthUnits);
 
-	    disk_dens = CellMass/POW(CellWidth[0][0]*LengthUnits,3)/DensityUnits;
+	    disk_dens = CellMass/enzo::pow(CellWidth[0][0]*LengthUnits,3)/DensityUnits;
 
 	    if ((disk_dens > DiskDensityCap) && (DiskDensityCap > 0))
 	      disk_dens = DiskDensityCap;
@@ -618,7 +618,7 @@ Eint grid::GalaxySimulationInitializeGrid(double DiskRadius,
 
 	if (HydroMethod != Zeus_Hydro)
 	  for (dim = 0; dim < GridRank; dim++)
-	    BaryonField[1][n] += 0.5*POW(BaryonField[vel+dim][n], 2);
+	    BaryonField[1][n] += 0.5*enzo::pow(BaryonField[vel+dim][n], 2);
 
 	if (BaryonField[1][n] <= 0.0)
 	  enzo::print("G_GSIC: negative or zero energy  n = {}  temp = {:f}   e = {:f}\n", n, temperature, BaryonField[1][n]);
@@ -694,12 +694,12 @@ double DarkMatterMassEnclosed(FLOAT r){
     M = GalaxySimulationGalaxyMass * SolarMass;  // halo total mass in CGS
     C = GalaxySimulationDMConcentration;  // concentration parameter for NFW halo
     
-    R200 = POW(3.0/(4.0*pi)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
+    R200 = enzo::pow(3.0/(4.0*pi)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
     Rs = R200/C;  // scale radius of NFW halo in CGS
-    rho_0 = 200.0*POW(C,3)/3.0/(log(1.0+C) - C/(1.0+C))*rho_crit;  // rho_0 for NFW halo in CGS
+    rho_0 = 200.0*enzo::pow(C,3)/3.0/(log(1.0+C) - C/(1.0+C))*rho_crit;  // rho_0 for NFW halo in CGS
 
     // mass w/in radius R
-    M_within_r = 4.0*pi*rho_0*POW(Rs,3.0)*(log((Rs+r)/Rs) - r/(Rs+r));
+    M_within_r = 4.0*pi*rho_0*enzo::pow(Rs,3.0)*(log((Rs+r)/Rs) - r/(Rs+r));
 
   } else if (DiskGravityDarkMatterUseB95) {
     FLOAT R0 = DiskGravityDarkMatterR*Mpc_cm;
@@ -739,10 +739,10 @@ double gauss_mass(FLOAT r, FLOAT z, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT in
             for (k=0;k<5;k++) {
 
                 rot_to_disk(xpos+EvaluationPoints[i]*cellwidth/2.0,ypos+EvaluationPoints[j]*cellwidth/2.0,zpos+EvaluationPoints[k]*cellwidth/2.0,xrot,yrot,zrot,inv);
-                rrot = sqrt(POW(xrot,2)+POW(yrot,2));
+                rrot = sqrt(enzo::pow(xrot,2)+enzo::pow(yrot,2));
 
                 if( PointSourceGravity > 0 )
-                    yResult[j] += cellwidth/2.0*Weights[k]*PEXP(-rrot/ScaleHeightR)/POW(cosh(zrot/(2.0*ScaleHeightz)),2);
+                    yResult[j] += cellwidth/2.0*Weights[k]*enzo::exp(-rrot/ScaleHeightR)/enzo::pow(cosh(zrot/(2.0*ScaleHeightz)),2);
                 else if( DiskGravity > 0 ){
                     if( rrot/Mpc_cm < SmoothRadius )
                         yResult[j] += cellwidth/2.0*Weights[k]/cosh(rrot/ScaleHeightR)/cosh(fabs(zrot)/ScaleHeightz);
@@ -784,9 +784,9 @@ double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor,
 
  double M_200 = GalaxyMass*SolarMass/1000.0;      // Virial Mass [kg]
 
- double H = sqrt(HubbleConstantNow*100*HubbleConstantNow*100*(OmegaLambdaNow+OmegaMatterNow*POW(ExpansionFactor,-3)-(OMEGA-1.)*POW(ExpansionFactor,-2)));                                
+ double H = sqrt(HubbleConstantNow*100*HubbleConstantNow*100*(OmegaLambdaNow+OmegaMatterNow*enzo::pow(ExpansionFactor,-3)-(OMEGA-1.)*enzo::pow(ExpansionFactor,-2)));                                
 
- double r_200 = (1.63e-2*POW(GalaxyMass,1.0/3.0)*POW((OmegaLambdaNow+OmegaMatterNow*POW(ExpansionFactor, -3)-(OMEGA-1.0)*POW(ExpansionFactor,-2)),-1.0/3.0)*ExpansionFactor*POW(H,-2.0/3.0)*POW(100,2.0/3.0))*Mpc_cm/1.0e5;
+ double r_200 = (1.63e-2*enzo::pow(GalaxyMass,1.0/3.0)*enzo::pow((OmegaLambdaNow+OmegaMatterNow*enzo::pow(ExpansionFactor, -3)-(OMEGA-1.0)*enzo::pow(ExpansionFactor,-2)),-1.0/3.0)*ExpansionFactor*enzo::pow(H,-2.0/3.0)*enzo::pow(100,2.0/3.0))*Mpc_cm/1.0e5;
  //virial radius [m]: M_200/M_Solar = GalaxyMass
 
  double M_gas, M_DM, M_Tot, Acc, V_Circ;
@@ -795,7 +795,7 @@ double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor,
 
  // Mass of gas disk and DM at given radius
 
-  M_gas=8.0*M_PI*ScaleHeightz*Mpc_cm/100*ScaleHeightR*Mpc_cm/100*ScaleHeightR*Mpc_cm/100*DiskDensity*DensityUnits*1000*PEXP(-r/(ScaleHeightR*Mpc_cm/100))*(PEXP(r/(ScaleHeightR*Mpc_cm/100))-r/(ScaleHeightR*Mpc_cm/100)-1.0);
+  M_gas=8.0*M_PI*ScaleHeightz*Mpc_cm/100*ScaleHeightR*Mpc_cm/100*ScaleHeightR*Mpc_cm/100*DiskDensity*DensityUnits*1000*enzo::exp(-r/(ScaleHeightR*Mpc_cm/100))*(enzo::exp(r/(ScaleHeightR*Mpc_cm/100))-r/(ScaleHeightR*Mpc_cm/100)-1.0);
 
      M_DM=(M_200/f_C)*(log(1.0+r/r_s)-(r/r_s)/(1.0+r/r_s));
 
@@ -817,7 +817,7 @@ double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor,
   double MassUnitsDouble=1.0;
 
   if(ComovingCoordinates)
-    MassUnitsDouble = double(DensityUnits)*POW(double(LengthUnits), 3.0);
+    MassUnitsDouble = double(DensityUnits)*enzo::pow(double(LengthUnits), 3.0);
 
   // Set the point source gravity parameters.  This is the DM mass (in g)
   //   within rs.  The core radius to rs in cm.
@@ -852,11 +852,11 @@ double DiskGravityStellarAccel(FLOAT rcyl, FLOAT z){
     double accelcylR;
 
     accelcylR = GravConst * DiskGravityStellarDiskMass*SolarMass * rcyl
-              / sqrt(POW(
-                    POW(rcyl,2)
-                  + POW(DiskGravityStellarDiskScaleHeightR*Mpc_cm
-                        + sqrt(POW(z,2)
-                             + POW(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)),
+              / sqrt(enzo::pow(
+                    enzo::pow(rcyl,2)
+                  + enzo::pow(DiskGravityStellarDiskScaleHeightR*Mpc_cm
+                        + sqrt(enzo::pow(z,2)
+                             + enzo::pow(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)),
                         2),
                      3));
 
@@ -867,7 +867,7 @@ double DiskGravityBulgeAccel(FLOAT rsph) { // cgs arguments
     double accelsph;
 
     accelsph = GravConst * DiskGravityStellarBulgeMass*SolarMass
-             / POW(rsph + DiskGravityStellarBulgeR*Mpc_cm,2);
+             / enzo::pow(rsph + DiskGravityStellarBulgeR*Mpc_cm,2);
 
     return accelsph;
 }
@@ -905,7 +905,7 @@ Real DiskPotentialGasDensity(FLOAT r,FLOAT z){
  *  Returns: density (in grams/cm^3)
  *
  */
-  double density = MgasScale*SolarMass/(8.0*pi*POW(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm);
+  double density = MgasScale*SolarMass/(8.0*pi*enzo::pow(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm);
   density /= (cosh(r*LengthUnits/gScaleHeightR/Mpc_cm)*cosh(z*LengthUnits/gScaleHeightz/Mpc_cm));
 
   if(fabs(r*LengthUnits/Mpc_cm) > SmoothRadius && fabs(r*LengthUnits/Mpc_cm) <= TruncRadius)
@@ -979,7 +979,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
 
   /* Distances in cgs */
   r2 = (rcyl+0.01*cellwidth)*LengthUnits;  // in plane radius
-  rsph = sqrt(POW(rcyl*LengthUnits,2)+POW(z,2)); // 3D radius
+  rsph = sqrt(enzo::pow(rcyl*LengthUnits,2)+enzo::pow(z,2)); // 3D radius
 
   /*  Determine zicm: the height above the disk where rho -> rho_ICM,
    *  use this to find P_icm and dP_icm  */
@@ -1057,7 +1057,7 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
     enzo::print(stderr, "denuse small:  {:f}\n", denuse);
   }
   
-  rsph_icm = sqrt(rcyl*rcyl+POW(zicm/LengthUnits,2));  // code units
+  rsph_icm = sqrt(rcyl*rcyl+enzo::pow(zicm/LengthUnits,2));  // code units
   Picm = HaloGasDensity(rsph_icm, CGM_data)*kboltz*HaloGasTemperature(rsph_icm, CGM_data)/(mu*mh);
   temperature=mu*mh*(Picm+Pressure)/(kboltz*denuse);
 
@@ -1068,22 +1068,22 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
   /* Calculate Gravity = Fg_DM + Fg_StellarDisk + Fg_StellaDiskGravityStellarBulgeR */
   
   FtotR  = (-pi)*GravConst*DiskGravityDarkMatterDensity*
-            POW(DiskGravityDarkMatterR*Mpc_cm,3)/POW(rsph,3)*rcyl*LengthUnits
+            enzo::pow(DiskGravityDarkMatterR*Mpc_cm,3)/enzo::pow(rsph,3)*rcyl*LengthUnits
             *(-2.0*atan(rsph/DiskGravityDarkMatterR/Mpc_cm) + 
               2.0*log(1.0+rsph/DiskGravityDarkMatterR/Mpc_cm) +
-              log(1.0+POW(rsph/DiskGravityDarkMatterR/Mpc_cm,2)));
+              log(1.0+enzo::pow(rsph/DiskGravityDarkMatterR/Mpc_cm,2)));
   FtotR = -1*halo_g_of_r(rsph)/rsph * rcyl*LengthUnits;
   FtotR += -GravConst*DiskGravityStellarDiskMass*SolarMass*rcyl*LengthUnits
-            /sqrt(POW(POW(rcyl*LengthUnits,2) + 
-            POW(DiskGravityStellarDiskScaleHeightR*Mpc_cm +
-                sqrt(POW(z,2) + 
-                POW(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)),
+            /sqrt(enzo::pow(enzo::pow(rcyl*LengthUnits,2) + 
+            enzo::pow(DiskGravityStellarDiskScaleHeightR*Mpc_cm +
+                sqrt(enzo::pow(z,2) + 
+                enzo::pow(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)),
                 2),
             3));
   FtotR += -GravConst*DiskGravityStellarBulgeMass*SolarMass
-           /POW(sqrt(POW(z,2) + POW(rcyl*LengthUnits,2)) + 
+           /enzo::pow(sqrt(enzo::pow(z,2) + enzo::pow(rcyl*LengthUnits,2)) + 
             DiskGravityStellarBulgeR*Mpc_cm,2)*rcyl*LengthUnits/
-            sqrt(POW(z,2) +POW(rcyl*LengthUnits,2));
+            sqrt(enzo::pow(z,2) +enzo::pow(rcyl*LengthUnits,2));
 
   /* Some error checking. */
 
@@ -1113,12 +1113,12 @@ void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata& 
 double PbulgeComp_general(double rvalue, double zint)
 {
   return (-MgasScale*SolarMass/
-    (2*pi*POW(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm)*0.25/
+    (2*pi*enzo::pow(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm)*0.25/
     cosh(rvalue/gScaleHeightR/Mpc_cm) / cosh(fabs(zint)/gScaleHeightz/Mpc_cm)*
     GravConst*DiskGravityStellarBulgeMass*SolarMass/
-    POW((sqrt(POW(zint,2) + POW(rvalue,2)) + 
+    enzo::pow((sqrt(enzo::pow(zint,2) + enzo::pow(rvalue,2)) + 
          DiskGravityStellarBulgeR*Mpc_cm),2)*fabs(zint)/
-    sqrt(POW(zint,2)+POW(rvalue,2)));
+    sqrt(enzo::pow(zint,2)+enzo::pow(rvalue,2)));
 }
 
 // Stellar Bulge functions
@@ -1141,19 +1141,19 @@ double PbulgeComp2(double zint)
 double PstellarComp_general(double rvalue, double zint)
 {
   return (-MgasScale*SolarMass/
-    (2*pi*POW(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm)*0.25/
+    (2*pi*enzo::pow(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm)*0.25/
     cosh(rvalue/gScaleHeightR/Mpc_cm) / cosh(fabs(zint)/gScaleHeightz/Mpc_cm)*
     GravConst*DiskGravityStellarDiskMass*SolarMass*
     (DiskGravityStellarDiskScaleHeightR*Mpc_cm + 
-     sqrt(POW(zint,2) + POW(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)))*
+     sqrt(enzo::pow(zint,2) + enzo::pow(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)))*
     fabs(zint)/
-    sqrt(POW(POW(rvalue,2) + 
-       POW((DiskGravityStellarDiskScaleHeightR*Mpc_cm + 
-      sqrt(POW(zint,2) + 
-           POW(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)))
+    sqrt(enzo::pow(enzo::pow(rvalue,2) + 
+       enzo::pow((DiskGravityStellarDiskScaleHeightR*Mpc_cm + 
+      sqrt(enzo::pow(zint,2) + 
+           enzo::pow(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)))
            ,2)
        ,3))/
-    sqrt(POW(zint,2)+POW(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)));
+    sqrt(enzo::pow(zint,2)+enzo::pow(DiskGravityStellarDiskScaleHeightz*Mpc_cm,2)));
 }
 
 // Stellar Disk functions
@@ -1186,7 +1186,7 @@ double PDMComp_general(double rvalue, double zint){
 
 
   /* compute gas density */
-  gas_density  = MgasScale*SolarMass / (8.0 * pi * POW(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm);
+  gas_density  = MgasScale*SolarMass / (8.0 * pi * enzo::pow(gScaleHeightR*Mpc_cm,2)*gScaleHeightz*Mpc_cm);
   gas_density /= (cosh(rvalue/gScaleHeightR/Mpc_cm)*cosh(fabs(zint)/gScaleHeightz/Mpc_cm));
 
   rsph = sqrt(rvalue*rvalue + zint*zint);
@@ -1623,7 +1623,7 @@ double HaloGasDensity(FLOAT R, struct CGMdata& CGM_data){
     T0 = HaloGasTemperature(GalaxySimulationGasHaloScaleRadius*Mpc_cm/LengthUnits,
 			    CGM_data);
     haloDensity = GalaxySimulationGasHaloDensity*(T0/HaloGasTemperature(R, CGM_data));
-    haloDensity /= POW((R*LengthUnits/GalaxySimulationGasHaloScaleRadius/Mpc_cm),3);
+    haloDensity /= enzo::pow((R*LengthUnits/GalaxySimulationGasHaloScaleRadius/Mpc_cm),3);
     return enzo::min(haloDensity,GalaxySimulationGasHaloDensity);
     
   } else if(GalaxySimulationGasHalo == 2){
@@ -1639,7 +1639,7 @@ double HaloGasDensity(FLOAT R, struct CGMdata& CGM_data){
     this_radius_cgs = R*LengthUnits;
     power_law_exponent = -1.0*GalaxySimulationGasHaloAlpha/(Gamma-1.0);
     
-    return GalaxySimulationGasHaloDensity*POW(this_radius_cgs/scale_radius_cgs, power_law_exponent);
+    return GalaxySimulationGasHaloDensity*enzo::pow(this_radius_cgs/scale_radius_cgs, power_law_exponent);
     
   } else if(GalaxySimulationGasHalo == 3){
     /* assumes entropy is a  power-law function of radius and T = Tvir that has a core (i.e., minimum 
@@ -1665,11 +1665,11 @@ double HaloGasDensity(FLOAT R, struct CGMdata& CGM_data){
 
     T_kev = GalaxySimulationGasHaloTemperature*kboltzKeV;  // halo temperature in keV
     n_0 = GalaxySimulationGasHaloDensity / (mu*mh);  // convert n_0 to electron number density 
-    S_0 = T_kev / POW(n_0,Gamma-1.0);   // S_0 in units of kev cm^2
+    S_0 = T_kev / enzo::pow(n_0,Gamma-1.0);   // S_0 in units of kev cm^2
 
     // get number density at this radius giving the requested info
-    this_number_density = T_kev/(GalaxySimulationGasHaloCoreEntropy + S_0*POW(this_radius_cgs/scale_radius_cgs, power_law_exponent));
-    this_number_density = POW(this_number_density, 1.0/(Gamma-1.0));
+    this_number_density = T_kev/(GalaxySimulationGasHaloCoreEntropy + S_0*enzo::pow(this_radius_cgs/scale_radius_cgs, power_law_exponent));
+    this_number_density = enzo::pow(this_number_density, 1.0/(Gamma-1.0));
 
     return this_number_density*mu*mh;  // return physical density
     
@@ -1692,9 +1692,9 @@ double HaloGasDensity(FLOAT R, struct CGMdata& CGM_data){
     double this_radius_kpc, this_number_density;
     this_radius_kpc = R*LengthUnits/CM_PER_KPC;
     
-    this_number_density = POW( POW(this_radius_kpc,GalaxySimulationGasHaloZeta) / GalaxySimulationGasHaloDensity, 2);
-    this_number_density += POW( POW(this_radius_kpc/100,GalaxySimulationGasHaloZeta2) / GalaxySimulationGasHaloDensity2, 2);
-    this_number_density = POW(this_number_density, -0.5);
+    this_number_density = enzo::pow( enzo::pow(this_radius_kpc,GalaxySimulationGasHaloZeta) / GalaxySimulationGasHaloDensity, 2);
+    this_number_density += enzo::pow( enzo::pow(this_radius_kpc/100,GalaxySimulationGasHaloZeta2) / GalaxySimulationGasHaloDensity2, 2);
+    this_number_density = enzo::pow(this_number_density, -0.5);
 
     return this_number_density*mu*mh;  // return physical density
     
@@ -1754,13 +1754,13 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
     double this_radius_kpc, this_number_density, this_entropy;
     this_radius_kpc = R*LengthUnits/CM_PER_KPC;
     
-    this_number_density = POW( POW(this_radius_kpc,GalaxySimulationGasHaloZeta) / GalaxySimulationGasHaloDensity, 2);
-    this_number_density += POW( POW(this_radius_kpc/100,GalaxySimulationGasHaloZeta2) / GalaxySimulationGasHaloDensity2, 2);
-    this_number_density = POW(this_number_density, -0.5);
+    this_number_density = enzo::pow( enzo::pow(this_radius_kpc,GalaxySimulationGasHaloZeta) / GalaxySimulationGasHaloDensity, 2);
+    this_number_density += enzo::pow( enzo::pow(this_radius_kpc/100,GalaxySimulationGasHaloZeta2) / GalaxySimulationGasHaloDensity2, 2);
+    this_number_density = enzo::pow(this_number_density, -0.5);
 
-    this_entropy = GalaxySimulationGasHaloCoreEntropy * POW(this_radius_kpc, GalaxySimulationGasHaloAlpha);
+    this_entropy = GalaxySimulationGasHaloCoreEntropy * enzo::pow(this_radius_kpc, GalaxySimulationGasHaloAlpha);
 
-    return this_entropy * POW(this_number_density, Gamma-1.0) / kboltzKeV; // units of K
+    return this_entropy * enzo::pow(this_number_density, Gamma-1.0) / kboltzKeV; // units of K
     
   } else {
     ENZO_FAIL("Grid::GalaxySimulationInitializeGrid - invalid choice of GalaxySimulationGasHalo in HaloGasTemperature().");
@@ -1838,7 +1838,7 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
       this_radius += dr;  // new radius
 
       // calculate temperature at this radius using known entropy 
-      temperature = halo_S_of_r(this_radius) * POW(this_n,Gamma-1.0);
+      temperature = halo_S_of_r(this_radius) * enzo::pow(this_n,Gamma-1.0);
       
       // store everything in the struct
       index = Eint((this_radius - CGM_data.R_inner)/dr + 1.0e-3);    
@@ -1865,7 +1865,7 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
       this_radius += dr;  // new radius
       
       // calculate temperature at this radius using known entropy 
-      temperature = halo_S_of_r(this_radius) * POW(this_n,Gamma-1.0);
+      temperature = halo_S_of_r(this_radius) * enzo::pow(this_n,Gamma-1.0);
 
       // store everything in the struct
       index = Eint((this_radius - CGM_data.R_inner)/(-1.0*dr) + 1.0e-3);
@@ -1894,13 +1894,13 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
 
     rmax = 2.163*R200/GalaxySimulationDMConcentration;
     vcirc2_max = GravConst * halo_mod_DMmass_at_r(rmax)/rmax;
-    this_press = mu_ratio*POW(0.25*mu*mh*vcirc2_max/POW(this_ent, 1./Gamma),
+    this_press = mu_ratio*enzo::pow(0.25*mu*mh*vcirc2_max/enzo::pow(this_ent, 1./Gamma),
 		     Gamma/(Gamma-1.));
 
     // set the bin that we start at (otherwise it doesn't get set!)
     index = Eint((this_radius - CGM_data.R_inner)/(-1.0*dr) + 1.0e-3);
-    CGM_data.n_rad[index] = 2 * POW(this_press/(mu_ratio*this_ent), 1./Gamma); // n_e ~ n_i
-    CGM_data.T_rad[index] = POW( POW(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
+    CGM_data.n_rad[index] = 2 * enzo::pow(this_press/(mu_ratio*this_ent), 1./Gamma); // n_e ~ n_i
+    CGM_data.T_rad[index] = enzo::pow( enzo::pow(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
     CGM_data.rad[index] = this_radius;
 
     // integrate inward from R200    
@@ -1920,8 +1920,8 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
       // store density and temperature in the struct
       index = Eint((this_radius - CGM_data.R_inner)/(-1.0*dr) + 1.0e-3);
       if (index >= 0){
-        CGM_data.n_rad[index] = 2 * POW(this_press/(mu_ratio*this_ent), 1./Gamma);
-        CGM_data.T_rad[index] = POW( POW(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
+        CGM_data.n_rad[index] = 2 * enzo::pow(this_press/(mu_ratio*this_ent), 1./Gamma);
+        CGM_data.T_rad[index] = enzo::pow( enzo::pow(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
         CGM_data.rad[index] = this_radius;
       }
     }
@@ -1933,7 +1933,7 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
 
     rmax = 2.163*R200/GalaxySimulationDMConcentration;
     vcirc2_max = GravConst * halo_mod_DMmass_at_r(rmax)/rmax;
-    this_press = mu_ratio*POW(0.25*mu*mh*vcirc2_max/POW(this_ent, 1./Gamma),
+    this_press = mu_ratio*enzo::pow(0.25*mu*mh*vcirc2_max/enzo::pow(this_ent, 1./Gamma),
 		     Gamma/(Gamma-1.));
 
     // Construct sigmoid to transition temperature to a constant
@@ -1941,8 +1941,8 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
     double deriv, r0, y0, y_offset, k;
 
     index = Eint((this_radius - CGM_data.R_inner)/(1.0*dr) + 1.0e-3);
-    this_dens = 2 * POW(this_press/(mu_ratio*this_ent), 1./Gamma);
-    this_temp = POW( POW(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
+    this_dens = 2 * enzo::pow(this_press/(mu_ratio*this_ent), 1./Gamma);
+    this_temp = enzo::pow( enzo::pow(this_press/mu_ratio, Gamma-1.) * this_ent, 1./Gamma) / kboltz;
 
     deriv = (log10(this_temp) - log10(CGM_data.T_rad[index-1]))
           / (log10(this_radius) - log10(this_radius-dr));
@@ -1969,8 +1969,8 @@ double HaloGasTemperature(FLOAT R, struct CGMdata& CGM_data){
       // update density and radius
       this_radius += dr;  // new radius
       this_dens = -2.0 * this_dPdr/(1.22*mh*halo_mod_g_of_r(this_radius)); // n_e = n_i
-      this_temp = POW(10, sigmoid(log10(this_radius), r0, k, y0, y_offset));
-      this_press = POW(10, dlP_dlr*log10(this_radius/R200) + log10(press_vir));
+      this_temp = enzo::pow(10, sigmoid(log10(this_radius), r0, k, y0, y_offset));
+      this_press = enzo::pow(10, dlP_dlr*log10(this_radius/R200) + log10(press_vir));
 
       // store everything in the struct
       index = Eint((this_radius - CGM_data.R_inner)/dr + 1.0e-3);    
@@ -2008,15 +2008,15 @@ double halo_S_of_r(FLOAT r){
   n0 = GalaxySimulationGasHaloDensity / (mu*mh);  // convert from density to electron number density (cm^-3)
   r0 = GalaxySimulationGasHaloScaleRadius*Mpc_cm;  // scale radius in CGS
   Smin = GalaxySimulationGasHaloCoreEntropy/8.621738e-8;  // given in keV cm^2, converted to Kelvin cm^2
-  S0 = Tvir / POW(n0,Gamma-1);  // entropy at scale radius, in units of Kelvin cm^2
+  S0 = Tvir / enzo::pow(n0,Gamma-1);  // entropy at scale radius, in units of Kelvin cm^2
 
   if(GalaxySimulationGasHalo == 4){
 
-    return S0*POW(r/r0,GalaxySimulationGasHaloAlpha);  // has units of Kelvin cm^2
+    return S0*enzo::pow(r/r0,GalaxySimulationGasHaloAlpha);  // has units of Kelvin cm^2
 
   } else if (GalaxySimulationGasHalo == 5){
 
-    return Smin + S0*POW(r/r0,GalaxySimulationGasHaloAlpha);  // has units of Kelvin cm^2
+    return Smin + S0*enzo::pow(r/r0,GalaxySimulationGasHaloAlpha);  // has units of Kelvin cm^2
 
   } else {
     ENZO_FAIL("halo_S_of_r: GalaxySimulationGasHalo set incorrectly.");
@@ -2036,7 +2036,7 @@ double halo_S_of_r(FLOAT r, grid* Grid){
     
     M = GalaxySimulationGalaxyMass * SolarMass;  // halo total mass in CGS
     C = GalaxySimulationDMConcentration;  // concentration parameter for NFW halo
-    r_vir = POW(3.0/(4.0*3.14159)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
+    r_vir = enzo::pow(3.0/(4.0*3.14159)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
     r_max = 2.163 * r_vir/C;
     
     vcirc2 = GravConst * halo_mod_DMmass_at_r(r) / r;
@@ -2072,11 +2072,11 @@ double halo_S_of_r(FLOAT r, grid* Grid){
     grackle_data->UVbackground = saved_UVB;
 
     // to cgs
-    Lambda = fabs(Lambda) * POW(mh,2) * POW(LengthUnits,2) / ( POW(TimeUnits,3) * DensityUnits);
+    Lambda = fabs(Lambda) * enzo::pow(mh,2) * enzo::pow(LengthUnits,2) / ( enzo::pow(TimeUnits,3) * DensityUnits);
 
     /* Calculate entropy S(r) in erg cm^2 */
-    double S_precip = POW(2*mu*mh, 1./3.) * POW(r*Lambda*GalaxySimulationGasHaloRatio/3.0, 2./3.);
-    double S_nfw = 39. * vcirc2_max/1e10/4e4 * POW(r/r_vir, 1.1) / KEV_PER_ERG; // See Voit 19 Eqn 10 for assumptions
+    double S_precip = enzo::pow(2*mu*mh, 1./3.) * enzo::pow(r*Lambda*GalaxySimulationGasHaloRatio/3.0, 2./3.);
+    double S_nfw = 39. * vcirc2_max/1e10/4e4 * enzo::pow(r/r_vir, 1.1) / KEV_PER_ERG; // See Voit 19 Eqn 10 for assumptions
 
     // TODO blend with an entropy cap
     
@@ -2104,13 +2104,13 @@ double halo_dSdr(FLOAT r, double n){
   Tvir = GalaxySimulationGasHaloTemperature;  // in Kelvin
   n0 = GalaxySimulationGasHaloDensity / (mu*mh);  // convert from density to electron number density (cm^-3)
   r0 = GalaxySimulationGasHaloScaleRadius*Mpc_cm;  // scale radius in CGS
-  S0 = Tvir / POW(n0,Gamma-1);  // entropy at scale radius, in units of Kelvin cm^2
+  S0 = Tvir / enzo::pow(n0,Gamma-1);  // entropy at scale radius, in units of Kelvin cm^2
 
   if(GalaxySimulationGasHalo == 4 || GalaxySimulationGasHalo == 5){
 
     // has units of Kelvin*cm, same deriv for both halo types (since constant drops out)
     return S0*GalaxySimulationGasHaloAlpha*
-      POW(r/r0,GalaxySimulationGasHaloAlpha-1.0)/r0;
+      enzo::pow(r/r0,GalaxySimulationGasHaloAlpha-1.0)/r0;
 
   } else {
     ENZO_FAIL("halo_dSdr: GalaxySimulationGasHalo set incorrectly.");
@@ -2131,8 +2131,8 @@ double sigmoid(FLOAT x, FLOAT x0, double k, double y0, double y_off) {
 */
 double halo_dn_dr(FLOAT r, double n){
   
-  return -1.0*( n*1.22*mh*halo_g_of_r(r) + kboltz*POW(n,Gamma)*halo_dSdr(r,n) ) /
-    ( Gamma * kboltz * halo_S_of_r(r) * POW(n, Gamma-1));
+  return -1.0*( n*1.22*mh*halo_g_of_r(r) + kboltz*enzo::pow(n,Gamma)*halo_dSdr(r,n) ) /
+    ( Gamma * kboltz * halo_S_of_r(r) * enzo::pow(n, Gamma-1));
 }
 
 // double halo_dn_dr(double r, double n, double T) {
@@ -2140,7 +2140,7 @@ double halo_dn_dr(FLOAT r, double n){
 // }
 
 double halo_dP_dr(FLOAT r, double P, grid* Grid) {
-  return -1.0 * halo_mod_g_of_r(r) * 1.22*mh * POW( P/(1.1/mu) / halo_S_of_r(r,Grid),
+  return -1.0 * halo_mod_g_of_r(r) * 1.22*mh * enzo::pow( P/(1.1/mu) / halo_S_of_r(r,Grid),
 						    1./Gamma );
 }
 
@@ -2158,10 +2158,10 @@ double halo_g_of_r(FLOAT r){
     DMRad = DiskGravityDarkMatterR; // in Mpc
     DMDens = DiskGravityDarkMatterDensity; // in cgs
 
-    return pi*GravConst*DMDens*POW(DMRad*Mpc_cm,3)/POW(r,2) // NOT r^3
+    return pi*GravConst*DMDens*enzo::pow(DMRad*Mpc_cm,3)/enzo::pow(r,2) // NOT r^3
             *(-2.0*atan(r/DMRad/Mpc_cm)
               +2.0*log(1.0+r/DMRad/Mpc_cm)
-              +log(1.0+POW(r/DMRad/Mpc_cm,2))
+              +log(1.0+enzo::pow(r/DMRad/Mpc_cm,2))
               );
   }
   return 0.0;
@@ -2183,7 +2183,7 @@ double halo_mod_DMmass_at_r(FLOAT r){
   M = GalaxySimulationGalaxyMass * SolarMass;  // halo total mass in CGS
   C = GalaxySimulationDMConcentration;  // concentration parameter for NFW halo
   
-  R200 = POW(3.0/(4.0*3.14159)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
+  R200 = enzo::pow(3.0/(4.0*3.14159)*M/(200.*rho_crit),1./3.);  // virial radius in CGS
   Rs = R200/C;  // scale radius of NFW halo in CGS
   Rmax = 2.163*Rs;
   

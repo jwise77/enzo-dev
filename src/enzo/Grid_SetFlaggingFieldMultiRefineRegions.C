@@ -229,7 +229,7 @@ Eint grid::SetFlaggingFieldMultiRefineRegions(Eint level)
 	     break;
 
 	   default:
-	     if (ABS(MultiRefineRegionGeometry[region]) < 0) 
+	     if (enzo::abs(MultiRefineRegionGeometry[region]) < 0) 
 	       ENZO_FAIL("MultiRefineRegionGeometry undefined");
 	       
 	   } // end switch

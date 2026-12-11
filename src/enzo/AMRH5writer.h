@@ -75,7 +75,7 @@ class AMRHDF5Writer
 			 
 			 const double *physicalOrigin,
 			 const double *gridCenter,
-			 const Eint64    *integerOrigin,
+			 const std::int64_t    *integerOrigin,
 			 
 			 const Eint    *dims,
 			 const Eint    dim,
@@ -90,7 +90,7 @@ class AMRHDF5Writer
 		     const double *delta,
 		     
 		     const double *physicalOrigin,
-		     const Eint64    *integerOrigin,
+		     const std::int64_t    *integerOrigin,
 		     const Eint    *bboxflags,
 		     const Eint    *nghostzones,
 		     
@@ -132,7 +132,7 @@ class AMRHDF5Writer
 			  const double *delta,
 			  
 			  const double *physicalOrigin,
-			  const Eint64    *integerOrigin,
+			  const std::int64_t    *integerOrigin,
 			  const Eint    *bboxflags,
 			  const Eint    *nghostzones ) ;
   

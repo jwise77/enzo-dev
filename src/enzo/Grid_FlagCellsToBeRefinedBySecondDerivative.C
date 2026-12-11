@@ -125,7 +125,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative()
             for (Eint diml = 0; diml < GridRank; diml++){
               // Top buffer is the 2nd order partial derivatives
               TopBuffer[index] += 
-                  0.125*POW(BaryonField[field][index + Offsets[dimk] + Offsets[diml]] -
+                  0.125*enzo::pow(BaryonField[field][index + Offsets[dimk] + Offsets[diml]] -
                             BaryonField[field][index + Offsets[dimk] - Offsets[diml]] -
                             BaryonField[field][index - Offsets[dimk] + Offsets[diml]] +
                             BaryonField[field][index - Offsets[dimk] - Offsets[diml]], 2.0);
@@ -133,7 +133,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative()
               // first derivatives + SecondDerivativeEpsilong * an average of 
               // the field values, filtering out oscillations. 
               BottomBuffer[index] +=
-                  POW(0.5*(fabs(BaryonField[field][index + Offsets[dimk]] -
+                  enzo::pow(0.5*(fabs(BaryonField[field][index + Offsets[dimk]] -
                                 BaryonField[field][index]) +
                            fabs(BaryonField[field][index] -
                                 BaryonField[field][index - Offsets[dimk]])) +

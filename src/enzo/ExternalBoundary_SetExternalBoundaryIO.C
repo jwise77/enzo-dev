@@ -220,8 +220,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary                                    
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic                                                     
               if (sign_12 * sign_23 > 0)
@@ -293,8 +293,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic
               if (sign_12 * sign_23 > 0)
@@ -395,8 +395,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
 	      *index = 0;
 	    // otherwise extrapolate the boundary values from the average values near the boundary                                                             
 	    else {
-	      sign_12 = sign(q2-q1);
-	      sign_23 = sign(q3-q2);
+	      sign_12 = enzo::sign(q2-q1);
+	      sign_23 = enzo::sign(q3-q2);
 	      
 	      // if average field doesn't flip signs near boundary, use quadratic                                                                              
 	      if (sign_12 * sign_23 > 0)
@@ -469,8 +469,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary                                                             
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 	      
               // if average field doesn't flip signs near boundary, use quadratic                                                                              
               if (sign_12 * sign_23 > 0)
@@ -573,8 +573,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic  
               if (sign_12 * sign_23 > 0)
@@ -645,8 +645,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary 
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic
               if (sign_12 * sign_23 > 0)
@@ -746,8 +746,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic 
               if (sign_12 * sign_23 > 0)
@@ -819,8 +819,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic
               if (sign_12 * sign_23 > 0)
@@ -922,8 +922,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
 	    // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic    
               if (sign_12 * sign_23 > 0)
@@ -995,8 +995,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
            // otherwise extrapolate the boundary values from the average values near the boundary 
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 
               // if average field doesn't flip signs near boundary, use quadratic 
               if (sign_12 * sign_23 > 0)
@@ -1100,8 +1100,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
 	      // if average field doesn't flip signs near boundary, use quadratic  
               if (sign_12 * sign_23 > 0)
 		*index = q1 + (k+1)*(q1-q2) + (k+1)*(k+1)*(q1-2*q2+q3)/2.;
@@ -1173,8 +1173,8 @@ Eint ExternalBoundary::SetExternalBoundary(Eint FieldRank, Eint GridDims[],
               *index = 0;
             // otherwise extrapolate the boundary values from the average values near the boundary
             else {
-              sign_12 = sign(q2-q1);
-              sign_23 = sign(q3-q2);
+              sign_12 = enzo::sign(q2-q1);
+              sign_23 = enzo::sign(q3-q2);
               // if average field doesn't flip signs near boundary, use quadratic
               if (sign_12 * sign_23 > 0)
                 *index = q1 + (k+1)*(q1-q2) + (k+1)*(k+1)*(q1-2*q2+q3)/2.;

@@ -26,6 +26,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -72,13 +73,6 @@ Eint  ReportMemoryUsage(const char *header = NULL);
 Eint  UpdateParticlePositions(grid *Grid);
 Eint  CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, 
 			     Eint NumberOfGrids, Eint level, Real dt);
-#ifdef USE_MPI
-Eint CommunicationReduceValues(Real *Values, Eint Number, MPI_Op ReduceOperation);
-#endif
-Eint CommunicationAllSumValues(Real *Values, Eint Number);
-Real CommunicationMinValue(Real Value);
-Real CommunicationMaxValue(Real Value);
-Eint CommunicationBarrier();
 Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
 Eint CallProblemSpecificRoutines(TopGridData * MetaData, HierarchyEntry *ThisGrid,

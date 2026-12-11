@@ -41,7 +41,7 @@ void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
  
 Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
                       Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-                      inits_type **tempbuffer, Eint Part, Eint Npart)
+                      enzo::InitsReal **tempbuffer, Eint Part, Eint Npart)
 {
  
   hid_t       file_id, dset_id, attr_id;
@@ -101,7 +101,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
  
 // This routine reads only data from Inits: inits_type is 32- or 64-bit
  
-  Eint ii = sizeof(inits_type);
+  Eint ii = sizeof(enzo::InitsReal);
  
   if (io_log) enzo::print(log_fptr, "GR size of inits_type is {}\n", ii);
  
@@ -109,15 +109,15 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
   {
  
     case 4:
-      mem_type_id = HDF5_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
       break;
  
     case 8:
-      mem_type_id = HDF5_R8;
+      mem_type_id = enzo::hdf5_mem_type<double>();
       break;
  
     default:
-      mem_type_id = HDF5_R4;
+      mem_type_id = enzo::hdf5_mem_type<float>();
   }
  
   // Open the HDF5 file and dataset
@@ -145,7 +145,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -164,7 +164,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -183,7 +183,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -204,11 +204,11 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
  
   attr_count = field_rank_attr;
  
-  attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+  attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate_simple {}\n", attr_dsp_id);
     if( attr_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -293,7 +293,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
  
   if (io_log) enzo::print(log_fptr, "Allocate {} inits_types for *tempbuffer\n", size);
  
-  (*tempbuffer) = new inits_type[size];
+  (*tempbuffer) = new enzo::InitsReal[size];
 
   // Read the whole data set
 
@@ -305,7 +305,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
     if( mem_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -328,7 +328,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
     file_offset[dim] = 0;                   // complete field, no offset
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -336,7 +336,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
     if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) (*tempbuffer));
+  h5_status = H5Dread(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) (*tempbuffer));
     if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

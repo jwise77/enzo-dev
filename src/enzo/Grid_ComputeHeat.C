@@ -116,8 +116,8 @@ Eint grid::ComputeHeat (Real dedt[]) {
   }
 
   // conversion from CGS to Enzo internal units for de/dt
-  double units = a * POW(TimeUnits, 3.0) * POW(aUnits, 2.0) / 
-    POW(LengthUnits, 4.0) / DensityUnits;
+  double units = a * enzo::pow(TimeUnits, 3.0) * enzo::pow(aUnits, 2.0) / 
+    enzo::pow(LengthUnits, 4.0) / DensityUnits;
 
   // for conduction saturation
   double saturation_factor = 4.874e-20 / (DensityUnits * LengthUnits * dx);
@@ -190,7 +190,7 @@ Eint grid::ComputeHeat (Real dedt[]) {
 
 	    // kappa is the spitzer conductivity, which scales as 
 	    // the temperature to the 2.5 power
-	    r.kappa = kappa_star*POW(r.T, 2.5);
+	    r.kappa = kappa_star*enzo::pow(r.T, 2.5);
 	    // conduction saturation
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 
@@ -200,7 +200,7 @@ Eint grid::ComputeHeat (Real dedt[]) {
 	      Bx_face = 0.5*(Bx[grid_index]+Bx[right_side_index]);  // magnetic fields including sign and magnitude
 	      By_face = 0.5*(By[grid_index]+By[right_side_index]);
 	      Bz_face = 0.5*(Bz[grid_index]+Bz[right_side_index]);
-	      Bmag = POW( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5); // just magnitude
+	      Bmag = enzo::pow( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5); // just magnitude
 	      Bxhat = Bx_face/Bmag;  // unit vectors
 	      Byhat = By_face/Bmag;
 	      Bzhat = Bz_face/Bmag;
@@ -277,14 +277,14 @@ Eint grid::ComputeHeat (Real dedt[]) {
 	    r.rho = 0.5 * (rho[grid_index] + rho[right_side_index]);
 	    r.dT = Temp[right_side_index] - Temp[grid_index];
 	    
-	    r.kappa = kappa_star*POW(r.T, 2.5);
+	    r.kappa = kappa_star*enzo::pow(r.T, 2.5);
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 
 	    if(AnisotropicConduction){
 	      Bx_face = 0.5*(Bx[grid_index]+Bx[right_side_index]);
 	      By_face = 0.5*(By[grid_index]+By[right_side_index]);
 	      Bz_face = 0.5*(Bz[grid_index]+Bz[right_side_index]);
-	      Bmag = POW( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5);
+	      Bmag = enzo::pow( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5);
 
 	      Bxhat = Bx_face/Bmag;
 	      Byhat = By_face/Bmag;
@@ -338,14 +338,14 @@ Eint grid::ComputeHeat (Real dedt[]) {
 	    r.rho = 0.5 * (rho[grid_index] + rho[right_side_index]);
 	    r.dT = Temp[right_side_index] - Temp[grid_index];
 
-	    r.kappa = kappa_star*POW(r.T, 2.5);
+	    r.kappa = kappa_star*enzo::pow(r.T, 2.5);
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 
 	    if(AnisotropicConduction){
 	      Bx_face = 0.5*(Bx[grid_index]+Bx[right_side_index]);
 	      By_face = 0.5*(By[grid_index]+By[right_side_index]);
 	      Bz_face = 0.5*(Bz[grid_index]+Bz[right_side_index]);
-	      Bmag = POW( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5);
+	      Bmag = enzo::pow( (Bx_face*Bx_face + By_face*By_face + Bz_face*Bz_face + tiny_number*tiny_number), 0.5);
 
 	      Bxhat = Bx_face/Bmag;
 	      Byhat = By_face/Bmag;

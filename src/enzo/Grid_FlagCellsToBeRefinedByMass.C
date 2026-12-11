@@ -60,7 +60,7 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
   /* Compute the ModifiedMinimumMass */
  
   Real ModifiedMinimumMassForRefinement =
-    MinimumMassForRefinement[method]*POW(RefineBy,
+    MinimumMassForRefinement[method]*enzo::pow(RefineBy,
 		    level*MinimumMassForRefinementLevelExponent[method]);
   if (ProblemType == 28)
     ModifiedMinimumMassForRefinement = 0;

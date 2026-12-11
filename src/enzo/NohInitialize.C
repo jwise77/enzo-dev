@@ -112,7 +112,7 @@ Eint NohInitialize(FILE *fptr,
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] = 
-      nint((NohSubgridRight - NohSubgridLeft)/
+      enzo::nint((NohSubgridRight - NohSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    FLOAT(MetaData.TopGridDims[dim])))
 	*RefineBy;

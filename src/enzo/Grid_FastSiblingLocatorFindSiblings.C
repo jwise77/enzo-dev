@@ -98,8 +98,8 @@ Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh,
  
     /* Convert into integer. */
  
-    istart[dim] = nint(Left);
-    iend[dim]   = nint(Right);
+    istart[dim] = enzo::nint(Left);
+    iend[dim]   = enzo::nint(Right);
  
   }
  

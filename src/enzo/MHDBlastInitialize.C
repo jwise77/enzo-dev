@@ -214,18 +214,18 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Eint nCellsL[3],nCellsR[3];
   Eint nCells[3] = {0,0,0};  
   for( dim = 0; dim < 3; dim++){
-    nCellsL[dim]= nint(( MHDBlastSubgridLeft[dim] - DomainLeftEdge[dim] )/
+    nCellsL[dim]= enzo::nint(( MHDBlastSubgridLeft[dim] - DomainLeftEdge[dim] )/
 		     (DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim]);
 
     MHDBlastSubgridLeft[dim]=enzo::max( nCellsL[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
 				  DomainLeftEdge[dim]);
     
-    nCellsR[dim] = nint(( MHDBlastSubgridRight[dim] - DomainLeftEdge[dim] )/
+    nCellsR[dim] = enzo::nint(( MHDBlastSubgridRight[dim] - DomainLeftEdge[dim] )/
 			(DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim]);
     
     MHDBlastSubgridRight[dim] = enzo::min( nCellsR[dim]*(DomainRightEdge[dim]-DomainLeftEdge[dim])/MetaData.TopGridDims[dim],
 				     DomainRightEdge[dim]);
-    nCells[dim] =  nint( (MHDBlastSubgridRight[dim]-MHDBlastSubgridLeft[dim])/
+    nCells[dim] =  enzo::nint( (MHDBlastSubgridRight[dim]-MHDBlastSubgridLeft[dim])/
       (DomainRightEdge[dim]-DomainLeftEdge[dim])*MetaData.TopGridDims[dim] );
     
   }
@@ -317,7 +317,7 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       //Calculate number of cells on this level.
       
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
-	NumberOfSubgridZones[dim] = nCells[dim]*POW(RefineBy, lev + 1);
+	NumberOfSubgridZones[dim] = nCells[dim]*enzo::pow(RefineBy, lev + 1);
       
       enzo::print(stderr, "uncle MHDBlast:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
       

@@ -251,10 +251,10 @@ void grid::CudaMHDSaveSubgridFluxes(fluxes *SubgridFluxes[],
   else if (dir == 3)
     dim = 2, dimi = 0, dimj = 1;
 
-  Elong_int GridGlobalStart[MAX_DIMENSION];
+  std::int64_t GridGlobalStart[MAX_DIMENSION];
   for (Eint dim = 0; dim < GridRank; dim++)
     GridGlobalStart[dim] = 
-      nlongint((GridLeftEdge[dim]-DomainLeftEdge[dim])/(*(CellWidth[dim]))) -
+      enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/(*(CellWidth[dim]))) -
 	GridStartIndex[dim];
 
   for (Eint n = 0; n < NumberOfSubgrids; n++) {

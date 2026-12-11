@@ -55,9 +55,6 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-#ifdef USE_MPI
-Eint CommunicationReduceValues(Real *values, Eint number, MPI_Op ReduceOp);
-#endif /* USE_MPI */
 #ifdef TRANSFER
 Eint RadiativeTransferInitialize(char *ParameterFile, 
 				HierarchyEntry &TopGrid, 
@@ -102,7 +99,7 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
   /* Copy ProjectStart and ProjectEnd into long int version so we can do
      deep projections. */
 
-  long_int ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION],
+  std::int64_t ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION],
            TotalRefineBy = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     ProjectStart[dim] = ProjectStartTemp[dim];
@@ -126,11 +123,11 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
       Real(MetaData.TopGridDims[dim]*TotalRefineBy);
 
     if (ProjectStartCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectStart[dim] = nlongint((ProjectStartCoordinate[dim] - 
+      ProjectStart[dim] = enzo::nint<std::int64_t>((ProjectStartCoordinate[dim] - 
 				DomainLeftEdge[dim] ) / TempCellWidth );
 
     if (ProjectEndCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectEnd[dim] = nlongint((ProjectEndCoordinate[dim] - 
+      ProjectEnd[dim] = enzo::nint<std::int64_t>((ProjectEndCoordinate[dim] - 
 			      DomainLeftEdge[dim] ) / TempCellWidth ) - 1;
 
     /* If start/end indexes haven't been set, then set some default
@@ -332,8 +329,8 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid,
 
     /* Write HDF5 attributes for simulation parameters */
 
-    Eint h5_floattype = (sizeof(Real) == 4) ? HDF5_R4 : HDF5_R8;
-    Eint h5_inttype = (sizeof(Eint) == 4) ? HDF5_I4 : HDF5_I8;
+    Eint h5_floattype = (sizeof(Real) == 4) ? enzo::hdf5_mem_type<float>() : enzo::hdf5_mem_type<double>();
+    Eint h5_inttype = (sizeof(Eint) == 4) ? enzo::hdf5_mem_type<std::int32_t>() : enzo::hdf5_mem_type<std::int64_t>();
 
     Eint err = 0;
     Real FieldOfView = (ProjectRight[0] - ProjectLeft[0]) * ComovingBoxSize /

@@ -75,7 +75,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
 
     // MAX_COLOR is defined in fortran.def
     Eint dim, i, j, field, size, n, colnum[MAX_COLOR];
-    Elong_int GridGlobalStart[MAX_DIMENSION];
+    std::int64_t GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
     /* Compute size (in floats) of the current grid. */
@@ -371,7 +371,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
        (including boundary zones) */
 
     for (dim = 0; dim < GridRank; dim++)
-      GridGlobalStart[dim] = nlongint((GridLeftEdge[dim]-DomainLeftEdge[dim])/(*(CellWidth[dim]))) -
+      GridGlobalStart[dim] = enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/(*(CellWidth[dim]))) -
 	GridStartIndex[dim];
 
     /* fix grid quantities so they are defined to at least 3 dims */
@@ -449,9 +449,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids,
           /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
           // Biermann battery constants in cgs units, convert to enzo units later
           Real speedoflight = clight/VelocityUnits;
-          Real hydrogenmass = mh/DensityUnits*POW(LengthUnits,3);
+          Real hydrogenmass = mh/DensityUnits*enzo::pow(LengthUnits,3);
           Real electroncharge = 4.803e-10*
-                TimeUnits*BFieldUnits/(speedoflight*DensityUnits*POW(LengthUnits,3));
+                TimeUnits*BFieldUnits/(speedoflight*DensityUnits*enzo::pow(LengthUnits,3));
           Real chi=1.0;
         }
 #endif //BIERMANN

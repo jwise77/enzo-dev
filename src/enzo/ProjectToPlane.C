@@ -80,24 +80,24 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   Eint         io_log = 1;
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
   {
  
     case 4:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
  
   }
  
@@ -107,15 +107,15 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   {
  
     case 4:
-      FILE_type_id = HDF5_FILE_R4;
+      FILE_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      FILE_type_id = HDF5_FILE_R8;
+      FILE_type_id = enzo::hdf5_file_type<double>();
       break;
  
     case 16:
-      FILE_type_id = H5Tcopy(HDF5_FILE_B8);
+      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
                      H5Tset_size(FILE_type_id,16);
       break;
  
@@ -128,7 +128,7 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   /* Copy ProjectStart and ProjectEnd into long int version so we can do
      deep projections. */
  
-  Elong_int ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION],
+  std::int64_t ProjectStart[MAX_DIMENSION], ProjectEnd[MAX_DIMENSION],
            TotalRefineBy = 1;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -153,11 +153,11 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       Real(MetaData.TopGridDims[dim]*TotalRefineBy);
  
     if (ProjectStartCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectStart[dim] = nlongint((ProjectStartCoordinate[dim] -
+      ProjectStart[dim] = enzo::nint<std::int64_t>((ProjectStartCoordinate[dim] -
 				DomainLeftEdge[dim] ) / TempCellWidth );
  
     if (ProjectEndCoordinate[dim] != FLOAT_UNDEFINED)
-      ProjectEnd[dim] = nlongint((ProjectEndCoordinate[dim] -
+      ProjectEnd[dim] = enzo::nint<std::int64_t>((ProjectEndCoordinate[dim] -
 			      DomainLeftEdge[dim] ) / TempCellWidth ) - 1;
  
     /* If start/end indexes haven't been set, then set some default
@@ -364,15 +364,15 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   /* Compute the scales. */
  
-  float32 *float_temp;
+  float *float_temp;
  
   for (dim = 0, i = 0; dim < MetaData.TopGridRank; dim++)
     if (dim != ProjectionDimension) {
  
-      float_temp = new float32[ProjectDim[dim]];
+      float_temp = new float[ProjectDim[dim]];
  
       for (j = 0; j < ProjectDim[dim]; j++)
-	float_temp[j] = float32(ProjectLeft[dim] +
+	float_temp[j] = float(ProjectLeft[dim] +
 	  (Real(j)+0.5) * (ProjectRight[dim]-ProjectLeft[dim]) /
 	    Real(ProjectDim[dim]));
  
@@ -381,7 +381,7 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
  
   /* Write projected planes to HDF file. */
  
-  float_temp = new float32[size];
+  float_temp = new float[size];
  
   for (i = 0; i < NUMBER_OF_PROJECTED_FIELDS; i++) {
  
@@ -400,11 +400,11 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
     /* Copy to float32 space. */
  
     for (j = 0; j < size; j++)
-      float_temp[j] = float32(ProjectedField[i][j]);
+      float_temp[j] = float(ProjectedField[i][j]);
  
     /* Write data. */
  
-    file_dsp_id = H5Screate_simple((Eint32) 2, OutDims, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 2, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -567,7 +567,7 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
     }
  
  
-    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) float_temp);
+    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) float_temp);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

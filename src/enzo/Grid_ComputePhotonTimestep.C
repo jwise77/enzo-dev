@@ -264,7 +264,7 @@ Real grid::ComputePhotonTimestep()
     dtPhotonSafety = a*CellWidth[0][0] / 
       (RadiativeTransferTimestepVelocityLimit*1e5 / VelocityUnits);
   if (RadiativeTransferTimestepVelocityLevel >= 0) {
-    dx_level = TopGridDx[0] * POW(RefineBy, -RadiativeTransferTimestepVelocityLevel);
+    dx_level = TopGridDx[0] * enzo::pow(RefineBy, -RadiativeTransferTimestepVelocityLevel);
     dx_ratio = dx_level / CellWidth[0][0];
     if (dx_ratio > 1)
       dtPhotonSafety *= dx_ratio;

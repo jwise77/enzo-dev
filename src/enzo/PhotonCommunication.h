@@ -24,23 +24,23 @@
 
 EXTERN char *PH_CommunicationReceiveBuffer[MAX_PH_RECEIVE_BUFFERS];
 EXTERN MPI_Request PH_CommunicationReceiveMPI_Request[MAX_PH_RECEIVE_BUFFERS];
-EXTERN Eint32 PH_CommunicationReceiveIndex;
-EXTERN Eint32 PH_CommunicationReceiveMaxIndex;
+EXTERN std::int32_t PH_CommunicationReceiveIndex;
+EXTERN std::int32_t PH_CommunicationReceiveMaxIndex;
 
-EXTERN Eint32 PhotonMessageBuffer[MAX_PH_RECEIVE_BUFFERS];
+EXTERN std::int32_t PhotonMessageBuffer[MAX_PH_RECEIVE_BUFFERS];
 EXTERN MPI_Request PhotonMessageRequest[MAX_PH_RECEIVE_BUFFERS];
-EXTERN Eint32 PhotonMessageIndex;
-EXTERN Eint32 PhotonMessageMaxIndex;
+EXTERN std::int32_t PhotonMessageIndex;
+EXTERN std::int32_t PhotonMessageMaxIndex;
 
 EXTERN char KeepTransMessageBuffer[10*MAX_PH_RECEIVE_BUFFERS];
 EXTERN MPI_Request KeepTransMessageRequest[10*MAX_PH_RECEIVE_BUFFERS];
-EXTERN Eint32 KeepTransMessageIndex;
-EXTERN Eint32 KeepTransMessageMaxIndex;
+EXTERN std::int32_t KeepTransMessageIndex;
+EXTERN std::int32_t KeepTransMessageMaxIndex;
 
 #ifdef UNUSED
 struct MyRequest {
   Eint nbuffer;
-  Eint32 buffer[MAX_PH_REQUESTS];
+  std::int32_t buffer[MAX_PH_REQUESTS];
   MPI_Request requests[MAX_PH_REQUESTS];
 };
 #endif /* UNUSED */

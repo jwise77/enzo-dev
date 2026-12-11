@@ -134,7 +134,7 @@ Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr,
   ImagPsiName            = FDMCollapseImPsiName;
   AbsBdName              = FDMCollapseAbsBdName;
 
-  Eint TotalRefinement = nint(POW(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
+  Eint TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
 
   if (GridsList->GridData->ParallelFDMCollapseInitializeGrid(
 			   RealPsiName,

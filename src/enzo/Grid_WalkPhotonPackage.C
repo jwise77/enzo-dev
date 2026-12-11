@@ -152,13 +152,13 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     CellVolume *= CellWidth[dim][0];
     s[dim] = (*PP)->SourcePosition[dim];
     u[dim] = dir_vec[dim];
-    u_sign[dim] = sign(u[dim]);
+    u_sign[dim] = enzo::sign(u[dim]);
     u_dir[dim] = (u_sign[dim]+1) / 2;  // Ray direction
 
     // Zeros in y&z directions possible
     if (dim > 0)
-      if (fabs(u[dim]) < PFLOAT_EPSILON)
-	u[dim] = u_sign[dim]*PFLOAT_EPSILON;
+      if (fabs(u[dim]) < enzo::coord_epsilon)
+	u[dim] = u_sign[dim]*enzo::coord_epsilon;
 
     u_inv[dim] = 1.0 / u[dim];
 
@@ -166,7 +166,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 
     // Current cell in integer and floating point
     g[dim] = GridStartIndex[dim] + 
-      nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
+      enzo::nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
 
     /* Check whether photon is inside the ghost zones.  They can exist
        outside after splitting in tightly packed grids, close to the
@@ -439,7 +439,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
 	min_dr = dri[dim];
       }
 
-    radius = min_dr + PFLOAT_EPSILON;
+    radius = min_dr + enzo::coord_epsilon;
     dr = radius - oldr;
 
     if (dr < 0) {
@@ -495,7 +495,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
     // make r=PauseRadius and return.
     if ((*PP)->Radius+ddr > PauseRadius) {
       fraction = (PauseRadius-(*PP)->Radius) / ddr;
-      fraction = enzo::max(fraction, PFLOAT_EPSILON);
+      fraction = enzo::max(fraction, enzo::coord_epsilon);
       //fraction = min(fraction,0.1);
       //fraction = 1.0;
       ddr *= fraction;
@@ -519,7 +519,7 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP,
        not completely cover the cell */
 
 #ifdef GEO_CORRECTION
-    midpoint = oldr + 0.5f*ddr - PFLOAT_EPSILON;
+    midpoint = oldr + 0.5f*ddr - enzo::coord_epsilon;
     for (dim = 0; dim < 3; dim++)
       m[dim] = fabs(s[dim] + midpoint * u[dim] - (ce[dim] + dxhalf));
     for (dim = 1, nearest_edge = m[0]; dim < 3; dim++)
@@ -913,7 +913,7 @@ static void CalculateCrossSection(PhotonPackageEntry **PP,
     sigma[LW] = 3.71e-18 * LengthUnits; // H2I average cross-section
      /* Fit created from Stancil et al. 1994 */
     X = log((*PP)->Energy/8.0);
-    sigma[H2II] = a*POW(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
+    sigma[H2II] = a*enzo::pow(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
     //sigma[H2II] = 1.495509e-18 * LengthUnits; // H2II average cross-section
     } /* If Radiation is in XRays (type = 5) plus ionising radiation */
   else if ((*PP)->Type == XRAYS) {
@@ -925,10 +925,10 @@ static void CalculateCrossSection(PhotonPackageEntry **PP,
   else if (((*PP)->Type == IR)) {
     /* Fit taken from Tegmark et al. (1997) */
     X = (*PP)->Energy / 0.74;
-    sigma[IR] = (A*POW((X - 1), 1.5)/POW(X, 3.11)) * LengthUnits;
+    sigma[IR] = (A*enzo::pow((X - 1), 1.5)/enzo::pow(X, 3.11)) * LengthUnits;
     /* Fit created from Stancil et al. 1994 */
     X = log((*PP)->Energy/8.0);
-    sigma[H2II] = a*POW(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
+    sigma[H2II] = a*enzo::pow(10.0, -b*X*X)*exp(-c*X) * 1e-18 * LengthUnits;
   }
   return;
 }

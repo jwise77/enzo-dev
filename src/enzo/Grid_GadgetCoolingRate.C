@@ -63,7 +63,7 @@ Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift)
 
       /* Compute cooling and heating rate (cf KWH Table 1) in units of nH**2 */
 
-      T = POW(10.0, logT);
+      T = enzo::pow(10.0, logT);
 
       LambdaExcH0 = bH0 * ne * nH0;
       LambdaExcHep = bHep * ne * nHep;
@@ -86,7 +86,7 @@ Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift)
 
       if(ComovingCoordinates)
 	{
-	  LambdaCmptn = 5.65e-36 * ne * (T - 2.73 * (1. + redshift)) * POW(1. + redshift, 4.) / nHcgs;
+	  LambdaCmptn = 5.65e-36 * ne * (T - 2.73 * (1. + redshift)) * enzo::pow(1. + redshift, 4.) / nHcgs;
 
 	  Lambda += LambdaCmptn;
 	}
@@ -114,7 +114,7 @@ Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift)
       ne = nHp + 2.0 * nHepp;
       *nelec = ne;		/* note: in units of the hydrogen number density */
 
-      T = POW(10.0, logT);
+      T = enzo::pow(10.0, logT);
       LambdaFF =
 	1.42e-27 * sqrt(T) * (1.1 + 0.34 * exp(-(5.5 - logT) * (5.5 - logT) / 3)) * (nHp + 4 * nHepp) * ne;
 
@@ -122,7 +122,7 @@ Real grid::GadgetCoolingRate(Real logT, Real rho, Real *nelec, Real redshift)
 	{
 
 	  /* add inverse Compton cooling off the microwave background */
-	  LambdaCmptn = 5.65e-36 * ne * (T - 2.73 * (1. + redshift)) * POW(1. + redshift, 4.) / nHcgs;
+	  LambdaCmptn = 5.65e-36 * ne * (T - 2.73 * (1. + redshift)) * enzo::pow(1. + redshift, 4.) / nHcgs;
 	}
       else
 	LambdaCmptn = 0;

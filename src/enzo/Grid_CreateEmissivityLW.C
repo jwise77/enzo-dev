@@ -61,7 +61,7 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD)
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
 	     &VelocityUnits, Time);
 
-    CellVolume *= POW(LengthUnits, 3.0);
+    CellVolume *= enzo::pow(LengthUnits, 3.0);
 
     BaryonField[EtaNum] = new Real[size];
     for (i = 0; i < size; i++)

@@ -54,7 +54,7 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
 
     /* Left faces */
 
-    GridLeftOffset[dim]  = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
+    GridLeftOffset[dim]  = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
 			         CellWidth[dim][0]);
 
     if (LeftFaceBoundaryCondition[dim] == reflecting &&
@@ -116,7 +116,7 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
 
     /* Right faces */
 
-    GridRightOffset[dim] = nint((DomainRightEdge[dim] - GridRightEdge[dim])/
+    GridRightOffset[dim] = enzo::nint((DomainRightEdge[dim] - GridRightEdge[dim])/
 			         CellWidth[dim][0]);
 
     if (RightFaceBoundaryCondition[dim] == reflecting &&

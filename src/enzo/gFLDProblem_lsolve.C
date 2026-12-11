@@ -257,9 +257,9 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   if (this->SetNewtonBCs(Ptmpvec, b_E) != SUCCESS) 
     ENZO_FAIL("lsolve: Error in SetNewtonBCs routine");
 //   if (debug)  printf("lsolve: calling HYPRE_StructMatrixSetBoxValues\n");
-  Eint32 entries[7] = {0, 1, 2, 3, 4, 5, 6};
-  Eint32 ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
-  Eint32 iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
+  std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};
+  std::int32_t ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
   HYPRE_StructMatrixSetBoxValues(P, ilower, iupper, stSize, entries, Ptmpvec); 
 
   //       assemble matrix
@@ -343,7 +343,7 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   else {    // ignore pfmg preconditioner for 1D tests (bug); increase CG its
     HYPRE_StructPCGSetMaxIter(solver, sol_maxit*500);
   }
-  if (delta != 0.0)   HYPRE_StructPCGSetTol(solver, Eflt64(delta));
+  if (delta != 0.0)   HYPRE_StructPCGSetTol(solver, double(delta));
   HYPRE_StructPCGSetup(solver, P, rhsvec, solvec);
 
   //       solve the linear system
@@ -351,9 +351,9 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b,
   HYPRE_StructPCGSolve(solver, P, rhsvec, solvec);
 
   //       extract solver & preconditioner statistics
-  Eflt64 finalresid=1.0;
-  Eint32 Sits=0;
-  Eint32 Pits=0;
+  double finalresid=1.0;
+  std::int32_t Sits=0;
+  std::int32_t Pits=0;
 //   if (debug)  printf("lsolve: calling HYPRE_StructPCGGet*\n");
   HYPRE_StructPCGGetFinalRelativeResidualNorm(solver, &finalresid);
   HYPRE_StructPCGGetNumIterations(solver, &Sits);

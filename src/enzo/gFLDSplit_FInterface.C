@@ -23,7 +23,7 @@
 
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(gfldsplit_setupsystem)(
-   Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0, Real *E, Real *Temp, 
+   double *mat, double *rhs, Real *rhsnorm, Real *E0, Real *E, Real *Temp, 
    Real *Temp0, Real *kappaE, Real *eta, Real *dt, FLOAT *a, 
    FLOAT *a0, FLOAT *adot, FLOAT *adot0, Eint *ESpectrum, Real *theta, 
    Real *aUnits, Real *LenUnits, Real *LenUnits0, Real *ErUnits, 
@@ -108,7 +108,7 @@ extern "C" void FORTRAN_NAME(gfldsplit_analyticchemistry)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-Eint gFLDSplit::SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, Real *E0, 
+Eint gFLDSplit::SetupSystem(double *mat, double *rhs, Real *rhsnorm, Real *E0, 
 			   Real *E, Real *kappaE, Real *Temp, Real *Temp0, 
 			   Real *eta) 
 {

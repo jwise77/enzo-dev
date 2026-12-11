@@ -49,7 +49,6 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename=NULL);
 void ConvertTotalEnergyToGasEnergy(HierarchyEntry *Grid);
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
 Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
-Eint CommunicationBroadcastValue(PINT *Value, Eint BroadcastProcessor);
  
 // Initialization function prototypes
 Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,

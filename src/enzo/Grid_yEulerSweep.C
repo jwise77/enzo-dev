@@ -31,7 +31,7 @@
 //#include "fortran.def"
 
 Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[], 
-		      Elong_int GridGlobalStart[], Real *CellWidthTemp[], 
+		      std::int64_t GridGlobalStart[], Real *CellWidthTemp[], 
 		      Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure)
 {
 

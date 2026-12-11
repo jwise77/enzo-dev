@@ -79,10 +79,10 @@ Eint grid::CopyOverlappingMassField(grid *OtherGrid,
  
     /* Convert Left/Right to index positions in this grid. */
  
-    Start[dim] = nint((Left[dim] -
+    Start[dim] = enzo::nint((Left[dim] -
 			(GravitatingMassFieldLeftEdge[dim] + EdgeOffset[dim]))/
 			        GravitatingMassFieldCellSize);
-    End[dim] = nint((Right[dim]  -
+    End[dim] = enzo::nint((Right[dim]  -
 		       (GravitatingMassFieldLeftEdge[dim] + EdgeOffset[dim]))/
 		                GravitatingMassFieldCellSize) - 1;
  
@@ -91,7 +91,7 @@ Eint grid::CopyOverlappingMassField(grid *OtherGrid,
  
     /* Compute index positions in the other grid. */
  
-    StartOther[dim] = nint((Left[dim] -
+    StartOther[dim] = enzo::nint((Left[dim] -
 			OtherGrid->GravitatingMassFieldLeftEdge[dim])/
 		        OtherGrid->GravitatingMassFieldCellSize);
  

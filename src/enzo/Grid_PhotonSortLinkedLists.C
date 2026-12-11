@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-Eint32 compare_ss(const void *a, const void *b);
+std::int32_t compare_ss(const void *a, const void *b);
 PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
 PhotonPackageEntry* DeletePhotonPackage(PhotonPackageEntry *PP);
 void InsertPhotonAfter(PhotonPackageEntry * &Node, PhotonPackageEntry * &NewNode);

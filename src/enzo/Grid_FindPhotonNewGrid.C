@@ -41,11 +41,11 @@ Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, double *u, Eint *g,
      destination grid, and "nudge" the photon package to avoid
      loitering on boundaries. */
 
-  PP->Radius += PFLOAT_EPSILON;
+  PP->Radius += enzo::coord_epsilon;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    r[dim] += u[dim] * PFLOAT_EPSILON;
+    r[dim] += u[dim] * enzo::coord_epsilon;
     g[dim] = GridStartIndex[dim] + 
-      nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
+      enzo::nint(floor((r[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]));
   }
 
   cindex = GRIDINDEX_NOGHOST(g[0], g[1], g[2]);
@@ -96,7 +96,7 @@ Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, double *u, Eint *g,
       if (MoveToGrid == ParentGrid)
 	DeltaLevel = -1;
       else if (MoveToGrid != NULL) {
-	Refinement = nint( MoveToGrid->CellWidth[0][0] /
+	Refinement = enzo::nint( MoveToGrid->CellWidth[0][0] /
 			   CellWidth[0][0] );
 	DeltaLevel = 0;
 	while (Refinement > 1) {

@@ -121,13 +121,13 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
     if (LastPhotonCount > 0)
       if (Real(PhotonCount-LastPhotonCount)/Real(LastPhotonCount) < CONVERGE) {
-	PhotonTime = SavedPhotonTime + PFLOAT_EPSILON;
+	PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
 	break;
       }
 
     if ((PhotonCount == 0 && LastPhotonCount == 0) ||
 	RadiativeTransferAdaptiveTimestep > 0) {
-      PhotonTime = SavedPhotonTime + PFLOAT_EPSILON;
+      PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
       break;
     }
 

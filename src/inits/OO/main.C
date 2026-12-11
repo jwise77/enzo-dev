@@ -37,7 +37,7 @@ int CosmologyReadParameters(FILE *fptr);
 int ReadPowerSpectrumParameters(FILE *fptr);
  
  
-Eint32 main(int argc, char *argv[])
+std::int32_t main(int argc, char *argv[])
 {
  
   // Initialize

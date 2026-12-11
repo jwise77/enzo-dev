@@ -63,8 +63,8 @@ Eint WRITE_BV(Real *bv_buffer,
     bv_dims[1] = BoundaryRank;
     bv_dims[0] = NumberOfBaryonFields; 
 
-    file_type_id = HDF5_FILE_R8;
-    mem_type_id = HDF5_R8;
+    file_type_id = enzo::hdf5_file_type<double>();
+    mem_type_id = enzo::hdf5_mem_type<double>();
 
 
     if ( MyProcessorNumber == 0 ) {

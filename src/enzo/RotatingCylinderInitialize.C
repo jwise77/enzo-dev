@@ -137,10 +137,10 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
  
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	nint((RotatingCylinderSubgridRight[dim] - RotatingCylinderSubgridLeft[dim])/
+	enzo::nint((RotatingCylinderSubgridRight[dim] - RotatingCylinderSubgridLeft[dim])/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	      Real(MetaData.TopGridDims[dim])))
-        *Eint(POW(RefineBy, lev + 1));
+        *Eint(enzo::pow(RefineBy, lev + 1));
  
     if (debug)
       enzo::print("RotatingCylinder:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);

@@ -20,9 +20,9 @@ extern "C" hid_t H5Dget_space(hid_t dataset_id);
 extern "C" hid_t H5Dget_type(hid_t dataset_id);
 extern "C" herr_t H5Dclose(hid_t dataset_id);
 
-extern "C" hid_t H5Screate_simple(Eint32 rank, const hsize_t *dims, const hsize_t *maxdims);
-extern "C" Eint32 H5Sget_simple_extent_ndims(hid_t space_id);
-extern "C" Eint32 H5Sget_simple_extent_dims(hid_t space_id, hsize_t *dims, hsize_t *maxdims);
+extern "C" hid_t H5Screate_simple(std::int32_t rank, const hsize_t *dims, const hsize_t *maxdims);
+extern "C" std::int32_t H5Sget_simple_extent_ndims(hid_t space_id);
+extern "C" std::int32_t H5Sget_simple_extent_dims(hid_t space_id, hsize_t *dims, hsize_t *maxdims);
 extern "C" herr_t H5Sselect_hyperslab(hid_t space_id, H5S_seloper_t op, const hssize_t *start, const hsize_t *stride, const hsize_t *count, const hsize_t *block);
 extern "C" herr_t H5Sclose(hid_t space_id);
 

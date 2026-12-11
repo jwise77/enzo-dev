@@ -28,7 +28,7 @@ void Star::ActivateNewStar(FLOAT Time, Real Timestep)
 {
   Eint StarType;
   if (this->IsUnborn()) {  // unborn
-    StarType = ABS(type);
+    StarType = enzo::abs(type);
     switch (StarType) {
     case SimpleSource:
       type = StarType;

@@ -144,7 +144,7 @@ Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
       TopCell[dim] = (DomainRightEdge[dim] - DomainLeftEdge[dim])/
 	(Real(MetaData.TopGridDims[dim]));
 
-    Eint nzones = nint( (ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
+    Eint nzones = enzo::nint( (ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
 		       TopCell[0]/2.0 );
     ProtostellarCollapseSubgridLeft  = (DomainRightEdge[0] + DomainLeftEdge[0])/2.0 
       - TopCell[0]*nzones;
@@ -167,8 +167,8 @@ Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr,
 
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	nint((ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
-	     TopCell[dim])*POW(RefineBy, lev + 1);
+	enzo::nint((ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft)/
+	     TopCell[dim])*enzo::pow(RefineBy, lev + 1);
 
     if (debug)
       enzo::print("PCI: Level[{}]: NumberOfSubgridZones = [{},{},{}]\n", lev+1, NumberOfSubgridZones[0], NumberOfSubgridZones[1], NumberOfSubgridZones[2]);

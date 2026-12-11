@@ -165,11 +165,11 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig, Acti
 
 	// 5. Cell mass is greater than the Jeans Mass
         BaryonMass = density[index] * data.DensityUnits * 
-          POW(dx, 3) / SolarMass;
+          enzo::pow(dx, 3) / SolarMass;
 	if (JeansMassCriterion) {
 	  IsothermalSoundSpeedSquared = SoundSpeedConstant * data.Temperature[index];
 	  JeansMass = M_PI / (6.0 * sqrt(density[index] * data.DensityUnits)) *
-	    POW(M_PI * IsothermalSoundSpeedSquared / GravConst, 1.5) / SolarMass;
+	    enzo::pow(M_PI * IsothermalSoundSpeedSquared / GravConst, 1.5) / SolarMass;
 
 	  if (BaryonMass < JeansMass)
 	    continue;
@@ -394,7 +394,7 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback
     // Calculate supernova energy for this timestep
 
     SupernovaEnergyThisTimestep = EnergyToThermalFeedback * 
-      StarFormationDensityThisTimestep * POW(clight/data.VelocityUnits,2) /
+      StarFormationDensityThisTimestep * enzo::pow(clight/data.VelocityUnits,2) /
       StarFeedbackDistTotalCells;
 
 #define NO_SHARE_ENERGY
@@ -407,11 +407,11 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback
 
     // Add energy to the energy field
     for (kc = k - FeedbackDistRadius; kc <= k + FeedbackDistRadius; kc++){
-      stepk = ABS(kc - k);
+      stepk = enzo::abs(kc - k);
       for (jc = j - FeedbackDistRadius; jc <= j + FeedbackDistRadius; jc++){
-	stepj = stepk + ABS(jc - j);
+	stepj = stepk + enzo::abs(jc - j);
 	for (ic = i - FeedbackDistRadius; ic <= i + FeedbackDistRadius; ic++){
-	  cellstep = stepj + ABS(ic - i);
+	  cellstep = stepj + enzo::abs(ic - i);
 	  DistIndex = GRIDINDEX_NOGHOST(ic,jc,kc);
 	  if (cellstep <= FeedbackDistCellStep) {
 	    DensityRatio = 1.0/(density[DistIndex] + DensityToAddToEachCell);

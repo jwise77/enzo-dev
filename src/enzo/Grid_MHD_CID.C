@@ -150,8 +150,8 @@ Eint grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       OverlapRight = enzo::min(GridRight[dim], OldFineGrid->GridRightEdge[dim]);
 
       //convert to GridCoordinates
-      Start[dim] = nint((OverlapLeft  - GridLeft[dim]) / CellWidth[dim][0]);
-      End[dim]   = nint((OverlapRight - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+      Start[dim] = enzo::nint((OverlapLeft  - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim]   = enzo::nint((OverlapRight - GridLeft[dim]) / CellWidth[dim][0]) - 1;
       
       if (End[dim] - Start[dim] < 0){
 	if(ver==TRUE) enzo::print(stderr, "PFG: End < Start\n");
@@ -163,7 +163,7 @@ Eint grid::MHD_CIDWorker(grid* OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]){
       if(ver==TRUE) 
 	enzo::print(stderr, "MHD_CID:     dim {} OverlapLeft {:f} OverlapRight {:f} Ss {} {}\n", dim, 16*OverlapLeft, 16*OverlapRight, Start[dim], End[dim]);
       
-      StartOther[dim] = nint((OverlapLeft - OldFineGrid->CellLeftEdge[dim][0])/
+      StartOther[dim] = enzo::nint((OverlapLeft - OldFineGrid->CellLeftEdge[dim][0])/
 			     CellWidth[dim][0]);
       
       //This is more than just simplification: if the two grids aren't on the same processor,

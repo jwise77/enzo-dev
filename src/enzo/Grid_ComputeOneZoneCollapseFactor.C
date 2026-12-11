@@ -96,11 +96,11 @@ Eint grid::ComputeOneZoneCollapseFactor(Real *force_factor)
 	}
 	else if (gamma_eff < 1.0) {
 	  force_factor[index] = 0.6 + 2.5 * (gamma_eff - 1) -
-	    6.0 * POW((gamma_eff - 1.0), 2.);
+	    6.0 * enzo::pow((gamma_eff - 1.0), 2.);
 	}
 	else {
 	  force_factor[index] = 1.0 + 0.2 * (gamma_eff - (4./3.)) -
-	    2.9 * POW((gamma_eff - (4./3.)), 2.);
+	    2.9 * enzo::pow((gamma_eff - (4./3.)), 2.);
 	}
 	force_factor[index] = enzo::max(force_factor[index], 0.0);
 	force_factor[index] = enzo::min(force_factor[index], 0.95);

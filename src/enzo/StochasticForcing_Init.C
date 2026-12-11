@@ -47,7 +47,7 @@
 #include "Grid.h"
 #include "StochasticForcing.h"
 
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 
 Eint StochasticForcing::Init(Eint my_spectral_rank,
 			    forcing_type my_spect_profile, 
@@ -314,7 +314,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank,
         }
 
 	/* initialise new sequence of random numbers */
-    mt_init(((unsigned_int) my_seed));
+    mt_init(((unsigned int) my_seed));
 
 	/* compute initial set of random deviates */
 

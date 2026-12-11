@@ -20,12 +20,12 @@ cdef extern from "TopGridData.h":
         FLOAT StopTime
         Eint   StopCycle
         Eint   StopSteps
-        Eflt StopCPUTime
+        Real StopCPUTime
 
         # Parameters governing when output is done.
 
-        Eflt TimeLastRestartDump
-        Eflt dtRestartDump
+        Real TimeLastRestartDump
+        Real dtRestartDump
 
         FLOAT TimeLastDataDump
         FLOAT dtDataDump
@@ -108,7 +108,7 @@ cdef extern from "TopGridData.h":
         #boundary_type ParticleBoundaryType
         Eint           NumberOfParticles
 
-        Eflt  CourantSafetyNumber
+        Real  CourantSafetyNumber
         Eint    PPMFlatteningParameter
         Eint    PPMDiffusionParameter
         Eint    PPMSteepeningParameter
@@ -197,21 +197,21 @@ cdef class TopGridData:
     property StopCPUTime:
         def __get__(self):
             return self.thisptr.StopCPUTime
-        def __set__(self, Eflt val):
+        def __set__(self, Real val):
             self.thisptr.StopCPUTime = val
 
 
     property TimeLastRestartDump:
         def __get__(self):
             return self.thisptr.TimeLastRestartDump
-        def __set__(self, Eflt val):
+        def __set__(self, Real val):
             self.thisptr.TimeLastRestartDump = val
 
 
     property dtRestartDump:
         def __get__(self):
             return self.thisptr.dtRestartDump
-        def __set__(self, Eflt val):
+        def __set__(self, Real val):
             self.thisptr.dtRestartDump = val
 
 
@@ -407,7 +407,7 @@ cdef class TopGridData:
     property CourantSafetyNumber:
         def __get__(self):
             return self.thisptr.CourantSafetyNumber
-        def __set__(self, Eflt val):
+        def __set__(self, Real val):
             self.thisptr.CourantSafetyNumber = val
 
 

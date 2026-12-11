@@ -81,11 +81,11 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       FLOAT(MetaData.TopGridDims[dim]*TotalRefineBy);
  
     if (ExtractStartCoordinate[dim] != FLOAT_UNDEFINED)
-      ExtractStart[dim] = nint((ExtractStartCoordinate[dim] -
+      ExtractStart[dim] = enzo::nint((ExtractStartCoordinate[dim] -
 				DomainLeftEdge[dim] ) / TempCellWidth );
  
     if (ExtractEndCoordinate[dim] != FLOAT_UNDEFINED)
-      ExtractEnd[dim] = nint((ExtractEndCoordinate[dim] -
+      ExtractEnd[dim] = enzo::nint((ExtractEndCoordinate[dim] -
 			      DomainLeftEdge[dim] ) / TempCellWidth ) - 1;
  
     /* If start/end indexes haven't been set, then set some default

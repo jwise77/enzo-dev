@@ -191,7 +191,7 @@ Eint InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x)
   // output final residual and return
   if (debug) {
     enzo::print("  -----------------------------------------------------------------------\n");
-    enzo::print("   Final Newton residual: {} iters, ||f|| = {:g} (tol = {:g})\n", Eint32(Niters), fnormtest, Ntol);
+    enzo::print("   Final Newton residual: {} iters, ||f|| = {:g} (tol = {:g})\n", std::int32_t(Niters), fnormtest, Ntol);
     enzo::print("  =======================================================================\n");
   }
 

@@ -52,9 +52,9 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 
 
 #ifdef IO_64
-#define io_type float64
+#define io_type double
 #else
-#define io_type float32
+#define io_type float
 #endif
 
  
@@ -81,7 +81,7 @@ Eint WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
 			      k*DataDims[0]*DataDims[1]]
 		  );
       }
-  hid_t file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+  hid_t file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
   if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);} 
   hid_t dset_id =  H5Dcreate(WriteLoc, Label, file_type_id, file_dsp_id, H5P_DEFAULT);
   if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}  
@@ -91,7 +91,7 @@ Eint WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
   WriteStringAttr(dset_id, "Units", Units, log_fptr);
   WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
   WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
-  h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tmp_buffer);
+  h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tmp_buffer);
   if( h5_status == h5_error ){my_exit(EXIT_FAILURE);} 
   h5_status = H5Sclose(file_dsp_id);
   if (log_fptr) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
@@ -106,7 +106,7 @@ Eint WriteDataset(hid_t WriteLoc, Real * data_buffer, io_type * tmp_buffer,
 }
 
 #ifndef NEW_GRID_IO
-Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id)
+Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file_id)
 {
  
   Eint i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
@@ -117,9 +117,9 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
     *cooling_time;
 
 #ifdef IO_64
-#define io_type float64
+#define io_type double
 #else
-#define io_type float32
+#define io_type float
 #endif
  
   io_type *temp, *temp_VelAnyl;
@@ -295,18 +295,18 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
   {
  
     case 4:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
  
   }
  
@@ -316,18 +316,18 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
   {
  
     case 4:
-      FLOAT_type_id = HDF5_R4;
-      FILE_type_id = HDF5_FILE_R4;
+      FLOAT_type_id = enzo::hdf5_mem_type<float>();
+      FILE_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      FLOAT_type_id = HDF5_R8;
-      FILE_type_id = HDF5_FILE_R8;
+      FLOAT_type_id = enzo::hdf5_mem_type<double>();
+      FILE_type_id = enzo::hdf5_file_type<double>();
       break;
  
     case 16:
-      FLOAT_type_id = HDF5_R16;
-      FILE_type_id = H5Tcopy(HDF5_FILE_B8);
+      FLOAT_type_id = enzo::hdf5_mem_type<long double>();
+      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
                      H5Tset_size(FILE_type_id,16);
       break;
  
@@ -399,7 +399,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 			);
  
  
-	file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+	file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -423,7 +423,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 	WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
  
-	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 	
@@ -540,7 +540,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 		      temperature[(k*GridDimension[1] + j)*GridDimension[0] + i]
 		      );
       
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -560,7 +560,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -617,7 +617,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 			     );
  
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -637,7 +637,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -780,7 +780,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 
       for (Eint field=0; field<tFields; field++){
 
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -818,7 +818,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 	break;
       }
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp_VelAnyl);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp_VelAnyl);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -877,7 +877,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 		   cooling_time[(k*GridDimension[1] + j)*GridDimension[0] + i]
 			     );
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -897,7 +897,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -934,10 +934,10 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
  
 	Eint StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
 	for (dim = 0; dim < GridRank; dim++) {
-	  StartIndex[dim] = nint((GridLeftEdge[dim] -
+	  StartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 				  GravitatingMassFieldParticlesLeftEdge[dim])/
 				 GravitatingMassFieldParticlesCellSize);
-	  EndIndex[dim] = nint((GridRightEdge[dim] -
+	  EndIndex[dim] = enzo::nint((GridRightEdge[dim] -
 				GravitatingMassFieldParticlesLeftEdge[dim])/
 			       GravitatingMassFieldParticlesCellSize) - 1;
 //      fprintf(stderr, "%" ISYM" %" ISYM" %10.4" FSYM" %10.4" FSYM" %10.4" FSYM" %10.4" FSYM"\n", StartIndex[dim], EndIndex[dim], GridLeftEdge[dim], GridRightEdge[dim], GravitatingMassFieldParticlesLeftEdge[dim], GravitatingMassFieldParticlesCellSize);
@@ -959,7 +959,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 			);
  
  
-	file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+	file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -979,7 +979,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 	WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
 	WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1034,7 +1034,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       for (i = 0; i < active_size; i++)
 	temp[i] = io_type(InterpolatedField[field][i]);
 
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1050,7 +1050,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
       h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-			   (VOIDP) temp);
+			   (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1110,7 +1110,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       for (i = 0; i < active_size; i++)
 	temp[i] = io_type(InterpolatedField[field][i]);
 
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1125,7 +1125,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1178,7 +1178,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
        (128 bit numbers are not supported by HDF so convert to 64). */
  
     io_type *temp_pointer = NULL;
-    float128 *long_temp_pointer = NULL;
+    long double *long_temp_pointer = NULL;
  
     TempIntArray[0] = NumberOfParticles;
 
@@ -1187,7 +1187,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       /* Convert to 64 if 128, either just write out. */
  
       if (sizeof(FLOAT) == 16) {
-        long_temp_pointer = (float128*) ParticlePosition[dim];
+        long_temp_pointer = (long double*) ParticlePosition[dim];
       }
       else
       {
@@ -1195,7 +1195,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       }
  
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1207,7 +1207,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
  
       if (sizeof(FLOAT) == 16) {
 //                                  NOTE: for 128bits this must be FILE_type_id and NOT FLOAT_type_id!
-      h5_status = H5Dwrite(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) long_temp_pointer);
+      h5_status = H5Dwrite(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) long_temp_pointer);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1215,7 +1215,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       else
       {
  
-      h5_status = H5Dwrite(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp_pointer);
+      h5_status = H5Dwrite(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp_pointer);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1241,7 +1241,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       for (i = 0; i < NumberOfParticles; i++)
 	temp[i] = io_type(ParticleVelocity[dim][i]);
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1251,7 +1251,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
         if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1271,7 +1271,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       temp[i] = io_type(ParticleMass[i]);
  
  
-    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1281,7 +1281,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1301,17 +1301,17 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       tempPINT[i] = ParticleNumber[i];
  
  
-    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_index\n");
  
-    dset_id =  H5Dcreate(group_id, "particle_index", HDF5_FILE_PINT, file_dsp_id, H5P_DEFAULT);
+    dset_id =  H5Dcreate(group_id, "particle_index", enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempPINT);
+    h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tempPINT);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1335,17 +1335,17 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
     for (i = 0; i < NumberOfParticles; i++)
       tempint[i] = ParticleType[i];
  
-    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
     if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_type\n");
  
-    dset_id =  H5Dcreate(group_id, "particle_type", HDF5_FILE_INT, file_dsp_id, H5P_DEFAULT);
+    dset_id =  H5Dcreate(group_id, "particle_type", enzo::hdf5_file_type<Eint>(), file_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempint);
+    h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tempint);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
 
@@ -1372,7 +1372,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 	temp[i] = io_type(ParticleAttribute[j][i]);
  
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -1382,7 +1382,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
         if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

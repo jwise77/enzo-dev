@@ -285,7 +285,7 @@ Eint grid::CRShockTubesInitializeGrid(   Real x0,   Real x1,
       x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];		
       x = x - x0;	// translate gaussian to center
       BaryonField[iCRD][i] = 1.0/sqrt(4.0*pi*CRkappa*t0)
-	* PEXP( -x*x/(4.0*CRkappa*t0));
+	* enzo::exp( -x*x/(4.0*CRkappa*t0));
     } // end i for
   } // end if
 

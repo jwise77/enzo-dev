@@ -75,7 +75,7 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr)
  
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
-      ftang += POW((*(ParticleVelocity[dim] + i))/Time, FLOAT(2));
+      ftang += enzo::pow((*(ParticleVelocity[dim] + i))/Time, FLOAT(2));
     ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
  
     /* Compute analytic acceleration. */
@@ -143,7 +143,7 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr)
  
 	  ftang = 0.0;
 	  for (dim = 0; dim < GridRank; dim++)
-	    ftang += POW((*(BaryonField[2+dim] + n))/Time, FLOAT(2));
+	    ftang += enzo::pow((*(BaryonField[2+dim] + n))/Time, FLOAT(2));
 	  ftang = sqrt(enzo::max(ftang - fradial*fradial, tiny_number));
  
 	  /* Compute analytic acceleration. */
@@ -185,38 +185,38 @@ Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank)
 	  TestGravitySphereInteriorDensity*r;
       else
 	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
-	  (TestGravitySphereInteriorDensity*POW(TestGravitySphereRadius, 3) +
-	   TestGravitySphereExteriorDensity*POW(r                      , 3) -
-	   TestGravitySphereExteriorDensity*POW(TestGravitySphereRadius, 3));
+	  (TestGravitySphereInteriorDensity*enzo::pow(TestGravitySphereRadius, 3) +
+	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
+	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
     }
  
     /* 1) r^-2 sphere */
  
     if (TestGravitySphereType == 1) {
       if (r < TestGravitySphereRadius)
-	fanalytic = GravitationalConstant*POW(TestGravitySphereRadius, 2)*
+	fanalytic = GravitationalConstant*enzo::pow(TestGravitySphereRadius, 2)*
 	  TestGravitySphereInteriorDensity/r;
       else
 	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
 	  (3.0*TestGravitySphereInteriorDensity*
-	                                    POW(TestGravitySphereRadius, 3) +
-	   TestGravitySphereExteriorDensity*POW(r                      , 3) -
-	   TestGravitySphereExteriorDensity*POW(TestGravitySphereRadius, 3));
+	                                    enzo::pow(TestGravitySphereRadius, 3) +
+	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
+	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
     }
  
     /* 2) r^-9/4 sphere */
  
     if (TestGravitySphereType == 2) {
       if (r < TestGravitySphereRadius)
-	fanalytic = GravitationalConstant*POW(TestGravitySphereRadius, 2)*
+	fanalytic = GravitationalConstant*enzo::pow(TestGravitySphereRadius, 2)*
 	  TestGravitySphereInteriorDensity/
-	  POW(r, Real(5.0/4.0))/(Real(3.0/4.0));
+	  enzo::pow(r, Real(5.0/4.0))/(Real(3.0/4.0));
       else
 	fanalytic = 1.0/3.0*GravitationalConstant/(r*r)*
 	  (3.0*TestGravitySphereInteriorDensity/(Real(3.0/4.0))*
-                                 POW(TestGravitySphereRadius, Real(11.0/4.0)) +
-	   TestGravitySphereExteriorDensity*POW(r                      , 3) -
-	   TestGravitySphereExteriorDensity*POW(TestGravitySphereRadius, 3));
+                                 enzo::pow(TestGravitySphereRadius, Real(11.0/4.0)) +
+	   TestGravitySphereExteriorDensity*enzo::pow(r                      , 3) -
+	   TestGravitySphereExteriorDensity*enzo::pow(TestGravitySphereRadius, 3));
     }
  
   }

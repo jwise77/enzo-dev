@@ -56,7 +56,7 @@ Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], doubl
   x = log10((Real)(_mass));
   x2 = x*x;
 
-  switch(ABS(this->type)) {
+  switch(enzo::abs(this->type)) {
 
     /* Luminosities from Schaerer (2002) */
 

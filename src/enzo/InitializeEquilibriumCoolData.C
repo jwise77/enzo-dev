@@ -64,13 +64,13 @@ Eint InitializeEquilibriumCoolData(FLOAT Time)
       if (enzo::scan_values(line, temp, dummy,
                             CoolData.EquilibriumRate[index]) == 3) {
 	CoolData.EquilibriumRate[index] =
-	  POW(10, CoolData.EquilibriumRate[index]);
+	  enzo::pow(10, CoolData.EquilibriumRate[index]);
 	if (index == 0)
-	  CoolData.TemperatureStart = POW(10, temp);
+	  CoolData.TemperatureStart = enzo::pow(10, temp);
 	index++;
       }
   CoolData.NumberOfTemperatureBins = index;
-  CoolData.TemperatureEnd = POW(10, temp);
+  CoolData.TemperatureEnd = enzo::pow(10, temp);
   fclose(fptr);
  
   if (debug) {
@@ -120,9 +120,9 @@ Eint InitializeEquilibriumCoolData(FLOAT Time)
  
   double tbase1 = TimeUnits;
   double xbase1 = LengthUnits/(a*aUnits);
-  double dbase1 = DensityUnits * POW(a*aUnits, 3);
-  double CoolUnit = (POW(aUnits,5) * POW(xbase1,2) * POW(mh,2)) /
-                    (POW(tbase1,3) * dbase1);
+  double dbase1 = DensityUnits * enzo::pow(a*aUnits, 3);
+  double CoolUnit = (enzo::pow(aUnits,5) * enzo::pow(xbase1,2) * enzo::pow(mh,2)) /
+                    (enzo::pow(tbase1,3) * dbase1);
   for (index = 0; index < CoolData.NumberOfTemperatureBins; index++)
     CoolData.EquilibriumRate[index] /= CoolUnit;
  

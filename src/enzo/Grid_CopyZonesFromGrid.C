@@ -145,8 +145,8 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
  
       /* Convert this to index positions in this grid */
  
-      Start[dim] = nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
-      End[dim]   = nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+      Start[dim] = enzo::nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim]   = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
       if (ShearingVelocityDirection==dim && isShearing){
 
@@ -166,7 +166,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION])
 
       /* Compute index positions in the other grid */
  
-      StartOther[dim] = nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0])/
+      StartOther[dim] = enzo::nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0])/
 			     CellWidth[dim][0]);
  
       if (isShearing && ShearingVelocityDirection==dim){

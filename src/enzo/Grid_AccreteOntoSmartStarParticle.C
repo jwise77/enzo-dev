@@ -75,7 +75,7 @@ Eint grid::AccreteOntoSmartStarParticle(
   {
     CellVolume*=CellWidth[dim][0];
   }
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   Real mparticle = SS->ReturnMass()*CellVolume; //code mass
   Real MassConversion = (Real) (dx*dx*dx * double(MassUnits));  //convert to g
   FLOAT KernelRadius = 0.0, SumOfWeights = 0.0; /*Required for weighting cells for accretion */
@@ -177,7 +177,7 @@ Eint grid::AccreteOntoSmartStarParticle(
     eddrate = eddrate*3.154e7/SolarMass; //in Msolar/yr
     Real accrate_msolar = (*AccretionRate)*3.154e7*MassConversion/(SolarMass*TimeUnits); //Msolar/yr
     /* eta_jet comes from the fit given in Sadowski et al. (2016) */
-    Real eta_jet = 1.3*POW(SmartStarSpin, 2.0);
+    Real eta_jet = 1.3*enzo::pow(SmartStarSpin, 2.0);
     SS->beta_jet = (1.0/SmartStarJetVelocity)*(1.0/SmartStarJetVelocity)*2.0*eta_jet;
     Real mdot_total = SS->mass_in_accretion_sphere/this->dtFixed; //This is the total mass available for accretion inside accretion sphere
     Real accretion_ratio = mdot_total/(*AccretionRate);

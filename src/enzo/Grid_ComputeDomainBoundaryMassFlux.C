@@ -57,9 +57,9 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
   Eint GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++){
     if (dim < this->GridRank){
-      GridOffsetLeft[dim] = nint((this->GridLeftEdge[dim] - DomainLeftEdge[dim])/
+      GridOffsetLeft[dim] = enzo::nint((this->GridLeftEdge[dim] - DomainLeftEdge[dim])/
                                   this->CellWidth[dim][0]);
-      GridOffsetRight[dim] = nint((this->GridRightEdge[dim] - DomainRightEdge[dim])/
+      GridOffsetRight[dim] = enzo::nint((this->GridRightEdge[dim] - DomainRightEdge[dim])/
                                   this->CellWidth[dim][0]);
     } else{
       GridOffsetLeft[dim] = 0; GridOffsetRight[dim] = 0;
@@ -86,7 +86,7 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
                 BoundaryFluxes->LeftFluxStartGlobalIndex[dim][j] + 1;
 
     /* (convert from dt * flux (density / area)  to mass in solar masses) */
-    conversion = POW( this->CellWidth[dim][0] , 3) * MassUnits / SolarMass;
+    conversion = enzo::pow( this->CellWidth[dim][0] , 3) * MassUnits / SolarMass;
 
     /* if here, we are at a domain boundary */
     if (MetaData->LeftFaceBoundaryCondition[dim] == outflow) {

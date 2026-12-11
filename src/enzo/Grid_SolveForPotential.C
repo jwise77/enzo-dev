@@ -52,7 +52,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime)
   /* declarations */
  
   Eint dim, size = 1, i;
-  Real tol_dim = TOLERANCE * POW(0.1, 3-GridRank);
+  Real tol_dim = TOLERANCE * enzo::pow(0.1, 3-GridRank);
   //  if (GridRank == 3)
   //    tol_dim = 1.0e-5;
  
@@ -78,7 +78,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime)
   Real *rhs = new Real[size];
  
   Real Constant = GravitationalConstant * InverseVolumeElement *
-                   POW(GravitatingMassFieldCellSize, 2) / a;
+                   enzo::pow(GravitatingMassFieldCellSize, 2) / a;
  
 #define NO_SMOOTH_SOURCE
 #ifdef SMOOTH_SOURCE

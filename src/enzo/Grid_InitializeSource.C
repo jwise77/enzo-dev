@@ -106,7 +106,7 @@ Eint grid::InitializeSource(RadiationSourceEntry *RS)
 
   Eint delk, delj, deli, index;
   FLOAT delr, delCell;
-  double Luminosity= (double) RS->Luminosity * (double) POW(LengthUnits,3) / 
+  double Luminosity= (double) RS->Luminosity * (double) enzo::pow(LengthUnits,3) / 
     (double) TimeUnits;
   double ConvertToProperDensity = double(DensityUnits)/double(mh);
   Real fH, fHI, Old_fHII;
@@ -131,7 +131,7 @@ Eint grid::InitializeSource(RadiationSourceEntry *RS)
 	fH = CoolData.HydrogenFractionByMass;
 	fHI = (ConvertToProperDensity * 
 	       (double) density[index+i] * fH / 
-	       (Luminosity / (4*pi*(double)POW(delr,2)))) *
+	       (Luminosity / (4*pi*(double)enzo::pow(delr,2)))) *
 	  (HIRecombinationRate / sigmaHI);
 
 //	printf("rho = %" GSYM", SA = %" GSYM", ratio = %" GSYM"\n", 

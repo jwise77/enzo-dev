@@ -143,8 +143,8 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
      
           /* Convert this to index positions in this grid */
      
-          Start[dim] = nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
-          End[dim]   = nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+          Start[dim] = enzo::nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
+          End[dim]   = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
     
           if (SendField == GRAVITATING_MASS_FIELD) {
             adjust = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
@@ -160,7 +160,7 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
           Dim[dim] = End[dim] - Start[dim] + 1;  
     
           /* Compute index positions in the other grid */
-          StartOther[dim] = nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0])/
+          StartOther[dim] = enzo::nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0])/
                    CellWidth[dim][0]);
           
           if (SendField == GRAVITATING_MASS_FIELD) {

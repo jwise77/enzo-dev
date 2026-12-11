@@ -105,8 +105,8 @@ Eint grid::AccreteOntoAccretingParticle(
   }
 
   PressureUnits = (GlobalMassUnits / GlobalLengthUnits / 
-		   POW(GlobalTimeUnits,2));
-  GEUnits = POW(GlobalLengthUnits,2) / POW(GlobalTimeUnits, 2);
+		   enzo::pow(GlobalTimeUnits,2));
+  GEUnits = enzo::pow(GlobalLengthUnits,2) / enzo::pow(GlobalTimeUnits, 2);
   
   SmEint = enzo::max(
     SmallP * PressureUnits / ((Gamma - 1)*SmallRho),
@@ -161,9 +161,9 @@ Eint grid::AccreteOntoAccretingParticle(
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
       {
 	radius2 =
-	  POW((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xsink,2) +
-	  POW((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - ysink,2) +
-	  POW((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - zsink,2);
+	  enzo::pow((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xsink,2) +
+	  enzo::pow((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - ysink,2) +
+	  enzo::pow((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - zsink,2);
 	if ((AccretionRadius*AccretionRadius) > radius2)
 	{
 	  WeightedSum += BaryonField[DensNum][index]*
@@ -181,8 +181,8 @@ Eint grid::AccreteOntoAccretingParticle(
     bondi_alpha(1.2*CellWidth[0][0] / BondiHoyleRadius);
 
   // Eqn 11
-  *AccretionRate = (4*pi*RhoInfinity*POW(BondiHoyleRadius,2)*
-		    sqrt(POW(lambda_c*cInfinity,2) + POW(vInfinity,2)));
+  *AccretionRate = (4*pi*RhoInfinity*enzo::pow(BondiHoyleRadius,2)*
+		    sqrt(enzo::pow(lambda_c*cInfinity,2) + enzo::pow(vInfinity,2)));
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
   {
@@ -218,9 +218,9 @@ Eint grid::AccreteOntoAccretingParticle(
 	pold[2][index] = mcell*vgas[2];
 
 	radius2 =
-	  POW((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xsink,2) +
-	  POW((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - ysink,2) +
-	  POW((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - zsink,2);
+	  enzo::pow((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xsink,2) +
+	  enzo::pow((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - ysink,2) +
+	  enzo::pow((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - zsink,2);
 
 	if ((AccretionRadius*AccretionRadius) < radius2)
 	{
@@ -306,7 +306,7 @@ Eint grid::AccreteOntoAccretingParticle(
 	    rsqr = reff[0]*reff[0]+reff[1]*reff[1]+reff[2]*reff[2];
 
 	    // Prevent a floating point error if close to central cell
-	    if (rsqr <= POW(1e-7*CellWidth[0][0],2))
+	    if (rsqr <= enzo::pow(1e-7*CellWidth[0][0],2))
 	    {
 	      reff[0] = 0.0;
 	      reff[1] = 0.0;
@@ -398,15 +398,15 @@ Eint grid::AccreteOntoAccretingParticle(
 		  BaryonField[GENum][index] = SmallEFac*SmEint;
 	      }
 	      else if (BaryonField[TENum][index] -
-		       0.5 * (POW(BaryonField[Vel1Num][index],2) +
-			      POW(BaryonField[Vel2Num][index],2) +
-			      POW(BaryonField[Vel3Num][index],2))
+		       0.5 * (enzo::pow(BaryonField[Vel1Num][index],2) +
+			      enzo::pow(BaryonField[Vel2Num][index],2) +
+			      enzo::pow(BaryonField[Vel3Num][index],2))
 		       < SmallEFac*SmEint)
 	      {
 		BaryonField[TENum][index] = SmallEFac*SmEint +
-		  0.5 * (POW(BaryonField[Vel1Num][index],2) +
-                         POW(BaryonField[Vel2Num][index],2) +
-                         POW(BaryonField[Vel3Num][index],2));
+		  0.5 * (enzo::pow(BaryonField[Vel1Num][index],2) +
+                         enzo::pow(BaryonField[Vel2Num][index],2) +
+                         enzo::pow(BaryonField[Vel3Num][index],2));
 	      }
 	    }
 	    else if (HydroMethod == Zeus_Hydro)

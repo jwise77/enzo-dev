@@ -52,7 +52,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
  
   Eint i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
  
-  float32 *temp = NULL;
+  float *temp = NULL;
  
   FILE *log_fptr = NULL;
  
@@ -167,24 +167,24 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
   /* ------------------------------------------------------------------- */
   /* 2) save baryon field quantities (including fields). */
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
   {
  
     case 4:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
-      file_type_id = HDF5_FILE_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
+      file_type_id = enzo::hdf5_file_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
-      file_type_id = HDF5_FILE_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
+      file_type_id = enzo::hdf5_file_type<float>();
  
   }
  
@@ -194,18 +194,18 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
   {
  
     case 4:
-      FLOAT_type_id = HDF5_R4;
-      FILE_type_id = HDF5_FILE_R4;
+      FLOAT_type_id = enzo::hdf5_mem_type<float>();
+      FILE_type_id = enzo::hdf5_file_type<float>();
       break;
  
     case 8:
-      FLOAT_type_id = HDF5_R8;
-      FILE_type_id = HDF5_FILE_R8;
+      FLOAT_type_id = enzo::hdf5_mem_type<double>();
+      FILE_type_id = enzo::hdf5_file_type<double>();
       break;
  
     case 16:
-      FLOAT_type_id = HDF5_R16;
-      FILE_type_id = H5Tcopy(HDF5_FILE_B8);
+      FLOAT_type_id = enzo::hdf5_mem_type<long double>();
+      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
                      H5Tset_size(FILE_type_id,16);
       break;
  
@@ -240,13 +240,13 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
     /* 2b) Write out co-ordinate values.  Use the centre of each cell. */
  
     size = 1;
-    float32 *tempdim[MAX_DIMENSION];
+    float *tempdim[MAX_DIMENSION];
  
     for (dim = GridRank-1; dim >= 0; dim--) {
  
       /* Compute cell centers and put them in temp. */
  
-      tempdim[dim] = new float32[GridDimension[dim]];
+      tempdim[dim] = new float[GridDimension[dim]];
 
       for (i = 0; i <= GridEndIndex[dim] - GridStartIndex[dim]; i++)
 	tempdim[dim][i] = CellLeftEdge[dim][GridStartIndex[dim] + i] +
@@ -257,7 +257,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
  
     /* create temporary buffer */
  
-    temp = new float32[size];
+    temp = new float[size];
  
     /* 2c) Loop over fields, writing each one. */
  
@@ -271,13 +271,13 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
 	    temp[(i-GridStartIndex[0])                           +
 	         (j-GridStartIndex[1])*ActiveDim[0]              +
 	         (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		       float32(
+		       float(
 	      BaryonField[field][i + j*GridDimension[0] +
 		                     k*GridDimension[0]*GridDimension[1]]
                               );
  
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -305,7 +305,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -343,12 +343,12 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
 	    temp[(i-GridStartIndex[0])                           +
 	         (j-GridStartIndex[1])*ActiveDim[0]              +
 	         (k-GridStartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		     float32(
+		     float(
 		   temperature[(k*GridDimension[1] + j)*GridDimension[0] + i]
 			     );
  
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -374,7 +374,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -412,10 +412,10 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
  
       Eint StartIndex[] = {0,0,0}, EndIndex[] = {0,0,0};
       for (dim = 0; dim < GridRank; dim++) {
-	StartIndex[dim] = nint((GridLeftEdge[dim] -
+	StartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 				GravitatingMassFieldParticlesLeftEdge[dim])/
 			       GravitatingMassFieldParticlesCellSize);
-	EndIndex[dim] = nint((GridRightEdge[dim] -
+	EndIndex[dim] = enzo::nint((GridRightEdge[dim] -
 			      GravitatingMassFieldParticlesLeftEdge[dim])/
 			     GravitatingMassFieldParticlesCellSize) - 1;
       }
@@ -428,7 +428,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
 	    temp[(i-StartIndex[0])                           +
 	         (j-StartIndex[1])*ActiveDim[0]              +
 	         (k-StartIndex[2])*ActiveDim[0]*ActiveDim[1] ] =
-		     float32(
+		     float(
 			     GravitatingMassFieldParticles[ i +
 			       j*GravitatingMassFieldParticlesDimension[0] +
 			       k*GravitatingMassFieldParticlesDimension[0]*
@@ -436,7 +436,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
 			     );
  
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -462,7 +462,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id)
       WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
       WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -518,15 +518,15 @@ if ( 0 == 1 )
  
     /* Create a temporary buffer (32 bit). */
  
-    float32 *temp = new float32[NumberOfParticles];
+    float *temp = new float[NumberOfParticles];
  
     /* Particle positions are not converted to 32 bit first.
        (128 bit numbers are not supported by HDF so convert to 64). */
  
-    float64 *temp_pointer = NULL;
+    double *temp_pointer = NULL;
  
     if (sizeof(FLOAT) == 16)
-      temp_pointer = new float64[NumberOfParticles];
+      temp_pointer = new double[NumberOfParticles];
  
     TempIntArray[0] = NumberOfParticles;
  
@@ -536,12 +536,12 @@ if ( 0 == 1 )
  
       if (sizeof(FLOAT) == 16)
 	for (i = 0; i < NumberOfParticles; i++)
-	  temp_pointer[i] = float64(ParticlePosition[dim][i]);
+	  temp_pointer[i] = double(ParticlePosition[dim][i]);
       else
-	temp_pointer = (float64*) ParticlePosition[dim];
+	temp_pointer = (double*) ParticlePosition[dim];
  
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -557,7 +557,7 @@ if ( 0 == 1 )
         if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp_pointer);
+      h5_status = H5Dwrite(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp_pointer);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -583,10 +583,10 @@ if ( 0 == 1 )
     for (dim = 0; dim < GridRank; dim++) {
  
       for (i = 0; i < NumberOfParticles; i++)
-	temp[i] = float32(ParticleVelocity[dim][i]);
+	temp[i] = float(ParticleVelocity[dim][i]);
  
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -602,7 +602,7 @@ if ( 0 == 1 )
         if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -623,10 +623,10 @@ if ( 0 == 1 )
     /* Copy mass to temp and write it. */
  
     for (i = 0; i < NumberOfParticles; i++)
-      temp[i] = float32(ParticleMass[i]);
+      temp[i] = float(ParticleMass[i]);
  
  
-    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -642,7 +642,7 @@ if ( 0 == 1 )
       if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+    h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -666,7 +666,7 @@ if ( 0 == 1 )
       tempPINT[i] = ParticleNumber[i];
  
  
-    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -678,11 +678,11 @@ if ( 0 == 1 )
  
     if (io_log) enzo::print(log_fptr, "H5Dcreate with Name = particle_index\n");
  
-    dset_id = H5Dcreate(file_id, "particle_index", HDF5_FILE_PINT, file_dsp_id, H5P_DEFAULT);
+    dset_id = H5Dcreate(file_id, "particle_index", enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
       if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-    h5_status = H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempPINT);
+    h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tempPINT);
       if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -703,10 +703,10 @@ if ( 0 == 1 )
     for (j = 0; j < NumberOfParticleAttributes; j++) {
  
       for (i = 0; i < NumberOfParticles; i++)
-	temp[i] = float32(ParticleAttribute[j][i]);
+	temp[i] = float(ParticleAttribute[j][i]);
  
  
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
         if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
         if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -722,7 +722,7 @@ if ( 0 == 1 )
         if (io_log) enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dwrite(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
         if (io_log) enzo::print(log_fptr, "H5Dwrite: {}\n", h5_status);
         if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

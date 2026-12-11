@@ -56,7 +56,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
   Eint MagneticBoundaryValuePresent[2*MAX_DIMENSION];
   Eint dim, field, j;
  
-  float32 *buffer;
+  float *buffer;
  
   char hdfname[MAX_LINE_LENGTH];
  
@@ -94,21 +94,21 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
   Eint         io_log = 0;
 #endif
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
     {
  
     case 4:
-      float_type_id = HDF5_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
  
     }
 
@@ -267,7 +267,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
         mem_size = size;
         file_size  = mem_size * 2 * NumberOfBaryonFields;
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &file_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &file_size, NULL);
 	if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	if( file_dsp_id == h5_error ){return FAIL;}
  
@@ -285,11 +285,11 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
  
         file_offset = 0;
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_size, NULL);
 	if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
 	if( mem_dsp_id == h5_error ){return FAIL;}
  
-        file_dsp_id = H5Screate_simple((Eint32) 1, &file_size, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) 1, &file_size, NULL);
 	if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	if( file_dsp_id == h5_error ){return FAIL;}
  
@@ -332,7 +332,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
 	*/
 	/* Allocate temporary space. */
 	
-	buffer = new float32[size];
+	buffer = new float[size];
 
 #ifdef OOC_BOUNDARY
         bt_buffer = new boundary_type[size];
@@ -375,7 +375,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
  
             file_offset = file_offset + size;
  
-            h5_status = H5Dread(dset_id1, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+            h5_status = H5Dread(dset_id1, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
 	    if (io_log) enzo::print(log_fptr, "H5Dread boundary type: {}\n", h5_status);
 
 	    if( h5_status == h5_error ){	      
@@ -387,7 +387,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
 #ifdef OOC_BOUNDARY
 
             for (j = 0; j < size; j++)
-              bt_buffer[j] = (boundary_type) nint(buffer[j]);
+              bt_buffer[j] = (boundary_type) enzo::nint(buffer[j]);
 
             face = i;
             slabsize = size;
@@ -401,7 +401,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
             BoundaryType[field][dim][i] = new boundary_type[size];
 
 	    for (j = 0; j < size; j++)
-	      BoundaryType[field][dim][i][j] = (boundary_type) nint(buffer[j]);
+	      BoundaryType[field][dim][i][j] = (boundary_type) enzo::nint(buffer[j]);
 
 #endif 
 
@@ -411,7 +411,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
 
             if (ExternalBoundaryValueIO) {
 
-              h5_status = H5Dread(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+              h5_status = H5Dread(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
 	      if (io_log) enzo::print(log_fptr, "H5Dread boundary value: {}\n", h5_status);
 	      if( h5_status == h5_error ){return FAIL;}
 
@@ -431,7 +431,7 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
 
               BoundaryValue[field][dim][i] = new Real[size];
 
-              h5_status = H5Dread(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) buffer);
+              h5_status = H5Dread(dset_id2, float_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) buffer);
 	      if (io_log) enzo::print(log_fptr, "H5Dread boundary value: {}\n", h5_status);
 	      if( h5_status == h5_error ){return FAIL;}
  
@@ -497,7 +497,7 @@ Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
   Eint field, j;
   intn TempInt2;
   int32 TempIntArray[MAX_DIMENSION];
-  float32 *buffer;
+  float *buffer;
   char hdfname[MAX_LINE_LENGTH];
 
   /* read general class data */
@@ -595,7 +595,7 @@ Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 
 	/* Allocate temporary space. */
 	
-	buffer = new float32[size];
+	buffer = new float[size];
 
 	/* loop over fields, reading each */
 
@@ -608,7 +608,7 @@ Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 
 	    /* read BoundaryType (then convert to int) */
 
-	    if (DFSDgetdata(hdfname, TempInt2, TempIntArray, (VOIDP) buffer)
+	    if (DFSDgetdata(hdfname, TempInt2, TempIntArray, (void *) buffer)
 		== HDF_FAIL) {
 	      enzo::print(stderr, "Error in DFSDgetdata(0).\n");
 	      return FAIL;
@@ -616,13 +616,13 @@ Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr)
 
 	    for (j = 0; j < size; j++)
 	      BoundaryType[field][dim][i][j] = 
-		                      (boundary_type) nint(buffer[j]);
+		                      (boundary_type) enzo::nint(buffer[j]);
 
 	    /* read BoundaryValue */
 
 	    if (BoundaryValuePresent[2*dim+i]) {
 	      BoundaryValue[field][dim][i] = new Real[size];
-	      if (DFSDgetdata(hdfname, TempInt2, TempIntArray, (VOIDP)
+	      if (DFSDgetdata(hdfname, TempInt2, TempIntArray, (void *)
 			      buffer) == HDF_FAIL) {
 		enzo::print(stderr, "Error in DFSDgetdata(1).\n");
 		enzo::print(stderr, "dim = {} field = {} i = {}\n", dim, field, i);

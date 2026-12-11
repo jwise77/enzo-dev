@@ -1,45 +1,12 @@
+#include "EnzoTypes.h"
+#include "EnzoTraits.h"
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
-#include "EnzoTraits.h"
+
+using PINT = enzo::ParticleID;
 
 #include "nrsrc/nrutil.h"
 #include "ngbtree.h"
-
-/* HDF5 definitions */
-
-#define HDF5_FILE_I4 H5T_STD_I32BE
-#define HDF5_FILE_I8 H5T_STD_I64BE
-#define HDF5_FILE_R4 H5T_IEEE_F32BE
-#define HDF5_FILE_R8 H5T_IEEE_F64BE
-#define HDF5_FILE_B8 H5T_STD_B8BE
-
-#define HDF5_I4  H5T_NATIVE_INT
-#define HDF5_I8  H5T_NATIVE_LLONG
-#define HDF5_R4  H5T_NATIVE_FLOAT
-#define HDF5_R8  H5T_NATIVE_DOUBLE
-#define HDF5_R16 H5T_NATIVE_LDOUBLE
-
-/* Definitions for controlling the integer type for particle IDs
-   (8-byte needed for >2 billion particle simulations) */
-
-#ifdef CONFIG_PINT_4
-#define PINT int
-#define PINTDataType MPI_INT
-#define HDF5_PINT H5T_NATIVE_INT
-#define HDF5_FILE_PINT HDF5_STD_I32BE
-#endif
-
-#ifdef CONFIG_PINT_8
-#define PINT long long int
-#define PINTDataType MPI_LONG_LONG_INT
-#define HDF5_PINT H5T_NATIVE_LLONG
-#define HDF5_FILE_PINT HDF5_STD_I64BE
-#endif
-
-#ifdef CONFIG_PFLOAT_16
-#define HDF5_PREC HDF5_R16
-#define HDF5_FILE_PREC HDF5_R16
-#endif
 
 #define  KERNEL_TABLE 10000
 #define  PI               3.1415927
@@ -67,9 +34,6 @@
 
 #define GADGET 0
 #define ENZO 1
-
-#define sign(A)  ((A) >  0  ?  1  : -1 )
-#define nint(A) (int) ((A) + 0.5*sign(A))
 
 extern int     ThisTask, NTask, CycleNumber;
 

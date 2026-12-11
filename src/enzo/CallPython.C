@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -30,7 +31,6 @@ Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
 		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
-void CommunicationBarrier();
 
 Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                Eint level, Eint from_topgrid)

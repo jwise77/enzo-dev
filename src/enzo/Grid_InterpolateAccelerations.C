@@ -72,8 +72,8 @@ Eint grid::InterpolateAccelerations(grid *FromGrid)
 		       FromGrid->CellLeftEdge[dim][0])/
 		       CellWidth[dim][0];
 #ifdef UNUSED
-    GridStart[dim]  = nint(GridOffset[dim]/Refinement[dim]) - 1;
-    GridEnd[dim]    = nint((GridStart[dim] + GridDim[dim])/Refinement[dim])+2;
+    GridStart[dim]  = enzo::nint(GridOffset[dim]/Refinement[dim]) - 1;
+    GridEnd[dim]    = enzo::nint((GridStart[dim] + GridDim[dim])/Refinement[dim])+2;
 #endif /* UNUSED */
     GridStart[dim]  = 0;
     GridEnd[dim]    = FromGrid->GridDimension[dim] - 1;

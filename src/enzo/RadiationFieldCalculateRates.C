@@ -101,9 +101,9 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
     
   double tbase1 = TimeUnits;
   double xbase1 = LengthUnits/(a*aUnits);
-  double dbase1 = DensityUnits*POW(a*aUnits, 3);
-  double CoolingUnits = (POW(aUnits, 5) * xbase1*xbase1 * mh*mh) /
-                        (POW(tbase1, 3) * dbase1);
+  double dbase1 = DensityUnits*enzo::pow(a*aUnits, 3);
+  double CoolingUnits = (enzo::pow(aUnits, 5) * xbase1*xbase1 * mh*mh) /
+                        (enzo::pow(tbase1, 3) * dbase1);
 
   /* ------------------------------------------------------------------ */
   /* First, calculate the ramp value, a number between 0 and 1 which
@@ -128,7 +128,7 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
 
   }
 
-  Real exp_arg = -1.0 * POW(Redshift-2.3, 2);
+  Real exp_arg = -1.0 * enzo::pow(Redshift-2.3, 2);
 
   /* Above z = 2.3, increase the width of the Gaussian by a factor of
      3 for HI and HeI. */
@@ -140,17 +140,17 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
 
   if (RadiationFieldType == 1) {
 
-    RateData.k24 = 6.7e-13 * POW(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
+    RateData.k24 = 6.7e-13 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
                      * TimeUnits * Ramp;
-    RateData.k25 = 6.3e-15 * POW(1.0+Redshift, 0.51) * exp(exp_arg/2.35) 
+    RateData.k25 = 6.3e-15 * enzo::pow(1.0+Redshift, 0.51) * exp(exp_arg/2.35) 
                      * TimeUnits * Ramp;
-    RateData.k26 = 3.2e-13 * POW(1.0+Redshift, 0.50) * exp(exp_arg/2.00/beta2) 
+    RateData.k26 = 3.2e-13 * enzo::pow(1.0+Redshift, 0.50) * exp(exp_arg/2.00/beta2) 
                      * TimeUnits * Ramp;
-    CoolData.piHI   = 4.7e-24 * POW(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2) 
+    CoolData.piHI   = 4.7e-24 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2) 
                      / CoolingUnits * Ramp;
-    CoolData.piHeI  = 8.2e-24 * POW(1.0+Redshift, 0.50) * exp(exp_arg/2.00/beta2) 
+    CoolData.piHeI  = 8.2e-24 * enzo::pow(1.0+Redshift, 0.50) * exp(exp_arg/2.00/beta2) 
                      / CoolingUnits * Ramp;
-    CoolData.piHeII = 1.6e-25 * POW(1.0+Redshift, 0.51) * exp(exp_arg/2.35) 
+    CoolData.piHeII = 1.6e-25 * enzo::pow(1.0+Redshift, 0.51) * exp(exp_arg/2.35) 
                      / CoolingUnits * Ramp;
   }   
     
@@ -158,17 +158,17 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
   /* 2) For the Haardt and Madau (1996) quasar spectrum (alpha_q = 1.8) */
 
   if (RadiationFieldType == 2) {
-    RateData.k24 = 5.6e-13 * POW(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
+    RateData.k24 = 5.6e-13 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
                  * TimeUnits * Ramp;
-    RateData.k25 = 3.2e-15 * POW(1.0+Redshift, 0.30) * exp(exp_arg/2.60)
+    RateData.k25 = 3.2e-15 * enzo::pow(1.0+Redshift, 0.30) * exp(exp_arg/2.60)
                  * TimeUnits * Ramp;
-    RateData.k26 = 4.8e-13 * POW(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
+    RateData.k26 = 4.8e-13 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
                  * TimeUnits * Ramp;
-    CoolData.piHI   = 3.9e-24 * POW(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
+    CoolData.piHI   = 3.9e-24 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/1.95/beta2)
                  / CoolingUnits * Ramp;
-    CoolData.piHeI  = 6.4e-24 * POW(1.0+Redshift, 0.43) * exp(exp_arg/2.10/beta2)
+    CoolData.piHeI  = 6.4e-24 * enzo::pow(1.0+Redshift, 0.43) * exp(exp_arg/2.10/beta2)
                  / CoolingUnits * Ramp;
-    CoolData.piHeII = 8.7e-26 * POW(1.0+Redshift, 0.30) * exp(exp_arg/2.70)
+    CoolData.piHeII = 8.7e-26 * enzo::pow(1.0+Redshift, 0.30) * exp(exp_arg/2.70)
                  / CoolingUnits * Ramp;
   }
 
@@ -181,29 +181,29 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
     
 
   if (RadiationFieldType == 3) {
-    RateData.k24 = 1.04e-12 * POW(1.0+Redshift, 0.231)
-                 * exp( -0.6818 * POW(Redshift-1.855, 2.0) /
-             (1.0+0.1646 * POW(Redshift+0.3097, 2.0)) )
+    RateData.k24 = 1.04e-12 * enzo::pow(1.0+Redshift, 0.231)
+                 * exp( -0.6818 * enzo::pow(Redshift-1.855, 2.0) /
+             (1.0+0.1646 * enzo::pow(Redshift+0.3097, 2.0)) )
       * TimeUnits * Ramp;
-    RateData.k25 = 1.84e-14 * POW(1.0+Redshift, -1.038)
-                 * exp( -1.1640 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1940 * POW(Redshift-0.6561, 2.0)) )
+    RateData.k25 = 1.84e-14 * enzo::pow(1.0+Redshift, -1.038)
+                 * exp( -1.1640 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1940 * enzo::pow(Redshift-0.6561, 2.0)) )
                  * TimeUnits * Ramp;
-    RateData.k26 = 5.79e-13 * POW(1.0+Redshift, 0.278)
-                 * exp( -0.8260 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1730 * POW(Redshift+0.2880, 2.0)) )
+    RateData.k26 = 5.79e-13 * enzo::pow(1.0+Redshift, 0.278)
+                 * exp( -0.8260 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1730 * enzo::pow(Redshift+0.2880, 2.0)) )
                  * TimeUnits * Ramp;
-    CoolData.piHI   = 8.86e-24 * POW(1.0+Redshift, -0.0290)
-                 * exp( -0.7055 * POW(Redshift-2.003, 2.0) /
-                 (1.0+0.1884 * POW(Redshift+0.2888, 2.0)) )
+    CoolData.piHI   = 8.86e-24 * enzo::pow(1.0+Redshift, -0.0290)
+                 * exp( -0.7055 * enzo::pow(Redshift-2.003, 2.0) /
+                 (1.0+0.1884 * enzo::pow(Redshift+0.2888, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeI  = 5.86e-24 * POW(1.0+Redshift, 0.1764)
-                 * exp( -0.8029 * POW(Redshift-2.088, 2.0) /
-                 (1.0+0.1732 * POW(Redshift+0.1362, 2.0)) )
+    CoolData.piHeI  = 5.86e-24 * enzo::pow(1.0+Redshift, 0.1764)
+                 * exp( -0.8029 * enzo::pow(Redshift-2.088, 2.0) /
+                 (1.0+0.1732 * enzo::pow(Redshift+0.1362, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeII = 2.17e-25 * POW(1.0+Redshift, -0.2196)
-                 * exp( -1.070 * POW(Redshift-1.782, 2.0) /
-                 (1.0+0.2124 * POW(Redshift-0.9213, 2.0)) )
+    CoolData.piHeII = 2.17e-25 * enzo::pow(1.0+Redshift, -0.2196)
+                 * exp( -1.070 * enzo::pow(Redshift-1.782, 2.0) /
+                 (1.0+0.2124 * enzo::pow(Redshift-0.9213, 2.0)) )
                  / CoolingUnits * Ramp;
 
     Real KP_mod = 1.0 ; 
@@ -231,29 +231,29 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
 
   if (RadiationFieldType == 4) {
 
-    RateData.k24 = 1.04e-12 * POW(1.0+Redshift, 0.231)
-                 * exp( -0.6818 * POW(Redshift-1.855, 2.0) /
-             (1.0+0.1646 * POW(Redshift+0.3097, 2.0)) )
+    RateData.k24 = 1.04e-12 * enzo::pow(1.0+Redshift, 0.231)
+                 * exp( -0.6818 * enzo::pow(Redshift-1.855, 2.0) /
+             (1.0+0.1646 * enzo::pow(Redshift+0.3097, 2.0)) )
       * TimeUnits * Ramp;
-    RateData.k25 = 1.84e-14 * POW(1.0+Redshift, -1.038)
-                 * exp( -1.1640 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1940 * POW(Redshift-0.6561, 2.0)) )
+    RateData.k25 = 1.84e-14 * enzo::pow(1.0+Redshift, -1.038)
+                 * exp( -1.1640 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1940 * enzo::pow(Redshift-0.6561, 2.0)) )
                  * TimeUnits * Ramp;
-    RateData.k26 = 5.79e-13 * POW(1.0+Redshift, 0.278)
-                 * exp( -0.8260 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1730 * POW(Redshift+0.2880, 2.0)) )
+    RateData.k26 = 5.79e-13 * enzo::pow(1.0+Redshift, 0.278)
+                 * exp( -0.8260 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1730 * enzo::pow(Redshift+0.2880, 2.0)) )
                  * TimeUnits * Ramp;
-    CoolData.piHI   = 8.86e-24 * POW(1.0+Redshift, -0.0290)
-                 * exp( -0.7055 * POW(Redshift-2.003, 2.0) /
-                 (1.0+0.1884 * POW(Redshift+0.2888, 2.0)) )
+    CoolData.piHI   = 8.86e-24 * enzo::pow(1.0+Redshift, -0.0290)
+                 * exp( -0.7055 * enzo::pow(Redshift-2.003, 2.0) /
+                 (1.0+0.1884 * enzo::pow(Redshift+0.2888, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeI  = 5.86e-24 * POW(1.0+Redshift, 0.1764)
-                 * exp( -0.8029 * POW(Redshift-2.088, 2.0) /
-                 (1.0+0.1732 * POW(Redshift+0.1362, 2.0)) )
+    CoolData.piHeI  = 5.86e-24 * enzo::pow(1.0+Redshift, 0.1764)
+                 * exp( -0.8029 * enzo::pow(Redshift-2.088, 2.0) /
+                 (1.0+0.1732 * enzo::pow(Redshift+0.1362, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeII = 2.17e-25 * POW(1.0+Redshift, -0.2196)
-                 * exp( -1.070 * POW(Redshift-1.782, 2.0) /
-                 (1.0+0.2124 * POW(Redshift-0.9213, 2.0)) )
+    CoolData.piHeII = 2.17e-25 * enzo::pow(1.0+Redshift, -0.2196)
+                 * exp( -1.070 * enzo::pow(Redshift-1.782, 2.0) /
+                 (1.0+0.2124 * enzo::pow(Redshift-0.9213, 2.0)) )
                  / CoolingUnits * Ramp;
 
     /* This is sigma_thompson * c * (effective <h \mu>/<m_e c^2>) *
@@ -264,10 +264,10 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
     Real RedshiftXrayCutoff = 5.0;
     
     CoolData.comp_xray = sigma_thompson * clight *
-                        (31.8*POW(1.0+Redshift, 0.3333)/511.0) * 
+                        (31.8*enzo::pow(1.0+Redshift, 0.3333)/511.0) * 
                         (6.3e-5 * 1.6e-12) * 
-                        POW(1.0 + Redshift, 4) * 
-                        exp(-POW(Redshift/RedshiftXrayCutoff, 2)) / 
+                        enzo::pow(1.0 + Redshift, 4) * 
+                        exp(-enzo::pow(Redshift/RedshiftXrayCutoff, 2)) / 
                         CoolingUnits; 
     /*
     CoolData.comp_xray = sigma_thompson * clight * 
@@ -281,10 +281,10 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
     /* The effective temperature (in K).  Eq.(10) of Madau & Efstathiou (1999) 
        with U_xray(z=0) = 6.3e-5 and U_cmb(z=0) = 0.256 eV/cm3  */
 
-    CoolData.temp_xray = 31.8e3*POW(1.0+Redshift, 0.3333)*1.6e-12/
+    CoolData.temp_xray = 31.8e3*enzo::pow(1.0+Redshift, 0.3333)*1.6e-12/
                          (4.0*kboltz) *
-                         6.3e-5 * POW(1.0 + Redshift, 4) * 
-                         exp(-POW(Redshift/RedshiftXrayCutoff, 2)) /
+                         6.3e-5 * enzo::pow(1.0 + Redshift, 4) * 
+                         exp(-enzo::pow(Redshift/RedshiftXrayCutoff, 2)) /
                          (0.256 * (1+Redshift));  
 
     /*
@@ -362,29 +362,29 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
   if (RadiationFieldType == 12) {
 
    
-    RateData.k24 = 1.04e-12 * POW(1.0+Redshift, 0.231)
-                 * exp( -0.6818 * POW(Redshift-1.855, 2.0) /
-             (1.0+0.1646 * POW(Redshift+0.3097, 2.0)) )
+    RateData.k24 = 1.04e-12 * enzo::pow(1.0+Redshift, 0.231)
+                 * exp( -0.6818 * enzo::pow(Redshift-1.855, 2.0) /
+             (1.0+0.1646 * enzo::pow(Redshift+0.3097, 2.0)) )
       * TimeUnits * Ramp;
-    RateData.k25 = 1.84e-14 * POW(1.0+Redshift, -1.038)
-                 * exp( -1.1640 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1940 * POW(Redshift-0.6561, 2.0)) )
+    RateData.k25 = 1.84e-14 * enzo::pow(1.0+Redshift, -1.038)
+                 * exp( -1.1640 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1940 * enzo::pow(Redshift-0.6561, 2.0)) )
                  * TimeUnits * Ramp;
-    RateData.k26 = 5.79e-13 * POW(1.0+Redshift, 0.278)
-                 * exp( -0.8260 * POW(Redshift-1.973, 2.0) /
-                 (1.0+0.1730 * POW(Redshift+0.2880, 2.0)) )
+    RateData.k26 = 5.79e-13 * enzo::pow(1.0+Redshift, 0.278)
+                 * exp( -0.8260 * enzo::pow(Redshift-1.973, 2.0) /
+                 (1.0+0.1730 * enzo::pow(Redshift+0.2880, 2.0)) )
                  * TimeUnits * Ramp;
-    CoolData.piHI   = 8.86e-24 * POW(1.0+Redshift, -0.0290)
-                 * exp( -0.7055 * POW(Redshift-2.003, 2.0) /
-                 (1.0+0.1884 * POW(Redshift+0.2888, 2.0)) )
+    CoolData.piHI   = 8.86e-24 * enzo::pow(1.0+Redshift, -0.0290)
+                 * exp( -0.7055 * enzo::pow(Redshift-2.003, 2.0) /
+                 (1.0+0.1884 * enzo::pow(Redshift+0.2888, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeI  = 5.86e-24 * POW(1.0+Redshift, 0.1764)
-                 * exp( -0.8029 * POW(Redshift-2.088, 2.0) /
-                 (1.0+0.1732 * POW(Redshift+0.1362, 2.0)) )
+    CoolData.piHeI  = 5.86e-24 * enzo::pow(1.0+Redshift, 0.1764)
+                 * exp( -0.8029 * enzo::pow(Redshift-2.088, 2.0) /
+                 (1.0+0.1732 * enzo::pow(Redshift+0.1362, 2.0)) )
                  / CoolingUnits * Ramp;
-    CoolData.piHeII = 2.17e-25 * POW(1.0+Redshift, -0.2196)
-                 * exp( -1.070 * POW(Redshift-1.782, 2.0) /
-                 (1.0+0.2124 * POW(Redshift-0.9213, 2.0)) )
+    CoolData.piHeII = 2.17e-25 * enzo::pow(1.0+Redshift, -0.2196)
+                 * exp( -1.070 * enzo::pow(Redshift-1.782, 2.0) /
+                 (1.0+0.2124 * enzo::pow(Redshift-0.9213, 2.0)) )
                  / CoolingUnits * Ramp;
     }
 
@@ -396,41 +396,41 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
 
   if (RadiationFieldType == 13) {
 
-    RateData.k24 = 4.68e-12 * POW(1.0+Redshift, -0.592) * 
-      exp( -0.7156 * POW(Redshift-2.292, 2.0) / 
-	   (1.0 + 0.2009 * POW(Redshift+0.548, 2.0)) ) *
+    RateData.k24 = 4.68e-12 * enzo::pow(1.0+Redshift, -0.592) * 
+      exp( -0.7156 * enzo::pow(Redshift-2.292, 2.0) / 
+	   (1.0 + 0.2009 * enzo::pow(Redshift+0.548, 2.0)) ) *
       TimeUnits * Ramp;
 
-    RateData.k25 = 3.67e-14 * POW(1.0+Redshift, -0.258) * 
-      exp( -1.1378 * POW(Redshift-1.875, 2.0) / 
-	   (1.0 + 0.1727 * POW(Redshift-0.607, 2.0)) ) *
+    RateData.k25 = 3.67e-14 * enzo::pow(1.0+Redshift, -0.258) * 
+      exp( -1.1378 * enzo::pow(Redshift-1.875, 2.0) / 
+	   (1.0 + 0.1727 * enzo::pow(Redshift-0.607, 2.0)) ) *
       TimeUnits * Ramp;
 
-    RateData.k26 = 1.11e-11 * POW(1.0+Redshift, -1.451) * 
-      exp( -0.7552 * POW(Redshift-2.954, 2.0) / 
-	   (1.0 + 0.2625 * POW(Redshift+0.918, 2.0)) ) *
+    RateData.k26 = 1.11e-11 * enzo::pow(1.0+Redshift, -1.451) * 
+      exp( -0.7552 * enzo::pow(Redshift-2.954, 2.0) / 
+	   (1.0 + 0.2625 * enzo::pow(Redshift+0.918, 2.0)) ) *
       TimeUnits * Ramp;
 
     if (MultiSpecies > 1) {
 
-      RateData.k27 = 9.37e-10 * POW(1.0+Redshift, 2.526) *
-	exp( 12.7560 * POW(Redshift+2.707, 2.0) /
-	     (1.0 + -0.0301 * POW(Redshift+111.200, 2.0)) ) *
+      RateData.k27 = 9.37e-10 * enzo::pow(1.0+Redshift, 2.526) *
+	exp( 12.7560 * enzo::pow(Redshift+2.707, 2.0) /
+	     (1.0 + -0.0301 * enzo::pow(Redshift+111.200, 2.0)) ) *
 	TimeUnits * Ramp;
       
-      RateData.k28 = 9.84e-12 * POW(1.0+Redshift, 2.115) * 
-	exp( -1.9137 * POW(Redshift-1.748, 2.0) / 
-	     (1.0 + 0.3896 * POW(Redshift+3.679, 2.0)) ) * 
+      RateData.k28 = 9.84e-12 * enzo::pow(1.0+Redshift, 2.115) * 
+	exp( -1.9137 * enzo::pow(Redshift-1.748, 2.0) / 
+	     (1.0 + 0.3896 * enzo::pow(Redshift+3.679, 2.0)) ) * 
 	TimeUnits * Ramp;
       
-      RateData.k29 = 6.87e-12 * POW(1.0+Redshift, -0.456) * 
-	exp( -0.7601 * POW(Redshift-2.234, 2.0) / 
-	     (1.0 + 0.1955 * POW(Redshift+0.655, 2.0)) ) * 
+      RateData.k29 = 6.87e-12 * enzo::pow(1.0+Redshift, -0.456) * 
+	exp( -0.7601 * enzo::pow(Redshift-2.234, 2.0) / 
+	     (1.0 + 0.1955 * enzo::pow(Redshift+0.655, 2.0)) ) * 
 	TimeUnits * Ramp;
       
-      RateData.k30 = 2.61e-12 * POW(1.0+Redshift, -2.198) * 
-	exp( -0.5824 * POW(Redshift-3.811, 2.0) / 
-	     (1.0 + 0.3241 * POW(Redshift+0.838, 2.0)) ) * 
+      RateData.k30 = 2.61e-12 * enzo::pow(1.0+Redshift, -2.198) * 
+	exp( -0.5824 * enzo::pow(Redshift-3.811, 2.0) / 
+	     (1.0 + 0.3241 * enzo::pow(Redshift+0.838, 2.0)) ) * 
 	TimeUnits * Ramp;
       
       /* LymanSawtoothSuppressionFactor is supposed to account for the
@@ -440,26 +440,26 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
 	 hydrogen is around, so I'm scaling it with Ramp. */
       Real LymanSawtoothSuppressionFactor = 0.1 + 0.9 * Ramp;
 
-      RateData.k31 = 2.36e-12 * POW(1.0+Redshift, 1.185) * 
-	exp( -0.2173 * POW(Redshift-3.211, 2.0) / 
-	     (1.0 + 1.1852 * POW(Redshift+0.156, 2.0)) ) * 
+      RateData.k31 = 2.36e-12 * enzo::pow(1.0+Redshift, 1.185) * 
+	exp( -0.2173 * enzo::pow(Redshift-3.211, 2.0) / 
+	     (1.0 + 1.1852 * enzo::pow(Redshift+0.156, 2.0)) ) * 
 	TimeUnits * Ramp * LymanSawtoothSuppressionFactor;
 
     }
 
-    CoolData.piHI = 4.09e-23 * POW(1.0+Redshift, -0.746) * 
-      exp( -0.7469 * POW(Redshift-2.419, 2.0) / 
-	   (1.0 + 0.2120 * POW(Redshift+0.686, 2.0)) )
+    CoolData.piHI = 4.09e-23 * enzo::pow(1.0+Redshift, -0.746) * 
+      exp( -0.7469 * enzo::pow(Redshift-2.419, 2.0) / 
+	   (1.0 + 0.2120 * enzo::pow(Redshift+0.686, 2.0)) )
       / CoolingUnits * Ramp;
 
-    CoolData.piHeII = 1.28e-24 * POW(1.0+Redshift, -0.504) *
-      exp( -1.0742 * POW(Redshift-1.889, 2.0) /
-	   (1.0 + 0.1919 * POW(Redshift-0.518, 2.0)) )
+    CoolData.piHeII = 1.28e-24 * enzo::pow(1.0+Redshift, -0.504) *
+      exp( -1.0742 * enzo::pow(Redshift-1.889, 2.0) /
+	   (1.0 + 0.1919 * enzo::pow(Redshift-0.518, 2.0)) )
       / CoolingUnits * Ramp;
 
-    CoolData.piHeI = 4.86e-22 * POW(1.0+Redshift, -2.302) * 
-      exp( -0.5250 * POW(Redshift-3.900, 2.0) / 
-	   (1.0 + 0.3452 * POW(Redshift+0.673, 2.0)) )
+    CoolData.piHeI = 4.86e-22 * enzo::pow(1.0+Redshift, -2.302) * 
+      exp( -0.5250 * enzo::pow(Redshift-3.900, 2.0) / 
+	   (1.0 + 0.3452 * enzo::pow(Redshift+0.673, 2.0)) )
       / CoolingUnits * Ramp;
 
  }
@@ -478,10 +478,10 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
       RateData.k31 = tiny_number;
     else if (Redshift > 6.0) {
       logJ = -23.56688 + 4.56213e-1 * (1.0+Redshift) -
-	2.67982e-2 * POW(1.0+Redshift, 2.0) + 
-	5.88234e-4 * POW(1.0+Redshift, 3.0) -
-	5.05576e-6 * POW(1.0+Redshift, 4.0);
-      RateData.k31 = 1.13e8 * POW(10.0,logJ) * TimeUnits;  //*4.0*pi
+	2.67982e-2 * enzo::pow(1.0+Redshift, 2.0) + 
+	5.88234e-4 * enzo::pow(1.0+Redshift, 3.0) -
+	5.05576e-6 * enzo::pow(1.0+Redshift, 4.0);
+      RateData.k31 = 1.13e8 * enzo::pow(10.0,logJ) * TimeUnits;  //*4.0*pi
     } else
       RateData.k31 = 1.13e8 * CoolData.f3 * TimeUnits;
   }
@@ -523,27 +523,27 @@ Eint RadiationFieldCalculateRates(FLOAT Time)
     
     /* now interpolate the rates */
     delta = RateData.HM12GH1[ihi] - RateData.HM12GH1[ilo];
-    RateData.k24 = POW( 10.0, RateData.HM12GH1[ilo] + frac * delta );
+    RateData.k24 = enzo::pow( 10.0, RateData.HM12GH1[ilo] + frac * delta );
     RateData.k24 *= TimeUnits * Ramp;
     
     delta = RateData.HM12GHe2[ihi] - RateData.HM12GHe2[ilo];
-    RateData.k25 = POW( 10.0, RateData.HM12GHe2[ilo] + frac * delta );
+    RateData.k25 = enzo::pow( 10.0, RateData.HM12GHe2[ilo] + frac * delta );
     RateData.k25 *= TimeUnits * Ramp;
 
     delta = RateData.HM12GHe1[ihi] - RateData.HM12GHe1[ilo];
-    RateData.k26 = POW( 10.0, RateData.HM12GHe1[ilo] + frac * delta );
+    RateData.k26 = enzo::pow( 10.0, RateData.HM12GHe1[ilo] + frac * delta );
     RateData.k26 *= TimeUnits * Ramp;
 
     delta = RateData.HM12GhH1[ihi] - RateData.HM12GhH1[ilo];
-    CoolData.piHI = POW( 10.0, RateData.HM12GhH1[ilo] + frac * delta );
+    CoolData.piHI = enzo::pow( 10.0, RateData.HM12GhH1[ilo] + frac * delta );
     CoolData.piHI = CoolData.piHI / CoolingUnits * Ramp;
 
     delta = RateData.HM12GhHe1[ihi] - RateData.HM12GhHe1[ilo];
-    CoolData.piHeI = POW( 10.0, RateData.HM12GhHe1[ilo] + frac * delta );
+    CoolData.piHeI = enzo::pow( 10.0, RateData.HM12GhHe1[ilo] + frac * delta );
     CoolData.piHeI = CoolData.piHeI / CoolingUnits * Ramp;
                  
     delta = RateData.HM12GhHe2[ihi] - RateData.HM12GhHe2[ilo];
-    CoolData.piHeII = POW( 10.0, RateData.HM12GhHe2[ilo] + frac * delta );
+    CoolData.piHeII = enzo::pow( 10.0, RateData.HM12GhHe2[ilo] + frac * delta );
     CoolData.piHeII = CoolData.piHeII / CoolingUnits * Ramp;
 
     /*

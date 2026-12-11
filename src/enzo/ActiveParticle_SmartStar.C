@@ -142,7 +142,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation
   Eint GridDimension[3] = {thisGrid->GridDimension[0],
                           thisGrid->GridDimension[1],
                           thisGrid->GridDimension[2]};
-  Real ConverttoSolar = data.DensityUnits*POW(data.LengthUnits, 3.0)/SolarMass;
+  Real ConverttoSolar = data.DensityUnits*enzo::pow(data.LengthUnits, 3.0)/SolarMass;
   FLOAT dx = thisGrid->CellWidth[0][0];
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
@@ -184,7 +184,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation
 	if (JeansRefinement) {
 	  CellTemperature = (JeansRefinementColdTemperature > 0) ? JeansRefinementColdTemperature : data.Temperature[index];
 	  JeansDensity = JeansDensityUnitConversion * 1.01 * CellTemperature /
-	    POW(data.LengthUnits*dx*RefineByJeansLengthSafetyFactor,2);
+	    enzo::pow(data.LengthUnits*dx*RefineByJeansLengthSafetyFactor,2);
 
 	  JeansDensity /= data.DensityUnits;
 	  DensityThreshold = enzo::min(DensityThreshold,JeansDensity);
@@ -391,8 +391,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
 	   &TimeUnits, &VelocityUnits, Time);
   Eint npart = thisGrid->NumberOfActiveParticles;
   FLOAT dx = thisGrid->CellWidth[0][0];
-  const double LumConvert =   POW(LengthUnits,2)/POW(TimeUnits,3);
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  const double LumConvert =   enzo::pow(LengthUnits,2)/enzo::pow(TimeUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   double MassConversion =  ((double)dx*dx*dx * MassUnits);  //convert to g
   /* 
    * This routine needs to be called here. Do not return before 
@@ -509,11 +509,11 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
       }
     // Add energy to the energy field
     for (Eint kc = k - FeedbackDistRadius; kc <= k + FeedbackDistRadius; kc++){
-      Eint stepk = ABS(kc - k);
+      Eint stepk = enzo::abs(kc - k);
       for (Eint jc = j - FeedbackDistRadius; jc <= j + FeedbackDistRadius; jc++){
-	Eint stepj = stepk + ABS(jc - j);
+	Eint stepj = stepk + enzo::abs(jc - j);
 	for (Eint ic = i - FeedbackDistRadius; ic <= i + FeedbackDistRadius; ic++){
-	  Eint cellstep = stepj + ABS(ic - i);
+	  Eint cellstep = stepj + enzo::abs(ic - i);
 	  Eint DistIndex = GRIDINDEX_NOGHOST(ic,jc,kc);
 	  if (cellstep <= FeedbackDistCellStep) {
 	    totalenergy[DistIndex] = ((totalenergy[DistIndex]*density[DistIndex]) + 
@@ -586,7 +586,7 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel
     RadiationSourceEntry* source;
     double dx;
     double MassConversion;
-    const double MassUnits = DensityUnits * POW(LengthUnits,3);
+    const double MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
     const double LConv = (double) TimeUnits / pow(LengthUnits,3);
     const double mfactor = double(MassUnits) / SolarMass;
 
@@ -867,7 +867,7 @@ Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(Eint nParticles,
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   double MassConversion = (double) (dx*dx*dx * double(MassUnits));  //convert to g
   MassConversion = MassConversion/SolarMass;
   Real ctime = LevelArray[ThisLevel]->GridData->ReturnTime();
@@ -940,18 +940,18 @@ static Real GetStellarRadius(Real cmass, Real accrate)
   Real p1 = 0, p2 = 0;
   Real A1 = 1.0, A2 = 1.0;
   Real stellar_radius = 0.0;
-  Real R_ms = 0.28*POW(cmass, 0.61);
-  p1 = 5.0*POW(accrate, 0.27);   //in mass units
-  p2 = 7.0*POW(accrate, 0.27);   //in mass units
+  Real R_ms = 0.28*enzo::pow(cmass, 0.61);
+  p1 = 5.0*enzo::pow(accrate, 0.27);   //in mass units
+  p2 = 7.0*enzo::pow(accrate, 0.27);   //in mass units
 
   if(cmass <= p1) {
-    stellar_radius = 26.0*POW(cmass, 0.27)*POW(accrate/1e-3, 0.41);
+    stellar_radius = 26.0*enzo::pow(cmass, 0.27)*enzo::pow(accrate/1e-3, 0.41);
   }
   else if(cmass > p1 && cmass < p2) {
-    stellar_radius = A1*POW(cmass, 3.0);
+    stellar_radius = A1*enzo::pow(cmass, 3.0);
   }
   else
-    stellar_radius = enzo::max(A2*POW(cmass, -2.0), R_ms);
+    stellar_radius = enzo::max(A2*enzo::pow(cmass, -2.0), R_ms);
 
 
   return stellar_radius; //in solar radii

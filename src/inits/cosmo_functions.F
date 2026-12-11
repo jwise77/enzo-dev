@@ -9,11 +9,11 @@
 ! Set R_PREC to match what's in fortran_types.def (since it cannot be 
 ! included before the first function declaration)
 #ifdef CONFIG_BFLOAT_4
-#define R_PREC real*4
+#define R_PREC real(kind=4)
 #endif
 
 #ifdef CONFIG_BFLOAT_8
-#define R_PREC real*8
+#define R_PREC real(kind=8)
 #endif
 !=======================================================================
 

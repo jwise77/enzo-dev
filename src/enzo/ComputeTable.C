@@ -32,7 +32,7 @@ Eint ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real),
   Real a;
   while (Lock == LOCKED) {
     for (Eint l = 0; l < 10000; l++)
-      a += POW(-1, l)*sin(l);
+      a += enzo::pow(-1, l)*sin(l);
   }
  
   Lock = LOCKED;

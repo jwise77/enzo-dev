@@ -167,9 +167,9 @@ void ActiveParticleFindAll(
 #ifdef USE_MPI
 	/* Construct the MPI packed  buffer from the list of local particles*/
 	Eint proc, element_size, count;
-	Eint32 *displace = new Eint32[NumberOfProcessors];
-	Eint32 *all_buffer_sizes = new Eint32[NumberOfProcessors];
-	Eint32 total_buffer_size=0, local_buffer_size, position = 0;
+	std::int32_t *displace = new std::int32_t[NumberOfProcessors];
+	std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
+	std::int32_t total_buffer_size=0, local_buffer_size, position = 0;
 	char *send_buffer = NULL, *recv_buffer = NULL;
 	element_size = ap_info->ReturnElementSize();
 	

@@ -32,7 +32,7 @@
 /********************* PROTOTYPES *********************/
 Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
        Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-       inits_type **tempbuffer, Eint Part, Eint Npart);
+       enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
  
 Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
     Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
@@ -97,7 +97,7 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
   for (dim = 0; dim < GridRank; dim++)
         size *= GridDimension[dim];
   Eint Offset[] = {0,0,0};
-  inits_type *tempbuffer = NULL;
+  enzo::InitsReal *tempbuffer = NULL;
   
 // Allocate Fields
   for (Eint field = 0; field < NumberOfBaryonFields; field++)

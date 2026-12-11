@@ -51,8 +51,8 @@ Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID,
 Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
 {
  
-  MustRefineParticlesMinimumMass *= POW(1/(Real(MetaData.TopGridDims[0])
-				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
+  MustRefineParticlesMinimumMass *= enzo::pow(1/(Real(MetaData.TopGridDims[0])
+				       *enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
 
   Eint dim;
  
@@ -1045,8 +1045,8 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL)
 
   }
 
-  MustRefineParticlesMinimumMass /= POW(1/(Real(MetaData.TopGridDims[0])
-				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
+  MustRefineParticlesMinimumMass /= enzo::pow(1/(Real(MetaData.TopGridDims[0])
+				       *enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
   //MHDCT variables
   enzo::print(fptr, "MHDCTSlopeLimiter          = {}\n", MHDCTSlopeLimiter);
   enzo::print(fptr, "MHDCTDualEnergyMethod          = {}\n", MHDCTDualEnergyMethod);

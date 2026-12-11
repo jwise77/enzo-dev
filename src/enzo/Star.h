@@ -115,7 +115,7 @@ public:
   Eint	SetFeedbackFlag(FLOAT Time);
   void  SetFeedbackFlag(Eint flag);
 #ifdef LARGE_INTS
-  void  SetFeedbackFlag(Eint32 flag);
+  void  SetFeedbackFlag(int flag);
 #endif
   Eint	Accrete(void);
   Eint	AccreteAngularMomentum(void);

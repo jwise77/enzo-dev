@@ -88,7 +88,7 @@ Eint grid::ComputeGammaField(Real *GammaField)
       if (nH2/number_density > 1e-3) {
 	x = 6100.0/GammaField[i];
 	if (x < 10.0)
-	  GammaH2Inverse = 0.5*(5 + 2.0 * x*x * exp(x)/POW(exp(x)-1.0,2));
+	  GammaH2Inverse = 0.5*(5 + 2.0 * x*x * exp(x)/enzo::pow(exp(x)-1.0,2));
       }
  
       /* Add in H2. */

@@ -147,7 +147,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits, Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
-      EnergyUnits = POW(LengthUnits, 2.0) / POW(TimeUnits, 2.0);
+      EnergyUnits = enzo::pow(LengthUnits, 2.0) / enzo::pow(TimeUnits, 2.0);
       TempToEnergyConversion =  kboltz/((Gamma - 1.0)*Mu*mh); 
       TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
 
@@ -180,10 +180,10 @@ class ProblemType_ExplodingCloud : public EnzoProblemType
 
         for (dim = 0; dim < MetaData.TopGridRank; dim++)
           NumberOfSubgridZones[dim] =
-            nint((ExplodingCloudSubgridRight - ExplodingCloudSubgridLeft)/
+            enzo::nint((ExplodingCloudSubgridRight - ExplodingCloudSubgridLeft)/
 		 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *Eint(POW(RefineBy, lev + 1));
+            *Eint(enzo::pow(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("ExplodingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);

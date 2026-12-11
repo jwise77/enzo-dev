@@ -67,9 +67,9 @@ Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
 
     for (Eint dim = 0; dim < GridRank; dim++) {
       Start[dim] = SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][dim]
-	-nlongint((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
+	-enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
       End[dim] = SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][dim]
-	-nlongint((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
+	-enzo::nint<std::int64_t>((GridLeftEdge[dim]-DomainLeftEdge[dim])/CellWidth[dim][0]);
 
       //Start[flux] = max(Start[flux]-1, 0);
       End[flux] = Start[flux];

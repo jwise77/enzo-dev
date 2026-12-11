@@ -27,8 +27,8 @@
 
 /* Random number generator */
  
-void mt_init(unsigned_int seed);
-unsigned_long_int mt_random();
+void mt_init(unsigned int seed);
+std::uint64_t mt_random();
  
 Eint grid::TestGravityInitializeGrid(Real CentralDensity,
 				    Eint NumberOfNewParticles,
@@ -40,7 +40,7 @@ Eint grid::TestGravityInitializeGrid(Real CentralDensity,
   Real phi, r, theta;
   Eint mt_random_seed = 123456789;
   Eint max_random = (1<<16);
-  mt_init((unsigned_int) mt_random_seed);
+  mt_init((unsigned int) mt_random_seed);
  
   if (UseBaryons) {
  
@@ -102,14 +102,14 @@ Eint grid::TestGravityInitializeGrid(Real CentralDensity,
  
       /* Compute random r, phi and theta. */
  
-      r     = POW(10, (r2 - r1)*(Real(mt_random() % max_random) /  Real(max_random)) + r1);
+      r     = enzo::pow(10, (r2 - r1)*(Real(mt_random() % max_random) /  Real(max_random)) + r1);
       phi   = 2.0*pi*Real(mt_random() % max_random) /  Real(max_random);
       theta =     pi*Real(mt_random() % max_random) /  Real(max_random);
  
       /* Turn these into x/y/z. */
  
       if (GridRank == 1)
-	ParticlePosition[0][i] = r*sign(phi - pi);
+	ParticlePosition[0][i] = r*enzo::sign(phi - pi);
  
       if (GridRank == 2) {
 	ParticlePosition[0][i] = r*cos(phi);

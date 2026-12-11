@@ -63,7 +63,7 @@ Eint READ_BT(boundary_type *bt_buffer,
     bt_dims[1] = BoundaryRank;
     bt_dims[0] = NumberOfBaryonFields; 
 
-    mem_type_id = HDF5_INT;
+    mem_type_id = enzo::hdf5_mem_type<Eint>();
 
 /*
   fprintf(stderr, "btr field = %" ISYM"\n", field);

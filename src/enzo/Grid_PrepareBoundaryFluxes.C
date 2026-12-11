@@ -46,17 +46,17 @@ void grid::PrepareBoundaryFluxes()
  
     for (j = 0; j < GridRank; j++) {
       BoundaryFluxes->LeftFluxStartGlobalIndex[j][dim] =
-	nlongint(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
+	enzo::nint<std::int64_t>(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
 		 CellWidth[dim][0]);
       BoundaryFluxes->LeftFluxEndGlobalIndex[j][dim] = enzo::max(
-	 nlongint((GridRightEdge[dim] - DomainLeftEdge[dim]) /
+	 enzo::nint<std::int64_t>((GridRightEdge[dim] - DomainLeftEdge[dim]) /
 		  CellWidth[dim][0])-1,
 	 BoundaryFluxes->LeftFluxStartGlobalIndex[j][dim]);
       BoundaryFluxes->RightFluxStartGlobalIndex[j][dim] =
-	  nlongint(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
+	  enzo::nint<std::int64_t>(( GridLeftEdge[dim] - DomainLeftEdge[dim]) /
 		   CellWidth[dim][0]);
       BoundaryFluxes->RightFluxEndGlobalIndex[j][dim] = enzo::max(
-	 nlongint((GridRightEdge[dim] - DomainLeftEdge[dim]) /
+	 enzo::nint<std::int64_t>((GridRightEdge[dim] - DomainLeftEdge[dim]) /
 		  CellWidth[dim][0])-1,
 	 BoundaryFluxes->RightFluxStartGlobalIndex[j][dim]);
     }

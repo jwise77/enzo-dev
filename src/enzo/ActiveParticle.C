@@ -83,13 +83,13 @@ Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name
   herr_t      h5_error = -1;
   /* get data into temporary array */
 
-  file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) ndims, dims, NULL);
   if( file_dsp_id == h5_error ){ENZO_FAIL("Error creating file dataspace");}
 
   dset_id =  H5Dopen(group, name);
   if( dset_id == h5_error )ENZO_VFAIL("Error opening {}", name)
 
-  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) read_to);
+  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) read_to);
   if( dset_id == h5_error )ENZO_VFAIL("Error reading {}", name)
 
   H5Sclose(file_dsp_id);
@@ -110,7 +110,7 @@ Eint ActiveParticleType::WriteDataset(Eint ndims, hsize_t *dims, const char *nam
   hid_t h5_status;
   herr_t h5_error = -1;
 
-  file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) ndims, dims, NULL);
   if( file_dsp_id == h5_error )
     ENZO_VFAIL("Error creating dataspace for {}", name)
 
@@ -119,7 +119,7 @@ Eint ActiveParticleType::WriteDataset(Eint ndims, hsize_t *dims, const char *nam
     ENZO_VFAIL("Error creating dataset {}", name)
 
   h5_status = H5Dwrite(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-		       (VOIDP) data);
+		       (void *) data);
   if( h5_status == h5_error )
     ENZO_VFAIL("Error writing dataset {}", name)
 
@@ -183,7 +183,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
         ENZO_FAIL("Error in GetUnits.");
   }
 
-  data.MassUnits = data.DensityUnits*POW(data.LengthUnits,3);
+  data.MassUnits = data.DensityUnits*enzo::pow(data.LengthUnits,3);
 
   /* If using MHD, subtract magnetic energy from total energy because
      density may be modified in star_maker8. */
@@ -254,7 +254,7 @@ void ActiveParticleType::ConstructData(grid *_grid,
         _grid->GravitatingMassFieldParticles != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++)
         StartIndex[dim] =
-          nint((_grid->CellLeftEdge[dim][0] - _grid->GravitatingMassFieldParticlesLeftEdge[dim])/
+          enzo::nint((_grid->CellLeftEdge[dim][0] - _grid->GravitatingMassFieldParticlesLeftEdge[dim])/
               _grid->GravitatingMassFieldParticlesCellSize);
       FORTRAN_NAME(copy3d)(_grid->GravitatingMassFieldParticles, dmfield,
           _grid->GravitatingMassFieldParticlesDimension,

@@ -14,7 +14,7 @@
 #include "preincludes.h"
 #include "StochasticForcing.h"
 
-unsigned_long_int mt_random();
+std::uint64_t mt_random();
 
 //
 // generate couple of normally distributed random deviates (Box-Muller-Algorithm)

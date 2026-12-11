@@ -102,10 +102,10 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero,
 	return SUCCESS;
       
       SubgridStart[dim] = 
-	nint((Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim]) / 
+	enzo::nint((Subgrid->GridLeftEdge[dim] - GridLeftEdge[dim]) / 
 	     CellWidth[dim][0]) + GridStartIndex[dim];
       SubgridEnd[dim] = 
-	nint((Subgrid->GridRightEdge[dim] - GridLeftEdge[dim]) / 
+	enzo::nint((Subgrid->GridRightEdge[dim] - GridLeftEdge[dim]) / 
 	     CellWidth[dim][0]) + GridStartIndex[dim] - 1;
 
       SubgridStart[dim] = enzo::max(SubgridStart[dim], GridStartIndex[dim]);
@@ -128,9 +128,9 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero,
 	  Subgrid->GridLeftEdge[dim] >= Right)
 	return SUCCESS;
 
-      SubgridStart[dim] = nint((Subgrid->GridLeftEdge[dim] - Left) / 
+      SubgridStart[dim] = enzo::nint((Subgrid->GridLeftEdge[dim] - Left) / 
 			       CellWidth[dim][0]);
-      SubgridEnd[dim] = nint((Subgrid->GridRightEdge[dim] - Left) / 
+      SubgridEnd[dim] = enzo::nint((Subgrid->GridRightEdge[dim] - Left) / 
 			     CellWidth[dim][0]) - 1;
 
       SubgridStart[dim] = enzo::max(SubgridStart[dim], 0);

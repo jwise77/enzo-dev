@@ -40,7 +40,7 @@ Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt)
   /* Convert the time from code units to Time * H0 (c.f. CosmologyGetUnits). */
  
   Real TimeUnits = 2.52e17/sqrt(OmegaMatterNow)/HubbleConstantNow/
-                    POW(1 + InitialRedshift,FLOAT(1.5));
+                    enzo::pow(1 + InitialRedshift,FLOAT(1.5));
  
   FLOAT TimeHubble0 = time * TimeUnits * (HubbleConstantNow*3.24e-18);
 

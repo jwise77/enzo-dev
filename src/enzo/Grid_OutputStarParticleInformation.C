@@ -61,13 +61,13 @@ Eint grid::OutputStarParticleInformation(FILE *StarFile)
   }
 
   if (ComovingCoordinates) {
-    MassConversion *= Real(double(DensityUnits)*POW(double(LengthUnits), 3)/
+    MassConversion *= Real(double(DensityUnits)*enzo::pow(double(LengthUnits), 3)/
 			   SolarMass);
   }
  
   /* If using star particles, write out star particle info. */
  
-  float32 buffer[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES+4];
+  float buffer[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES+4];
   for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES+4; i++)
     buffer[i] = 0;
   if (debug) enzo::print("NumberOfParticles = {}\n", NumberOfParticles);
@@ -76,13 +76,13 @@ Eint grid::OutputStarParticleInformation(FILE *StarFile)
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleAttribute[0][i] > 0) {
 	for (j = 0; j < GridRank; j++)
-	  buffer[j] = float32(ParticlePosition[j][i]);
-	buffer[3] = float32(ParticleMass[i]*MassConversion);
+	  buffer[j] = float(ParticlePosition[j][i]);
+	buffer[3] = float(ParticleMass[i]*MassConversion);
 	for (j = 0; j < NumberOfParticleAttributes; j++)
-	  buffer[j+4] = float32(ParticleAttribute[j][i]);
+	  buffer[j+4] = float(ParticleAttribute[j][i]);
 	buffer[4] *= TimeUnits;
 	buffer[5] *= TimeUnits;
-	if (fwrite( (void*) buffer,  sizeof(float32),
+	if (fwrite( (void*) buffer,  sizeof(float),
 
 		    NumberOfParticleAttributes+4, StarFile) !=
 	    (size_t) (NumberOfParticleAttributes+4))

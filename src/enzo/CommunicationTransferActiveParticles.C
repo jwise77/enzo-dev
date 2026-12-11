@@ -92,9 +92,9 @@ Eint CommunicationTransferActiveParticles
     for (i = 0; i < Layout[dim]; i++) {
       ExactCount += ExactDims;
       if (dim == 0)
-	ThisCount = nint(0.5*ExactCount)*2 - DisplacementCount;
+	ThisCount = enzo::nint(0.5*ExactCount)*2 - DisplacementCount;
       else
-	ThisCount = nint(ExactCount) - DisplacementCount;
+	ThisCount = enzo::nint(ExactCount) - DisplacementCount;
       StartIndex[dim][i] = DisplacementCount;
       DisplacementCount += ThisCount;
     } // ENDFOR i    

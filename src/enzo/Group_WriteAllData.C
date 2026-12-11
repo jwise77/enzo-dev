@@ -200,7 +200,7 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
   if (ComovingCoordinates && (cptr = strstr(name, "RRRR"))) {
     FLOAT a, dadt;
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-    enzo::format_to_buf(cptr, 5, "{:04d}", nint(100*((1 + InitialRedshift)/a - 1)));
+    enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100*((1 + InitialRedshift)/a - 1)));
   } else {
  
     enzo::format_to_buf(id, "{:04d}", filenumber);
@@ -818,7 +818,7 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
 
     hid_t metadata_group = H5Gcreate(file_id, "Metadata", 0);
     if(metadata_group == h5_error)ENZO_FAIL("Error writing metadata!");
-    writeArrayAttribute(metadata_group, HDF5_INT, MAX_DEPTH_OF_HIERARCHY,
+    writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), MAX_DEPTH_OF_HIERARCHY,
                         "LevelCycleCount", LevelCycleCount);
   if(CheckpointDump == TRUE){
     // Write our supplemental (global) data
@@ -828,11 +828,11 @@ Eint Group_WriteAllData(char *basename, Eint filenumber,
         dtThisLevelCopy[level] = dtThisLevel[level];
         dtThisLevelSoFarCopy[level] = dtThisLevelSoFar[level];
     }
-    writeArrayAttribute(metadata_group, HDF5_PREC, MAX_DEPTH_OF_HIERARCHY,
+    writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), MAX_DEPTH_OF_HIERARCHY,
                         "dtThisLevel", dtThisLevelCopy);
-    writeArrayAttribute(metadata_group, HDF5_PREC, MAX_DEPTH_OF_HIERARCHY,
+    writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), MAX_DEPTH_OF_HIERARCHY,
                         "dtThisLevelSoFar", dtThisLevelSoFarCopy);
-    writeScalarAttribute(metadata_group, HDF5_PREC, "Time", &MetaData.Time);
+    writeScalarAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "Time", &MetaData.Time);
   }
     H5Gclose(metadata_group);
 

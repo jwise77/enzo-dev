@@ -190,14 +190,14 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (k = 0; k < GridDimension[2]; k++) {
 
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
-      sz = sign(delz);
+      sz = enzo::sign(delz);
       delz = fabs(delz);
       delz = enzo::min(delz, DomainWidth[2]-delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
 
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = sign(dely);
+	sy = enzo::sign(dely);
 	dely = fabs(dely);
 	dely = enzo::min(dely, DomainWidth[1]-dely);
 
@@ -205,7 +205,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 	for (i = 0; i < GridDimension[0]; i++, index++) {
 
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = sign(delx);
+	  sx = enzo::sign(delx);
 	  delx = fabs(delx);
 	  delx = enzo::min(delx, DomainWidth[0]-delx);
 
@@ -312,14 +312,14 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (k = 0; k < GridDimension[2]; k++) {
 
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
-      sz = sign(delz);
+      sz = enzo::sign(delz);
       delz = fabs(delz);
       delz = enzo::min(delz, DomainWidth[2]-delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
 
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = sign(dely);
+	sy = enzo::sign(dely);
 	dely = fabs(dely);
 	dely = enzo::min(dely, DomainWidth[1]-dely);
 
@@ -327,7 +327,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 	for (i = 0; i < GridDimension[0]; i++, index++) {
 
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = sign(delx);
+	  sx = enzo::sign(delx);
 	  delx = fabs(delx);
 	  delx = enzo::min(delx, DomainWidth[0]-delx);
 
@@ -567,8 +567,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       phi   += MaximumNoiseAngle * pi / 180.0 * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0);
 
       //get back to Cartesian coordinate; some tricks needed to preserve the signs of nx_L and ny_L
-      nx_L = sign(nx_L) * fabs(cos(theta))*sin(phi);  
-      ny_L = sign(ny_L) * fabs(sin(theta))*sin(phi);
+      nx_L = enzo::sign(nx_L) * fabs(cos(theta))*sin(phi);  
+      ny_L = enzo::sign(ny_L) * fabs(sin(theta))*sin(phi);
       nz_L = cos(phi);
       enzo::print("after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example = {:g} deg\n", nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * ((2.0*(Real)rand()/((Real)(RAND_MAX)+(Real)(1))) - 1.0));
     }
@@ -580,7 +580,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       for (jj = -SUPERCELL; jj <= SUPERCELL; jj++) {
 	for (ii = -SUPERCELL; ii <= SUPERCELL; ii++) {
 
-	  if (ABS(ii) == SUPERCELL || ABS(jj) == SUPERCELL || ABS(kk) == SUPERCELL) {  //if on edges
+	  if (enzo::abs(ii) == SUPERCELL || enzo::abs(jj) == SUPERCELL || enzo::abs(kk) == SUPERCELL) {  //if on edges
 
 	    r_s = sqrt(pow(ii,2) + pow(jj,2) + pow(kk,2));	    
 	    
@@ -655,7 +655,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
 	 for DualEnergyFormalism = 0 you don't have to update any energy field */
 
-      sign = sign(nx_cell_edge[ic]*nx_L + ny_cell_edge[ic]*ny_L + nz_cell_edge[ic]*nz_L);
+      sign = enzo::sign(nx_cell_edge[ic]*nx_L + ny_cell_edge[ic]*ny_L + nz_cell_edge[ic]*nz_L);
 
       if (GENum >= 0 && DualEnergyFormalism) 
 	for (dim = 0; dim < GridRank; dim++)
@@ -755,21 +755,21 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (k = 0; k < GridDimension[2]; k++) {
 
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
-      sz = sign(delz);
+      sz = enzo::sign(delz);
       delz = fabs(delz);
       delz = enzo::min(delz, DomainWidth[2]-delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
 
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = sign(dely);
+	sy = enzo::sign(dely);
 	dely = fabs(dely);
 	dely = enzo::min(dely, DomainWidth[1]-dely);
 
 	for (i = 0; i < GridDimension[0]; i++, index++) {
 
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = sign(delx);
+	  sx = enzo::sign(delx);
 	  delx = fabs(delx);
 	  delx = enzo::min(delx, DomainWidth[0]-delx);
 
@@ -846,21 +846,21 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (k = 0; k < GridDimension[2]; k++) {
 
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
-      sz = sign(delz);
+      sz = enzo::sign(delz);
       delz = fabs(delz);
       delz = enzo::min(delz, DomainWidth[2]-delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
 
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = sign(dely);
+	sy = enzo::sign(dely);
 	dely = fabs(dely);
 	dely = enzo::min(dely, DomainWidth[1]-dely);
 
 	for (i = 0; i < GridDimension[0]; i++, index++) {
 
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = sign(delx);
+	  sx = enzo::sign(delx);
 	  delx = fabs(delx);
 	  delx = enzo::min(delx, DomainWidth[0]-delx);
 
@@ -932,21 +932,21 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (k = 0; k < GridDimension[2]; k++) {
 
       delz = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - cstar->pos[2];
-      sz = sign(delz);
+      sz = enzo::sign(delz);
       delz = fabs(delz);
       delz = enzo::min(delz, DomainWidth[2]-delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
 
 	dely = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - cstar->pos[1];
-	sy = sign(dely);
+	sy = enzo::sign(dely);
 	dely = fabs(dely);
 	dely = enzo::min(dely, DomainWidth[1]-dely);
 
 	for (i = 0; i < GridDimension[0]; i++, index++) {
 
 	  delx = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - cstar->pos[0];
-	  sx = sign(delx);
+	  sx = enzo::sign(delx);
 	  delx = fabs(delx);
 	  delx = enzo::min(delx, DomainWidth[0]-delx);
 

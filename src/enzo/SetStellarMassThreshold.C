@@ -77,7 +77,7 @@ Eint SetStellarMassThreshold(FLOAT time)
     if(StarMakerMinimumMassRamp == 1){
       StarMakerMinimumMass = current_mass;
     } else {
-      StarMakerMinimumMass = POW(10.0,current_mass);
+      StarMakerMinimumMass = enzo::pow(10.0,current_mass);
     }
 
   } else if(StarMakerMinimumMassRamp == 2 || StarMakerMinimumMassRamp == 4){  // interpolation in redshift
@@ -105,7 +105,7 @@ Eint SetStellarMassThreshold(FLOAT time)
     if(StarMakerMinimumMassRamp == 2){
       StarMakerMinimumMass = current_mass;
     } else {
-      StarMakerMinimumMass = POW(10.0,current_mass);
+      StarMakerMinimumMass = enzo::pow(10.0,current_mass);
     }
 
   } else {  // user has made a poor choice

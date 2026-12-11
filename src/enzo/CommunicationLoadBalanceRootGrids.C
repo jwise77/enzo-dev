@@ -35,7 +35,7 @@
 
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
-void fpcol(Eflt64 *x, Eint n, Eint m, FILE *fptr);
+void fpcol(double *x, Eint n, Eint m, FILE *fptr);
 Eint DetermineNumberOfNodes(void);
 Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level,
 		      HierarchyEntry **Grids[]);
@@ -155,10 +155,10 @@ Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[],
   } // ENDIF ROOT_PROCESSOR
 
 #ifdef USE_MPI
-  MPI_Bcast(&NumberOfRootGrids, 1, IntDataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (MyProcessorNumber != ROOT_PROCESSOR)
     RootProcessors = new Eint[NumberOfRootGrids];
-  MPI_Bcast(RootProcessors, NumberOfRootGrids, IntDataType, ROOT_PROCESSOR, 
+  MPI_Bcast(RootProcessors, NumberOfRootGrids, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, 
 	    MPI_COMM_WORLD);
 #endif
 

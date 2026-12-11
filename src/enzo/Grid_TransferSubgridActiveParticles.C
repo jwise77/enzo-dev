@@ -102,7 +102,7 @@ Eint grid::TransferSubgridActiveParticles
       /* Find and store subgrid number of this star, and add to
 	 count. */
 
-      subgrid[i] = nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
       if (subgrid[i] >= 0) {
         if (KeepLocal)
           proc = MyProcessorNumber;

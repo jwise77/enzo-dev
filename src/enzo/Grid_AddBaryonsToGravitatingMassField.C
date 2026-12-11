@@ -57,7 +57,7 @@ Eint grid::AddBaryonsToGravitatingMassField()
  
   Eint Offset[MAX_DIMENSION] = {0, 0, 0};
   for (dim = 0; dim < GridRank; dim++) {
-    Offset[dim] = nint((CellLeftEdge[dim][0] -
+    Offset[dim] = enzo::nint((CellLeftEdge[dim][0] -
 			GravitatingMassFieldLeftEdge[dim])/CellWidth[dim][0]);
     if (Offset[dim] < 0) {
       ENZO_VFAIL("Offset[{}] = {} < 0\n", dim, Offset[dim])

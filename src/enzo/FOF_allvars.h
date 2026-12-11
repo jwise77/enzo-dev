@@ -50,13 +50,13 @@ struct FOF_particle_data
   char    	Type;
   PINT    	ID;
   PINT    	MinID;
-  Eint32    	GrLen;
+  std::int32_t    	GrLen;
   Real  	Mass;
   Real  	Attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   Real  	Energy;
   Real  	Rho;
   PINT    	PartID;
-  Eint32        slab;
+  std::int32_t        slab;
   //int           level;
   //int           GridID;
 };

@@ -30,7 +30,7 @@ void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2)
   Eint n, abstype;
   for (n = 0; n < NumberOfParticles; n++) 
     if (ParticleNumber[n] == INT_UNDEFINED) {
-      abstype = ABS(ParticleType[n]);
+      abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
 	  (abstype >= PARTICLE_TYPE_MUST_REFINE &&
 	   abstype != PARTICLE_TYPE_MBH))

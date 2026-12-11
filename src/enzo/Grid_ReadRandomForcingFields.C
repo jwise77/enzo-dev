@@ -72,21 +72,21 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
 #endif
  
  
-  Eint ii = sizeof(float32);
+  Eint ii = sizeof(float);
  
   switch(ii)
   {
  
     case 4:
-      float_type_id = HDF5_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
       break;
  
     case 8:
-      float_type_id = HDF5_R8;
+      float_type_id = enzo::hdf5_mem_type<double>();
       break;
  
     default:
-      float_type_id = HDF5_R4;
+      float_type_id = enzo::hdf5_mem_type<float>();
  
   }
  
@@ -212,13 +212,13 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
     /* allocate temporary space */
  
-    float32 *temp = new float32[active_size];
+    float *temp = new float[active_size];
  
     /* skip fields written before the first velocity field;
        dirty trick, sorry; this is done only once at a restart. */
  
     for (i = 0; i < vel; i++) {
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -228,7 +228,7 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
       if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
       //      LCAPERF_COUNT_READ(dset_id, float_type_id, H5S_ALL);
@@ -248,7 +248,7 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
  
       /* get data into temporary array */
  
-      file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
       if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
       if( file_dsp_id == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -258,7 +258,7 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[])
       if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       if( dset_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+      h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
       //JBPERF_COUNT_READ(dset_id, float_type_id, H5S_ALL);

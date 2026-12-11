@@ -43,7 +43,7 @@ void ppm_quartic(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
       ap2map1 = ap2 - ap1;
 
       if (ap2map1*ap1ma > 0) {
-	dap1 = sign(ap2ma)*Min(0.5*fabs(ap2ma), 2.0*fabs(ap1ma), 2.0*fabs(ap2map1));
+	dap1 = enzo::sign(ap2ma)*Min(0.5*fabs(ap2ma), 2.0*fabs(ap1ma), 2.0*fabs(ap2map1));
       } else {
 	dap1 = 0.0;
       }
@@ -54,7 +54,7 @@ void ppm_quartic(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
       ap1ma = ap1 - a;
 
       if (ap1ma*amam1 > 0) {
-	da = sign(ap1mam1)*Min(0.5*fabs(ap1mam1), 2.0*fabs(amam1), 2.0*fabs(ap1ma));
+	da = enzo::sign(ap1mam1)*Min(0.5*fabs(ap1mam1), 2.0*fabs(amam1), 2.0*fabs(ap1ma));
       } else {
 	da = 0.0;
       }
@@ -110,7 +110,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint 
 	  ap2map1 = ap2 - ap1;
 	  
 	  if (ap2map1*ap1ma > 0) {
-	    dap1 = sign(ap2ma)*Min(0.5*fabs(ap2ma), 2.0*fabs(ap1ma), 2.0*fabs(ap2map1));
+	    dap1 = enzo::sign(ap2ma)*Min(0.5*fabs(ap2ma), 2.0*fabs(ap1ma), 2.0*fabs(ap2map1));
 	  } else {
 	    dap1 = 0.0;
 	  }
@@ -121,7 +121,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint 
 	  amam1 = a - am1;
 	  
 	  if (amam1*am1mam2 > 0) {
-	    dam1 = sign(amam2)*Min(0.5*fabs(amam2), 2.0*fabs(am1mam2), 2.0*fabs(amam1));
+	    dam1 = enzo::sign(amam2)*Min(0.5*fabs(amam2), 2.0*fabs(am1mam2), 2.0*fabs(amam1));
 	  } else {
 	    dam1 = 0.0;
 	  }

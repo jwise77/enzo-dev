@@ -97,7 +97,7 @@ Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((TestGravitySubgridRight - TestGravitySubgridLeft)/
+      enzo::nint((TestGravitySubgridRight - TestGravitySubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    FLOAT(MetaData.TopGridDims[dim])))
 	*RefineBy;
@@ -127,7 +127,7 @@ Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims,
 				   LeftEdge, RightEdge, 0);
     if (Subgrid->GridData->TestGravityInitializeGrid(TestGravityDensity*
-	 POW(Real(RefineBy), MetaData.TopGridRank), 0, TestGravityUseBaryons)
+	 enzo::pow(Real(RefineBy), MetaData.TopGridRank), 0, TestGravityUseBaryons)
 	== FAIL) {
       ENZO_FAIL("Error in TestGravityInitializeGrid.\n");
     }			

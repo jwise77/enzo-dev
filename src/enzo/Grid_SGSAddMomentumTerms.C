@@ -73,8 +73,8 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
 
 
   // the combined prefactor
-  Real CDeltaSqr = 1./12. * SGScoeffNLu * POW(SGSFilterWidth,2.) *
-    POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real CDeltaSqr = 1./12. * SGScoeffNLu * enzo::pow(SGSFilterWidth,2.) *
+    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   Eint igrid;
 
@@ -138,8 +138,8 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   }
 
   // the combined prefactor
-  Real TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * POW(SGSFilterWidth,2.) *
-    POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real TwoCDeltaSqr = 2. * SGScoeffNLuNormedEnS2Star * enzo::pow(SGSFilterWidth,2.) *
+    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
   Real traceSthird;
   Real SStarSqr;
   Real JacNorm;
@@ -156,13 +156,13 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
         traceSthird = (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid])/3.;
 
         SStarSqr = (
-            2.*(POW(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
-              POW(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
-              POW(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
+            2.*(enzo::pow(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
+              enzo::pow(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
+              enzo::pow(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
               )
-            + POW(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
-            + POW(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
-            + POW(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
+            + enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
+            + enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
+            + enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
 
         JacNorm = 0.;
         for (Eint l = 0; l < MAX_DIMENSION; l++)
@@ -209,8 +209,8 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
 
 
   // the combined prefactor
-  Real CDeltaSqr = 1./12. * SGScoeffNLb * POW(SGSFilterWidth,2.) *
-    POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real CDeltaSqr = 1./12. * SGScoeffNLb * enzo::pow(SGSFilterWidth,2.) *
+    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   Eint igrid;
   Real turbMagPres;
@@ -290,11 +290,11 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
 
 
   // the combined prefactor of the deviatoric part
-  Real Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * POW(SGSFilterWidth,2.) *
-    POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real Minus2C1DeltaSqr = -2. * SGScoeffEVStarEnS2Star * enzo::pow(SGSFilterWidth,2.) *
+    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
   // the combined prefactor of the isotropic part
-  Real TwoThirdC2DeltaSqr = 2./3. * SGScoeffEnS2StarTrace * POW(SGSFilterWidth,2.) *
-    POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+  Real TwoThirdC2DeltaSqr = 2./3. * SGScoeffEnS2StarTrace * enzo::pow(SGSFilterWidth,2.) *
+    enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
   Eint igrid;
   Real traceSthird;
@@ -309,27 +309,27 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
         traceSthird = (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid])/3.;
 
         SStarSqr = (
-            2.*(POW(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
-              POW(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
-              POW(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
+            2.*(enzo::pow(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
+              enzo::pow(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
+              enzo::pow(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
               )
-            + POW(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
-            + POW(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
-            + POW(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
+            + enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
+            + enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
+            + enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.));
 
 
-        Tau[SGSXX][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSXX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSX][SGSX][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
-        Tau[SGSYY][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSYY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSY][SGSY][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
-        Tau[SGSZZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSZZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSZ][SGSZ][igrid] - traceSthird) + TwoThirdC2DeltaSqr * rho[igrid] * SStarSqr;
 
-        Tau[SGSXY][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSXY][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid])/2.;
-        Tau[SGSYZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSYZ][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid])/2.;
-        Tau[SGSZX][igrid] += Minus2C1DeltaSqr * rho[igrid] * POW(SStarSqr,1./2.) * (
+        Tau[SGSZX][igrid] += Minus2C1DeltaSqr * rho[igrid] * enzo::pow(SStarSqr,1./2.) * (
             JacVel[SGSZ][SGSX][igrid] + JacVel[SGSX][SGSZ][igrid])/2.;
 
       }

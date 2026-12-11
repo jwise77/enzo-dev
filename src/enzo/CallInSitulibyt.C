@@ -24,6 +24,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -44,17 +45,16 @@ Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, Eint
         yt_grid *GridInfoArray);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
-void CommunicationBarrier();
 
 static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
-    if (hdf5type == HDF5_INT) {
-        return EYT_INT;
-    } else if (hdf5type == HDF5_REAL) {
-        return EYT_BFLOAT;
-    } else if (hdf5type == HDF5_R8) {
+    if (hdf5type == enzo::hdf5_mem_type<Eint>()) {
+        return enzo::libyt_type<Eint>();
+    } else if (hdf5type == enzo::hdf5_mem_type<Real>()) {
+        return enzo::libyt_type<Real>();
+    } else if (hdf5type == enzo::hdf5_mem_type<double>()) {
         return YT_DOUBLE;
-    } else if (hdf5type == HDF5_PREC) {
-        return EYT_PFLOAT;
+    } else if (hdf5type == enzo::hdf5_mem_type<Coord>()) {
+        return enzo::libyt_type<Coord>();
     } else {
         return YT_DTYPE_UNKNOWN;
     }
@@ -285,11 +285,12 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     for (Eint v = 0; v < particle_list[0].num_attr; v++) {
         particle_list[0].attr_list[v].attr_name = attr_name[v];
 		particle_list[0].attr_list[v].attr_unit = attr_unit[v];
-        particle_list[0].attr_list[v].attr_dtype = (v < 3) ? EYT_PFLOAT : EYT_BFLOAT;
+        particle_list[0].attr_list[v].attr_dtype =
+            (v < 3) ? enzo::libyt_type<Coord>() : enzo::libyt_type<Real>();
     }
     // Now go back and reset it for index and type
-    particle_list[0].attr_list[7].attr_dtype = EYT_PINT;
-    particle_list[0].attr_list[8].attr_dtype = EYT_INT;
+    particle_list[0].attr_list[7].attr_dtype = enzo::libyt_type<PINT>();
+    particle_list[0].attr_list[8].attr_dtype = enzo::libyt_type<Eint>();
     particle_list[0].coor_x = attr_name[0];
     particle_list[0].coor_y = attr_name[1];
     particle_list[0].coor_z = attr_name[2];
@@ -351,7 +352,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
         } else {
             field_list[libyt_field_i].field_type = "cell-centered";
         }
-        field_list[libyt_field_i].field_dtype = EYT_BFLOAT;
+        field_list[libyt_field_i].field_dtype = enzo::libyt_type<Real>();
         for (j = 0; j < 2 * params->dimensionality; j++) {
             /*
              * It may be possible that in some cases, this global value is not
@@ -377,7 +378,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 
     field_list[libyt_field_i].field_name = "Temperature";
     field_list[libyt_field_i].field_type = "cell-centered";
-    field_list[libyt_field_i].field_dtype = EYT_BFLOAT;
+    field_list[libyt_field_i].field_dtype = enzo::libyt_type<Real>();
     for (j = 0; j < 2 * params->dimensionality; j++) {
         field_list[libyt_field_i].field_ghost_cell[j] = NumberOfGhostZones;
     }
@@ -386,7 +387,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
     field_list[libyt_field_i].field_name = "Cooling_Time";
     field_list[libyt_field_i].field_type = "cell-centered";
     field_list[libyt_field_i].field_unit = "code_time";
-    field_list[libyt_field_i].field_dtype = EYT_BFLOAT;
+    field_list[libyt_field_i].field_dtype = enzo::libyt_type<Real>();
     for (j = 0; j < 2 * params->dimensionality; j++) {
         field_list[libyt_field_i].field_ghost_cell[j] = NumberOfGhostZones;
     }

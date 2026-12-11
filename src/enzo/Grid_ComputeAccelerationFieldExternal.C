@@ -96,7 +96,7 @@ Eint grid::ComputeAccelerationFieldExternal()
   AccelUnits = LengthUnits/TimeUnits/TimeUnits;
   if(PointSourceGravity == 2 && ProblemType == 31){
     if(ComovingCoordinates){
-      MassUnitsDouble = double(DensityUnits)*POW(double(LengthUnits),3.0);
+      MassUnitsDouble = double(DensityUnits)*enzo::pow(double(LengthUnits),3.0);
     } else {
       MassUnitsDouble = double(MassUnits);
     }
@@ -157,8 +157,8 @@ Eint grid::ComputeAccelerationFieldExternal()
 		 (i.e. 1/a^2 * a = 1/a). */
 		
 	      rcore = enzo::max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
-	      accel = enzo::min(PointSourceGravityConstant/((rsquared)*POW(rsquared,0.5)*a),
-			  PointSourceGravityConstant/(rcore*rcore*POW(rsquared,0.5)*a));
+	      accel = enzo::min(PointSourceGravityConstant/((rsquared)*enzo::pow(rsquared,0.5)*a),
+			  PointSourceGravityConstant/(rcore*rcore*enzo::pow(rsquared,0.5)*a));
 		
 	    } else if (PointSourceGravity == 2) {
 		  
@@ -183,34 +183,34 @@ Eint grid::ComputeAccelerationFieldExternal()
                 accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                ClusterSMBHBCG*POW((POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-                POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass / POW(radius*LengthUnits, 2) / AccelUnits; // + BCG + BH mass
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
+                enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass / enzo::pow(radius*LengthUnits, 2) / AccelUnits; // + BCG + BH mass
                   /*Bondi*/
                 if(ClusterSMBHCalculateGasMass == 4){
                  accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                ClusterSMBHBCG*POW((POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-                POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass/POW(radius*LengthUnits - 2.0*GravConst*SolarMass/POW(clight,2), 2)/ AccelUnits;
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
+                enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass/enzo::pow(radius*LengthUnits - 2.0*GravConst*SolarMass/enzo::pow(clight,2), 2)/ AccelUnits;
                  }
                   /*Elliptical Galaxy Fixed Gravity*/
                 if(EllipticalGalaxyRe > 0.001){  
                  accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/POW(radius*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2)/AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass/POW(radius*LengthUnits - 2.0*GravConst*SolarMass/POW(clight,2), 2)/ AccelUnits;
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/enzo::pow(radius*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2)/AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass/enzo::pow(radius*LengthUnits - 2.0*GravConst*SolarMass/enzo::pow(clight,2), 2)/ AccelUnits;
                  }
               } else {
                 accel = GravConst*PointSourceGravityConstant*MassUnitsDouble*
                   ((log(1.0+x  )-x  /(1.0+x  )) /
                    (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                  POW(radius*LengthUnits, 2.0) / AccelUnits;
+                  enzo::pow(radius*LengthUnits, 2.0) / AccelUnits;
               }
               accel = accel/radius;  // this radius normalizes the multiplication by
 	      // xpos,ypos,zpos done below
@@ -279,8 +279,8 @@ Eint grid::ComputeAccelerationFieldExternal()
 	     (i.e. 1/a^2 * a = 1/a). */
 
 	  rcore = enzo::max(0.1*CellWidth[0][0], PointSourceGravityCoreRadius);
-	  accel = enzo::min(PointSourceGravityConstant/(rsquared*POW(rsquared,0.5)*a),
-		      PointSourceGravityConstant/(rcore*rcore*POW(rsquared,0.5)*a));
+	  accel = enzo::min(PointSourceGravityConstant/(rsquared*enzo::pow(rsquared,0.5)*a),
+		      PointSourceGravityConstant/(rcore*rcore*enzo::pow(rsquared,0.5)*a));
 
 	}  // if (PointSourceGravity == 1)
 
@@ -301,34 +301,34 @@ Eint grid::ComputeAccelerationFieldExternal()
 	  accel = GravConst*PointSourceGravityConstant*MassUnitsDouble*
 	    ((log(1.0+x  )-x  /(1.0+x  )) /
 	     (log(1.0+1.0)-1.0/(1.0+1.0))) / 
-	    POW(radius*LengthUnits, 2) / AccelUnits;
+	    enzo::pow(radius*LengthUnits, 2) / AccelUnits;
               /*Yuan, Aug 2011: Add BCG and SMBH potential if ProblemType == 108*/
               if(ProblemType == 108){
                 accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                ClusterSMBHBCG*POW((POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-                POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass / POW(radius*LengthUnits, 2) / AccelUnits; // + BCG + BH mass
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
+                enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass / enzo::pow(radius*LengthUnits, 2) / AccelUnits; // + BCG + BH mass
                   /*Bondi*/
                 if(ClusterSMBHCalculateGasMass == 4){
                  accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                ClusterSMBHBCG*POW((POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
-                POW(POW(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass/POW(radius*LengthUnits - 2.0*GravConst*SolarMass/POW(clight,2), 2)/ AccelUnits;
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                ClusterSMBHBCG*enzo::pow((enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm),0.5975)/3.206e-7,0.9) +
+                enzo::pow(enzo::pow(radius*LengthUnits/(1.0e-3*Mpc_cm), 1.849)/1.861e-6, 0.9)), -1.0/0.9) / AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass/enzo::pow(radius*LengthUnits - 2.0*GravConst*SolarMass/enzo::pow(clight,2), 2)/ AccelUnits;
                  }
                   /*Elliptical Galaxy Fixed Gravity*/
                 if(EllipticalGalaxyRe > 0.001){
                  accel = GravConst*PointSourceGravityConstant*SolarMass*
                 ((log(1.0+x  )-x  /(1.0+x  )) /
                  (log(1.0+1.0)-1.0/(1.0+1.0))) /
-                POW(radius*LengthUnits, 2.0) / AccelUnits +
-                GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/POW(radius*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2)/AccelUnits +
-                GravConst*SolarMass*ClusterSMBHMass/POW(radius*LengthUnits - 2.0*GravConst*SolarMass/POW(clight,2), 2)/ AccelUnits;
+                enzo::pow(radius*LengthUnits, 2.0) / AccelUnits +
+                GravConst*(ClusterSMBHBCG*SolarMass*1.0e11)/enzo::pow(radius*LengthUnits+EllipticalGalaxyRe*1.0e-3*Mpc_cm/1.8153, 2)/AccelUnits +
+                GravConst*SolarMass*ClusterSMBHMass/enzo::pow(radius*LengthUnits - 2.0*GravConst*SolarMass/enzo::pow(clight,2), 2)/ AccelUnits;
                  }
               }
 	  accel = accel/radius;  // this radius normalizes the multiplication by xpos,ypos,zpos done below
@@ -391,9 +391,9 @@ Eint grid::ComputeAccelerationFieldExternal()
 
     double Rvir, rho_0, Rs;
     double rho_crit = 1.8788e-29*0.49;
-    Rvir = POW(3.0/(4.0*pi)*200/(DMMass*rho_crit),1./3.);  // virial radius in CGS
+    Rvir = enzo::pow(3.0/(4.0*pi)*200/(DMMass*rho_crit),1./3.);  // virial radius in CGS
     Rs = Rvir/DMCon;  // scale radius of NFW halo in CGS
-    rho_0 = 200.0*POW(DMCon,3)/3.0/(log(1.0+DMCon) - DMCon/(1.0+DMCon))*rho_crit;  // rho_0 for NFW halo in CGS
+    rho_0 = 200.0*enzo::pow(DMCon,3)/3.0/(log(1.0+DMCon) - DMCon/(1.0+DMCon))*rho_crit;  // rho_0 for NFW halo in CGS
 
     /* Loop over grid, adding acceleration to field. */
     for (dim = 0; dim < GridRank; dim++) {
@@ -441,32 +441,32 @@ Eint grid::ComputeAccelerationFieldExternal()
             rcyl = sqrt(xdisk*xdisk + ydisk*ydisk + zdisk*zdisk) * LengthUnits;
             
             if (DiskGravityDarkMatterUseNFW)
-              accelsph = GravConst * 4.0*pi*rho_0*POW(Rs,3.0)
+              accelsph = GravConst * 4.0*pi*rho_0*enzo::pow(Rs,3.0)
                           *(log((Rs+radius)/Rs) - radius/(Rs+radius))
-                          / POW(radius,2);
+                          / enzo::pow(radius,2);
 
             else if (DiskGravityDarkMatterUseB95)
-              accelsph = pi*GravConst*DMDens*POW(DMRad*Mpc_cm,3)
+              accelsph = pi*GravConst*DMDens*enzo::pow(DMRad*Mpc_cm,3)
                           *(-2.0*atan(radius/DMRad/Mpc_cm)
                             +2.0*log(1.0+radius/DMRad/Mpc_cm)
-                            +log(1.0+POW(radius/DMRad/Mpc_cm,2))
-                            )/POW(radius,2);
+                            +log(1.0+enzo::pow(radius/DMRad/Mpc_cm,2))
+                            )/enzo::pow(radius,2);
                             
             if (DiskGravityDarkMatterUseB95*DiskGravityDarkMatterUseNFW != FALSE)
               ENZO_FAIL("Cannot specify both NFW and Burkert 95 dark matter profiles")
 
-            accelsph += (GravConst)*MBulge/POW(radius+rBulge,2);
+            accelsph += (GravConst)*MBulge/enzo::pow(radius+rBulge,2);
 
-            accelcylR = GravConst*MSDisk*rcyl/sqrt(POW(POW(rcyl,2)
-                      + POW(SDiskScaleHeightR+sqrt(POW(zheight,2)
-                      + POW(SDiskScaleHeightz,2)),2),3));
+            accelcylR = GravConst*MSDisk*rcyl/sqrt(enzo::pow(enzo::pow(rcyl,2)
+                      + enzo::pow(SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                      + enzo::pow(SDiskScaleHeightz,2)),2),3));
 
-            accelcylz = GravConst*MSDisk/sqrt(POW(zheight,2)
-                      + POW(SDiskScaleHeightz,2))*zheight/sqrt(POW(POW(rcyl,2)
-                      + POW(SDiskScaleHeightR+sqrt(POW(zheight,2)
-                      + POW(SDiskScaleHeightz,2)),2),3))
-                        *(  SDiskScaleHeightR+sqrt(POW(zheight,2)
-                          + POW(SDiskScaleHeightz,2))
+            accelcylz = GravConst*MSDisk/sqrt(enzo::pow(zheight,2)
+                      + enzo::pow(SDiskScaleHeightz,2))*zheight/sqrt(enzo::pow(enzo::pow(rcyl,2)
+                      + enzo::pow(SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                      + enzo::pow(SDiskScaleHeightz,2)),2),3))
+                        *(  SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                          + enzo::pow(SDiskScaleHeightz,2))
                          );
 
              accelsph  = (radius ==0.0?0.0:fabs(accelsph )/(radius/LengthUnits)/AccelUnits);
@@ -526,20 +526,20 @@ Eint grid::ComputeAccelerationFieldExternal()
         radius = sqrt(rsquared) * LengthUnits;
         rcyl = sqrt(xdisk*xdisk + ydisk*ydisk + zdisk*zdisk) * LengthUnits;
         
-        accelsph = GravConst * 4.0*pi*rho_0*POW(Rs,3.0)
+        accelsph = GravConst * 4.0*pi*rho_0*enzo::pow(Rs,3.0)
                         *(log((Rs+radius)/Rs) - radius/(Rs+radius));
-        accelsph += (GravConst)*MBulge/POW(radius+rBulge,2);
+        accelsph += (GravConst)*MBulge/enzo::pow(radius+rBulge,2);
 
-        accelcylR = GravConst*MSDisk*rcyl/sqrt(POW(POW(rcyl,2)
-                  + POW(SDiskScaleHeightR+sqrt(POW(zheight,2)
-                  + POW(SDiskScaleHeightz,2)),2),3));
+        accelcylR = GravConst*MSDisk*rcyl/sqrt(enzo::pow(enzo::pow(rcyl,2)
+                  + enzo::pow(SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                  + enzo::pow(SDiskScaleHeightz,2)),2),3));
 
-        accelcylz = GravConst*MSDisk/sqrt(POW(zheight,2)
-                  + POW(SDiskScaleHeightz,2))*zheight/sqrt(POW(POW(rcyl,2)
-                  + POW(SDiskScaleHeightR+sqrt(POW(zheight,2)
-                  + POW(SDiskScaleHeightz,2)),2),3))
-                    *(  SDiskScaleHeightR+sqrt(POW(zheight,2)
-                      + POW(SDiskScaleHeightz,2))
+        accelcylz = GravConst*MSDisk/sqrt(enzo::pow(zheight,2)
+                  + enzo::pow(SDiskScaleHeightz,2))*zheight/sqrt(enzo::pow(enzo::pow(rcyl,2)
+                  + enzo::pow(SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                  + enzo::pow(SDiskScaleHeightz,2)),2),3))
+                    *(  SDiskScaleHeightR+sqrt(enzo::pow(zheight,2)
+                      + enzo::pow(SDiskScaleHeightz,2))
                      );
 
          accelsph  = (radius ==0.0?0.0:fabs(accelsph )/(radius/LengthUnits)/AccelUnits);
@@ -586,13 +586,13 @@ Eint grid::ComputeAccelerationFieldExternal()
     FLOAT xc = 0.5, yc = 0.5, zc = 0.5;
 
     double rs = rvir / c;
-    double Mvir = 4.0*pi*rhoc*POW(rs,3)*(log(1.0+c)-c/(1.0+c));
+    double Mvir = 4.0*pi*rhoc*enzo::pow(rs,3)*(log(1.0+c)-c/(1.0+c));
     
     Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, 
       TimeUnits = 1.0, VelocityUnits = 1.0;
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	     &TimeUnits, &VelocityUnits, &MassUnits, Time);
-    double AccelerationUnits = LengthUnits / POW(TimeUnits,2);
+    double AccelerationUnits = LengthUnits / enzo::pow(TimeUnits,2);
 
     enzo::print("rhoc={:g}, rvir={:g}, Mvir={:g}\n", rhoc, rvir, Mvir/SolarMass);
     
@@ -627,12 +627,12 @@ Eint grid::ComputeAccelerationFieldExternal()
 	  
 	  if (r < rvir/LengthUnits) {
 	    x1 = r*LengthUnits/rs;
-	    M = 4.0*pi*rhoc*POW(rs,3)*(log(1.0+x1)-x1/(1.0+x1));
+	    M = 4.0*pi*rhoc*enzo::pow(rs,3)*(log(1.0+x1)-x1/(1.0+x1));
 	  }
 	  else {
 	    M = Mvir;
 	  }
-	  g = GravConst*M/POW(r*LengthUnits,2);
+	  g = GravConst*M/enzo::pow(r*LengthUnits,2);
 	  g /= AccelerationUnits;
 	  if (dim == 0) { 
 	    AccelerationField[0][n] += -g*xpos/r;
@@ -660,12 +660,12 @@ Eint grid::ComputeAccelerationFieldExternal()
 
       if (r < rvir/LengthUnits) {
 	x1 = r*LengthUnits/rs;
-	M = 4.0*pi*rhoc*POW(rs,3)*(log(1.0+x1)-x1/(1.0+x1));
+	M = 4.0*pi*rhoc*enzo::pow(rs,3)*(log(1.0+x1)-x1/(1.0+x1));
       }
       else {
 	M = Mvir;
       }
-      g = GravConst*M/POW(r*LengthUnits,2);
+      g = GravConst*M/enzo::pow(r*LengthUnits,2);
       g /= AccelerationUnits;
 
       ParticleAcceleration[0][i] += -g*xpos/r;

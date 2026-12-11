@@ -63,7 +63,7 @@ void TransverseMagneticFlux(Real *Vx, Real * Vy , Real * Vz,
 
 Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, 
 		      fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
-		      Elong_int GridGlobalStart[], Eint GravityOn, 
+		      std::int64_t GridGlobalStart[], Eint GravityOn, 
 		      Eint NumberOfColours, Eint colnum[],
           Real ** Fluxes)
 {
@@ -198,7 +198,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
             field_line[ ii + line_size*6] = BaryonField[B3Num][index_bf];
             if ( EquationOfState == 0 ){
               field_line[ ii + line_size*7] = BaryonField[TENum][index_bf];
-              field_line[ ii + line_size*8] = pressure[index_bf]/POW(BaryonField[DensNum][index_bf],Gamma-1);
+              field_line[ ii + line_size*8] = pressure[index_bf]/enzo::pow(BaryonField[DensNum][index_bf],Gamma-1);
             }
             if( GravityOn )
               gravity_line[ ii ] = AccelerationField[0][index_bf];
@@ -238,7 +238,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
             BaryonField[B3Num][index_bf]         = field_line[ ii + line_size*6];
             if ( EquationOfState == 0 ){
               BaryonField[TENum][index_bf] = field_line[ ii + line_size*7];
-              pressure[index_bf]           = field_line[ii + line_size*8 ] *POW(field_line[ii + line_size*0], (Gamma - 1));
+              pressure[index_bf]           = field_line[ii + line_size*8 ] *enzo::pow(field_line[ii + line_size*0], (Gamma - 1));
             }
             if( NumberOfColours > 0 ){
               for( nColour=0; nColour<NumberOfColours; nColour++){
@@ -324,7 +324,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
             field_line[ jj + line_size*6] = BaryonField[B1Num][index_bf];
             if ( EquationOfState == 0 ){
               field_line[ jj + line_size*7] = BaryonField[TENum][index_bf];
-              field_line[ jj + line_size*8] = pressure[index_bf]/POW(BaryonField[DensNum][index_bf],Gamma-1);
+              field_line[ jj + line_size*8] = pressure[index_bf]/enzo::pow(BaryonField[DensNum][index_bf],Gamma-1);
             }
             for( nColour=0; nColour<NumberOfColours; nColour++){
               colour_line[ jj + line_size*nColour ] = BaryonField[ colnum[nColour] ][index_bf];
@@ -363,7 +363,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
             BaryonField[B3Num][index_bf]       = field_line[ jj + line_size*5];
             if ( EquationOfState == 0 ){
               BaryonField[TENum][index_bf] = field_line[ jj + line_size*7];
-              pressure[index_bf] = field_line[jj + line_size*8 ] *POW(field_line[jj + line_size*0], (Gamma - 1));
+              pressure[index_bf] = field_line[jj + line_size*8 ] *enzo::pow(field_line[jj + line_size*0], (Gamma - 1));
             }
             if( NumberOfColours > 0 ){
               for( nColour=0; nColour<NumberOfColours; nColour++){
@@ -447,7 +447,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
             field_line[ kk + line_size*6] = BaryonField[B2Num][index_bf];
             if ( EquationOfState == 0 ){
               field_line[ kk + line_size*7] = BaryonField[TENum][index_bf];
-              field_line[ kk + line_size*8] = pressure[index_bf]/POW(BaryonField[DensNum][index_bf],Gamma-1);
+              field_line[ kk + line_size*8] = pressure[index_bf]/enzo::pow(BaryonField[DensNum][index_bf],Gamma-1);
             }
             if( NumberOfColours > 0){
               for( nColour=0; nColour<NumberOfColours; nColour++){
@@ -491,7 +491,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids,
              BaryonField[B3Num][index_bf]       = field_line[ kk + line_size*4];
             if ( EquationOfState == 0 ){
               BaryonField[TENum][index_bf] = field_line[ kk + line_size*7];
-              pressure[index_bf] = field_line[kk + line_size*8 ] *POW(field_line[kk + line_size*0], (Gamma - 1));
+              pressure[index_bf] = field_line[kk + line_size*8 ] *enzo::pow(field_line[kk + line_size*0], (Gamma - 1));
             }
             if( NumberOfColours > 0 ){
               for( nColour=0; nColour<NumberOfColours; nColour++){

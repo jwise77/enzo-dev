@@ -70,7 +70,7 @@ Eint grid::GravityEquilibriumTestInitializeGrid(
  
     /* Set density for exponential atmosphere. */
  
-    density = 1.0*PEXP(CellLeftEdge[0][i]/ScaleHeight);
+    density = 1.0*enzo::exp(CellLeftEdge[0][i]/ScaleHeight);
     if (i == GridStartIndex[0])
       density_old = density;
  

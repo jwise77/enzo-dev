@@ -5,12 +5,12 @@ void   allocate_memory(FOFData &AllVars);
 void   check_cell(FOFData &AllVars, Eint p, Eint i, Eint j, Eint k);
 void   compile_group_catalogue(FOFData &AllVars);
 
-Eint32 comp_func(void const *a, void const *b);
-Eint32 comp_func2(void const *a, void const *b);
-Eint32 comp_func_partcoord(void const *a, void const *b);
-Eint32 comp_func_gr(void const *a, void const *b);
-Eint32 comp_func_partminid(void const *a, void const *b);
-Eint32 compare_slab(const void *a, const void *b);
+std::int32_t comp_func(void const *a, void const *b);
+std::int32_t comp_func2(void const *a, void const *b);
+std::int32_t comp_func_partcoord(void const *a, void const *b);
+std::int32_t comp_func_gr(void const *a, void const *b);
+std::int32_t comp_func_partminid(void const *a, void const *b);
+std::int32_t compare_slab(const void *a, const void *b);
 
 Eint    coarse_binning(FOFData &AllVars);
 void   deallocate_all_memory(FOFData &D);

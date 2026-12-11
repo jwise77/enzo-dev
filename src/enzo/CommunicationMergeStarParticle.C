@@ -25,6 +25,7 @@
 #include <math.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -37,7 +38,6 @@
 
 /* function prototypes */
 
-Eint CommunicationBarrier();
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
@@ -51,7 +51,6 @@ void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag,
 		    const Eint &NewSize, ParticleEntry *NewList);
 Eint CheckMergeFlagList(ParticleEntry *List, const Eint &Size, Eint *Flag, const Eint &GroupSize,
 		       const double &MassUnits);
-Eint CommunicationAllSumValues(Eint *Values, Eint Number);
 Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 				       Eint NumberOfGrids);
 Real ReturnCPUTime();
@@ -70,7 +69,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[],
   /* count particles on this processor */
 
   Eint i, dim, grid;
-  Eint32 ParticlesToSend = 0;
+  std::int32_t ParticlesToSend = 0;
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
@@ -113,7 +112,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[],
 
   /* communicate to get particle counts on every processory */
 
-  Eint32 *SendListCount = new Eint32[NumberOfProcessors];
+  std::int32_t *SendListCount = new std::int32_t[NumberOfProcessors];
 
   MPI_Allgather(&ParticlesToSend, 1, MPI_INT, SendListCount, 1, MPI_INT, MPI_COMM_WORLD);
 
@@ -128,7 +127,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[],
   
   /* calculate memory displacement */
 
-  Eint32 *SendListDisplacements = new Eint32[NumberOfProcessors];
+  std::int32_t *SendListDisplacements = new std::int32_t[NumberOfProcessors];
   SendListDisplacements[0] = 0;
   for (i = 1; i < NumberOfProcessors; i++)
     SendListDisplacements[i] = SendListDisplacements[i-1] + SendListCount[i-1];
@@ -229,7 +228,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[],
 
   /* communicate to check whether all the particles are added */
 
-  MPI_Allreduce(PartialAdded, TotalAdded, NumberOfGroups, IntDataType, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(PartialAdded, TotalAdded, NumberOfGroups, enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
 
   Eint total = 0;
   for (i = 0; i < NumberOfGroups; i++)

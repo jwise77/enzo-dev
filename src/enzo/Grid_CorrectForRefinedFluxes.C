@@ -86,7 +86,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
   //Floor for colour fields, the same as min_color in euler.F
   const Real min_color = 1e-5*tiny_number;
  
-  long_int GlobalDim;
+  std::int64_t GlobalDim;
  
   /* If there are no fields, don't do anything. */
  
@@ -150,7 +150,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	if( SUBlingGrid == TRUE ){
 	
 	  /* calculate Global dimensions on this level */
-	  GlobalDim = 	nlongint(( DomainRightEdge[dim] - DomainLeftEdge[dim])
+	  GlobalDim = 	enzo::nint<std::int64_t>(( DomainRightEdge[dim] - DomainLeftEdge[dim])
 				 / CellWidth[dim][0]);
 	
 	  /* get the dims of the refined fluxes to calculate
@@ -245,11 +245,11 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 	  for (i = 0; i < GridRank; i++) {
 	    Start[i] = enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i],
 			   RefinedFluxes->LeftFluxStartGlobalIndex[dim][i]) -
-	      nlongint((CellLeftEdge[i][0] - DomainLeftEdge[i])/
+	      enzo::nint<std::int64_t>((CellLeftEdge[i][0] - DomainLeftEdge[i])/
 		       CellWidth[i][0]);
 	    End[i] = enzo::min(InitialFluxes->LeftFluxEndGlobalIndex[dim][i],
 			 RefinedFluxes->LeftFluxEndGlobalIndex[dim][i]) -
-	      nlongint((CellLeftEdge[i][0] - DomainLeftEdge[i])/
+	      enzo::nint<std::int64_t>((CellLeftEdge[i][0] - DomainLeftEdge[i])/
 		       CellWidth[i][0]);
 	
 	
@@ -818,13 +818,13 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes,
 		  }
 
 		  if (UseMHD) {
-		    B2 = POW(BaryonField[B1Num][i1],2) + 
-		      POW(BaryonField[B2Num][i1],2) +
-		      POW(BaryonField[B3Num][i1],2);
+		    B2 = enzo::pow(BaryonField[B1Num][i1],2) + 
+		      enzo::pow(BaryonField[B2Num][i1],2) +
+		      enzo::pow(BaryonField[B3Num][i1],2);
 		    BaryonField[TENum][i1] += 0.5 * B2 / BaryonField[DensNum][i1];
-		    B2 = POW(BaryonField[B1Num][i2],2) + 
-		      POW(BaryonField[B2Num][i2],2) +
-		      POW(BaryonField[B3Num][i2],2);
+		    B2 = enzo::pow(BaryonField[B1Num][i2],2) + 
+		      enzo::pow(BaryonField[B2Num][i2],2) +
+		      enzo::pow(BaryonField[B3Num][i2],2);
 		    BaryonField[TENum][i2] += 0.5 * B2 / BaryonField[DensNum][i2];
 		  }
 

@@ -87,10 +87,10 @@ Eint StarParticleSubtractAccretedMass(TopGridData *MetaData,
 //      cstar->PrintInfo();
 
     if (cstar->ReturnType() != BlackHole && 
-	ABS(cstar->ReturnType()) != MBH)
+	enzo::abs(cstar->ReturnType()) != MBH)
       continue;
 
-    if (ABS(cstar->ReturnType()) == MBH && MBHAccretion <= 0)
+    if (enzo::abs(cstar->ReturnType()) == MBH && MBHAccretion <= 0)
       continue;
 
     /* Now let us do the job! */

@@ -48,7 +48,7 @@ Eint grid::PreparePeriodicGreensFunction(region *GreensRegion)
      which is required for the real-to-complex FFT. */
  
   for (dim = 0, size = 1; dim < GridRank; dim++) {
-    GreensRegion->StartIndex[dim] = nint((GridLeftEdge[dim] -
+    GreensRegion->StartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 	       DomainLeftEdge[dim])/GravitatingMassFieldCellSize);
     GreensRegion->RegionDim[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     if (dim == 0 && GridRightEdge[dim]+0.5*CellWidth[dim][0] >
@@ -85,7 +85,7 @@ Eint grid::PreparePeriodicGreensFunction(region *GreensRegion)
     Real DomainSize[] = {1,1,1};
     for (dim = 0; dim < GridRank; dim++) {
       DomainSize[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
-      DomainDim[dim] = nint(DomainSize[dim]/GravitatingMassFieldCellSize);
+      DomainDim[dim] = enzo::nint(DomainSize[dim]/GravitatingMassFieldCellSize);
     }
     Real kx, ky, kz, ksqr, value;
     for (k = 0; k < GreensRegion->RegionDim[2]; k++) {
@@ -110,10 +110,10 @@ Eint grid::PreparePeriodicGreensFunction(region *GreensRegion)
  
 #ifdef INFLUENCE2
 	  if (ksqr != 0)
-	    value = -POW(0.5*GravitatingMassFieldCellSize, 2) /
-                    (POW(sin(0.5*kx*GravitatingMassFieldCellSize), 2) +
-                     POW(sin(0.5*ky*GravitatingMassFieldCellSize), 2) +
-                     POW(sin(0.5*kz*GravitatingMassFieldCellSize), 2) );
+	    value = -enzo::pow(0.5*GravitatingMassFieldCellSize, 2) /
+                    (enzo::pow(sin(0.5*kx*GravitatingMassFieldCellSize), 2) +
+                     enzo::pow(sin(0.5*ky*GravitatingMassFieldCellSize), 2) +
+                     enzo::pow(sin(0.5*kz*GravitatingMassFieldCellSize), 2) );
 	  else
 	    value = 0;
 #endif /* INFLUENCE2 */

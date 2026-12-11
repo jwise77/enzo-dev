@@ -107,8 +107,8 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species)
  
     // Multiply transfer function by power spectrum
  
-    psval = Normalization * POW(k, PrimordialIndex) *
-                            POW(GrowthFactor*psval, 2);
+    psval = Normalization * enzo::pow(k, PrimordialIndex) *
+                            enzo::pow(GrowthFactor*psval, 2);
  
   }
  
@@ -142,16 +142,16 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species)
  
     /* compute fitting parameter for WDM power spectrum */
     float WDMAlpha = 0.05 *
-      POW( (OmegaWDMNow/0.4), 0.15 ) *
-      POW( (HubbleConstantNow/0.65), 1.3 ) *
-      POW( WDMPartMass, -1.15 ) *
-      POW( (1.5/WDMg_x), 0.29 );
+      enzo::pow( (OmegaWDMNow/0.4), 0.15 ) *
+      enzo::pow( (HubbleConstantNow/0.65), 1.3 ) *
+      enzo::pow( WDMPartMass, -1.15 ) *
+      enzo::pow( (1.5/WDMg_x), 0.29 );
  
     /* Multiply transfer function by power spectrum */
-    psval = Normalization * POW(k, PrimordialIndex) *
-                            POW(GrowthFactor*psval, 2);
+    psval = Normalization * enzo::pow(k, PrimordialIndex) *
+                            enzo::pow(GrowthFactor*psval, 2);
  
-    psval *= POW( (1.0 + (WDMAlpha*k)*(WDMAlpha*k)), -10.0);
+    psval *= enzo::pow( (1.0 + (WDMAlpha*k)*(WDMAlpha*k)), -10.0);
  
   }
  
@@ -173,12 +173,12 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species)
  
     /* compute fitting parameter for WDM power spectrum */
     float WDMAlpha = 0.05 *
-      POW( (OmegaWDMNow/0.4), 0.15 ) *
-      POW( (HubbleConstantNow/0.65), 1.3 ) *
-      POW( WDMPartMass, -1.15 ) *
-      POW( (1.5/WDMg_x), 0.29 );
+      enzo::pow( (OmegaWDMNow/0.4), 0.15 ) *
+      enzo::pow( (HubbleConstantNow/0.65), 1.3 ) *
+      enzo::pow( WDMPartMass, -1.15 ) *
+      enzo::pow( (1.5/WDMg_x), 0.29 );
  
-    psval *= POW( (1.0 + (WDMAlpha*k)*(WDMAlpha*k)), -10.0);
+    psval *= enzo::pow( (1.0 + (WDMAlpha*k)*(WDMAlpha*k)), -10.0);
  
   }
 
@@ -210,8 +210,8 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species)
  
     // Multiply transfer function by power spectrum
  
-    psval = Normalization * POW(k, PrimordialIndex) *
-                            POW(GrowthFactor*psval, 2);
+    psval = Normalization * enzo::pow(k, PrimordialIndex) *
+                            enzo::pow(GrowthFactor*psval, 2);
      
   }
 
@@ -324,7 +324,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species)
     //    printf("%"GSYM" %"GSYM"\n", k, psval);
     // psval = Normalization * POW(k, PrimordialIndex) *
     //  (GrowthFactor*psval)*(GrowthFactor*psval); /*(before 7/5/98)*/
-    psval = Normalization * POW(k, PrimordialIndex) * psval * psval;  // post-1998 power spectrum!
+    psval = Normalization * enzo::pow(k, PrimordialIndex) * psval * psval;  // post-1998 power spectrum!
  
   } // end: if (PowerSpectrumType == 20)
  

@@ -35,7 +35,7 @@
 
 Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, 
               fluxes *SubgridFluxes[], Real *CellWidthTemp[], 
-              Elong_int GridGlobalStart[], Eint GravityOn, 
+              std::int64_t GridGlobalStart[], Eint GravityOn, 
               Eint NumberOfColours, Eint colnum[],
               Real MinimumSupportEnergyCoefficient)
 {

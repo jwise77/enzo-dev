@@ -55,7 +55,7 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *VelocityUnits, FLOAT Time);
 
 #ifdef NEW_GRID_IO
-Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t file_id,
+Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file_id,
                           Eint WriteEverything)
 {
  
@@ -81,7 +81,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
   herr_t      h5_status;
   herr_t      h5_error = -1;
 
-  file_type_id = HDF5_REAL;
+  file_type_id = enzo::hdf5_mem_type<Real>();
 
   char node_name[255];
 
@@ -251,9 +251,9 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
   if(WriteEverything == TRUE) {
     FLOAT dtFixedCopy = this->dtFixed;
     old_fields = H5Gcreate(group_id, "OldFields", 0);
-    writeScalarAttribute(old_fields, HDF5_PREC, "Time", &this->Time);
-    writeScalarAttribute(old_fields, HDF5_PREC, "OldTime", &this->OldTime);
-    writeScalarAttribute(old_fields, HDF5_PREC, "dtFixed", &dtFixedCopy);
+    writeScalarAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "Time", &this->Time);
+    writeScalarAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "OldTime", &this->OldTime);
+    writeScalarAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "dtFixed", &dtFixedCopy);
   }
 
   // If requested, find shocks immediately before output.
@@ -299,19 +299,19 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 
       if(CopyOnlyActive == TRUE) {
         this->write_dataset(GridRank, OutDims, DataLabel[field],
-            group_id, file_type_id, (VOIDP) BaryonField[field],
+            group_id, file_type_id, (void *) BaryonField[field],
             CopyOnlyActive, temp);
 	//	fprintf(stderr, "%" ISYM " field\n", field);
       } else {
 
         this->write_dataset(GridRank, FullOutDims, DataLabel[field],
-            group_id, file_type_id, (VOIDP) BaryonField[field],
+            group_id, file_type_id, (void *) BaryonField[field],
             FALSE);
 
         /* In this case, we write the OldBaryonField, too */
         if(WriteEverything == TRUE) {
           this->write_dataset(GridRank, FullOutDims, DataLabel[field],
-              old_fields, file_type_id, (VOIDP) OldBaryonField[field],
+              old_fields, file_type_id, (void *) OldBaryonField[field],
               FALSE);
         }
 
@@ -335,7 +335,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
           for(dim = 0; dim < GridRank; dim++) {
             enzo::format_to_buf(node_name, 254, "AccelerationField{}", dim);
             this->write_dataset(GridRank, FullOutDims, node_name,
-                acc_node, file_type_id, (VOIDP) AccelerationField[dim],
+                acc_node, file_type_id, (void *) AccelerationField[dim],
                 FALSE);
           }
 
@@ -343,12 +343,12 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
         }
         if(GravitatingMassField != NULL) {
           this->write_dataset(GridRank, GMFOutDims, "GravitatingMassField",
-              group_id, file_type_id, (VOIDP) GravitatingMassField,
+              group_id, file_type_id, (void *) GravitatingMassField,
               FALSE);
         }
         if(PotentialField != NULL) {
           this->write_dataset(GridRank, GMFOutDims, "PotentialField",
-              group_id, file_type_id, (VOIDP) PotentialField,
+              group_id, file_type_id, (void *) PotentialField,
               FALSE);
         }
     }
@@ -361,15 +361,15 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
             curl_x, curl_y, curl_z, div);
 
         this->write_dataset(GridRank, OutDims, "Velocity_Div",
-            group_id, file_type_id, (VOIDP) div, TRUE, temp);
+            group_id, file_type_id, (void *) div, TRUE, temp);
         this->write_dataset(GridRank, OutDims, "Velocity_Vorticity3",
-            group_id, file_type_id, (VOIDP) curl_z, TRUE, temp);
+            group_id, file_type_id, (void *) curl_z, TRUE, temp);
 
         if (GridRank==3){
           this->write_dataset(GridRank, OutDims, "Velocity_Vorticity1",
-              group_id, file_type_id, (VOIDP) curl_x, TRUE, temp);
+              group_id, file_type_id, (void *) curl_x, TRUE, temp);
           this->write_dataset(GridRank, OutDims, "Velocity_Vorticity2",
-              group_id, file_type_id, (VOIDP) curl_y, TRUE, temp);
+              group_id, file_type_id, (void *) curl_y, TRUE, temp);
         }
 
         delete [] curl_z;
@@ -388,15 +388,15 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
             curl_x, curl_y, curl_z, div);
 
         this->write_dataset(GridRank, OutDims, "B_Div",
-            group_id, file_type_id, (VOIDP) div, TRUE, temp);
+            group_id, file_type_id, (void *) div, TRUE, temp);
         this->write_dataset(GridRank, OutDims, "B_Vorticity3",
-            group_id, file_type_id, (VOIDP) curl_z, TRUE, temp);
+            group_id, file_type_id, (void *) curl_z, TRUE, temp);
 
         if (GridRank==3){
           this->write_dataset(GridRank, OutDims, "B_Vorticity1",
-              group_id, file_type_id, (VOIDP) curl_x, TRUE, temp);
+              group_id, file_type_id, (void *) curl_x, TRUE, temp);
           this->write_dataset(GridRank, OutDims, "B_Vorticity2",
-              group_id, file_type_id, (VOIDP) curl_y, TRUE, temp);
+              group_id, file_type_id, (void *) curl_y, TRUE, temp);
         }
 
         delete [] curl_z;
@@ -416,11 +416,11 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
         enzo::print(stdout, "max(DivB) = {:10.5e}\n", max_div_b);
         if(CopyOnlyActive == TRUE) {
           this->write_dataset(GridRank, OutDims, "DivB",
-                              group_id, file_type_id, (VOIDP) DivB,
+                              group_id, file_type_id, (void *) DivB,
                               TRUE, temp);
         } else {
           this->write_dataset(GridRank, FullOutDims, "DivB",
-                              group_id, file_type_id, (VOIDP) DivB,
+                              group_id, file_type_id, (void *) DivB,
                               FALSE);
         }
 
@@ -432,12 +432,12 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
     if (WriteExternalAccel==1){
 				this->ComputeAccelerationFieldExternal();
         this->write_dataset(GridRank, OutDims, "External_Acceleration_x",
-            group_id, file_type_id, (VOIDP) AccelerationField[0], TRUE, temp);
+            group_id, file_type_id, (void *) AccelerationField[0], TRUE, temp);
         if (GridRank==3){
           this->write_dataset(GridRank, OutDims, "External_Acceleration_y",
-              group_id, file_type_id, (VOIDP) AccelerationField[1], TRUE, temp);
+              group_id, file_type_id, (void *) AccelerationField[1], TRUE, temp);
           this->write_dataset(GridRank, OutDims, "External_Acceleration_z",
-              group_id, file_type_id, (VOIDP) AccelerationField[2], TRUE, temp);
+              group_id, file_type_id, (void *) AccelerationField[2], TRUE, temp);
         }
     } // end if for write external acceleration field
 
@@ -458,12 +458,12 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
  
       if(CopyOnlyActive == TRUE) {
         this->write_dataset(GridRank, OutDims, "Temperature",
-            group_id, file_type_id, (VOIDP) temperature,
+            group_id, file_type_id, (void *) temperature,
             TRUE, temp);
       } else {
 
         this->write_dataset(GridRank, FullOutDims, "Temperature",
-            group_id, file_type_id, (VOIDP) temperature,
+            group_id, file_type_id, (void *) temperature,
             FALSE);
       }
 
@@ -503,7 +503,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
         }
 
         this->write_dataset(GridRank, MHDOutDims, MHDLabel[field],
-                            group_id, file_type_id, (VOIDP) MagneticField[field],
+                            group_id, file_type_id, (void *) MagneticField[field],
                             TRUE, MHDtmp, MHDWriteStartIndex, MHDWriteEndIndex, 
                             MHDActive, MagneticDims[field]);
       }
@@ -526,14 +526,14 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
           }
 
           this->write_dataset(GridRank, MHDOutDims, MHDeLabel[field],
-                            group_id, file_type_id, (VOIDP) ElectricField[field],
+                            group_id, file_type_id, (void *) ElectricField[field],
                             TRUE, MHDtmp, MHDWriteStartIndex, MHDWriteEndIndex, 
                             MHDActive, ElectricDims[field]);
           if( AvgElectricField[field] != NULL ){
             char name[30];
             enzo::format_to_buf(name, "AvgElec{}", field);
             this->write_dataset(GridRank, MHDOutDims, name,
-                            group_id, file_type_id, (VOIDP) ElectricField[field],
+                            group_id, file_type_id, (void *) ElectricField[field],
                             TRUE, MHDtmp, MHDWriteStartIndex, MHDWriteEndIndex, 
                             MHDActive, MagneticDims[field]);
           }
@@ -568,12 +568,12 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
  
       if(CopyOnlyActive == TRUE) {
         this->write_dataset(GridRank, OutDims, "Dust_Temperature",
-            group_id, file_type_id, (VOIDP) dust_temperature,
+            group_id, file_type_id, (void *) dust_temperature,
             TRUE, temp);
       } else {
 
         this->write_dataset(GridRank, FullOutDims, "Dust_Temperature",
-            group_id, file_type_id, (VOIDP) dust_temperature,
+            group_id, file_type_id, (void *) dust_temperature,
             FALSE);
       }
 
@@ -611,12 +611,12 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
  
       if(CopyOnlyActive == TRUE) {
         this->write_dataset(GridRank, OutDims, "Cooling_Time",
-            group_id, file_type_id, (VOIDP) cooling_time,
+            group_id, file_type_id, (void *) cooling_time,
             TRUE, temp);
       } else {
 
         this->write_dataset(GridRank, FullOutDims, "Cooling_Time",
-            group_id, file_type_id, (VOIDP) cooling_time,
+            group_id, file_type_id, (void *) cooling_time,
             FALSE);
       }
 
@@ -651,10 +651,10 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
     if (CopyOnlyActive == TRUE) {
       dm_dims = OutDims;
       for (dim = 0; dim < GridRank; dim++) {
-        StartIndex[dim] = nint((GridLeftEdge[dim] -
+        StartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
               GravitatingMassFieldParticlesLeftEdge[dim])/
             GravitatingMassFieldParticlesCellSize);
-        EndIndex[dim] = nint((GridRightEdge[dim] -
+        EndIndex[dim] = enzo::nint((GridRightEdge[dim] -
               GravitatingMassFieldParticlesLeftEdge[dim])/
             GravitatingMassFieldParticlesCellSize) - 1;
       }
@@ -662,13 +662,13 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       dm_dims = FullOutDims;
       FLOAT CellRightEdge;
       for (dim = 0; dim < GridRank; dim++) {
-        StartIndex[dim] = nint((CellLeftEdge[dim][0] -
+        StartIndex[dim] = enzo::nint((CellLeftEdge[dim][0] -
               GravitatingMassFieldParticlesLeftEdge[dim])/
             GravitatingMassFieldParticlesCellSize);
         /* This assumes uniform cell width */
         CellRightEdge = CellLeftEdge[dim][0]
                       + CellWidth[0][0] * GridDimension[dim];
-        EndIndex[dim] = nint((CellRightEdge -
+        EndIndex[dim] = enzo::nint((CellRightEdge -
               GravitatingMassFieldParticlesLeftEdge[dim])/
             GravitatingMassFieldParticlesCellSize) - 1;
       }
@@ -690,7 +690,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
        but gets conceptually viewed as a 3D array of the right space.  -mjt */
 
     this->write_dataset(GridRank, dm_dims, "Dark_Matter_Density",
-                  group_id, file_type_id, (VOIDP) temp, FALSE);
+                  group_id, file_type_id, (void *) temp, FALSE);
  
       } // end of (if GravitatingMassFieldParticles != NULL)
 
@@ -730,7 +730,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
       if (debug1)
 	enzo::print(stdout, "DM field = {}\n", field);
       this->write_dataset(GridRank, OutDims, SmoothedDMLabel[field],
-                    group_id, file_type_id, (VOIDP) InterpolatedField[field], FALSE);
+                    group_id, file_type_id, (void *) InterpolatedField[field], FALSE);
 
       delete [] InterpolatedField[field];
       InterpolatedField[field] = NULL;
@@ -768,23 +768,23 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 
     for (dim = 0; dim < GridRank; dim++) {
       this->write_dataset(1, TempIntArray, ParticlePositionLabel[dim],
-          group_id, HDF5_FILE_PREC, (VOIDP) ParticlePosition[dim], FALSE);
+          group_id, enzo::hdf5_mem_type<Coord>(), (void *) ParticlePosition[dim], FALSE);
     }
 
     /* Copy particle velocities to temp and write them. */
 
     for (dim = 0; dim < GridRank; dim++) {
       this->write_dataset(1, TempIntArray, ParticleVelocityLabel[dim],
-          group_id, HDF5_REAL, (VOIDP) ParticleVelocity[dim], FALSE);
+          group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleVelocity[dim], FALSE);
     }
 
     /* Copy mass to temp and write it. */
 
     this->write_dataset(1, TempIntArray, "particle_mass",
-        group_id, HDF5_REAL, (VOIDP) ParticleMass, FALSE);
+        group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleMass, FALSE);
 
     this->write_dataset(1, TempIntArray, "particle_index",
-        group_id, HDF5_PINT, (VOIDP) ParticleNumber, FALSE);
+        group_id, enzo::hdf5_mem_type<PINT>(), (void *) ParticleNumber, FALSE);
 
     /* Copy type to temp and write it. */
 
@@ -796,14 +796,14 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
 
       if( ParticleType == NULL ){ENZO_FAIL("Particle Type is NULL!");}
 
-      file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+      file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
       if( file_dsp_id == h5_error ){ENZO_FAIL("Can't create particle_type dataspace");}
 
-      dset_id =  H5Dcreate(group_id, "particle_type", HDF5_FILE_INT, file_dsp_id, H5P_DEFAULT);
+      dset_id =  H5Dcreate(group_id, "particle_type", enzo::hdf5_file_type<Eint>(), file_dsp_id, H5P_DEFAULT);
       if( dset_id == h5_error ){ENZO_FAIL("Can't create particle_type dataset");}
 
-      h5_status = H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-          (VOIDP) ParticleType);
+      h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+          (void *) ParticleType);
       if( h5_status == h5_error ){ENZO_FAIL("Can't write particle_type");}
 
       if(OutputParticleTypeGrouping)
@@ -823,7 +823,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, HDF5_hid_t
     for (j = 0; j < NumberOfParticleAttributes; j++) {
 
       this->write_dataset(1, TempIntArray, ParticleAttributeLabel[j],
-          group_id, HDF5_REAL, (VOIDP) ParticleAttribute[j], FALSE);
+          group_id, enzo::hdf5_mem_type<Real>(), (void *) ParticleAttribute[j], FALSE);
     }
 
     /* clean up */
@@ -906,7 +906,7 @@ Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name,
     }
  
     if(active_only == TRUE) {
-      if (data_type != HDF5_REAL) ENZO_FAIL("Can't cast to float!");
+      if (data_type != enzo::hdf5_mem_type<Real>()) ENZO_FAIL("Can't cast to float!");
       Real *data_float = (Real *) data;
       for (k = grid_start_index[2]; k <= grid_end_index[2]; k++)
         for (j = grid_start_index[1]; j <= grid_end_index[1]; j++)
@@ -920,7 +920,7 @@ Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name,
       temp = (Real *) data; /* Should be fine, since we re-cast back to VOID */
     }
 
-    file_dsp_id = H5Screate_simple((Eint32) ndims, dims, NULL);
+    file_dsp_id = H5Screate_simple((std::int32_t) ndims, dims, NULL);
     if( file_dsp_id == h5_error )
         ENZO_VFAIL("Error creating dataspace for {}", name)
 
@@ -929,7 +929,7 @@ Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name,
         ENZO_VFAIL("Error creating dataset {}", name)
 
     h5_status = H5Dwrite(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                        (VOIDP) temp);
+                        (void *) temp);
     if( h5_status == h5_error )
         ENZO_VFAIL("Error writing dataset {}", name)
 
@@ -959,7 +959,7 @@ Eint grid::WriteAllFluxes(hid_t grid_node)
 
   char name[255];
 
-  writeScalarAttribute(grid_node, HDF5_INT, "NumberOfSubgrids",
+  writeScalarAttribute(grid_node, enzo::hdf5_mem_type<Eint>(), "NumberOfSubgrids",
             &this->NumberOfSubgrids);
 
   for (i = 0; i < this->NumberOfSubgrids; i++) {
@@ -1022,11 +1022,11 @@ Eint grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
       /* Now we just write it out, and we know the name and all that. */
 
       this->write_dataset(1, &size, DataLabel[field], left_group,
-          HDF5_REAL, (void *) fluxgroup->LeftFluxes[field][dim],
+          enzo::hdf5_mem_type<Real>(), (void *) fluxgroup->LeftFluxes[field][dim],
           FALSE);
 
       this->write_dataset(1, &size, DataLabel[field], right_group,
-          HDF5_REAL, (void *) fluxgroup->RightFluxes[field][dim],
+          enzo::hdf5_mem_type<Real>(), (void *) fluxgroup->RightFluxes[field][dim],
           FALSE);
 
     }
@@ -1034,16 +1034,16 @@ Eint grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup)
     /* The dims are always three long, even if zeros... */
     hsize_t dims = 3;
 
-    writeArrayAttribute(left_group, HDF5_I8, dims, "StartIndex",
+    writeArrayAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), dims, "StartIndex",
             fluxgroup->LeftFluxStartGlobalIndex[dim]);
-    writeArrayAttribute(left_group, HDF5_I8, dims, "EndIndex",
+    writeArrayAttribute(left_group, enzo::hdf5_mem_type<std::int64_t>(), dims, "EndIndex",
             fluxgroup->LeftFluxEndGlobalIndex[dim]);
 
     H5Gclose(left_group);
 
-    writeArrayAttribute(right_group, HDF5_I8, dims, "StartIndex",
+    writeArrayAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), dims, "StartIndex",
             fluxgroup->RightFluxStartGlobalIndex[dim]);
-    writeArrayAttribute(right_group, HDF5_I8, dims, "EndIndex",
+    writeArrayAttribute(right_group, enzo::hdf5_mem_type<std::int64_t>(), dims, "EndIndex",
             fluxgroup->RightFluxEndGlobalIndex[dim]);
 
     H5Gclose(right_group);

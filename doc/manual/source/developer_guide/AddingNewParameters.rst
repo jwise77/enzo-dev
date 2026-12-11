@@ -19,11 +19,11 @@ files you'll need to edit to make this happen.
    
    .. code-block:: c
 
-       EXTERN int MyInt;
-       EXTERN float MyFloat;
+       EXTERN Eint MyInt;
+       EXTERN Real MyFloat;
 
-   EXTERN is a macro that either maps to extern if ``USE_STORAGE`` is
-   defined, or nothing if ``USE_STORAGE`` is not defined. ``USE_STORAGE`` is
+   EXTERN is a macro that either maps to extern if ``DEFINE_STORAGE`` is
+   not defined, or nothing if ``DEFINE_STORAGE`` is defined. ``DEFINE_STORAGE`` is
    defined in ``enzo.C`` before the inclusion of ``global_data.h``, and
    undefined after.
 
@@ -32,44 +32,34 @@ files you'll need to edit to make this happen.
    your value here.
 
 
--  ``ReadParameterFile.C`` reads the parameter file. In this routine,
-   each line is read from the file and is compared to the given
-   parameters with ``sscanf()``. Your line should look like this:
+-  ``ReadParameterFile.C`` reads the parameter file using the type-safe
+   helpers in ``EnzoParamIO.h``:
    
    .. code-block:: c
 
-        ret += sscanf(line, "MyFloat      = %"FSYM, &MyFloat);
-        ret += sscanf(line, "MyInt        = %"ISYM, &MyInteger);
+        ret += enzo::read_param(line, "MyFloat", MyFloat);
+        ret += enzo::read_param(line, "MyInt", MyInteger);
 
-   and should be inserted somewhere in the loop where line is
-   relevant. Note that ``ISYM`` and ``FSYM`` are the generalized integer and
-   float I/O macro, which exist to take care of the dynamic hijacking
-   of 'float'.
-   See this page for more information: :ref:`FloatIsDouble`.
+   See :ref:`FloatIsDouble` for details on ``Real``, ``Coord``/``FLOAT``,
+   ``Eint``, and ``PINT``.
    The ``ret +=`` controls whether the line has been read, or if Enzo
-   should issue a warning about the line. Note also that ``sscanf()`` is
-   neutral to the amount of consecutive whitespace in the format
-   string argument.
+   should issue a warning about the line.
 
 
 -  ``WriteParameterFile.C`` writes the restart parameter file.
-   Somewhere before the end of the routine, you should add something
-   that looks like
+   Somewhere before the end of the routine, add:
    
    .. code-block:: c
 
-         fprintf(fptr, "MyFloat       = %"GSYM"\n", MyFloat);
-         fprintf(fptr, "MyInt         = %"ISYM"\n", MyInt);
-
-   Note the use of quotes here and in the previous code snippet. This
-   is correct.
+         enzo::write_param(fptr, "MyFloat", MyFloat);
+         enzo::write_param(fptr, "MyInt", MyInt);
 
 For testing purposes you can verify that your new parameter is being correctly read in by 
 adding a line like this at the bottom of ``ReadParameterFile.C``:
 
 .. code-block:: c
 
-      fprintf(stdout, "MyFloat %f MyInt %d\n", MyFloat, MyInt);
+      enzo::print(stdout, "MyFloat {} MyInt {}\n", MyFloat, MyInt);
       return SUCCESS;
     }
 

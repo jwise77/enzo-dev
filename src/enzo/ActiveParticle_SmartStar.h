@@ -349,7 +349,7 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(
 
       // This assumes a cubic box and may not work for simulations with MinimumMassForRefinementLevelExponent
       FLOAT dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
-        (MetaData->TopGridDims[0]*POW(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
+        (MetaData->TopGridDims[0]*enzo::pow(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
 
       /* Do Merging   */
 
@@ -442,7 +442,7 @@ static inline FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1)
 /* Calculate the Innermost stable orbit (Abramowicz & Fragile (2013) Eqn 32) */
 Real R_ISCO(Real a)
 {
-  Real z1 = 1 + POW((1-a*a), 1.0/3.0)*(POW((1+a), 1.0/3.0) + POW((1-a), 1.0/3.0));
+  Real z1 = 1 + enzo::pow((1-a*a), 1.0/3.0)*(enzo::pow((1+a), 1.0/3.0) + enzo::pow((1-a), 1.0/3.0));
   Real z2 = sqrt(3*a*a + z1*z1);
   Real Z = 3 + z2 - sqrt((3-z1)*(3+z1+2*z2)); 
   return Z;

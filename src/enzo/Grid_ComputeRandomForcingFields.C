@@ -106,12 +106,12 @@ Eint grid::ComputeRandomForcingFields(Eint mode)
   /* allows for the domain to start at position < 0 */
   
   for (dim = 0; dim < GridRank; dim++)
-    Offset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
+    Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
 				(*(CellWidth[dim]))) - GridStartIndex[dim];
   
   /* compute linear box size in mesh points */
 
-  nbox = nint((DomainRightEdge[0] - DomainLeftEdge[0])/
+  nbox = enzo::nint((DomainRightEdge[0] - DomainLeftEdge[0])/
 	      (*(CellWidth[0])));
 
    if (debug)

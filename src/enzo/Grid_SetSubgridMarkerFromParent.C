@@ -53,7 +53,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
   Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
   Eint ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
   Eint Refinement[MAX_DIMENSION], MarkerRefinement;
-  Eint32 *buffer = NULL;
+  std::int32_t *buffer = NULL;
   grid *marker;
 
   /* check if the field has been allocated.  It should have been
@@ -74,7 +74,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
     ParentStart[dim] = 
       Eint((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) /
 	  Parent->CellWidth[dim][0]);
-    CellOffset[dim] = nint((CellLeftEdge[dim][0] -
+    CellOffset[dim] = enzo::nint((CellLeftEdge[dim][0] -
 			    Parent->CellLeftEdge[dim][ParentStart[dim]]) /
 			   CellWidth[dim][0]);
   }
@@ -149,9 +149,9 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
     }
 
     if (CommunicationDirection == COMMUNICATION_RECEIVE)
-      buffer = (Eint32*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      buffer = (std::int32_t*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
     else
-      buffer = new Eint32[gzsize];
+      buffer = new std::int32_t[gzsize];
 
     /* Copy grid IDs and levels to buffer on Parent processor.  IDs
        and levels are packed together in one integer with the level in
@@ -188,7 +188,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
 		// Determine the level of the grid pointed to by the
 		// subgrid marker
 		MarkerRefinement = 
-		  nint( Parent->SubgridMarker[pindex]->CellWidth[0][0] /
+		  enzo::nint( Parent->SubgridMarker[pindex]->CellWidth[0][0] /
 			CellWidth[0][0] );
 		marker_level = level;
 		while (MarkerRefinement > 1) {
@@ -224,7 +224,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level)
 		// Determine the level of the grid pointed to by the
 		// subgrid marker
 		MarkerRefinement = 
-		  nint( marker->CellWidth[0][0] / CellWidth[0][0] );
+		  enzo::nint( marker->CellWidth[0][0] / CellWidth[0][0] );
 		marker_level = level;
 		while (MarkerRefinement > 1) {
 		  MarkerRefinement /= RefineBy;

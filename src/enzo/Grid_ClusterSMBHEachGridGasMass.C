@@ -78,8 +78,8 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level)
 
     /* Compute start and end indices of jet */
 
-    DiskStartIndex[dim] = nint((DiskLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
-    DiskEndIndex[dim] = nint((DiskRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
+    DiskStartIndex[dim] = enzo::nint((DiskLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
+    DiskEndIndex[dim] = enzo::nint((DiskRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
     DiskStartIndex[dim] = enzo::max(DiskStartIndex[dim], GridStartIndex[dim]);
     DiskEndIndex[dim] = enzo::min(DiskEndIndex[dim], GridEndIndex[dim]);
     /* If Disk is not on this grid, return. */
@@ -103,7 +103,7 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level)
     for (j = DiskStartIndex[1]; j <= DiskEndIndex[1]; j++) {
       for (i = DiskStartIndex[0]; i <= DiskEndIndex[0]; i++) {
         if (BaryonFieldTemperature[GRIDINDEX_NOGHOST(i,j,k)] < ColdGasTemperature)
-          ClusterSMBHColdGasMass += BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)]*POW(CellWidth[0][0],3);   //Assuming it is refined to the highest refinement level (otherwise we should use the CellWidth at the exact position.)
+          ClusterSMBHColdGasMass += BaryonField[DensNum][GRIDINDEX_NOGHOST(i,j,k)]*enzo::pow(CellWidth[0][0],3);   //Assuming it is refined to the highest refinement level (otherwise we should use the CellWidth at the exact position.)
       }
     }
   }

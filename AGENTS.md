@@ -27,63 +27,57 @@
 
 ---
 
-## 2. Enzo Precision Macros & Format Specifier Rules
+## 2. Enzo Precision Types, Formatters & Parameter I/O Rules
 
-Enzo redefines fundamental C types (`int` and `float`) via preprocessor macros in `src/enzo/macros_and_parameters.h` depending on CMake options (`ENZO_INTEGERS`, `ENZO_PRECISION`, `ENZO_PARTICLES`, `ENZO_PARTICLE_IDS`). Hardcoding `%d`, `%lld`, `%f`, or `%lf` on precision-dependent types will introduce compiler warnings—or stack memory corruption in `sscanf`—when CMake options change.
+Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTypes.h` (re-exported in `src/enzo/macros_and_parameters.h` and auxiliary target headers) and datatype/math traits in `src/include/EnzoTraits.h`, rather than overriding C++ keywords (`#define int` / `#define float` are permanently retired). Always use `<cstdint>` (`std::int32_t`, `std::int64_t`) or native C++ types (`int`, `float`, `double`, `long double`) for fixed-width or external API interfaces, and never use retired legacy aliases or macros (`Eint32`, `Eint64`, `long_int`, `Elong_int`, `Eflt`, `Eflt32`, `Eflt64`, `Eflt128`, `float32`, `float64`, `float128`, `MPI_Arg`, `VOIDP`, `*SYM` printf macros, `HDF5_*`, `*DataType`, `POW`, `ABS`, `PEXP`, `MODF`, `sign`, `nint`, `nlongint`).
 
-### Integer Format Matrix
+### Precision Types (`src/include/EnzoTypes.h`)
 
-| Enzo / C Type | CMake Control | Underlying C Type | `printf` / `sscanf` Specifier |
+| Enzo Type | CMake Control | Underlying C++ Type | Typical Use |
 | :--- | :--- | :--- | :--- |
-| `int` / `Eint` | `ENZO_INTEGERS=32` (`SMALL_INTS`) or `64` (`LARGE_INTS`) | `int` (32-bit) or `long long int` (64-bit) | `%" ISYM "` |
-| `PINT` (particle ID) | `ENZO_PARTICLE_IDS=32` or `64` | `int` (32-bit) or `long long int` (64-bit) | `%" PISYM "` |
-| `Eint32` / `MPI_Arg` | Fixed 32-bit | `int` | `%d` |
-| `long_int` / `Eint64` | Fixed 64-bit | `long long int` | `%lld` |
-| `size_t` | Platform `size_t` | `unsigned long` | `%zu` |
-| `hid_t` (HDF5 handle) | HDF5 ABI | `long int` / `int64_t` | `%ld` (with `(long)` cast if needed) |
-| `herr_t` (HDF5 status) | HDF5 ABI | `int` | `%d` |
-| `hsize_t` (HDF5 size) | HDF5 ABI | `unsigned long long` | `%llu` (with `(unsigned long long)` cast if needed) |
+| `Real` (`enzo::Real`) | `ENZO_PRECISION=32` (`CONFIG_BFLOAT_4`) or `64` (`CONFIG_BFLOAT_8`) | `float` or `double` | Baryon fields, velocities, particle masses, physics |
+| `Coord` / `FLOAT` (`enzo::Coord`) | `ENZO_PARTICLES=32`, `64`, or `128` (`CONFIG_PFLOAT_4/8/16`) | `float`, `double`, or `long double` | Positions, grid edges, cell widths, simulation time |
+| `Eint` (`enzo::Int`) | `ENZO_INTEGERS=32` (`SMALL_INTS`) or `64` (`LARGE_INTS`) | `std::int32_t` or `std::int64_t` | Simulation indices, counts, parameters, Fortran integers |
+| `Euint` (`enzo::UInt`) | `ENZO_INTEGERS=32` or `64` | `std::uint32_t` or `std::uint64_t` | Unsigned simulation counters/bitmasks |
+| `PINT` (`enzo::ParticleID`) | `ENZO_PARTICLE_IDS=32` (`CONFIG_PINT_4`) or `64` (`CONFIG_PINT_8`) | `std::int32_t` or `std::int64_t` | Global particle IDs and global particle counts |
+| `enzo::InitsReal` | `INITS32` / `INITS64` | `float`, `double`, or `Real` | `inits` cosmological IC I/O buffers |
+| `int` / `std::int32_t` / `std::int64_t` | Fixed-width | `int`, 32-bit, or 64-bit integer | `main(argc, argv)`, MPI counts/ranks, HDF5 rank/herr_t, fixed-ABI data |
 
-### Floating-Point Format Matrix
-
-| Enzo / C Type | CMake Control | Underlying C Type | `printf` Specifier | `sscanf` Specifier |
-| :--- | :--- | :--- | :--- | :--- |
-| `float` / `Eflt` | `ENZO_PRECISION=32` (`CONFIG_BFLOAT_4`) or `64` (`CONFIG_BFLOAT_8`) | `float` or `double` | `%" FSYM "` or `%" GSYM "` (`%g` / `%e`), or `%" GOUTSYM "` with `(FLOAT)` cast for full-precision parameter/unit output | `%" FSYM "` (**never** hardcode `%f` or `%lf`) |
-| `FLOAT` (positions/time) | `ENZO_PARTICLES=32`, `64`, or `128` (`CONFIG_PFLOAT_4/8/16`) | `float`, `double`, or `long double` | `%" PSYM "` or `%" GOUTSYM "` (**never** `%" GSYM "`, which is `"g"` and mismatches `long double` under `CONFIG_PFLOAT_16`) | `%" PSYM "` (**never** hardcode `%f` or `%lf`) |
-| `Eflt32` / `float32` | Fixed 32-bit | `float` | `%f` / `%g` | `%f` |
-| `double` / `Eflt64` | Fixed 64-bit | `double` | `%f` / `%lf` / `%g` | `%lf` |
-
-### C++11 String Literal Suffix Rule
-Always place spaces between string quotes and format macros so C++11+ does not parse the macro as a user-defined literal suffix:
-```cpp
-// Correct:
-fprintf(stdout, "Grid %" ISYM ": dt = %" GSYM ", pos = %" PSYM "\n", grid_id, dt, pos);
-
-// Wrong (triggers -Wliteral-suffix):
-fprintf(stdout, "Grid %"ISYM": dt = %"GSYM"\n", grid_id, dt);
-```
+### Traits, Formatting, & Parameter I/O (`src/include/`)
+- **Datatype & math traits (`EnzoTraits.h`)**:
+  - MPI: `enzo::mpi_type<T>()` and `enzo::mpi_count(n)`.
+  - HDF5: `enzo::hdf5_mem_type<T>()`, `enzo::hdf5_file_type<T>()`, and `enzo::hdf5_file_real_type()`.
+  - NumPy / libyt: `enzo::numpy_type<T>()`, `enzo::libyt_type<T>()`, and `enzo::set_libyt_user_param(name, len, ptr)`.
+  - Precision-preserving math & tolerances: `enzo::min`, `enzo::max`, `enzo::sign`, `enzo::nint<IntT>`, `enzo::abs`, `enzo::exp`, `enzo::modf`, `enzo::pow`, `enzo::real_epsilon`, `enzo::coord_epsilon`.
+- **Type-safe formatting (`EnzoFormat.h`)**:
+  - Use `enzo::print(fp, fmt, ...)`, `enzo::format(fmt, ...)`, `enzo::format_to_buf(buf, fmt, ...)`, and `ENZO_VFAIL(fmt, ...)` instead of `fprintf`/`printf`/`sprintf` with `*SYM` macros.
+  - Wrap full-precision parameter/hierarchy coordinate output with `enzo::full_prec(val)` (replacing `GOUTSYM` and `(FLOAT)` casts).
+- **Type-safe parameter I/O (`EnzoParamIO.h`)**:
+  - Use `enzo::read_param(line, key, var)`, `enzo::read_param_array(line, key, arr, n)`, `enzo::write_param(...)`, `enzo::write_param_full(...)`, and `enzo::write_param_array(...)` instead of raw `sscanf` / `%" ISYM "` / `%" FSYM "` / `%" PSYM "`.
 
 ### Fortran–C/C++ Interface Types
-Fortran sources (`.F`, `.F90`) do **not** redefine built-in `integer` or `real`. Always `#include "fortran_types.def"` after `implicit none` and match C/C++ types and literal suffixes explicitly:
-- `float` $\leftrightarrow$ `R_PREC` (constants: `1.0_RKIND`)
-- `FLOAT` $\leftrightarrow$ `P_PREC` (constants: `1.0_PKIND`)
-- `int` $\leftrightarrow$ `INTG_PREC` (constants: `1_IKIND`)
-- `logical` $\leftrightarrow$ `LOGIC_PREC` (constants: `.true._LKIND`)
+Fortran sources (`.F`, `.F90`) always `#include "fortran_types.def"` after `implicit none` and use standard Fortran `kind=` specifiers matching C++ types explicitly:
+- `Real` $\leftrightarrow$ `R_PREC` (`real(kind=RKIND)`, constants: `1.0_RKIND`; complex: `CMPLX_PREC`)
+- `Coord` / `FLOAT` $\leftrightarrow$ `P_PREC` (`real(kind=PKIND)`, constants: `1.0_PKIND`)
+- `Eint` $\leftrightarrow$ `INTG_PREC` (`integer(kind=IKIND)`, constants: `1_IKIND`)
+- `PINT` $\leftrightarrow$ `PINT_PREC` (`integer(kind=PINTKIND)`, constants: `1_PINTKIND`)
+- `logical` $\leftrightarrow$ `LOGIC_PREC` (`logical(kind=LKIND)`, constants: `.true._LKIND`)
 
 ### Header Ordering
-Include standard C/C++ and external library headers (`<stdio.h>`, `<hdf5.h>`, `<mpi.h>`, `<grackle.h>`) **before** `macros_and_parameters.h` so `#define int long_int` and `#define float double` never corrupt external library prototypes.
+Standard C/C++ and external library headers (`<stdio.h>`, `<hdf5.h>`, `<mpi.h>`, `<grackle.h>`) can be included normally before or alongside Enzo headers, because C++ keywords are never overridden by macros. Place `#include "macros_and_parameters.h"` before internal Enzo class/struct headers (`typedefs.h`, `global_data.h`, `Grid.h`, etc.).
 
 ---
 
 ## 3. Build & Verification Checklist
 
-Always bound parallel build jobs explicitly (e.g., `--parallel 8` or `-j 12`, never unconstrained `-j`).
+Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never unconstrained `-j`).
 
-1. **Full Clean `Release` Build (0 Warnings Required)**:
+1. **Full Clean `Release` Build & Unit/ABI CTest Suite (0 Warnings Required)**:
    ```bash
    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-   cmake --build build --parallel 8 2>&1 | tee build.log
+   cmake --build build --parallel 12 2>&1 | tee build.log
    grep -iE "warning:" build.log   # Must produce 0 matches
+   ctest --test-dir build --output-on-failure
    ```
    Also verify `-DENZO_ENABLE_PCH=OFF` whenever adding or editing headers so precompiled headers never mask missing `#include` directives.
 2. **Configuration Matrix Check (When Touching Type- or `#ifdef`-Sensitive Code)**:

@@ -260,7 +260,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   } // end input from parameter file
  
   /* set number of zones on the finest level to resolve the initial explosion */
-  FLOAT dr = RadiatingShockSpreadOverNumZones*dx*POW(RefineBy,-MaximumRefinementLevel);
+  FLOAT dr = RadiatingShockSpreadOverNumZones*dx*enzo::pow(RefineBy,-MaximumRefinementLevel);
  
   /* compute p_2 as a function of explosion energy E, initial explosion
      radius dr, and gamma.
@@ -293,7 +293,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     RadiatingShockEnergyDouble = double(RadiatingShockEnergy) * 1.0e+51;
 
     // converts this to ergs per gram in code units
-    RadiatingShockEnergyDouble /= (double(DensityUnits) * POW(double(LengthUnits),5.0) * POW(double(TimeUnits),-2.0) );
+    RadiatingShockEnergyDouble /= (double(DensityUnits) * enzo::pow(double(LengthUnits),5.0) * enzo::pow(double(TimeUnits),-2.0) );
   
     RadiatingShockEnergy = Real(RadiatingShockEnergyDouble);
 
@@ -328,7 +328,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
     InjectionMass2Density_scaleFactor = SolarMass / 
       (MassUnits * numberInjectionCells * 
-       pow((dx*POW(RefineBy,-MaximumRefinementLevel)),3));
+       pow((dx*enzo::pow(RefineBy,-MaximumRefinementLevel)),3));
 
     // ignore D mass
     RadiatingShockInnerDensity = (TestProblemData.InitialHydrogenMass + 
@@ -359,7 +359,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   // BWO: modified to include the idea that the inner region might have more gas
   Real RadiatingShockInnerPressure = 3.0*(Gamma-1.0)*RadiatingShockEnergy*RadiatingShockInnerDensity/
                                   (MetaData.TopGridRank + 1.0)/
-                                  POW(dr,MetaData.TopGridRank)/pi;
+                                  enzo::pow(dr,MetaData.TopGridRank)/pi;
  
   /* Check the self-similarity condition: p2/p1 >> (gamma+1)/(gamma-1). */
  
@@ -391,22 +391,22 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
     if(MetaData.TopGridRank==2){  // cylindrical supernova (2D)
 
-      MassZero = pi * POW(dr,2.0) * RadiatingShockInnerDensity; // Mzero in code units (actually mass per unit length)
+      MassZero = pi * enzo::pow(dr,2.0) * RadiatingShockInnerDensity; // Mzero in code units (actually mass per unit length)
 
-      RadiatingShockRhoZero = MassZero / (2.0*pi/3.0* POW(dr,2.0) );  // this is really density
+      RadiatingShockRhoZero = MassZero / (2.0*pi/3.0* enzo::pow(dr,2.0) );  // this is really density
 
       // units actually work out to velocity (assuming input energy is really energy per unit length)
-      RadiatingShockVelocityZero = POW( 10.0/3.0 * (RadiatingShockEnergy*RadiatingShockKineticEnergyFraction) / MassZero, 0.5 );
+      RadiatingShockVelocityZero = enzo::pow( 10.0/3.0 * (RadiatingShockEnergy*RadiatingShockKineticEnergyFraction) / MassZero, 0.5 );
 
     } else {  // spherical supernova (3D)
 
-      MassZero = 1.3333 * pi * POW(dr,3.0) * RadiatingShockInnerDensity;  // Mzero in code units
+      MassZero = 1.3333 * pi * enzo::pow(dr,3.0) * RadiatingShockInnerDensity;  // Mzero in code units
 
-      RadiatingShockRhoZero = MassZero / pi / POW(dr,3.0);
+      RadiatingShockRhoZero = MassZero / pi / enzo::pow(dr,3.0);
 
       enzo::print(stderr, "SBI: RadiatingShockKineticEnergyFraction is {:e}\n", RadiatingShockKineticEnergyFraction);
 
-      RadiatingShockVelocityZero = POW( 3.0 * (RadiatingShockEnergy*RadiatingShockKineticEnergyFraction) / MassZero, 0.5);
+      RadiatingShockVelocityZero = enzo::pow( 3.0 * (RadiatingShockEnergy*RadiatingShockKineticEnergyFraction) / MassZero, 0.5);
 
     }
 
@@ -446,10 +446,10 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	nint((RadiatingShockSubgridRight - RadiatingShockSubgridLeft)/
+	enzo::nint((RadiatingShockSubgridRight - RadiatingShockSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	      Real(MetaData.TopGridDims[dim])))
-        *Eint(POW(RefineBy, lev + 1));
+        *Eint(enzo::pow(RefineBy, lev + 1));
  
     if (debug)
       enzo::print("RadiatingShock:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);

@@ -422,9 +422,9 @@ void subfind(char *particles_fname, char *catalogue_fname,
 		  hdims[0] = (hsize_t) len;
 		  hdims[1] = 1;
 		  dspace_id = H5Screate_simple(1, hdims, NULL);
-		  dset_id = H5Dcreate(group_id, "Particle ID", HDF5_PINT, dspace_id,
+		  dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
 				      H5P_DEFAULT);
-		  H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		  H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 			   (void*) TempPINT);
 		  H5Sclose(dspace_id);
 		  H5Dclose(dset_id);
@@ -586,9 +586,9 @@ void subfind(char *particles_fname, char *catalogue_fname,
 		  hdims[0] = (hsize_t) len;
 		  hdims[1] = 1;
 		  dspace_id = H5Screate_simple(1, hdims, NULL);
-		  dset_id = H5Dcreate(group_id, "Particle ID", HDF5_PINT, dspace_id,
+		  dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
 				      H5P_DEFAULT);
-		  H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		  H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
 			   (void*) TempPINT);
 		  H5Sclose(dspace_id);
 		  H5Dclose(dset_id);

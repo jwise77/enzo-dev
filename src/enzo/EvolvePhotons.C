@@ -81,7 +81,7 @@ Eint SetSubgridMarker(TopGridData &MetaData,
 		     LevelHierarchyEntry *LevelArray[], Eint level,
 		     Eint UpdateReplicatedGridsOnly);
 void PrintMemoryUsage(const char *str);
-void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
 
 #ifdef USE_MPI
@@ -612,7 +612,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 #ifdef USE_GRACKLE
             if (grackle_data->use_grackle == TRUE){
-              grackle_data->radiative_transfer_intermediate_step = (Eint32) RTCoupledSolverIntermediateStep;
+              grackle_data->radiative_transfer_intermediate_step = (std::int32_t) RTCoupledSolverIntermediateStep;
               if (Temp->GridData->GrackleWrapper() == FAIL){
                 ENZO_FAIL("Error in GrackleWrapper.\n");
               }

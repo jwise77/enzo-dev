@@ -32,7 +32,7 @@ Eint grid::RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex,
   FLOAT dPH2II = 0.0;
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) //Completely Optically Thick
-    dPH2II = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
+    dPH2II = (1.0+enzo::real_epsilon) * (*PP)->Photons;
   else if (tau > 1.e-4) //Exponential decline in photons
     dPH2II = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else //Optically thin case

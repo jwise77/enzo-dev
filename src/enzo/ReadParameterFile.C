@@ -1341,8 +1341,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
 
   /* convert MustRefineParticlesMinimumMass from a mass into a density,
      ASSUMING CUBE simulation space */
-    MustRefineParticlesMinimumMass /= POW(1/(Real(MetaData.TopGridDims[0])
-				       *POW(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
+    MustRefineParticlesMinimumMass /= enzo::pow(1/(Real(MetaData.TopGridDims[0])
+				       *enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),3);
 
 
     /* Use Physical units stuff */
@@ -1510,7 +1510,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     for (k = -StarFeedbackDistRadius;k <= StarFeedbackDistRadius;k++) {
       for (j = -StarFeedbackDistRadius;j <= StarFeedbackDistRadius;j++) {
 	for (i = -StarFeedbackDistRadius;i <= StarFeedbackDistRadius;i++) {
-	  cell_step = ABS(k) + ABS(j) + ABS(i);
+	  cell_step = enzo::abs(k) + enzo::abs(j) + enzo::abs(i);
 	  if (cell_step <= StarFeedbackDistCellStep) {
 	    StarFeedbackDistTotalCells++;
 	  }
@@ -1581,7 +1581,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
     DepositPositionsParticleSmoothRadius =
       (DomainRightEdge[0] - DomainLeftEdge[0])/
       (Real(MetaData.TopGridDims[0])*
-       POW(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
+       enzo::pow(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
   else
     DepositPositionsParticleSmoothRadius = 0;
 
@@ -1639,8 +1639,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt)
      which is no restart dumps. */
 
   Real tol = 1e-6;
-  if (ABS(MetaData.dtRestartDump - 3600.0*5) / (3600.0*5) < tol &&
-      ABS(MetaData.TimeLastRestartDump) < tol) {
+  if (enzo::abs(MetaData.dtRestartDump - 3600.0*5) / (3600.0*5) < tol &&
+      enzo::abs(MetaData.TimeLastRestartDump) < tol) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(stderr, "==================================================\n-> Turning off restart dumps because the previous\ndefault was set to 5 hours but not used.  To avoid this warning,\nset dtRestartDump to a negative value.  If you wanted to use\nrestart dumps, please set it != 18000.\n==================================================\n");
     MetaData.dtRestartDump = FLOAT_UNDEFINED;

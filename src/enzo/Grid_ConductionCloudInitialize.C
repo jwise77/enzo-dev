@@ -80,19 +80,19 @@ Eint grid::ConductionCloudInitialize (Real CloudOverdensity, FLOAT CloudWidth, E
 	// radius squared: assume we always want to be at center of 
 	// box
 	x = CellLeftEdge[0][i] + 0.5*CellWidth[0][i];
-	r2 = POW(x-0.5, 2.0);
+	r2 = enzo::pow(x-0.5, 2.0);
 
 	if(GridRank>1){
 	  y = CellLeftEdge[1][j] + 0.5*CellWidth[1][j];
-	  r2 += POW(y-0.5, 2.0);
+	  r2 += enzo::pow(y-0.5, 2.0);
 	}
 
 	if(GridRank>2){
 	  z = CellLeftEdge[2][k] + 0.5*CellWidth[2][k];
-	  r2 += POW(z-0.5, 2.0);
+	  r2 += enzo::pow(z-0.5, 2.0);
 	}
 
-	celldist = POW(r2,0.5);
+	celldist = enzo::pow(r2,0.5);
 
 	Real val=1.0;
 

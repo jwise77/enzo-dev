@@ -162,7 +162,7 @@ Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCuto
 	MoveBy[dim] = 0;
       else
 	MoveBy[dim] = NewCenter[dim] - (MaxDims[dim]/2 - 1);
-      if (ABS(MoveBy[dim]) % Refinement != 0) {
+      if (enzo::abs(MoveBy[dim]) % Refinement != 0) {
 	enzo::print(stderr, "Centering: move by {} {} {} must be divisible by refinement.\n", MoveBy[0], MoveBy[1], MoveBy[2]);
 	exit(EXIT_FAILURE);
       }

@@ -99,29 +99,29 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
     metal_cooling = FALSE;
   }
 
-  Eint32 *g_grid_dimension, *g_grid_start, *g_grid_end;
-  g_grid_dimension = new Eint32[3];
-  g_grid_start = new Eint32[3];
-  g_grid_end = new Eint32[3];
+  std::int32_t *g_grid_dimension, *g_grid_start, *g_grid_end;
+  g_grid_dimension = new std::int32_t[3];
+  g_grid_start = new std::int32_t[3];
+  g_grid_end = new std::int32_t[3];
 
   // Fortran code will act as if there are 3 dimensions regardless...
   for (i = 0; i < rank; i++) {
-    g_grid_dimension[i] = (Eint32) dim[i];
-    g_grid_start[i] = (Eint32) 0;
-    g_grid_end[i] = (Eint32) dim[i]-1;
+    g_grid_dimension[i] = (std::int32_t) dim[i];
+    g_grid_start[i] = (std::int32_t) 0;
+    g_grid_end[i] = (std::int32_t) dim[i]-1;
   }
   // ...so for any unused dimensions, set quantities to 0.
   // will do nothing if rank == 2 (3-dimensional problem)
   for (i = rank; i < 3; i++){
-    g_grid_dimension[i] = (Eint32) 0;
-    g_grid_start[i] = (Eint32) 0;
-    g_grid_end[i] = (Eint32) 0;
+    g_grid_dimension[i] = (std::int32_t) 0;
+    g_grid_start[i] = (std::int32_t) 0;
+    g_grid_end[i] = (std::int32_t) 0;
   }
 
   /* Update units. */
 
   code_units grackle_units;
-  grackle_units.comoving_coordinates = (Eint32) ComovingCoordinates;
+  grackle_units.comoving_coordinates = (std::int32_t) ComovingCoordinates;
   grackle_units.density_units        = (double) DensityUnits;
   grackle_units.length_units         = (double) LengthUnits;
   grackle_units.time_units           = (double) TimeUnits;
@@ -132,7 +132,7 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate,
   /* set up the my_fields */
   grackle_field_data my_fields;
 
-  my_fields.grid_rank = (Eint32) rank;
+  my_fields.grid_rank = (std::int32_t) rank;
   my_fields.grid_dimension = g_grid_dimension;
   my_fields.grid_start     = g_grid_start;
   my_fields.grid_end       = g_grid_end;

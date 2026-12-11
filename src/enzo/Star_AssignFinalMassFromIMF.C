@@ -28,12 +28,12 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-unsigned_long_int mt_random(void);
+std::uint64_t mt_random(void);
 
 Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
 {
 
-  unsigned_long_int random_int = mt_random();
+  std::uint64_t random_int = mt_random();
   const Eint max_random = (1<<16);
   Real x = (Real) (random_int%max_random) / (Real) (max_random);
   Real dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / 
@@ -55,7 +55,7 @@ Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
       break;
   }
   
-  this->FinalMass = PopIIILowerMassCutoff * POW(10.0, bin_number * dm);
+  this->FinalMass = PopIIILowerMassCutoff * enzo::pow(10.0, bin_number * dm);
 
   /* Adjust the lifetime (taken from the fit in Schaerer 2002) now we
      know the stellar mass.  It was set to the lifetime of a star with
@@ -64,7 +64,7 @@ Eint Star::AssignFinalMassFromIMF(Real TimeUnits)
   Real logm = log10((Real)this->FinalMass);
 
   // First in years, then convert to code units
-  this->LifeTime = POW(10.0, (9.785 - 3.759*logm + 1.413*logm*logm - 
+  this->LifeTime = enzo::pow(10.0, (9.785 - 3.759*logm + 1.413*logm*logm - 
 			      0.186*logm*logm*logm)) / (TimeUnits/yr_s);
 
 //  printf("random_num = %f, mass = %f Msun, lifetime = %f Myr\n",

@@ -123,7 +123,7 @@ Eint WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((WavePoolSubgridRight - WavePoolSubgridLeft)/
+      enzo::nint((WavePoolSubgridRight - WavePoolSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    FLOAT(MetaData.TopGridDims[dim])))
 	*RefineBy;

@@ -41,7 +41,7 @@ Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
 		    Eint in, Eint jn, Eint kn, Eint rank,
 		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
 		    Real dt, Real dz[], Real *f1, Eint bottom,
-		    Eint nsubgrids, long_int GridGlobalStart[],
+		    Eint nsubgrids, std::int64_t GridGlobalStart[],
 		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
 		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
 		    Eint ncolor, Eint colnum[])

@@ -204,7 +204,7 @@ Real CalculatePopIIILifetime(Real Mass)
   else if (Mass > max_mass)
     result = lifetimes[nentries-1];
   else
-    result = lifetimes[nint(Mass-min_mass)];
+    result = lifetimes[enzo::nint(Mass-min_mass)];
   
   return result;
 

@@ -67,7 +67,7 @@ Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -84,7 +84,7 @@ Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -101,7 +101,7 @@ Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  
@@ -118,7 +118,7 @@ Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE
     if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
     if( attr_id == h5_error ){my_exit(EXIT_FAILURE);}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
     if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
     if( h5_status == h5_error ){my_exit(EXIT_FAILURE);}
  

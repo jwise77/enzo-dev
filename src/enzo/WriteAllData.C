@@ -181,7 +181,7 @@ Eint WriteAllData(char *basename, Eint filenumber,
   if (ComovingCoordinates && (cptr = strstr(name, "RRRR"))) {
     FLOAT a, dadt;
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
-    enzo::format_to_buf(cptr, 5, "{:04d}", nint(100*((1 + InitialRedshift)/a - 1)));
+    enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100*((1 + InitialRedshift)/a - 1)));
   } else {
  
     enzo::format_to_buf(id, "{:04d}", filenumber);

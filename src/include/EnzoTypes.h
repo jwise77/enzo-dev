@@ -37,21 +37,13 @@ inline constexpr int coord_print_digits = 21;
 #endif
 
 // --- Configurable simulation & Fortran integer precision (ENZO_INTEGERS) ---
-// During Phases 1-2 (ENZO_LEGACY_LLONG_INT), LARGE_INTS maps Int to `long long`
-// so legacy printf/ISYM ("lld") sites stay warning-free until Phase 2 completes.
-// From Phase 4 onward, ENZO_LEGACY_LLONG_INT is removed and Int uses int64_t.
 #if defined(SMALL_INTS)
 using Int  = std::int32_t;
 using UInt = std::uint32_t;
 inline constexpr int int_bits = 32;
 #elif defined(LARGE_INTS)
-#  if defined(ENZO_LEGACY_LLONG_INT)
-using Int  = long long;
-using UInt = unsigned long long;
-#  else
 using Int  = std::int64_t;
 using UInt = std::uint64_t;
-#  endif
 inline constexpr int int_bits = 64;
 #else
 #error "EnzoTypes.h: Must define exactly one of SMALL_INTS or LARGE_INTS."
@@ -62,11 +54,7 @@ inline constexpr int int_bits = 64;
 using ParticleID = std::int32_t;
 inline constexpr int pint_bits = 32;
 #elif defined(CONFIG_PINT_8)
-#  if defined(ENZO_LEGACY_LLONG_INT)
-using ParticleID = long long;
-#  else
 using ParticleID = std::int64_t;
-#  endif
 inline constexpr int pint_bits = 64;
 #else
 #error "EnzoTypes.h: Must define exactly one of CONFIG_PINT_4 or CONFIG_PINT_8."

@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -23,7 +24,6 @@
 #include "Grid.h"
 #include "Hierarchy.h"
  
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
  
  
 Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid* ToGrids[],
@@ -75,7 +75,7 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid* ToGrids[],
  
       /* Find subgrid number of this particle, and add to count. */
  
-      subgrid = nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
       if (subgrid >= 0)
 	ParticlesToMove[subgrid]++;
       if (subgrid < -1 || subgrid > NumberOfSubgrids-1) {
@@ -154,7 +154,7 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid* ToGrids[],
  
       /* Find subgrid number of this particle, and move it. */
  
-      subgrid = nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
  
       if (subgrid >= 0) {
 	n = ToGrids[subgrid]->NumberOfParticles;

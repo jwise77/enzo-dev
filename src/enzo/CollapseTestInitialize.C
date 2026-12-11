@@ -278,15 +278,15 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
 	  for (lev = 0; lev < max_level; lev++) {
 	    
 	    for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-	      dx = 1.0 / Real(MetaData.TopGridDims[dim]) / POW(RefineBy, lev);
+	      dx = 1.0 / Real(MetaData.TopGridDims[dim]) / enzo::pow(RefineBy, lev);
 	      ThisLeftEdge[dim] = CollapseTestSpherePosition[sphere][dim] -
 		0.5 * CollapseTestSphereRadius[sphere] - 2*dx;  // plus some buffer
-	      ThisLeftEdge[dim] = nint(ThisLeftEdge[dim] / dx) * dx;
+	      ThisLeftEdge[dim] = enzo::nint(ThisLeftEdge[dim] / dx) * dx;
 	      ThisRightEdge[dim] = CollapseTestSpherePosition[sphere][dim] +
 		0.5 * CollapseTestSphereRadius[sphere] + 2*dx;
-	      ThisRightEdge[dim] = nint(ThisRightEdge[dim] / dx) * dx;
+	      ThisRightEdge[dim] = enzo::nint(ThisRightEdge[dim] / dx) * dx;
 	      NumberOfSubgridDims[dim] = 
-		nint((ThisRightEdge[dim] - ThisLeftEdge[dim]) / 
+		enzo::nint((ThisRightEdge[dim] - ThisLeftEdge[dim]) / 
 		     (DomainRightEdge[dim] - DomainLeftEdge[dim]) / dx);		
 	    } // ENDFOR dims
 
@@ -429,16 +429,16 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr,
     }
     Real EnergyUnits;
     Real TempToEnergyConversion;
-    EnergyUnits = POW(LengthUnits, 2.0) / POW(TimeUnits, 2.0);
+    EnergyUnits = enzo::pow(LengthUnits, 2.0) / enzo::pow(TimeUnits, 2.0);
     TempToEnergyConversion =  kboltz/((Gamma - 1.0)*Mu*mh);
     TempToEnergyConversion /= EnergyUnits;  // this times temperature gives you energy units in ENZO UNITS (K -> Enzo)
 
     InflowValue[0] = CollapseTestInitialDensity;
     InflowValue[1] = CollapseTestInitialTemperature*TempToEnergyConversion;
     if (HydroMethod != 2) {
-      InflowValue[1] = InflowValue[1] + 0.5*(POW(CollapseTestWindVelocity[0]/VelocityUnits,2)
-                                                    + POW(CollapseTestWindVelocity[1]/VelocityUnits,2)
-                                                    + POW(CollapseTestWindVelocity[2]/VelocityUnits,2));
+      InflowValue[1] = InflowValue[1] + 0.5*(enzo::pow(CollapseTestWindVelocity[0]/VelocityUnits,2)
+                                                    + enzo::pow(CollapseTestWindVelocity[1]/VelocityUnits,2)
+                                                    + enzo::pow(CollapseTestWindVelocity[2]/VelocityUnits,2));
     }
     InflowValue[2] = CollapseTestWindVelocity[0]/VelocityUnits;
     InflowValue[3] = CollapseTestWindVelocity[1]/VelocityUnits;

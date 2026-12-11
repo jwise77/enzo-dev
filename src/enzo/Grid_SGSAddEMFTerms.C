@@ -78,8 +78,8 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
 
 
     // the combined prefactor
-    Real CDeltaSqr = 1./12. * SGScoeffNLemfCompr * POW(SGSFilterWidth,2.) *
-        POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+    Real CDeltaSqr = 1./12. * SGScoeffNLemfCompr * enzo::pow(SGSFilterWidth,2.) *
+        enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
     Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
     Real facX = 1. / (2. * CellWidth[0][0]);
@@ -169,8 +169,8 @@ void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
 
 
     // the combined prefactor
-    Real MinusCDeltaSqr = -SGScoeffERS2M2Star * POW(SGSFilterWidth,2.) *
-        POW(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
+    Real MinusCDeltaSqr = -SGScoeffERS2M2Star * enzo::pow(SGSFilterWidth,2.) *
+        enzo::pow(CellWidth[0][0]*CellWidth[1][0]*CellWidth[2][0],2./3.);
 
     Eint igrid;
 
@@ -186,21 +186,21 @@ void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
                 traceSthird = (JacVel[SGSX][SGSX][igrid] + JacVel[SGSY][SGSY][igrid] + JacVel[SGSZ][SGSZ][igrid])/3.;
                 traceMthird = (JacB[SGSX][SGSX][igrid] + JacB[SGSY][SGSY][igrid] + JacB[SGSZ][SGSZ][igrid])/3.;
 
-                sqrtS2StarplusM2overRho = POW(
-                        2.*(POW(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
-                            POW(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
-                            POW(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
+                sqrtS2StarplusM2overRho = enzo::pow(
+                        2.*(enzo::pow(JacVel[SGSX][SGSX][igrid]-traceSthird,2.) +
+                            enzo::pow(JacVel[SGSY][SGSY][igrid]-traceSthird,2.) +
+                            enzo::pow(JacVel[SGSZ][SGSZ][igrid]-traceSthird,2.)
                            )
-                        + POW(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
-                        + POW(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
-                        + POW(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.)
-                        + (2.*(POW(JacB[SGSX][SGSX][igrid]-traceMthird,2.) +
-                                POW(JacB[SGSY][SGSY][igrid]-traceMthird,2.) +
-                                POW(JacB[SGSZ][SGSZ][igrid]-traceMthird,2.)
+                        + enzo::pow(JacVel[SGSX][SGSY][igrid] + JacVel[SGSY][SGSX][igrid],2.)
+                        + enzo::pow(JacVel[SGSY][SGSZ][igrid] + JacVel[SGSZ][SGSY][igrid],2.)
+                        + enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid],2.)
+                        + (2.*(enzo::pow(JacB[SGSX][SGSX][igrid]-traceMthird,2.) +
+                                enzo::pow(JacB[SGSY][SGSY][igrid]-traceMthird,2.) +
+                                enzo::pow(JacB[SGSZ][SGSZ][igrid]-traceMthird,2.)
                               )
-                            + POW(JacB[SGSX][SGSY][igrid] + JacB[SGSY][SGSX][igrid],2.)
-                            + POW(JacB[SGSY][SGSZ][igrid] + JacB[SGSZ][SGSY][igrid],2.)
-                            + POW(JacB[SGSX][SGSZ][igrid] + JacB[SGSZ][SGSX][igrid],2.)
+                            + enzo::pow(JacB[SGSX][SGSY][igrid] + JacB[SGSY][SGSX][igrid],2.)
+                            + enzo::pow(JacB[SGSY][SGSZ][igrid] + JacB[SGSZ][SGSY][igrid],2.)
+                            + enzo::pow(JacB[SGSX][SGSZ][igrid] + JacB[SGSZ][SGSX][igrid],2.)
                           )/rho[igrid],1./2.);
 
                 EMF[SGSX][igrid] += MinusCDeltaSqr * sqrtS2StarplusM2overRho * 

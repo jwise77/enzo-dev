@@ -4,9 +4,15 @@
 /
 ************************************************************************/
 
+#include "EnzoTypes.h"
+#include "EnzoTraits.h"
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
-#include "EnzoTraits.h"
+
+using enzo::Real;
+using Eint  = enzo::Int;
+using Euint = enzo::UInt;
+using FLOAT = enzo::Real;
 
 /* Modifiable Parameters */
 
@@ -44,88 +50,6 @@
 #define FORTRAN_NAME(NAME) NAME
 #endif
 
-/* Precision-related definitions. */
-
-/* Define the long int type. */
-
-typedef long long long_int;
-
-/* Define the long double type. */
-
-typedef long double long_double;
-
-/* Macro definitions for portability */
-
-typedef unsigned int   Eunsigned_int;
-typedef long long int  Elong_int;
-typedef void           *VOIDP;
-typedef int            Eint32;
-typedef long long int  Eint64;
-typedef float          Eflt32;
-typedef double         Eflt64;
-typedef long double    Eflt128;
-
-typedef int            MPI_Arg;
-
-/* HDF5 definitions */
-
-
-#define HDF5_FILE_I4 H5T_STD_I32BE
-#define HDF5_FILE_I8 H5T_STD_I64BE
-#define HDF5_FILE_R4 H5T_IEEE_F32BE
-#define HDF5_FILE_R8 H5T_IEEE_F64BE
-#define HDF5_FILE_B8 H5T_STD_B8BE
-
-
-/* #ifdef HDF5_LE */
-/* #define HDF5_FILE_I4 H5T_STD_I32LE */
-/* #define HDF5_FILE_I8 H5T_STD_I64LE */
-/* #define HDF5_FILE_R4 H5T_IEEE_F32LE */
-/* #define HDF5_FILE_R8 H5T_IEEE_F64LE */
-/* #define HDF5_FILE_B8 H5T_STD_B8LE */
-/* #endif */
-
-#define HDF5_I4 H5T_NATIVE_INT
-#define HDF5_I8 H5T_NATIVE_LLONG
-#define HDF5_R4 H5T_NATIVE_FLOAT
-#define HDF5_R8 H5T_NATIVE_DOUBLE
-#define HDF5_R16 H5T_NATIVE_LDOUBLE
-
-/* Precision-dependent definitions */
-
-#ifdef SMALL_INTS
-#define Eint int
-#define HDF5_INT HDF5_I4
-#define HDF5_FILE_INT HDF5_FILE_I4
-#define nint(A) ( (int) ((A) + 0.5*sign(A)) )
-#define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) abs((int) (A))
-#endif
-
-#ifdef LARGE_INTS
-#define Eint long_int
-#define HDF5_INT HDF5_I8
-#define HDF5_FILE_INT HDF5_FILE_I8
-#define nint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define nlongint(A) ( (long_int) ((A) + 0.5*sign(A)) )
-#define ABS(A) labs((long_int) (A))
-#endif
-
-#ifdef CONFIG_BFLOAT_4
-#define Eflt float
-#define FLOAT float
-#define HDF5_REAL HDF5_R4
-#define HDF5_FILE_REAL HDF5_FILE_R4
-#endif /* r4 */
-
-#ifdef CONFIG_BFLOAT_8
-#define Eflt double
-#define FLOAT double
-#define HDF5_REAL HDF5_R8
-#define HDF5_FILE_REAL HDF5_FILE_R8
-#endif /* r8 */
-
-
 /* Standard definitions (well, fairly standard) */
 
 #ifndef NULL
@@ -149,11 +73,6 @@ typedef int            MPI_Arg;
 
 #define FLOAT_UNDEFINED  -99999.0
 #define INT_UNDEFINED    -99999
-
-/* Macro definitions (things C should have) */
-
-#define sign(A)  ((A) >  0  ?  1  : -1 )
-#define POW(X,Y) pow((double) (X), (double) (Y))
 
 /* Definitions for FastFourierTransform and related routines */
 

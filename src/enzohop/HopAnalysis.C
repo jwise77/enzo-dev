@@ -70,7 +70,7 @@ void my_exit(Eint status);
 void hop_main(KD kd);
 void regroup_main(Real dens_outer);
 Eint kdInit(KD *kd, Eint nBucket);
-Eint32 hide_isdigit(Eint32 c);
+int hide_isdigit(int c);
 
 int main(int argc, char *argv[])
 {

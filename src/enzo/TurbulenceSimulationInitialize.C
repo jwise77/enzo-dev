@@ -294,7 +294,7 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr,
  
   /* Initialize the root grid by reading in data. */
  
-  Eint TotalRefinement = nint(POW(FLOAT(RefineBy),
+  Eint TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy),
                                    TurbulenceSimulationGridLevel[gridnum]));
   if (GridsList->GridData->TurbulenceSimulationInitializeGrid(
 			   TurbulenceSimulationInitialDensity,

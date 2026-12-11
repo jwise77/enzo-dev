@@ -19,6 +19,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -44,7 +45,6 @@ extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest,
                                    Eint *sstart1, Eint *sstart2, Eint *sstart3,
                                    Eint *dstart1, Eint *dstart2, Eint *dststart3);
 
-Eint CommunicationBarrier(void);
 #ifdef USE_MPI
 Eint CommunicationBufferPurge(void);
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,

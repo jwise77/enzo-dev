@@ -103,9 +103,9 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
       /* generate displacement list. */
 
-      Eint32 *displace = new Eint32[NumberOfProcessors];
-      Eint32 *all_buffer_sizes = new Eint32[NumberOfProcessors];
-      Eint32 total_buffer_size = 0, position = 0;
+      std::int32_t *displace = new std::int32_t[NumberOfProcessors];
+      std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
+      std::int32_t total_buffer_size = 0, position = 0;
 
       for (i = 0; i < NumberOfProcessors; i++) {
 	all_buffer_sizes[i] = nCount[i]*instance_size;

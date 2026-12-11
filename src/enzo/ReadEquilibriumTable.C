@@ -30,7 +30,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
     return FAIL;
   }
 
-  long_int* size = new long_int[1];
+  std::int64_t* size = new std::int64_t[1];
   hid_t       file_id = -1, grp_id, dset_id, attr_id;
   herr_t      status;
   herr_t      h5_error = -1;   
@@ -52,7 +52,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Failed to open num_elements attribute in {}.\n", name);
       return FAIL;
     }
-    status = H5Aread(attr_id, HDF5_I8, size);
+    status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), size);
     if (attr_id == h5_error) {
       enzo::print(stderr, "Failed to read Dimension attribute in Cooling dataset.\n");
       return FAIL;
@@ -89,7 +89,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/HI in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.HI);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HI in {}.\n", name);
@@ -108,7 +108,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/HII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.HII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HII in {}.\n", name);
@@ -127,7 +127,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/HeI in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeI);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeI in {}.\n", name);
@@ -146,7 +146,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/HeII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeII in {}.\n", name);
@@ -165,7 +165,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/HeIII in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.HeIII);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/HeIII in {}.\n", name);
@@ -184,7 +184,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
         enzo::print(stderr, "Can't open /table/de in {}.\n", name);
         return FAIL;
       }
-      status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+      status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                         H5S_ALL, H5P_DEFAULT, EquilibriumTable.de);
       if (status == h5_error) {
         enzo::print(stderr, "Failed to read /table/de in {}.\n", name);
@@ -204,7 +204,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/HM in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.HM);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/HM in {}.\n", name);
@@ -223,7 +223,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/H2I in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.H2I);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/H2I in {}.\n", name);
@@ -242,7 +242,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/H2II in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.H2II);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/H2II in {}.\n", name);
@@ -262,7 +262,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/DI in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.DI);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/DI in {}.\n", name);
@@ -281,7 +281,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/DII in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.DII);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/DII in {}.\n", name);
@@ -300,7 +300,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
           enzo::print(stderr, "Can't open /table/HDI in {}.\n", name);
           return FAIL;
         }
-        status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                           H5S_ALL, H5P_DEFAULT, EquilibriumTable.HDI);
         if (status == h5_error) {
           enzo::print(stderr, "Failed to read /table/HDI in {}.\n", name);
@@ -322,7 +322,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Can't open /indexer/density in {}.\n", name);
       return FAIL;
     }
-    status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                       H5S_ALL, H5P_DEFAULT, EquilibriumTable.density);
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read /indexer/density in {}.\n", name);
@@ -340,7 +340,7 @@ Eint ReadEquilibriumTable(char* name, FLOAT Time)
       enzo::print(stderr, "Can't open /indexer/temperature in {}.\n", name);
       return FAIL;
     }
-    status = H5Dread(dset_id, HDF5_R8, H5S_ALL, 
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, 
                       H5S_ALL, H5P_DEFAULT, EquilibriumTable.temperature);
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read /indexer/temperature in {}.\n", name);

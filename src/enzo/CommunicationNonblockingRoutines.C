@@ -31,12 +31,12 @@
 Eint CommunicationBufferedSendCancel(Eint Tag);
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
 			      Eint Tag, MPI_Comm CommWorld, Eint BufferSize);
-Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
-				 Eint32 nrequests, Eint32 index, Eint32 &max_index);
+Eint CommunicationFindOpenRequest(MPI_Request *requests, std::int32_t last_free,
+				 std::int32_t nrequests, std::int32_t index, std::int32_t &max_index);
 Eint KeepTransportingSend(Eint keep_transporting);
 Eint KeepTransportingCheck(char* &kt_global, Eint &keep_transporting);
 Eint InitializePhotonMessages(void);
-static Eint32 PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
+static std::int32_t PH_ListOfIndices[MAX_PH_RECEIVE_BUFFERS];
 static MPI_Status PH_ListOfStatuses[MAX_PH_RECEIVE_BUFFERS];
 #endif /* USE_MPI */
 
@@ -204,7 +204,7 @@ Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size)
   /* Send the number of messages that we're going to send, so the
      client can post the receives. */
 
-  Eint32 NumberOfMessages, proc;
+  std::int32_t NumberOfMessages, proc;
 
   for (proc = 0; proc < NumberOfProcessors; proc++)
 #ifdef NONBLOCKING_RT
@@ -217,7 +217,7 @@ Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size)
       if (DEBUG)
 	enzo::print("CRP[{}]: Sending {} messages, {} photons to P{}\n", MyProcessorNumber, NumberOfMessages, nPhoton[proc], proc);
       CommunicationBufferedSend(&NumberOfMessages, 1, MPI_INT, proc,
-				MPI_NPHOTON_TAG, MPI_COMM_WORLD, sizeof(Eint32));
+				MPI_NPHOTON_TAG, MPI_COMM_WORLD, sizeof(std::int32_t));
     }
 #endif
   return SUCCESS;
@@ -227,10 +227,10 @@ Eint CommunicationNumberOfPhotonSends(Eint *nPhoton, Eint size)
 /**********************************************************************/
 
 #ifdef USE_MPI
-Eint PostPhotonReceives(Eint32 index, Eint32 proc, Eint size, MPI_Datatype type)
+Eint PostPhotonReceives(std::int32_t index, std::int32_t proc, Eint size, MPI_Datatype type)
 {
   Eint i;
-  Eint32 NumberOfMessages;
+  std::int32_t NumberOfMessages;
   GroupPhotonList *ReceiveBuffer;
   
   NumberOfMessages = PhotonMessageBuffer[index];
@@ -269,9 +269,9 @@ Eint PostPhotonReceives(Eint32 index, Eint32 proc, Eint size, MPI_Datatype type)
 
 /**********************************************************************/
 #ifdef USE_MPI
-Eint CommunicationFindOpenRequest(MPI_Request *requests, Eint32 last_free,
-				 Eint32 nrequests, Eint32 index,
-				 Eint32 &max_index)
+Eint CommunicationFindOpenRequest(MPI_Request *requests, std::int32_t last_free,
+				 std::int32_t nrequests, std::int32_t index,
+				 std::int32_t &max_index)
 {
   Eint i, count;
   bool FoundOpenRequest = false;
@@ -303,7 +303,7 @@ Eint InitializePhotonReceive(Eint max_size, bool local_transport,
 			    MPI_Datatype MPI_PhotonType)
 {
 
-  Eint32 NumberOfReceives;
+  std::int32_t NumberOfReceives;
   Eint i, index, RecvProc;
 
   /* Receive MPI messages that contain how many messages with the

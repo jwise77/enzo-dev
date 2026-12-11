@@ -102,7 +102,7 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
     /* return photon_fraction */
 
     if (tau > 2.e1) 
-      photon_fraction = (1.0+BFLOAT_EPSILON);
+      photon_fraction = (1.0+enzo::real_epsilon);
     else if (tau > 1.e-4) 
       photon_fraction = enzo::min(1 - frac_out / frac_in, 1.0);
     else
@@ -137,7 +137,7 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity,
   
     // calculate the fraction of photons absorbed at this column density
     if (tau > 2.e1) 
-      photon_fraction = (1.0+BFLOAT_EPSILON);
+      photon_fraction = (1.0+enzo::real_epsilon);
     else if (tau > 1.e-4) 
       photon_fraction = enzo::min((1-expf(-tau)), 1.0);
     else

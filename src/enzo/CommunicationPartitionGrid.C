@@ -35,7 +35,6 @@
  
 // Function prototypes
  
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, 
 			    Eint* &NewProcessorNumber);
@@ -86,7 +85,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
   for (dim = 0; dim < Rank; dim++)
     Dims[dim] -= 2*NumberOfGhostZones;
  
-  Real Edge = POW(Real(Dims[0]*Dims[1]*Dims[2])/Real(NumberOfProcessors),
+  Real Edge = enzo::pow(Real(Dims[0]*Dims[1]*Dims[2])/Real(NumberOfProcessors),
 		   1/Real(Rank));
  
  
@@ -153,7 +152,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
     /* Compute number of new grids along this dimension. */
  
     if (Layout[dim] == 0)
-      Layout[dim] = enzo::max(nint((Real)(Dims[dim])/Edge), 1);
+      Layout[dim] = enzo::max(enzo::nint((Real)(Dims[dim])/Edge), 1);
  
     GridDims[dim] = new Eint[Layout[dim]];
     StartIndex[dim] = new Eint[Layout[dim]];
@@ -172,9 +171,9 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
 	 requires this). */
  
       if ( i < Layout[dim]-1)
-	GridDims[dim][i] = nint(ExactCount*0.5)*2 - DisplacementCount;
+	GridDims[dim][i] = enzo::nint(ExactCount*0.5)*2 - DisplacementCount;
       else
-	GridDims[dim][i] = nint(ExactCount) - DisplacementCount;
+	GridDims[dim][i] = enzo::nint(ExactCount) - DisplacementCount;
  
       StartIndex[dim][i] = DisplacementCount;
       DisplacementCount += GridDims[dim][i];
@@ -268,8 +267,8 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
       // grid.
       for (i = 0; i < Layout[dim]; i++)
 	CoarseEdges[i] = 2 * AllStartIndex[ParentGridNum][dim][i] -
-	  nint((Left[dim] - AllLeftEdge[ParentGridNum][dim]) * 
-	       AllDims[0][dim] * POW(RefineBy, ThisLevel));
+	  enzo::nint((Left[dim] - AllLeftEdge[ParentGridNum][dim]) * 
+	       AllDims[0][dim] * enzo::pow(RefineBy, ThisLevel));
 
       // Count the number of coarse slabs that overlap with this grid
       NumberOfCoarseSlabs = 0;
@@ -309,7 +308,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
 	
 	// Optimal splitting size and number of blocks within this coarse slab
 	ExactDimsLeft = Real(Dims[dim] - ThisStartIndex) / (Layout[dim] - ThisSlab);
-	NumberOfSlabs = enzo::max( nint( Real(ThisWidth) / ExactDimsLeft ), 1);
+	NumberOfSlabs = enzo::max( enzo::nint( Real(ThisWidth) / ExactDimsLeft ), 1);
 	  
 	// Ensure that we don't over-split the current coarse slab so
 	// we have enough slabs left for the remaining coarse slabs.
@@ -324,7 +323,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum)
 
 	for (i = 0; i < NumberOfSlabs; i++) {
 	  ExactCount += ThisExactDims;
-	  GridDims[dim][ThisSlab+i] = nint(0.5*ExactCount)*2 - DisplacementCount;
+	  GridDims[dim][ThisSlab+i] = enzo::nint(0.5*ExactCount)*2 - DisplacementCount;
 	  StartIndex[dim][ThisSlab+i] = ThisStartIndex + DisplacementCount;
 	  DisplacementCount += GridDims[dim][ThisSlab+i];
 	} // ENDFOR split coarse slab

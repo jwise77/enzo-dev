@@ -191,7 +191,7 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[],
   HydroTime = LevelArray[0]->GridData->ReturnTime();
   if (level == 0)
     HydroTime += LevelArray[0]->GridData->ReturnTimeStep();
-  Real dtTol = PFLOAT_EPSILON * HydroTime;
+  Real dtTol = enzo::coord_epsilon * HydroTime;
   if ((HydroTime+dtTol - PhotonTime) < dtPhoton) {
     if (debug) 
       enzo::print("HydroTime = {:f}, PhotonTime = {:f}, dtPhoton = {:g}, dtPhoton0 = {:g}\n", HydroTime, PhotonTime, dtPhoton, Saved_dtPhoton);

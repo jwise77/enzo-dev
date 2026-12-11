@@ -210,20 +210,20 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly)
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
 
-    Eint32 *g_grid_dimension, *g_grid_start, *g_grid_end;
-    g_grid_dimension = new Eint32[GridRank];
-    g_grid_start = new Eint32[GridRank];
-    g_grid_end = new Eint32[GridRank];
+    std::int32_t *g_grid_dimension, *g_grid_start, *g_grid_end;
+    g_grid_dimension = new std::int32_t[GridRank];
+    g_grid_start = new std::int32_t[GridRank];
+    g_grid_end = new std::int32_t[GridRank];
     for (i = 0; i < GridRank; i++) {
-      g_grid_dimension[i] = (Eint32) GridDimension[i];
+      g_grid_dimension[i] = (std::int32_t) GridDimension[i];
       g_grid_start[i] = 0;
-      g_grid_end[i] = (Eint32) GridDimension[i]-1;
+      g_grid_end[i] = (std::int32_t) GridDimension[i]-1;
     }
 
     /* Update units. */
 
     code_units grackle_units;
-    grackle_units.comoving_coordinates = (Eint32) ComovingCoordinates;
+    grackle_units.comoving_coordinates = (std::int32_t) ComovingCoordinates;
     grackle_units.density_units        = (double) DensityUnits;
     grackle_units.length_units         = (double) LengthUnits;
     grackle_units.time_units           = (double) TimeUnits;
@@ -250,16 +250,16 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly)
       thermal_energy = new Real[size];
       for (i = 0; i < size; i++) {
         thermal_energy[i] = BaryonField[TENum][i] - 
-          0.5 * POW(BaryonField[Vel1Num][i], 2.0);
+          0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
         if(GridRank > 1)
-          thermal_energy[i] -= 0.5 * POW(BaryonField[Vel2Num][i], 2.0);
+          thermal_energy[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
         if(GridRank > 2)
-          thermal_energy[i] -= 0.5 * POW(BaryonField[Vel3Num][i], 2.0);
+          thermal_energy[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
         if( UseMHD ) {
-          thermal_energy[i] -= 0.5 * (POW(BaryonField[iBx][i], 2.0) + 
-                                      POW(BaryonField[iBy][i], 2.0) + 
-                                      POW(BaryonField[iBz][i], 2.0)) / 
+          thermal_energy[i] -= 0.5 * (enzo::pow(BaryonField[iBx][i], 2.0) + 
+                                      enzo::pow(BaryonField[iBy][i], 2.0) + 
+                                      enzo::pow(BaryonField[iBz][i], 2.0)) / 
             BaryonField[DensNum][i];
         }
       } // for (int i = 0; i < size; i++)
@@ -268,7 +268,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly)
     /* set up the my_fields */
     grackle_field_data my_fields;
 
-    my_fields.grid_rank = (Eint32) GridRank;
+    my_fields.grid_rank = (std::int32_t) GridRank;
     my_fields.grid_dimension = g_grid_dimension;
     my_fields.grid_start     = g_grid_start;
     my_fields.grid_end       = g_grid_end;

@@ -3,7 +3,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
  
-void fpcol(Eflt32 *x, Eint n, Eint m, FILE *log_fptr)
+void fpcol(float *x, Eint n, Eint m, FILE *log_fptr)
 {
  
 Eint nrow,mrow;
@@ -33,7 +33,7 @@ if (io_log)
  
 }
 
-void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr)
+void fpcol(double *x, Eint n, Eint m, FILE *log_fptr)
 {
  
 Eint nrow,mrow;

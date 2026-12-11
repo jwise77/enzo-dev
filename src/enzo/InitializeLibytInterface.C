@@ -20,30 +20,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-#ifdef CONFIG_BFLOAT_4
-#define YT_SET_USERPARAM_NONINTEGER(X, Y, Z) yt_set_UserParameterFloat(X, Y, Z)
-#else
-#define YT_SET_USERPARAM_NONINTEGER(X, Y, Z) yt_set_UserParameterDouble(X, Y, Z)
-#endif
-
-#ifdef CONFIG_PFLOAT_4
-#define YT_SET_USERPARAM_PNONINTEGER(X, Y, Z) yt_set_UserParameterFloat(X, Y, Z)
-#else
-#define YT_SET_USERPARAM_PNONINTEGER(X, Y, Z) yt_set_UserParameterDouble(X, Y, Z)
-#endif
-
-#ifdef SMALL_INTS
-#define YT_SET_USERPARAM_INTEGER(X, Y, Z) yt_set_UserParameterInt(X, Y, Z)
-#else
-#define YT_SET_USERPARAM_INTEGER(X, Y, Z) yt_set_UserParameterLongLong(X, Y, Z)
-#endif
-
-
 extern char libyt_script_name[512];
 extern void* param_yt;
 extern void* param_libyt;
 
-int InitializeLibytByItself(long long argc, char *argv[])
+int InitializeLibytByItself(int argc, char *argv[])
 {
 
     param_libyt = (void*) malloc(sizeof(yt_param_libyt));
@@ -78,12 +59,10 @@ Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid,
 		       Eint &GridID, FLOAT WriteTime, Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 
-Eint InitializeLibytInterface(Eint argc, char *argv[])
+Eint InitializeLibytInterface(int argc, char *argv[])
 {
 
     InitializeLibytByItself(argc, argv);
-    char tempname[256];
-    Eint i, j;
     
   return 0;
 }
@@ -118,25 +97,25 @@ void ExportParameterFileToLibyt(TopGridData *MetaData, FLOAT CurrentTime, FLOAT 
     CosmologyComputeExpansionFactor(CurrentTime, &a, &dadt);
     CurrentRedshift = (1 + InitialRedshift)/a - 1;
 
-    YT_SET_USERPARAM_PNONINTEGER("CosmologyCurrentRedshift", 1, &CurrentRedshift);
-    YT_SET_USERPARAM_NONINTEGER("CosmologyComovingBoxSize", 1, &ComovingBoxSize);
-    YT_SET_USERPARAM_NONINTEGER("CosmologyOmegaMatterNow", 1, &OmegaMatterNow);
-    YT_SET_USERPARAM_NONINTEGER("CosmologyOmegaLambdaNow", 1, &OmegaLambdaNow);
-    YT_SET_USERPARAM_NONINTEGER("CosmologyHubbleConstantNow", 1, &HubbleConstantNow);
-    YT_SET_USERPARAM_PNONINTEGER("CosmologyInitialRedshift", 1, &InitialRedshift);
+    enzo::set_libyt_user_param("CosmologyCurrentRedshift", 1, &CurrentRedshift);
+    enzo::set_libyt_user_param("CosmologyComovingBoxSize", 1, &ComovingBoxSize);
+    enzo::set_libyt_user_param("CosmologyOmegaMatterNow", 1, &OmegaMatterNow);
+    enzo::set_libyt_user_param("CosmologyOmegaLambdaNow", 1, &OmegaLambdaNow);
+    enzo::set_libyt_user_param("CosmologyHubbleConstantNow", 1, &HubbleConstantNow);
+    enzo::set_libyt_user_param("CosmologyInitialRedshift", 1, &InitialRedshift);
   }
 
-  YT_SET_USERPARAM_NONINTEGER("DensityUnits", 1, &DensityUnits);
-  YT_SET_USERPARAM_NONINTEGER("LengthUnits", 1, &LengthUnits);
-  YT_SET_USERPARAM_NONINTEGER("TemperatureUnits", 1, &TemperatureUnits);
-  YT_SET_USERPARAM_NONINTEGER("TimeUnits", 1, &TimeUnits);
-  YT_SET_USERPARAM_INTEGER("HydroMethod", 1, &HydroMethod);
-  YT_SET_USERPARAM_INTEGER("DualEnergyFormalism", 1, &DualEnergyFormalism);
-  YT_SET_USERPARAM_PNONINTEGER("InitialTime", 1, &CurrentTime);
-  YT_SET_USERPARAM_PNONINTEGER("StopTime", 1, &MetaData->StopTime);
-  YT_SET_USERPARAM_PNONINTEGER("OldTime", 1, &OldTime);
-  YT_SET_USERPARAM_NONINTEGER("dtFixed", 1, &dtFixed);
-  YT_SET_USERPARAM_INTEGER("ComovingCoordinates", 1, &ComovingCoordinates);
+  enzo::set_libyt_user_param("DensityUnits", 1, &DensityUnits);
+  enzo::set_libyt_user_param("LengthUnits", 1, &LengthUnits);
+  enzo::set_libyt_user_param("TemperatureUnits", 1, &TemperatureUnits);
+  enzo::set_libyt_user_param("TimeUnits", 1, &TimeUnits);
+  enzo::set_libyt_user_param("HydroMethod", 1, &HydroMethod);
+  enzo::set_libyt_user_param("DualEnergyFormalism", 1, &DualEnergyFormalism);
+  enzo::set_libyt_user_param("InitialTime", 1, &CurrentTime);
+  enzo::set_libyt_user_param("StopTime", 1, &MetaData->StopTime);
+  enzo::set_libyt_user_param("OldTime", 1, &OldTime);
+  enzo::set_libyt_user_param("dtFixed", 1, &dtFixed);
+  enzo::set_libyt_user_param("ComovingCoordinates", 1, &ComovingCoordinates);
 
   /* Some of the things we do in InitializePythonInterface we do in the finder functions here:
    *
@@ -150,24 +129,21 @@ void ExportParameterFileToLibyt(TopGridData *MetaData, FLOAT CurrentTime, FLOAT 
    * units.
    */
 
-  YT_SET_USERPARAM_INTEGER("TopGridRank", 1, &MetaData->TopGridRank);
-  YT_SET_USERPARAM_INTEGER("NumberOfLibytCalls", 1, &NumberOfLibytCalls);
-  YT_SET_USERPARAM_INTEGER("NumberOfLibytSubcycleCalls", 1, &NumberOfLibytSubcycleCalls);
-  YT_SET_USERPARAM_INTEGER("NumberOfLibytTopGridCalls", 1, &NumberOfLibytTopGridCalls);
-  YT_SET_USERPARAM_NONINTEGER("CurrentMaximumDensity", 1, &CurrentMaximumDensity);
-  YT_SET_USERPARAM_NONINTEGER("AngularVelocity", 1, &AngularVelocity);
-  YT_SET_USERPARAM_NONINTEGER("VelocityGradient", 1, &VelocityGradient);
-  YT_SET_USERPARAM_PNONINTEGER("dtDataDump", 1, &MetaData->dtDataDump);
-  YT_SET_USERPARAM_PNONINTEGER("TimeLastDataDump", 1, &MetaData->TimeLastDataDump);
-  YT_SET_USERPARAM_INTEGER("WroteData", 1, &MetaData->WroteData);
+  enzo::set_libyt_user_param("TopGridRank", 1, &MetaData->TopGridRank);
+  enzo::set_libyt_user_param("NumberOfLibytCalls", 1, &NumberOfLibytCalls);
+  enzo::set_libyt_user_param("NumberOfLibytSubcycleCalls", 1, &NumberOfLibytSubcycleCalls);
+  enzo::set_libyt_user_param("NumberOfLibytTopGridCalls", 1, &NumberOfLibytTopGridCalls);
+  enzo::set_libyt_user_param("CurrentMaximumDensity", 1, &CurrentMaximumDensity);
+  enzo::set_libyt_user_param("AngularVelocity", 1, &AngularVelocity);
+  enzo::set_libyt_user_param("VelocityGradient", 1, &VelocityGradient);
+  enzo::set_libyt_user_param("dtDataDump", 1, &MetaData->dtDataDump);
+  enzo::set_libyt_user_param("TimeLastDataDump", 1, &MetaData->TimeLastDataDump);
+  enzo::set_libyt_user_param("WroteData", 1, &MetaData->WroteData);
 
-  YT_SET_USERPARAM_INTEGER("TopGridDimensions", MAX_DIMENSION, MetaData->TopGridDims);
-  YT_SET_USERPARAM_INTEGER("LeftFaceBoundaryCondition", MAX_DIMENSION, MetaData->LeftFaceBoundaryCondition);
+  enzo::set_libyt_user_param("TopGridDimensions", MAX_DIMENSION, MetaData->TopGridDims);
+  enzo::set_libyt_user_param("LeftFaceBoundaryCondition", MAX_DIMENSION, MetaData->LeftFaceBoundaryCondition);
 
   return;
 }
-
-#undef YT_SET_USERPARAM_NONINTEGER
-#undef YT_SET_USERPARAM_INTEGER
 
 #endif

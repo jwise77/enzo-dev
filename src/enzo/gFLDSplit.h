@@ -53,8 +53,8 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Real ChemTime;
   
   // HYPRE Struct-specific data
-  Eint32 mattype;                // HYPRE matrix type for solve
-  Eint32 stSize;                 // stencil size
+  std::int32_t mattype;                // HYPRE matrix type for solve
+  std::int32_t stSize;                 // stencil size
 #ifdef USE_HYPRE
   HYPRE_StructGrid grid;         // HYPRE grid object for setup
   HYPRE_StructStencil stencil;   // stencil object
@@ -62,19 +62,19 @@ class gFLDSplit : public virtual ImplicitProblemABC {
 
   // HYPRE Solver-specific data
   Real  sol_tolerance;          // desired solver tolerance
-  Eint32 sol_maxit;              // maximum number of iterations
-  Eint32 sol_rlxtype;            // relaxation type:
+  std::int32_t sol_maxit;              // maximum number of iterations
+  std::int32_t sol_rlxtype;            // relaxation type:
                                  //    0,1 -> weighted Jacobi
                                  //    2,3 -> red-black Gauss-Seidel
-  Eint32 sol_npre;               // num. pre-relaxation sweeps
-  Eint32 sol_npost;              // num. post-relaxation sweeps
-  Eint32 sol_printl;             // print output level
-  Eint32 sol_log;                // amount of logging
+  std::int32_t sol_npre;               // num. pre-relaxation sweeps
+  std::int32_t sol_npost;              // num. post-relaxation sweeps
+  std::int32_t sol_printl;             // print output level
+  std::int32_t sol_log;                // amount of logging
   Eint    Krylov_method;          // flag denoting which outer solver to use:
                                  //    0 => PCG
                                  //    1 => BiCGStab (default)
                                  //    2 => GMRES
-  Eint32 SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
+  std::int32_t SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
@@ -88,9 +88,9 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   HYPRE_StructVector rhsvec;     // holds radiation rhs vector
   HYPRE_StructVector solvec;     // holds radiation solution vector
 #endif
-  Eflt64 *matentries;            // holds radiation matrix entries
-  Eflt64 *rhsentries;            // linear system rhs entries
-  Eflt64 *HYPREbuff;             // holds contiguous sections of rhs/sol
+  double *matentries;            // holds radiation matrix entries
+  double *rhsentries;            // linear system rhs entries
+  double *HYPREbuff;             // holds contiguous sections of rhs/sol
 
   // HYPRE solver diagnostics
   Eint totIters;                  // total MG iterations for solves
@@ -209,7 +209,7 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   // private computation routines
   Eint EnforceBoundary(EnzoVector *u);
   Eint ComputeTemperature(Real *Temperature, EnzoVector *u);
-  Eint SetupSystem(Eflt64 *matentries, Eflt64 *rhsentries, Real *rhsnorm, 
+  Eint SetupSystem(double *matentries, double *rhsentries, Real *rhsnorm, 
 		  Real *Eg0, Real *Eg, Real *OpacityE, Real *Temp, 
 		  Real *Temp0, Real *eta);
   Eint Opacity(Real *OpacityE, Real *time, EnzoVector *u);

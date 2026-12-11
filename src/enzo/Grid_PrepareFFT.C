@@ -37,7 +37,7 @@ Eint grid::PrepareFFT(region *InitialRegion, Eint Field, Eint DomainDim[])
  
   for (dim = 0; dim < GridRank; dim++) {
     DomainCellSize[dim] = GravitatingMassFieldCellSize;
-    DomainDim[dim] = nint((DomainRightEdge[dim] - DomainLeftEdge[dim])/
+    DomainDim[dim] = enzo::nint((DomainRightEdge[dim] - DomainLeftEdge[dim])/
                           DomainCellSize[dim]);
   }
   for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
@@ -55,10 +55,10 @@ Eint grid::PrepareFFT(region *InitialRegion, Eint Field, Eint DomainDim[])
      which is required for the real-to-complex FFT. */
  
   for (dim = 0, size = 1; dim < GridRank; dim++) {
-    InitialRegion->StartIndex[dim] = nint((GridLeftEdge[dim] -
+    InitialRegion->StartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 	       DomainLeftEdge[dim])/DomainCellSize[dim]);
     GravDim[dim] = GravitatingMassFieldDimension[dim];
-    GravStart[dim] = nint((GridLeftEdge[dim] -
+    GravStart[dim] = enzo::nint((GridLeftEdge[dim] -
 	       GravitatingMassFieldLeftEdge[dim])/DomainCellSize[dim]);
     InitialRegion->RegionDim[dim] = GridEndIndex[dim] -
 	                               GridStartIndex[dim] + 1;

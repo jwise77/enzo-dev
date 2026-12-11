@@ -122,7 +122,7 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr,
   if ( CGSType == 1 ) rc = rc_ast;
   if ( CGSType == 2 ) rc = rc_lab;
 
-  Real REConstant = rc * POW(RadTempConstant,4.0);
+  Real REConstant = rc * enzo::pow(RadTempConstant,4.0);
 
   // set up the grid(s) on this level
   HierarchyEntry *Temp = &TopGrid;

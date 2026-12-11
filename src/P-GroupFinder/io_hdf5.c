@@ -171,7 +171,7 @@ void ReadParticleFieldHDF5_INT(hid_t group_id, char *label, int nPart, PINT **da
     exit(1);
   }
   
-  data_type_id = HDF5_PINT;
+  data_type_id = enzo::hdf5_mem_type<PINT>();
   temp = (PINT *) malloc(sizeof(PINT) * nPart);
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 

@@ -117,7 +117,7 @@ Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
     if (SphericalInfallFixedMass == FLOAT_UNDEFINED)
       SphericalInfallFixedMass = SphericalInfallInitialPerturbation /
-	POW(Real(MetaData.TopGridDims[0]), MetaData.TopGridRank);
+	enzo::pow(Real(MetaData.TopGridDims[0]), MetaData.TopGridRank);
  
     SphericalInfallInitialPerturbation = 0.0;
  
@@ -127,7 +127,7 @@ Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   Real TempPerturbation = SphericalInfallInitialPerturbation;
   if (SphericalInfallSubgridLeft != 0.0 || SphericalInfallSubgridRight != 0.0)
-    TempPerturbation /= POW(Real(RefineBy), MetaData.TopGridRank);
+    TempPerturbation /= enzo::pow(Real(RefineBy), MetaData.TopGridRank);
  
   /* Set up grid. */
  
@@ -145,7 +145,7 @@ Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((SphericalInfallSubgridRight - SphericalInfallSubgridLeft)/
+      enzo::nint((SphericalInfallSubgridRight - SphericalInfallSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    FLOAT(MetaData.TopGridDims[dim])))
 	*RefineBy;

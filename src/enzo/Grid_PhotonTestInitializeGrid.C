@@ -299,7 +299,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
       OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     density_field = new Real[active_size];
     this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-		       HDF5_REAL, density_field, FALSE, NULL, NULL);
+		       enzo::hdf5_mem_type<Real>(), density_field, FALSE, NULL, NULL);
     h5error = H5Fclose(file_id);
     if (h5error == -1) ENZO_FAIL("Error closing density field.");
 
@@ -314,7 +314,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
       HII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 HDF5_REAL, HII_field, FALSE, NULL, NULL);
+			 enzo::hdf5_mem_type<Real>(), HII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
       if (h5error == -1) ENZO_FAIL("Error closing HII field.");
     }
@@ -328,7 +328,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
       HeII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 HDF5_REAL, HeII_field, FALSE, NULL, NULL);
+			 enzo::hdf5_mem_type<Real>(), HeII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
       if (h5error == -1) ENZO_FAIL("Error closing HeII field.");
     }
@@ -342,7 +342,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
       HeIII_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 HDF5_REAL, HeIII_field, FALSE, NULL, NULL);
+			 enzo::hdf5_mem_type<Real>(), HeIII_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
       if (h5error == -1) ENZO_FAIL("Error closing HeIII field.");
     }
@@ -356,7 +356,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	OutDims[GridRank-dim-1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
       Temperature_field = new Real[active_size];
       this->read_dataset(GridRank, OutDims, dataset_name, file_id,
-			 HDF5_REAL, Temperature_field, FALSE, NULL, NULL);
+			 enzo::hdf5_mem_type<Real>(), Temperature_field, FALSE, NULL, NULL);
       h5error = H5Fclose(file_id);
       if (h5error == -1) ENZO_FAIL("Error closing temperature field.");
     }
@@ -556,7 +556,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	    /* 4) Gaussian */
 	    if (SphereType[sphere] == 4) {
 	      dens1 = SphereDensity[sphere]*
-                      PEXP(-0.5*pow(r/SphereCoreRadius[sphere], 2));
+                      enzo::exp(-0.5*pow(r/SphereCoreRadius[sphere], 2));
 	    }
 
 	    /* 5) r^-2 power law with core radius */
@@ -580,7 +580,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	      double M_ej, E_ej, v_max, BlastTime, v_core, normalization, speed;
 
 	      M_ej = SphereDensity[sphere] * (4.0*pi/3.0) * 
-		POW(SphereRadius[sphere]*LengthUnits, 3.0) * DensityUnits;
+		enzo::pow(SphereRadius[sphere]*LengthUnits, 3.0) * DensityUnits;
 	      E_ej = M_ej * kboltz * SphereTemperature[sphere] / (mh*mu);
 
 	      // Temperature parameter is a proxy for total energy
@@ -591,16 +591,16 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 	      v_core = sqrt( (10.0 * E_ej * (DensitySlope-5)) /
 			     (3.0 * M_ej * (DensitySlope-3)) );
 	      normalization = (10.0 * (DensitySlope-5) * E_ej) / 
-		(4.0 * pi * DensitySlope) / POW(v_core, 5.0);
+		(4.0 * pi * DensitySlope) / enzo::pow(v_core, 5.0);
 	      enzo::print("v_max = {:g}\n", v_max * VelocityUnits * 1e-5);
 	      
 	      v_core /= VelocityUnits;
 	      speed = r / BlastTime;
 	      if (speed <= v_core)
-		dens1 = normalization / POW(BlastTime*TimeUnits, 3.0) / DensityUnits;
+		dens1 = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) / DensityUnits;
 	      else
-		dens1 = normalization / POW(BlastTime*TimeUnits, 3.0) /
-		  POW(speed/v_core, DensitySlope) / DensityUnits;
+		dens1 = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) /
+		  enzo::pow(speed/v_core, DensitySlope) / DensityUnits;
 	      dens1 = enzo::max(dens1, SphereDensity[sphere]);
 	      Velocity[0] = speed * xpos / r;
 	      Velocity[1] = speed * ypos / r;
@@ -659,7 +659,7 @@ Eint grid::PhotonTestInitializeGrid(Eint NumberOfSpheres,
 		/* Compute density (Kruit & Searle 1982). */
 
 		if (dim == 0)
-		  dens1 = SphereDensity[sphere]*PEXP(-drad/ScaleHeightR)/
+		  dens1 = SphereDensity[sphere]*enzo::exp(-drad/ScaleHeightR)/
 		    pow(cosh(zheight/enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
 
 		if (dens1 < density)

@@ -64,7 +64,7 @@ Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
       dist[dim] = ParticlePosition[dim][i] - Middle[dim];
       if (fabs(dist[dim]) > Middle[dim] &&
 	  GravityBoundaryType != TopGridIsolated)
-	dist[dim] = -(Width[dim] - fabs(dist[dim]))*sign(dist[dim]);
+	dist[dim] = -(Width[dim] - fabs(dist[dim]))*enzo::sign(dist[dim]);
  
       /* Compute distance. */
  
@@ -85,7 +85,7 @@ Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
  
     ftang = 0.0;
     for (dim = 0; dim < GridRank; dim++)
-      ftang += POW(ParticleVelocity[dim][i]/dtFixed, Real(2.0));
+      ftang += enzo::pow(ParticleVelocity[dim][i]/dtFixed, Real(2.0));
     ftang = sqrt(enzo::max(ftang - fradial*fradial, 0.0));
  
     /* Compute analytic acceleration. */
@@ -95,7 +95,7 @@ Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid)
     if (GridRank == 2)
       fanalytic = 2.0/r*TopGridCellWidth*TopGridCellWidth;
     if (GridRank == 3)
-      fanalytic = 1.0/(r*r)*POW(TopGridCellWidth, 3);
+      fanalytic = 1.0/(r*r)*enzo::pow(TopGridCellWidth, 3);
  
     /* Output results. */
  

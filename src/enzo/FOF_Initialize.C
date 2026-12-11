@@ -89,7 +89,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
   // Critical density in units of Msun / kpc^3
   D.RhoCritical0 = 1.4775867e31 * 
-    ((3.0 * POW(100 * HubbleConstantNow / 3.086e19, 2)) / (8.0 * pi * GRAVITY));
+    ((3.0 * enzo::pow(100 * HubbleConstantNow / 3.086e19, 2)) / (8.0 * pi * GRAVITY));
   //D.RhoCritical /= pow(D.Time, 3);
 
   // Sometimes MassUnits is infinite (in cgs) when using single
@@ -261,11 +261,11 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
 #ifdef USE_MPI
     // Get counts over all processors
-    MPI_Allreduce(Nslab_local, D.Nslab, NumberOfProcessors, PINTDataType,
+    MPI_Allreduce(Nslab_local, D.Nslab, NumberOfProcessors, enzo::mpi_type<PINT>(),
 		  MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(NtoLeft_local, D.NtoLeft, NumberOfProcessors, PINTDataType,
+    MPI_Allreduce(NtoLeft_local, D.NtoLeft, NumberOfProcessors, enzo::mpi_type<PINT>(),
 		  MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(NtoRight_local, D.NtoRight, NumberOfProcessors, PINTDataType,
+    MPI_Allreduce(NtoRight_local, D.NtoRight, NumberOfProcessors, enzo::mpi_type<PINT>(),
 		  MPI_SUM, MPI_COMM_WORLD);
 #endif
 
@@ -319,7 +319,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
 
     // First gather the number of local particles on each processor
 #ifdef USE_MPI
-    MPI_Alltoall(Nslab_local, 1, PINTDataType, Nslab_recv, 1, PINTDataType,
+    MPI_Alltoall(Nslab_local, 1, enzo::mpi_type<PINT>(), Nslab_recv, 1, enzo::mpi_type<PINT>(),
 		 MPI_COMM_WORLD);
 #endif
 

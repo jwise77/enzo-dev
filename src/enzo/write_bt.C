@@ -63,8 +63,8 @@ Eint WRITE_BT(boundary_type *bt_buffer,
     bt_dims[1] = BoundaryRank;
     bt_dims[0] = NumberOfBaryonFields; 
 
-    file_type_id = HDF5_FILE_INT;
-    mem_type_id = HDF5_INT;
+    file_type_id = enzo::hdf5_file_type<Eint>();
+    mem_type_id = enzo::hdf5_mem_type<Eint>();
 
 
     if ( MyProcessorNumber == 0 ) {

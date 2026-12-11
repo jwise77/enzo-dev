@@ -79,8 +79,8 @@ Eint grid::SetSubgridMarkerFromSibling(grid *Sibling,
 
     /* Convert this to index positions in this grid */
  
-    Start[dim] = nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
-    End[dim]   = nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+    Start[dim] = enzo::nint((Left[dim]  - GridLeft[dim]) / CellWidth[dim][0]);
+    End[dim]   = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
     if (End[dim] - Start[dim] < 0)
       return SUCCESS;

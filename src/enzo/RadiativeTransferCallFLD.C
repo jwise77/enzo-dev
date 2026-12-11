@@ -18,6 +18,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -29,7 +30,6 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-Real CommunicationMinValue(Real Value);
 Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
 			  Eint level, Star *AllStars, FLOAT FLDTime, 
 			  Real dtFLD);

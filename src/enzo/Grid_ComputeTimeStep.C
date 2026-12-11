@@ -133,7 +133,7 @@ Real grid::ComputeTimeStep()
 
 	    index = i + j*GridDimension[0] + k*GridDimension[0]*GridDimension[1];
 
-	    dt = enzo::min(dt, POW(((3 * pi) / 
+	    dt = enzo::min(dt, enzo::pow(((3 * pi) / 
 			      (32 * GravitationalConstant * 
 			       BaryonField[DensNum][index] *
 			       (1 - force_factor[index]))), 0.5));
@@ -478,7 +478,7 @@ Real grid::ComputeTimeStep()
 
   if(QuantumPressure){
 
-    double hmcoef = 5.9157166856e27*TimeUnits/POW(LengthUnits/afloat,2)/FDMMass; // 5.916e27 is hbar/m with m=1e-22eV, FDMMass is in unit of 1e-22eV.
+    double hmcoef = 5.9157166856e27*TimeUnits/enzo::pow(LengthUnits/afloat,2)/FDMMass; // 5.916e27 is hbar/m with m=1e-22eV, FDMMass is in unit of 1e-22eV.
 
     FLOAT dx = CellWidth[0][0]*afloat;
 
@@ -488,7 +488,7 @@ Real grid::ComputeTimeStep()
     if (GridRank>2)
       dx = enzo::min( dx, CellWidth[2][0]*afloat);
 
-    dtQuantum = POW(dx,2)/hmcoef/2.;
+    dtQuantum = enzo::pow(dx,2)/hmcoef/2.;
 
     dtQuantum *= CourantSafetyNumber;
 

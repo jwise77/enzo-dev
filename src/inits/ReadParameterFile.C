@@ -184,7 +184,7 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters)
 	return FAIL;
       }
       Parameters->NewCenter[dim] =
-	nint(Parameters->NewCenterFloat[dim]*Parameters->RootGridDims[dim])*
+	enzo::nint(Parameters->NewCenterFloat[dim]*Parameters->RootGridDims[dim])*
 	Parameters->MaxDims[dim]/Parameters->RootGridDims[dim] - 1;
       Parameters->NewCenter[dim] =
 	(Parameters->NewCenter[dim] + Parameters->MaxDims[dim]) %

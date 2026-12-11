@@ -1,49 +1,47 @@
 #ifdef CONFIG_PFLOAT_4
-#define tiny 1.d-20
-#define huge 1.d+20
-#define P_PREC real*4
-      integer, parameter :: PKIND=4
-#endif
-
-#ifdef CONFIG_PFLOAT_8
-#define tiny 1.d-20
-#define huge 1.d+20
-#define P_PREC real*8
-      integer, parameter :: PKIND=8
-#endif
-
-#ifdef CONFIG_PFLOAT_16
-#define tiny 1.d-35
-#define huge 1.d+35
-#define P_PREC real*8
-      integer, parameter :: PKIND=8
+#define tiny 1.0e-20_PKIND
+#define huge 1.0e+20_PKIND
+#define P_PREC real(kind=4)
+      integer, parameter :: PKIND = 4
+#elif defined(CONFIG_PFLOAT_8)
+#define tiny 1.0e-20_PKIND
+#define huge 1.0e+20_PKIND
+#define P_PREC real(kind=8)
+      integer, parameter :: PKIND = 8
+#elif defined(CONFIG_PFLOAT_16)
+#define tiny 1.0e-35_PKIND
+#define huge 1.0e+35_PKIND
+#define P_PREC real(kind=8)
+      integer, parameter :: PKIND = 8
 #endif
 
 #ifdef CONFIG_BFLOAT_4
-#define R_PREC real*4
-#define CMPLX_PREC complex*8
-      integer, parameter :: RKIND=4
+#define R_PREC real(kind=4)
+#define CMPLX_PREC complex(kind=4)
+      integer, parameter :: RKIND = 4
+#elif defined(CONFIG_BFLOAT_8)
+#define R_PREC real(kind=8)
+#define CMPLX_PREC complex(kind=8)
+      integer, parameter :: RKIND = 8
 #endif
-
-
-#ifdef CONFIG_BFLOAT_8
-#define R_PREC real*8
-#define CMPLX_PREC complex*16
-      integer, parameter :: RKIND=8
-#endif
-
 
 #ifdef SMALL_INTS
-#define INTG_PREC integer*4
-#define LOGIC_PREC logical*4
-      integer, parameter :: IKIND=4
-      integer, parameter :: LKIND=4
+#define INTG_PREC integer(kind=4)
+#define LOGIC_PREC logical(kind=4)
+      integer, parameter :: IKIND = 4
+      integer, parameter :: LKIND = 4
+#elif defined(LARGE_INTS)
+#define INTG_PREC integer(kind=8)
+#define LOGIC_PREC logical(kind=8)
+      integer, parameter :: IKIND = 8
+      integer, parameter :: LKIND = 8
 #endif
 
-#ifdef LARGE_INTS
-#define INTG_PREC integer*8
-#define LOGIC_PREC logical*8
-      integer, parameter :: IKIND=8
-      integer, parameter :: LKIND=8
+#ifdef CONFIG_PINT_4
+#define PINT_PREC integer(kind=4)
+      integer, parameter :: PINTKIND = 4
+#elif defined(CONFIG_PINT_8)
+#define PINT_PREC integer(kind=8)
+      integer, parameter :: PINTKIND = 8
 #endif
 

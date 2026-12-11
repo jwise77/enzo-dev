@@ -32,6 +32,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -58,7 +59,7 @@ void my_exit(Eint status);
  
 Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
                   Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-                  inits_type **tempbuffer, Eint Part, Eint Npart);
+                  enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
  
 Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
                      Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
@@ -74,7 +75,6 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
  
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims); 
  
@@ -133,7 +133,7 @@ Eint grid::CosmologySimulationInitializeGrid(
   Eint ExtraField[2] = {0, 0};
   Eint ForbidNum = 0, iTE = 0, iCRD = 0;
  
-  inits_type *tempbuffer = NULL;
+  enzo::InitsReal *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
  
   hid_t       file_id, dset_id, attr_id, type_id, int_type_id;
@@ -215,7 +215,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == -1)
     for (dim = 0; dim < GridRank; dim++)
-      Offset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
+      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
  
   // if (io_log) fprintf(log_fptr, "CSIG Offsets %" ISYM" %" ISYM" %" ISYM"\n", Offset[0], Offset[1], Offset[2]);
  
@@ -460,13 +460,13 @@ Eint grid::CosmologySimulationInitializeGrid(
       if (MultiSpecies > 1) {
 	BaryonField[HMNum][i] = CosmologySimulationInitialFractionHM*
 	  BaryonField[HIINum][i]*
-	  POW(CosmologySimulationInitialTemperature,Real(0.88));
+	  enzo::pow(CosmologySimulationInitialTemperature,Real(0.88));
 	BaryonField[H2IINum][i] = CosmologySimulationInitialFractionH2II*2.0*
 	  BaryonField[HIINum][i]*
-	  POW(CosmologySimulationInitialTemperature,Real(1.8));
+	  enzo::pow(CosmologySimulationInitialTemperature,Real(1.8));
 	BaryonField[H2INum][i] = CosmologySimulationInitialFractionH2I*
-	  BaryonField[0][i]*CoolData.HydrogenFractionByMass*POW(301.0,5.1)*
-	  POW(OmegaMatterNow, Real(1.5))/
+	  BaryonField[0][i]*CoolData.HydrogenFractionByMass*enzo::pow(301.0,5.1)*
+	  enzo::pow(OmegaMatterNow, Real(1.5))/
 	  CosmologySimulationOmegaBaryonNow/HubbleConstantNow*2.0;
       }
  
@@ -613,7 +613,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // This routine reads data from Inits and Ring: 32- or 64-bit
  
-  Eint ii = sizeof(inits_type);
+  Eint ii = sizeof(enzo::InitsReal);
  
   //  fprintf(stderr, "CSIG size of inits_type is %" ISYM"\n", ii);
  
@@ -621,19 +621,19 @@ Eint grid::CosmologySimulationInitializeGrid(
   {
  
     case 4:
-      type_id = HDF5_R4;
+      type_id = enzo::hdf5_mem_type<float>();
       break;
  
     case 8:
-      type_id = HDF5_R8;
+      type_id = enzo::hdf5_mem_type<double>();
       break;
  
     default:
-      type_id = HDF5_R4;
+      type_id = enzo::hdf5_mem_type<float>();
  
   }
  
-  int_type_id = HDF5_INT;
+  int_type_id = enzo::hdf5_mem_type<Eint>();
  
  
   if ((CosmologySimulationParticlePositionName != NULL ||
@@ -792,9 +792,9 @@ Eint grid::CosmologySimulationInitializeGrid(
       AA = enzo_layout[0];
       BB = enzo_layout[1];
       CC = enzo_layout[2];
-      II = nint( GridLeftEdge[0]/((DomainRightEdge[0]-DomainLeftEdge[0])/((Real) AA)));
-      JJ = nint( GridLeftEdge[1]/((DomainRightEdge[1]-DomainLeftEdge[1])/((Real) BB)));
-      KK = nint( GridLeftEdge[2]/((DomainRightEdge[2]-DomainLeftEdge[2])/((Real) CC)));
+      II = enzo::nint( GridLeftEdge[0]/((DomainRightEdge[0]-DomainLeftEdge[0])/((Real) AA)));
+      JJ = enzo::nint( GridLeftEdge[1]/((DomainRightEdge[1]-DomainLeftEdge[1])/((Real) BB)));
+      KK = enzo::nint( GridLeftEdge[2]/((DomainRightEdge[2]-DomainLeftEdge[2])/((Real) CC)));
 //    MM = ((II*BB*CC) + JJ*CC) + KK;
       MM = ((KK*BB*AA) + JJ*AA) + II;
  
@@ -871,7 +871,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     if (io_log) enzo::print(log_fptr, "H5Aopen (NumberOfParticles) id: {}\n", attr_id);
     if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &NumSortedParticles);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &NumSortedParticles);
     if (io_log) enzo::print(log_fptr, "H5Aread NumSortedParticles: {}\n", h5_status);
     if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -883,7 +883,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     if (io_log) enzo::print(log_fptr, "H5Aopen (TotalParticleCount) id: {}\n", attr_id);
     if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-  h5_status = H5Aread(attr_id, HDF5_INT, &TotParticleCount);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &TotParticleCount);
     if (io_log) enzo::print(log_fptr, "H5Aread TotParticleCount: {}\n", h5_status);
     if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -924,7 +924,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // Allocate buffer for floating point particle data
  
-  inits_type *RingTemp = new inits_type[NumberOfParticles];
+  enzo::InitsReal *RingTemp = new enzo::InitsReal[NumberOfParticles];
  
   // Allocate buffer for integer particle data
  
@@ -963,7 +963,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
     if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -988,7 +988,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1007,7 +1007,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   if ( NumSortedParticles > 0 )
   {
-    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
+    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) RingTemp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
   }
@@ -1071,7 +1071,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
     if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1096,7 +1096,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1115,7 +1115,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   if ( NumSortedParticles > 0 )
   {
-    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
+    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) RingTemp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
   }
@@ -1178,7 +1178,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
     if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1203,7 +1203,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1221,7 +1221,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   if ( NumSortedParticles > 0 )
   {
-    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) RingTemp);
+    h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) RingTemp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
   }
@@ -1282,7 +1282,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   // 1D memory model
  
-  mem_dsp_id = H5Screate_simple((Eint32) 1, &mem_count, NULL);
+  mem_dsp_id = H5Screate_simple((std::int32_t) 1, &mem_count, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
     if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1307,7 +1307,7 @@ Eint grid::CosmologySimulationInitializeGrid(
     slab_count[1] = 1;
   }
  
-  file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+  file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
     if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
     if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1325,7 +1325,7 @@ Eint grid::CosmologySimulationInitializeGrid(
  
   if ( NumSortedParticles > 0 )
   {
-    h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (VOIDP) IntRingTemp);
+    h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id,  H5P_DEFAULT, (void *) IntRingTemp);
       if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
       if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
   }
@@ -1385,12 +1385,12 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
       if (io_log) enzo::print(log_fptr, "CSIG ParallelRootGridIO\n");
       if (io_log) enzo::print(log_fptr, "TotalParticleCount {}\n", TotalParticleCount);
  
-    Eunsigned_int *BitMask = NULL;
-    Eunsigned_int BitsPerInt;
-    Eunsigned_int BitMaskSize;
-    Eunsigned_int BitMaskTrue;
-    Eunsigned_int *BitArray = NULL;
-    Eunsigned_int TestBit;
+    Euint *BitMask = NULL;
+    Euint BitsPerInt;
+    Euint BitMaskSize;
+    Euint BitMaskTrue;
+    Euint *BitArray = NULL;
+    Euint TestBit;
     Eint XMask;
  
     BitsPerInt = 8 * sizeof(BitsPerInt);
@@ -1400,11 +1400,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       if (io_log) enzo::print(log_fptr, "Allocate {} ints for Mask\n", TotalParticleCount);
  
-      BitMask = new Eunsigned_int[BitMaskSize];
+      BitMask = new Euint[BitMaskSize];
  
-      BitArray = new Eunsigned_int[BitsPerInt];
+      BitArray = new Euint[BitsPerInt];
  
-      for (Eunsigned_int ibm = 0; ibm < BitMaskSize; ibm++)
+      for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
         BitMask[ibm] = 0;
  
       BitArray[BitsPerInt-1] = 1;
@@ -1417,12 +1417,12 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
 //    fprintf(log_fptr, "All true %16o\n", BitMaskTrue);
  
-      for (Eunsigned_int ibm = 0; ibm < BitMaskSize; ibm++)
+      for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
         BitMask[ibm] = BitMaskTrue;
  
-      Eunsigned_int MaskAddr;
-      Eunsigned_int WordAddr;
-      Eunsigned_int BitAddr;
+      Euint MaskAddr;
+      Euint WordAddr;
+      Euint BitAddr;
  
 //    if (io_log) fprintf(log_fptr, "Allocate %" ISYM" inits_type for TempField\n", TotalParticleCount);
  
@@ -1439,7 +1439,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
       if (io_log) enzo::print(log_fptr, "Allocate {} inits_type for TempField\n", ppbuffsize);
  
-      inits_type *TempField = new inits_type[ppbuffsize];
+      enzo::InitsReal *TempField = new enzo::InitsReal[ppbuffsize];
       Eint *IntTempField = new Eint[ppbuffsize];
  
       for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize)
@@ -1488,7 +1488,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1505,7 +1505,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1522,7 +1522,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1541,11 +1541,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         attr_count = field_rank_attr;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
           if (io_log) enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
           if( attr_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1619,7 +1619,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         // 1D memory model
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1627,7 +1627,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1635,7 +1635,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) TempField);
+        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) TempField);
           if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1777,7 +1777,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         // 1D memory model
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1785,7 +1785,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1793,7 +1793,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) TempField);
+        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) TempField);
           if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1871,7 +1871,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1888,7 +1888,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1905,7 +1905,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1924,11 +1924,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         attr_count = field_rank_attr;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
           if (io_log) enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
           if( attr_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -1994,7 +1994,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         // 1D memory model
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2002,7 +2002,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2010,7 +2010,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) TempField);
+        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) TempField);
           if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2087,7 +2087,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2104,7 +2104,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2121,7 +2121,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2140,11 +2140,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         attr_count = field_rank_attr;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
           if (io_log) enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
           if( attr_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2205,7 +2205,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         // 1D memory model
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2213,7 +2213,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2221,7 +2221,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) TempField);
+        h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) TempField);
           if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2296,7 +2296,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2313,7 +2313,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &component_size_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2330,7 +2330,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
           if( attr_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, &field_rank_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2349,11 +2349,11 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         attr_count = field_rank_attr;
  
-        attr_dsp_id = H5Screate_simple((Eint32) 1, &attr_count, NULL);
+        attr_dsp_id = H5Screate_simple((std::int32_t) 1, &attr_count, NULL);
           if (io_log) enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
           if( attr_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Aread(attr_id, HDF5_INT, field_dims_attr);
+        h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
           if (io_log) enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2414,7 +2414,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
  
         // 1D memory model
  
-        mem_dsp_id = H5Screate_simple((Eint32) 1, &xfer_size, NULL);
+        mem_dsp_id = H5Screate_simple((std::int32_t) 1, &xfer_size, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
           if( mem_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2422,7 +2422,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        file_dsp_id = H5Screate_simple((Eint32) Slab_Rank, Slab_Dims, NULL);
+        file_dsp_id = H5Screate_simple((std::int32_t) Slab_Rank, Slab_Dims, NULL);
           if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
           if( file_dsp_id == h5_error ){ENZO_FAIL("IO Problem");}
  
@@ -2430,7 +2430,7 @@ if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
           if (io_log) enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  
-        h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (VOIDP) IntTempField);
+        h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *) IntTempField);
           if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
           if( h5_status == h5_error ){ENZO_FAIL("IO Problem");}
  

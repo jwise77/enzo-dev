@@ -13,6 +13,14 @@
 #include <mpi.h>
 #endif
 
+#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && !defined(__CUDACC__)
+#include <hdf5.h>
+#endif
+
+#if defined(USE_LIBYT) && defined(YT_INT)
+#include <vector>
+#endif
+
 namespace enzo {
 
 // --- MPI Datatype & Count Traits ---
@@ -43,9 +51,7 @@ inline int mpi_count(T n) noexcept {
 #endif // USE_MPI
 
 // --- HDF5 Memory & File Datatype Traits ---
-// Activated whenever <hdf5.h> has already been included prior to EnzoTraits.h.
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && \
-    (defined(H5_VERS_MAJOR) || defined(_H5public_H) || defined(H5I_INVALID_HID))
+#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && !defined(__CUDACC__)
 template <typename T>
 inline hid_t hdf5_mem_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -89,7 +95,71 @@ inline hid_t hdf5_file_real_type() noexcept {
   return hdf5_file_type<Real>();
 #endif
 }
-#endif // !USE_HDF4 && !ENZO_NO_HDF5
+#endif // !USE_HDF4 && !ENZO_NO_HDF5 && !__CUDACC__
+
+// --- NumPy & libyt Datatype Traits ---
+#if defined(USE_PYTHON) && defined(NPY_FLOAT)
+template <typename T>
+inline int numpy_type() noexcept {
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, std::int32_t>)       return NPY_INT32;
+  else if constexpr (std::is_same_v<U, std::int64_t>)  return NPY_INT64;
+  else if constexpr (std::is_same_v<U, long long>)     return NPY_LONGLONG;
+  else if constexpr (std::is_same_v<U, float>)         return NPY_FLOAT;
+  else if constexpr (std::is_same_v<U, double>)        return NPY_DOUBLE;
+  else if constexpr (std::is_same_v<U, long double>)   return NPY_LONGDOUBLE;
+  else static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::numpy_type<T>()");
+}
+#endif
+
+#if defined(USE_LIBYT) && defined(YT_INT)
+template <typename T>
+inline yt_dtype libyt_type() noexcept {
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, std::int32_t>) {
+    return YT_INT;
+  } else if constexpr (std::is_same_v<U, std::int64_t>) {
+    if constexpr (std::is_same_v<std::int64_t, long>) return YT_LONG;
+    else return YT_LONGLONG;
+  } else if constexpr (std::is_same_v<U, long long>) {
+    return YT_LONGLONG;
+  } else if constexpr (std::is_same_v<U, float>) {
+    return YT_FLOAT;
+  } else if constexpr (std::is_same_v<U, double>) {
+    return YT_DOUBLE;
+  } else if constexpr (std::is_same_v<U, long double>) {
+    return YT_LONGDOUBLE;
+  } else {
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::libyt_type<T>()");
+  }
+}
+
+template <typename T>
+inline int set_libyt_user_param(const char *name, int len, T *val) {
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, float>) {
+    return yt_set_UserParameterFloat(name, len, val);
+  } else if constexpr (std::is_same_v<U, double>) {
+    return yt_set_UserParameterDouble(name, len, val);
+  } else if constexpr (std::is_same_v<U, long double>) {
+    std::vector<double> tmp(len);
+    for (int k = 0; k < len; ++k) tmp[k] = static_cast<double>(val[k]);
+    return yt_set_UserParameterDouble(name, len, tmp.data());
+  } else if constexpr (std::is_same_v<U, std::int32_t>) {
+    return yt_set_UserParameterInt(name, len, val);
+  } else if constexpr (std::is_same_v<U, std::int64_t>) {
+    if constexpr (std::is_same_v<std::int64_t, long>) {
+      return yt_set_UserParameterLong(name, len, val);
+    } else {
+      return yt_set_UserParameterLongLong(name, len, val);
+    }
+  } else if constexpr (std::is_same_v<U, long long>) {
+    return yt_set_UserParameterLongLong(name, len, val);
+  } else {
+    static_assert(!std::is_same_v<T, T>, "Unsupported type for enzo::set_libyt_user_param<T>()");
+  }
+}
+#endif
 
 // --- Precision-Preserving Math Helpers ---
 #ifdef __CUDACC__
@@ -120,11 +190,13 @@ ENZO_HOST_DEVICE constexpr IntT nint(RealT a) noexcept {
   return static_cast<IntT>(a + RealT(0.5) * static_cast<RealT>(sign(a)));
 }
 
-#undef ENZO_HOST_DEVICE
-
 template <typename T>
-inline T abs(T x) noexcept {
+ENZO_HOST_DEVICE inline T abs(T x) noexcept {
+#ifdef __CUDACC__
+  return (x >= T(0)) ? x : -x;
+#else
   return std::abs(x);
+#endif
 }
 
 template <typename T>
@@ -143,6 +215,8 @@ inline auto pow(X x, Y y) noexcept {
       std::is_same_v<std::common_type_t<X, Y>, long double>, long double, double>;
   return std::pow(static_cast<F>(x), static_cast<F>(y));
 }
+
+#undef ENZO_HOST_DEVICE
 
 } // namespace enzo
 

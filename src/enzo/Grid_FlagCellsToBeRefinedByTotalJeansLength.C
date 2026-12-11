@@ -208,7 +208,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength()
 
   /* This is the safety factor to decrease the Jean's length by. */
  
-  JLSquared /= POW(RefineByJeansLengthSafetyFactor, 2);
+  JLSquared /= enzo::pow(RefineByJeansLengthSafetyFactor, 2);
  
   /* printf("jl: JL, dx, t, d = %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", sqrt(JLSquared), CellWidth[0][3],
      temperature[(3 + 3*GridDimension[1])*GridDimension[0]+3],

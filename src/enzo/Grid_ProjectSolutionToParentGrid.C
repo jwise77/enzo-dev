@@ -92,7 +92,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid)
     if (GridLeftEdge[dim] >= ParentGrid.GridRightEdge[dim] ||
 	GridRightEdge[dim] <= ParentGrid.GridLeftEdge[dim])
       return SUCCESS;
-    ParentStartIndex[dim] = nint((GridLeftEdge[dim] -
+    ParentStartIndex[dim] = enzo::nint((GridLeftEdge[dim] -
 				  ParentGrid.GridLeftEdge[dim])/
 				 (ParentGrid.CellWidth[dim][0]))
                           + ParentGrid.GridStartIndex[dim];

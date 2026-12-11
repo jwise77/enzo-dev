@@ -40,7 +40,7 @@ Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits)
   /* Now convert from Time * H0 to code units (see also CosmologyGetUnits). */
  
   Real TimeUnits = 2.52e17/sqrt(OmegaMatterNow)/HubbleConstantNow/
-                    POW(1 + InitialRedshift, FLOAT(1.5));
+                    enzo::pow(1 + InitialRedshift, FLOAT(1.5));
  
   *TimeCodeUnits = TimeHubble0 / (HubbleConstantNow*3.24e-18) / TimeUnits;
  

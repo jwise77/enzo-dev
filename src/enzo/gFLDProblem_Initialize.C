@@ -657,14 +657,14 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 
   //       set my grid extents as if we have one part with multiple boxes.
   //       Have each processor describe it's own global extents
-  Eint32 ilower[3] = {SolvIndices[0][0], SolvIndices[1][0], SolvIndices[2][0]};
-  Eint32 iupper[3] = {SolvIndices[0][1], SolvIndices[1][1], SolvIndices[2][1]};
+  std::int32_t ilower[3] = {SolvIndices[0][0], SolvIndices[1][0], SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1], SolvIndices[1][1], SolvIndices[2][1]};
   HYPRE_StructGridSetExtents(grid, ilower, iupper);
 
 //   if (debug)  printf("     HYPRE_StructGridSetPeriodic\n");
 
   //       set grid periodicity
-  Eint32 periodicity[3] = {0, 0, 0};
+  std::int32_t periodicity[3] = {0, 0, 0};
   if (BdryType[0][0] == 0)  periodicity[0] = GlobDims[0];
   if (BdryType[1][0] == 0)  periodicity[1] = GlobDims[1];
   if (BdryType[2][0] == 0)  periodicity[2] = GlobDims[2];
@@ -689,8 +689,8 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
 //   if (debug)  printf("     HYPRE_StructStencilSetElement\n");
 
   //      set stencil entries
-  Eint32 offset[3];
-  Eint32 stentry=0;
+  std::int32_t offset[3];
+  std::int32_t stentry=0;
   //         dependency to x2 left
   if (rank == 3) {
     offset[0] = 0;  offset[1] = 0;  offset[2] = -1;
@@ -727,8 +727,8 @@ Eint gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData)
   Eint Nx = (SolvIndices[0][1]-SolvIndices[0][0]+1);
   Eint Ny = (SolvIndices[1][1]-SolvIndices[1][0]+1);
   Eint Nz = (SolvIndices[2][1]-SolvIndices[2][0]+1);
-  Ptmpvec = new Eflt64[stSize*Nx*Ny*Nz];
-  HYPREbuff = new Eflt64[Nx];
+  Ptmpvec = new double[stSize*Nx*Ny*Nz];
+  HYPREbuff = new double[Nx];
   HYPRE_StructMatrixCreate(MPI_COMM_WORLD, grid, stencil, &P);
   HYPRE_StructMatrixInitialize(P);
   HYPRE_StructVectorCreate(MPI_COMM_WORLD, grid, &rhsvec);

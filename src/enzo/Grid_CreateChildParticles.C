@@ -36,9 +36,9 @@
 
 #define DEBUG_PS
 
-void mt_init(unsigned_int seed);
+void mt_init(unsigned int seed);
 
-unsigned_long_int mt_random();
+std::uint64_t mt_random();
 
 Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleMass,
 			       Eint *ParticleType, FLOAT *ParticlePosition[],
@@ -61,7 +61,7 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
   Real  separation =  ParticleSplitterChildrenParticleSeparation;
   Eint iterations = ParticleSplitterIterations;
   Real therandomfraction = 0.0;
-  unsigned_long_int therandominteger = 0;
+  std::uint64_t therandominteger = 0;
   /*
    *   The distance to the children particles rad is the same for all. It is 
    *   currently set to be dx (=CellWidth), but can be changed. 
@@ -70,7 +70,7 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
   
   rad = dx * pow(separation, double(iterations));
   //Reproducible random seed
-  mt_init(((unsigned_int) ParticleSplitterRandomSeed));
+  mt_init(((unsigned int) ParticleSplitterRandomSeed));
   
   FLOAT sep[3] = {0, 0, 0}, midpoint[3] = {0, 0, 0}, newsep[3] = {0, 0, 0};
 

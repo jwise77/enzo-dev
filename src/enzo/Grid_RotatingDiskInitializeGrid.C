@@ -19,6 +19,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -33,7 +34,6 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 /* Internal routines */
 
@@ -155,7 +155,7 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
 		  density = average_density(drad, RDCentralDensity, RDScaleRadius, RDScaleHeight, 
 				   CellWidth[0][0],  xpos*drad, ypos*drad, zpos*drad);
 		else
-		  density = RDCentralDensity*PEXP(-drad/RDScaleRadius)/POW(cosh(zpos*drad/CellWidth[0][0]), 2);
+		  density = RDCentralDensity*enzo::exp(-drad/RDScaleRadius)/enzo::pow(cosh(zpos*drad/CellWidth[0][0]), 2);
 
 	      } // end if dim == 0
 	  
@@ -182,7 +182,7 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius,
 
 	 if (HydroMethod != Zeus_Hydro)
 	   for (dim = 0; dim < GridRank; dim++)
-	     BaryonField[1][n] += 0.5*POW(BaryonField[vel+dim][n], 2);
+	     BaryonField[1][n] += 0.5*enzo::pow(BaryonField[vel+dim][n], 2);
 							
 	 for (dim = 0; dim < GridRank; dim++)
 	   BaryonField[vel+dim][n] = velocity[dim];
@@ -204,14 +204,14 @@ Real average_density(FLOAT r, Real cdensity, Real rs, Real hs,
   double den,r1,nx,ny;
 	
   points = 100;
-  den = cdensity*PEXP(-r/rs)/(POW(cosh(zpos/(hs)),2));
+  den = cdensity*enzo::exp(-r/rs)/(enzo::pow(cosh(zpos/(hs)),2));
 	
   for (i=0;i<points;i++)
     {
       nx = drand48()*cellwidth-cellwidth/2.0;
       ny = drand48()*cellwidth-cellwidth/2.0;
-      r1 = sqrt(POW((xpos+nx),2)+POW((ypos+ny),2)); 
-      den = den+cdensity*PEXP(-r1/rs)/(POW(cosh(zpos/(hs)),2));
+      r1 = sqrt(enzo::pow((xpos+nx),2)+enzo::pow((ypos+ny),2)); 
+      den = den+cdensity*enzo::exp(-r1/rs)/(enzo::pow(cosh(zpos/(hs)),2));
     }
 	
   double av_den = den/points;
@@ -249,20 +249,20 @@ Real gas_velocity(FLOAT radius, FLOAT cdensity, FLOAT totaldmmass, FLOAT rscale,
   double M_200 = double(totaldmmass*SolarMass);      // Virial Mass [g]
   
   // Hubble constant at z = Redshift
-  double H = sqrt(HubbleConstant*100*HubbleConstant*100*(OmegaLambda+OmegaMatter*POW(ExpansionFactor,-3)-(OMEGA-1.)*POW(ExpansionFactor,-2)));     
+  double H = sqrt(HubbleConstant*100*HubbleConstant*100*(OmegaLambda+OmegaMatter*enzo::pow(ExpansionFactor,-3)-(OMEGA-1.)*enzo::pow(ExpansionFactor,-2)));     
 
   // Virial radius: equation from Navarro, Frank and White, 1997 gives r_200 in kpc. Convert to cm.
-  double r_200 = (1.63e-2*POW(totaldmmass*MassUnits/SolarMass,1./3.)*POW((OmegaLambda+OmegaMatter*POW(ExpansionFactor, -3)-(OMEGA-1.0)*POW(ExpansionFactor,-2)),-1.0/3.0)*ExpansionFactor*POW(H,-2.0/3.0)*POW(100,2.0/3.0))*kpc_cm;
+  double r_200 = (1.63e-2*enzo::pow(totaldmmass*MassUnits/SolarMass,1./3.)*enzo::pow((OmegaLambda+OmegaMatter*enzo::pow(ExpansionFactor, -3)-(OMEGA-1.0)*enzo::pow(ExpansionFactor,-2)),-1.0/3.0)*ExpansionFactor*enzo::pow(H,-2.0/3.0)*enzo::pow(100,2.0/3.0))*kpc_cm;
 
   double massgas, massdm, masstotal, accel, vcirc;
   double fC = log(1.0+DMC)-DMC/(1.0+DMC);
   double rs = r_200/DMC;  //[m]
 
   if (radius < router) 
-    massgas = 4.0*pi*double(hscale)*POW(double(rscale),2.0)*double(cdensity)*PEXP(-double(radius/rscale))*(PEXP(double(radius/rscale))-double(radius/rscale)-1.0)*MassUnits; 
+    massgas = 4.0*pi*double(hscale)*enzo::pow(double(rscale),2.0)*double(cdensity)*enzo::exp(-double(radius/rscale))*(enzo::exp(double(radius/rscale))-double(radius/rscale)-1.0)*MassUnits; 
   
   else // if we're past outer radius
-    massgas = 4.0*pi*double(hscale)*POW(double(rscale),2.0)*double(cdensity)*PEXP(-double(router/rscale))*(PEXP(double(router/rscale))-double(router/rscale)-1.0)*MassUnits;
+    massgas = 4.0*pi*double(hscale)*enzo::pow(double(rscale),2.0)*double(cdensity)*enzo::exp(-double(router/rscale))*(enzo::exp(double(router/rscale))-double(router/rscale)-1.0)*MassUnits;
 
   massdm=(M_200/fC)*(log(1.0+r_cgs/rs)-(r_cgs/rs)/(1.0+r_cgs/rs));
   

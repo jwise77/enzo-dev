@@ -45,7 +45,7 @@ Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
  
 #ifdef USE_HDF4 //Ji-hoon Kim
 Eint ReadField(Real *temp, Eint Dims[], Eint Rank, char *name, char *field_name);
-static Eint32 sd_id, sds_index; // HDF4 (SD) handlers                                               
+static std::int32_t sd_id, sds_index; // HDF4 (SD) handlers                                               
 #endif 
 
 Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], 
@@ -87,8 +87,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 #endif
 
 #ifdef USE_HDF4
-  Eint32 TempIntArray2[MAX_DIMENSION];
-  Eint32 sds_id, num_type2, attributes, TempInt;  
+  std::int32_t TempIntArray2[MAX_DIMENSION];
+  std::int32_t sds_id, num_type2, attributes, TempInt;  
   sds_index = 0;  // start at first SDS
 #endif 
  
@@ -99,9 +99,9 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 #endif
 
 #ifdef IO_64
-#define io_type float64
+#define io_type double
 #else
-#define io_type float32
+#define io_type float
 #endif
  
   if(ReadText && HierarchyFileInputFormat == 1){
@@ -238,19 +238,19 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
  
   switch(sizeof(io_type))
     {
-    case 4: float_type_id = HDF5_R4; break;
-    case 8: float_type_id = HDF5_R8; break;
-    default: float_type_id = HDF5_R4;
+    case 4: float_type_id = enzo::hdf5_mem_type<float>(); break;
+    case 8: float_type_id = enzo::hdf5_mem_type<double>(); break;
+    default: float_type_id = enzo::hdf5_mem_type<float>();
     }
 
   switch(sizeof(FLOAT))
     {
-    case 4: FLOAT_type_id = HDF5_R4;
-      FILE_type_id = HDF5_FILE_R4; break;
-    case 8: FLOAT_type_id = HDF5_R8;
-      FILE_type_id = HDF5_FILE_R8; break;
-    case 16: FLOAT_type_id = HDF5_R16;
-      FILE_type_id = H5Tcopy(HDF5_FILE_B8);
+    case 4: FLOAT_type_id = enzo::hdf5_mem_type<float>();
+      FILE_type_id = enzo::hdf5_file_type<float>(); break;
+    case 8: FLOAT_type_id = enzo::hdf5_mem_type<double>();
+      FILE_type_id = enzo::hdf5_file_type<double>(); break;
+    case 16: FLOAT_type_id = enzo::hdf5_mem_type<long double>();
+      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
       H5Tset_size(FILE_type_id,16); break;
      default: enzo::print("INCORRECT FLOAT DEFINITION\n");
     }
@@ -358,7 +358,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	}
 #endif
 	if(TryHDF5) {
-	  file_dsp_id = H5Screate_simple((Eint32) GridRank, OutDims, NULL);
+	  file_dsp_id = H5Screate_simple((std::int32_t) GridRank, OutDims, NULL);
 	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error ){ENZO_FAIL("line 354  Grid_ReadGrid \n");}
 	  
@@ -368,7 +368,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	  if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	  if( dset_id == h5_error ){ENZO_FAIL("line 360  Grid_ReadGrid \n");}
 	  
-	  h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	  h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
 	  if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("line 364  Grid_ReadGrid \n");}
 	  h5_status = H5Sclose(file_dsp_id);
@@ -531,7 +531,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
       if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
       
       h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-			  (VOIDP) MHDtmp);
+			  (void *) MHDtmp);
       
       h5_status = H5Sclose(file_dsp_id);
       if (io_log) enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
@@ -621,9 +621,9 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
       
 #ifdef USE_HDF4
       if (!TryHDF5) {
-      TempIntArray2[0] = Eint32(NumberOfParticles);
+      TempIntArray2[0] = std::int32_t(NumberOfParticles);
 	
-      Eint32 HDFDataType = (sizeof(FLOAT) == 4) ? DFNT_FLOAT32 : DFNT_FLOAT64;  // DFNT_* are defined by HDF4
+      std::int32_t HDFDataType = (sizeof(FLOAT) == 4) ? DFNT_FLOAT32 : DFNT_FLOAT64;  // DFNT_* are defined by HDF4
       if (sizeof(FLOAT) == 16) HDFDataType = DFNT_FLOAT128;
 	
 	/* Read dims.
@@ -690,8 +690,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	      return FAIL;
 	    }
 	    
-	    float64 *temp64 = (float64 *) temp;
-	    long_double *temp128 = (long_double *) temp;
+	    double *temp64 = (double *) temp;
+	    long double *temp128 = (long double *) temp;
 	    
 	    if (num_type2 == DFNT_FLOAT32)
 	      for (i = 0; i < NumberOfParticles; i++)
@@ -799,7 +799,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	
 	for (dim = 0; dim < GridRank; dim++) {
 	  
-	  file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	  file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error ){ENZO_FAIL("line  676 Grid_ReadGrid \n");}
 	  
@@ -816,13 +816,13 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	    {
 	      
 	      //NOTE: for 128bits this must be FILE_type_id and NOT FLOAT_type_id!
-	      h5_status = H5Dread(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) ParticlePosition[dim]);
+	      h5_status = H5Dread(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) ParticlePosition[dim]);
 	      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("line 693  Grid_ReadGrid \n");}
 	      
 	    } else 
 	    {
-	      h5_status = H5Dread(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) ParticlePosition[dim]);
+	      h5_status = H5Dread(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) ParticlePosition[dim]);
 	      if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	      if( h5_status == h5_error ){ENZO_FAIL("line 699  Grid_ReadGrid \n");}
 	      
@@ -842,7 +842,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	
 	for (dim = 0; dim < GridRank; dim++) {
 	  
-	  file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	  file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error ){ENZO_FAIL("line 719  Grid_ReadGrid \n");}
 	  
@@ -852,7 +852,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	  if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	  if( dset_id == h5_error ){ENZO_FAIL("line 725  Grid_ReadGrid \n");}
 	  
-	  h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	  h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
 	  if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("line 729  Grid_ReadGrid \n");}
 	  
@@ -870,7 +870,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	
 	/* Read ParticleMass into temporary buffer and Copy to ParticleMass. */
 	
-	file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	if( file_dsp_id == h5_error ){ENZO_FAIL("line 747  Grid_ReadGrid \n");}
 	
@@ -880,7 +880,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	if( dset_id == h5_error ){ENZO_FAIL("line 753  Grid_ReadGrid \n");}
 	
-	h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
 	if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	if( h5_status == h5_error ){ENZO_FAIL("line   Grid_ReadGrid \n");}
 	
@@ -899,7 +899,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	
 	PINT *tempPINT = new PINT[NumberOfParticles];
 	
-	file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	if( file_dsp_id == h5_error){ENZO_FAIL("line 776  Grid_ReadGrid \n");}
 	
@@ -909,7 +909,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	if( dset_id == h5_error ){ENZO_FAIL("line 782  Grid_ReadGrid \n");}
 	
-	h5_status = H5Dread(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempPINT);
+	h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tempPINT);
 	if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	if( h5_status == h5_error ){ENZO_FAIL("line 786  Grid_ReadGrid \n");}
 	
@@ -932,7 +932,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	  
 	  /* Read ParticleType into temporary buffer and Copy to ParticleType. */
 	  
-	  file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	  file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	  if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	  if( file_dsp_id == h5_error){ENZO_FAIL("line 809  Grid_ReadGrid \n");}
 	  
@@ -942,7 +942,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	  if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	  if( dset_id == h5_error ){ENZO_FAIL("line 815  Grid_ReadGrid \n");}
 	  
-	  h5_status = H5Dread(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) tempint);
+	  h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) tempint);
 	  if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	  if( h5_status == h5_error ){ENZO_FAIL("line 819  Grid_ReadGrid \n");}
 	  
@@ -984,7 +984,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	} else {
 	  for (j = 0; j < NumberOfParticleAttributes; j++) {
 	    
-	    file_dsp_id = H5Screate_simple((Eint32) 1, TempIntArray, NULL);
+	    file_dsp_id = H5Screate_simple((std::int32_t) 1, TempIntArray, NULL);
 	    if (io_log) enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 	    if( file_dsp_id == h5_error ){ENZO_FAIL("line 863  Grid_ReadGrid \n");}
 	    
@@ -994,7 +994,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[],
 	    if (io_log) enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
 	    if( dset_id == h5_error ){ENZO_FAIL("line 869  Grid_ReadGrid \n");}
 	    
-	    h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (VOIDP) temp);
+	    h5_status = H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *) temp);
 	    if (io_log) enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
 	    if( h5_status == h5_error ){ENZO_FAIL("line 873  Grid_ReadGrid \n");}
 	    

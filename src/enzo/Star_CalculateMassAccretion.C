@@ -133,7 +133,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
     // Calculate accretion rate in SolarMass/s
     mdot = 4.0 * PI * GravConst*GravConst * (old_mass * old_mass * SolarMass) * 
-      (density * DensityUnits) / POW(c_s * c_s + v_rel * v_rel, 1.5);
+      (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
 
     //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
 
@@ -223,7 +223,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
     // Calculate accretion rate in SolarMass/s
     mdot = 4.0 * PI * GravConst*GravConst * (old_mass * old_mass * SolarMass) * 
-      (density * DensityUnits) / POW(c_s * c_s + v_rel * v_rel, 1.5);
+      (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
 
     /* For MBH, MBHAccretingMassRatio is implemented; when we resolve Bondi radius, 
        the local density used to calculate mdot can be higher than what was supposed 
@@ -238,7 +238,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
     if (MBHAccretingMassRatio > 0) {
       mdot *= MBHAccretingMassRatio;
     } else if (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_ANALYTIC) {
-      mdot *= enzo::min(POW(CurrentGrid->CellWidth[0][0]/BondiRadius, 1.5), 1.0);
+      mdot *= enzo::min(enzo::pow(CurrentGrid->CellWidth[0][0]/BondiRadius, 1.5), 1.0);
     } 
     
     /* Don't take out too much mass suddenly; this is usually not needed 
@@ -300,10 +300,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       vorticity = sqrt(curl_x*curl_x + curl_y*curl_y + curl_z*curl_z) / TimeUnits * 
 	BondiRadius * LengthUnits / c_s;
 
-      mdot *= POW(1 + POW(0.34 / (1 + POW(vorticity, 0.9)), -2.0), -0.5);
+      mdot *= enzo::pow(1 + enzo::pow(0.34 / (1 + enzo::pow(vorticity, 0.9)), -2.0), -0.5);
 
       if (mdot > 0.0) {
-	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, vorticity = {:g} /s, suppression factor = {:g}\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, vorticity, POW(1 + POW(0.34 / (1 + POW(vorticity, 0.9)), -2.0), -0.5));
+	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, vorticity = {:g} /s, suppression factor = {:g}\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, vorticity, enzo::pow(1 + enzo::pow(0.34 / (1 + enzo::pow(vorticity, 0.9)), -2.0), -0.5));
 //	this->PrintInfo();  
       }
 
@@ -323,10 +323,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       mdot = 3.0 * PI * alpha * (c_s * c_s) / SolarMass * 
 	(density * DensityUnits * CurrentGrid->CellWidth[0][0]*LengthUnits) /
 	sqrt(GravConst * density * DensityUnits * 8.0 + 
-	     GravConst * (old_mass * SolarMass) / POW(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0));
+	     GravConst * (old_mass * SolarMass) / enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0));
 
       if (mdot > 0.0) {
-	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, T = {:g} K, Omega1 = {:g} /s, Omeag2 = {:g} /s\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, temperature[index], sqrt(GravConst * density * DensityUnits * 8.0), sqrt(GravConst * old_mass * SolarMass / POW(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0)));
+	enzo::print(stdout, "BH Accretion[{}]: time = {:f}, mdot = {:g} SolarMass/yr, M_BH = {:f} SolarMass, rho = {:g} g/cm3, c_s = {:g} cm/s, T = {:g} K, Omega1 = {:g} /s, Omeag2 = {:g} /s\n", Identifier, time, mdot*yr_s, Mass, density*DensityUnits, c_s, temperature[index], sqrt(GravConst * density * DensityUnits * 8.0), sqrt(GravConst * old_mass * SolarMass / enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits/2.0, 3.0)));
 //	this->PrintInfo();  
       }
 
@@ -351,7 +351,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       } else
 	BoxSize = LengthUnits/Mpc_cm; // to Mpc
 
-      DensityConversion = FLOAT(double(DensityUnits) / SolarMass * POW(Mpc_cm, 3)); // to SolarMass/Mpc^3
+      DensityConversion = FLOAT(double(DensityUnits) / SolarMass * enzo::pow(Mpc_cm, 3)); // to SolarMass/Mpc^3
       VelocityConversion = FLOAT(double(VelocityUnits) / km_cm); // to km/s
 
       for (dim = 0; dim < MAX_DIMENSION; dim++) 
@@ -419,10 +419,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
       // mdot = 3pi*alpha * c_s^2 * Sigma / Omega
       //      = 3^(4/3)/4^(1/3) * pi * (3*kboltz/mh)^(4/3) * (3*kappa/(16*sigma_SB*G))^(1/3) * alpha^(4/3) *
       //        M^(-1/3) * Sigma^(5/3) * R * lambda^(-4/3)
-      mdot = POW(3.0, 4.0/3.0)/POW(4.0, 1.0/3.0) * PI / SolarMass * POW(3.0*kboltz/mh, 4.0/3.0) *
-	POW(3.0*kappa/16.0/sigma_SB/GravConst, 1.0/3.0) * POW(alpha, 4.0/3.0) * POW(old_mass * SolarMass, -1.0/3.0) *
-	POW(density * DensityUnits * CurrentGrid->CellWidth[0][0]*LengthUnits, 5.0/3.0) *
-	CurrentGrid->CellWidth[0][0]*LengthUnits * POW(lambda, -7.0/3.0);
+      mdot = enzo::pow(3.0, 4.0/3.0)/enzo::pow(4.0, 1.0/3.0) * PI / SolarMass * enzo::pow(3.0*kboltz/mh, 4.0/3.0) *
+	enzo::pow(3.0*kappa/16.0/sigma_SB/GravConst, 1.0/3.0) * enzo::pow(alpha, 4.0/3.0) * enzo::pow(old_mass * SolarMass, -1.0/3.0) *
+	enzo::pow(density * DensityUnits * CurrentGrid->CellWidth[0][0]*LengthUnits, 5.0/3.0) *
+	CurrentGrid->CellWidth[0][0]*LengthUnits * enzo::pow(lambda, -7.0/3.0);
 
 //    if (mdot > 0.0) {
 // 	fprintf(stdout, "BH Accretion[%" ISYM"]: time = %" FSYM", mdot = %" GSYM" SolarMass/yr, "
@@ -482,7 +482,7 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density)
 
       // Calculate accretion rate in SolarMass/s
       // mdot = -rho * A * div(v) in SolarMass/sec (if no converging flow, no accretion)
-      mdot = enzo::max(0.0, -density * DensityUnits * POW(CurrentGrid->CellWidth[0][0]*LengthUnits, 2.0) *
+      mdot = enzo::max(0.0, -density * DensityUnits * enzo::pow(CurrentGrid->CellWidth[0][0]*LengthUnits, 2.0) *
 		 divergence * VelocityUnits / SolarMass);	
     }		   
 

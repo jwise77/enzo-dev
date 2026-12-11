@@ -162,15 +162,15 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid,
 	  OverlapRight = enzo::min(ParentGrid.GridRightEdge[dim],MovedSubRight[dim]);
 
 	  ParentStartIndex[dim]=
-	    nint( (OverlapLeft-ParentGrid.GridLeftEdge[dim])/
+	    enzo::nint( (OverlapLeft-ParentGrid.GridLeftEdge[dim])/
 		  ParentGrid.CellWidth[dim][0] ) +
 	    ParentGrid.GridStartIndex[dim];
 
 	  SubgridStartIndex[dim] = 
-	    nint( (OverlapLeft-MovedSubLeft[dim])/this->CellWidth[dim][0] )+
+	    enzo::nint( (OverlapLeft-MovedSubLeft[dim])/this->CellWidth[dim][0] )+
 	    this->GridStartIndex[dim];
 
-	  Dim[dim] = nint( ( OverlapRight - OverlapLeft )/ this->CellWidth[dim][0] );
+	  Dim[dim] = enzo::nint( ( OverlapRight - OverlapLeft )/ this->CellWidth[dim][0] );
 
 	  if( (MyProcessorNumber == ProcessorNumber) &&
 	      (ProcessorNumber != ParentGrid.ProcessorNumber ) ){

@@ -130,7 +130,7 @@ const  char *Vel3Name = "z-velocity";
 
   /* Radius of initial explosion at t = 0 */
 
-  Real dr = SedovBlastEnergyZones*dx*enzo::max(POW(RefineBy,-MaximumRefinementLevel), 0.25);
+  Real dr = SedovBlastEnergyZones*dx*enzo::max(enzo::pow(RefineBy,-MaximumRefinementLevel), 0.25);
 
   /* Set up current problem time, ambient total energy. */
 
@@ -149,11 +149,11 @@ const  char *Vel3Name = "z-velocity";
   if (SedovBlastInitialTime == 0.0) {
 
     SedovBlastInnerPressure = 3.0*(Gamma-1.0)*SedovBlastInputEnergy*SedovBlastDensity/
-      (MetaData.TopGridRank + 1.0)/POW(dr,MetaData.TopGridRank)/pi;
+      (MetaData.TopGridRank + 1.0)/enzo::pow(dr,MetaData.TopGridRank)/pi;
 
     if (SedovBlastType == 3) // single zone energy dump
       SedovBlastInnerPressure = (Gamma-1.0)*SedovBlastInputEnergy*SedovBlastDensity/
-	POW(dx/pow(RefineBy, MaximumRefinementLevel),MetaData.TopGridRank);
+	enzo::pow(dx/pow(RefineBy, MaximumRefinementLevel),MetaData.TopGridRank);
 
     /* Check the self-similarity condition: p2/p1 >> (gamma+1)/(gamma-1). */
 
@@ -204,10 +204,10 @@ const  char *Vel3Name = "z-velocity";
 
 
 	NumberOfSubgridZones[dim] =
-	  nint((SedovBlastSubgridRight - SedovBlastSubgridLeft)/
+	  enzo::nint((SedovBlastSubgridRight - SedovBlastSubgridLeft)/
 	       ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 		Real(MetaData.TopGridDims[dim])))
-	  *POW(RefineBy, lev + 1);
+	  *enzo::pow(RefineBy, lev + 1);
     }
     
       if (debug)

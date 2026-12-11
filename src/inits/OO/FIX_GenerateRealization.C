@@ -48,7 +48,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
   FLOAT GrowthFunction, aye = 1.0, ayed, Temp;
   int i, j, k, dim, size, index, NumberOfParticles, MaxDimsThisLevel[3];
-  long_int big;
+  std::int64_t big;
  
   FILE *dumpfile;
  
@@ -110,7 +110,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
     }
  
 #ifdef RH_M
-    big = ((long_int) (size)) * ((long_int) (sizeof(FLOAT)));
+    big = ((std::int64_t) (size)) * ((std::int64_t) (sizeof(FLOAT)));
     printf("Allocate %lld bytes for ParticleField\n", big);
 #endif
  
@@ -211,7 +211,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
 #ifdef RH_M
       if (SubGridParameters)
       {
-        big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
+        big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
         printf("Allocate %lld bytes for TempField\n", big);
       }
 #endif
@@ -286,7 +286,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
 #ifdef RH_M
       if (SubGridParameters)
       {
-        big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
+        big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
         printf("Allocate %lld bytes for TempField\n", big);
       }
 #endif
@@ -383,7 +383,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
       size *= (Parameters->GridDims[dim] + ((dim == 0) ? 2 : 0));
  
 #ifdef RH_M
-    big = ((long_int) (size) * (long_int) (sizeof(FLOAT)));
+    big = ((std::int64_t) (size) * (std::int64_t) (sizeof(FLOAT)));
     printf("Allocate %lld bytes for GridField\n", big);
 #endif
  

@@ -56,7 +56,7 @@ Real gFLDProblem::CrossSections(Real nu, Eint species)
     else {
       nuscaled = nu/nu0_HI;
       eps = sqrt(nuscaled - 1.0);
-      sigma = (6.30e-18)*POW(nuscaled,-4.0)
+      sigma = (6.30e-18)*enzo::pow(nuscaled,-4.0)
 	*exp(4.0-4.0*atan(eps)/eps)/(1.0-exp(-2.0*pi/eps));
     }
     break;
@@ -74,7 +74,7 @@ Real gFLDProblem::CrossSections(Real nu, Eint species)
       sigma = 7.42e-18;
     else {
      nuscaled = nu/nu0_HeI;
-     sigma = (7.42e-18)*(1.66*POW(nuscaled,-2.05) - 0.66*POW(nuscaled,-3.05));
+     sigma = (7.42e-18)*(1.66*enzo::pow(nuscaled,-2.05) - 0.66*enzo::pow(nuscaled,-3.05));
 //       // updated cross-section from Verland et al (1996) -- see calc_rates.src
 //       float x = nu/13.61 - 0.4434 - 1.0;
 //       float y = sqrt(x*x + 2.136*2.136);
@@ -97,7 +97,7 @@ Real gFLDProblem::CrossSections(Real nu, Eint species)
     else {
       nuscaled = nu/nu0_HeII;
       eps = sqrt(nuscaled - 1.0);
-      sigma = (1.575e-18)*POW(nuscaled,-4.0)
+      sigma = (1.575e-18)*enzo::pow(nuscaled,-4.0)
 	*exp(4.0-4.0*atan(eps)/eps)/(1.0-exp(-2.0*pi/eps));
     }
     break;

@@ -145,7 +145,7 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation
 	if (JeansRefinement) {
 	  CellTemperature = (JeansRefinementColdTemperature > 0) ? JeansRefinementColdTemperature : data.Temperature[index];
 	  JeansDensity = JeansDensityUnitConversion * OverflowFactor * CellTemperature /
-	    POW(data.LengthUnits*dx*4.0,2);
+	    enzo::pow(data.LengthUnits*dx*4.0,2);
 	  JeansDensity /= data.DensityUnits;
 	  DensityThreshold = enzo::min(DensityThreshold,JeansDensity);
 	}
@@ -376,7 +376,7 @@ Eint ActiveParticleType_AccretingParticle::SetFlaggingField(
   /* Calculate CellWidth on maximum refinement level */
 
   dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
-    (TopGridDims[0]*POW(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
+    (TopGridDims[0]*enzo::pow(FLOAT(RefineBy),FLOAT(MaximumRefinementLevel)));
 
   for (i=0 ; i<nParticles; i++){
     pos = AccretingParticleList[i]->ReturnPosition();

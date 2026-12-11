@@ -182,7 +182,7 @@ Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr,
  
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     NumberOfSubgridZones[dim] =
-      nint((TestGravitySphereSubgridRight - TestGravitySphereSubgridLeft)/
+      enzo::nint((TestGravitySphereSubgridRight - TestGravitySphereSubgridLeft)/
 	   ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	    FLOAT(MetaData.TopGridDims[dim])))
 	*RefineBy;

@@ -44,15 +44,15 @@ Eint FindRootGrid(Eint &dummy, grid **Grids0, Eint nGrids0,
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION], Bump[MAX_DIMENSION];
   FLOAT BumpPos[MAX_DIMENSION];
 
-  Bump[0] = PFLOAT_EPSILON * sign(ux);
-  Bump[1] = PFLOAT_EPSILON * sign(uy);
-  Bump[2] = PFLOAT_EPSILON * sign(uz);
+  Bump[0] = enzo::coord_epsilon * enzo::sign(ux);
+  Bump[1] = enzo::coord_epsilon * enzo::sign(uy);
+  Bump[2] = enzo::coord_epsilon * enzo::sign(uz);
 
   // Make sure that bumped position is always within the domain
 
-  BumpPos[0] = enzo::max(enzo::min(rx+Bump[0],DomainRightEdge[0]-PFLOAT_EPSILON), PFLOAT_EPSILON);
-  BumpPos[1] = enzo::max(enzo::min(ry+Bump[1],DomainRightEdge[1]-PFLOAT_EPSILON), PFLOAT_EPSILON);
-  BumpPos[2] = enzo::max(enzo::min(rz+Bump[2],DomainRightEdge[2]-PFLOAT_EPSILON), PFLOAT_EPSILON);
+  BumpPos[0] = enzo::max(enzo::min(rx+Bump[0],DomainRightEdge[0]-enzo::coord_epsilon), enzo::coord_epsilon);
+  BumpPos[1] = enzo::max(enzo::min(ry+Bump[1],DomainRightEdge[1]-enzo::coord_epsilon), enzo::coord_epsilon);
+  BumpPos[2] = enzo::max(enzo::min(rz+Bump[2],DomainRightEdge[2]-enzo::coord_epsilon), enzo::coord_epsilon);
 
   for (i = 0; i < nGrids0; i++) {
     Grids0[i]->ReturnGridInfo(&Rank, Dims, Left, Right);

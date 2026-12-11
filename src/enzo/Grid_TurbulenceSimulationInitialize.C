@@ -56,7 +56,7 @@ void my_exit(Eint status);
  
 Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[],
                   Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-                  inits_type **tempbuffer, Eint Part, Eint Npart);
+                  enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
  
 Eint grid::TurbulenceSimulationInitializeGrid(
                           Real TurbulenceSimulationInitialDensity,
@@ -80,7 +80,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
   Eint dim, i, vel;
  
  
-  inits_type *tempbuffer = NULL;
+  enzo::InitsReal *tempbuffer = NULL;
  
   FILE *log_fptr;
  
@@ -127,7 +127,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == -1)
     for (dim = 0; dim < GridRank; dim++)
-      Offset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
+      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/
              CellWidth[dim][0]);
  
   /*----------------------------------------------------*/

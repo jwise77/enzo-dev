@@ -19,6 +19,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -35,7 +36,6 @@
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits,
 	     Real *TemperatureUnits, Real *TimeUnits,
 	     Real *VelocityUnits, FLOAT Time);
-Real CommunicationMinValue(Real Value);
 
 Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[],
 			  Eint level, Star *AllStars, FLOAT FLDTime, 

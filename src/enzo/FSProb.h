@@ -45,24 +45,24 @@ class FSProb : public virtual ImplicitProblemABC {
   Real FStime;
 
   // HYPRE Struct-specific data
-  Eint32 mattype;                // HYPRE matrix type for solve
-  Eint32 stSize;                 // stencil size
+  std::int32_t mattype;                // HYPRE matrix type for solve
+  std::int32_t stSize;                 // stencil size
 #ifdef USE_HYPRE
   HYPRE_StructGrid grid;         // HYPRE grid object for setup
   HYPRE_StructStencil stencil;   // stencil object
 #endif
 
   // HYPRE Solver-specific data
-  Eflt32 sol_tolerance;          // desired solver tolerance
-  Eint32 sol_maxit;              // maximum number of iterations
-  Eint32 sol_rlxtype;            // relaxation type:
+  float sol_tolerance;          // desired solver tolerance
+  std::int32_t sol_maxit;              // maximum number of iterations
+  std::int32_t sol_rlxtype;            // relaxation type:
                                  //    0,1 -> weighted Jacobi
                                  //    2,3 -> red-black Gauss-Seidel
-  Eint32 sol_npre;               // num. pre-relaxation sweeps
-  Eint32 sol_npost;              // num. post-relaxation sweeps
-  Eint32 sol_printl;             // print output level
-  Eint32 sol_log;                // amount of logging
-  Eint32 SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
+  std::int32_t sol_npre;               // num. pre-relaxation sweeps
+  std::int32_t sol_npost;              // num. post-relaxation sweeps
+  std::int32_t sol_printl;             // print output level
+  std::int32_t sol_log;                // amount of logging
+  std::int32_t SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
@@ -76,9 +76,9 @@ class FSProb : public virtual ImplicitProblemABC {
   HYPRE_StructVector rhsvec;     // holds free-streaming rhs vector
   HYPRE_StructVector solvec;     // holds free-streaming solution vector
 #endif
-  Eflt64 *matentries;            // holds matrix entries
-  Eflt64 *rhsentries;            // linear system right-hand side
-  Eflt64 *HYPREbuff;             // holds contiguous sections of solution
+  double *matentries;            // holds matrix entries
+  double *rhsentries;            // linear system right-hand side
+  double *HYPREbuff;             // holds contiguous sections of solution
 
   // HYPRE solver diagnostics
   Eint totIters;                  // total MG iterations for solves
@@ -135,13 +135,13 @@ class FSProb : public virtual ImplicitProblemABC {
   Real DenUnits0;     // density scaling factor (old)
 
   // ionization parameters
-  Eflt64 NGammaDot;     // ionization strength (photons/sec)
+  double NGammaDot;     // ionization strength (photons/sec)
   Real EtaRadius;     // ionization source radius
   Real EtaCenter[3];  // ionization source location
 
   // private computation routines
   Eint EnforceBoundary(EnzoVector *vec);
-  Eint SetupSystem(Eflt64 *mat, Eflt64 *rhs, Real *rhsnorm, 
+  Eint SetupSystem(double *mat, double *rhs, Real *rhsnorm, 
 		  Real *E, Real *E0, Real *eta, Real *opacity);
   Eint RadiationSource(Real *Efsrc);
   Eint InitialGuess(EnzoVector *Ef, EnzoVector *Ef0, EnzoVector *Efsrc);

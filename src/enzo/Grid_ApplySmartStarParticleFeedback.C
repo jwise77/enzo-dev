@@ -70,7 +70,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	       &TimeUnits, &VelocityUnits, this->ReturnTime()) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
   }
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num,
          Vel3Num, TENum) == FAIL) {
@@ -100,7 +100,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
   // The unit of EjectaThermalEnergy = ergs/cm^3, not ergs/g
   if (SmartStarBHThermalFeedback == TRUE) {
     Real epsilon = SS->eta_disk;
-    FLOAT outerRadius2 = POW(1.2*rad, 2.0);
+    FLOAT outerRadius2 = enzo::pow(1.2*rad, 2.0);
     /* find mdot */
     Real mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
     
@@ -156,9 +156,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
 	Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0],j,k);
 	for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
 	
-	  radius2 = POW(CellLeftEdge[0][i] + 0.5*dx - pos[0],2.0) +
-	    POW(CellLeftEdge[1][j] + 0.5*dx - pos[1],2.0) +
-	    POW(CellLeftEdge[2][k] + 0.5*dx - pos[2],2.0);
+	  radius2 = enzo::pow(CellLeftEdge[0][i] + 0.5*dx - pos[0],2.0) +
+	    enzo::pow(CellLeftEdge[1][j] + 0.5*dx - pos[1],2.0) +
+	    enzo::pow(CellLeftEdge[2][k] + 0.5*dx - pos[2],2.0);
 	  if (radius2 < outerRadius2) {
 	    Real r1 = sqrt(radius2) / rad;
 	    Real norm = 0.98;
@@ -468,7 +468,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType** ThisParticle){
       /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
 	 for DualEnergyFormalism = 0 you don't have to update any energy field */
       
-      sign = sign(nx_cell_edge[ic]*nx_L + ny_cell_edge[ic]*ny_L + nz_cell_edge[ic]*nz_L);
+      sign = enzo::sign(nx_cell_edge[ic]*nx_L + ny_cell_edge[ic]*ny_L + nz_cell_edge[ic]*nz_L);
   
       /* Calculate grid velocity: the actual veloctiy injected in supercell edges.
 	 This is different from MBHJetsVelocity because it is the mass-weighted average 

@@ -61,7 +61,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	       &TimeUnits, &VelocityUnits, Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
   }
-  MassUnits = DensityUnits * POW(LengthUnits,3);
+  MassUnits = DensityUnits * enzo::pow(LengthUnits,3);
   /* Calculate cell volume */
   for (Eint dim = 0; dim < GridRank; dim++)
   {
@@ -107,9 +107,9 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	  continue;
 	}
 	radius2 =
-	  POW((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xparticle[0],2) +
-	  POW((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - xparticle[1],2) +
-	  POW((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - xparticle[2],2);
+	  enzo::pow((CellLeftEdge[0][i] + 0.5*CellWidth[0][i]) - xparticle[0],2) +
+	  enzo::pow((CellLeftEdge[1][j] + 0.5*CellWidth[1][j]) - xparticle[1],2) +
+	  enzo::pow((CellLeftEdge[2][k] + 0.5*CellWidth[2][k]) - xparticle[2],2);
 	FLOAT radius = sqrt(radius2);
 	// useful shorthand
 	if (HydroMethod == PPM_DirectEuler) {
@@ -261,14 +261,14 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType* ThisParticle,
 	      }
 	    }
 	    else if (BaryonField[TENum][index] -
-		     0.5 * (POW(BaryonField[Vel1Num][index],2) +
-			    POW(BaryonField[Vel2Num][index],2) +
-			    POW(BaryonField[Vel3Num][index],2))
+		     0.5 * (enzo::pow(BaryonField[Vel1Num][index],2) +
+			    enzo::pow(BaryonField[Vel2Num][index],2) +
+			    enzo::pow(BaryonField[Vel3Num][index],2))
 		     < SmallEFac*SmEint) {
 	      BaryonField[TENum][index] = SmallEFac*SmEint +
-		0.5 * (POW(BaryonField[Vel1Num][index],2) +
-		       POW(BaryonField[Vel2Num][index],2) +
-		       POW(BaryonField[Vel3Num][index],2));
+		0.5 * (enzo::pow(BaryonField[Vel1Num][index],2) +
+		       enzo::pow(BaryonField[Vel2Num][index],2) +
+		       enzo::pow(BaryonField[Vel3Num][index],2));
 	    }
 	  }
 	  else if (HydroMethod == Zeus_Hydro) {

@@ -124,10 +124,10 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field)
   ParentTempSize = TempSize = WorkSize = GridSize = 1;
   for (dim = 0; dim < GridRank; dim++) {
  
-    StartIndex[dim] = nint((CellLeftEdge[dim][0] -
+    StartIndex[dim] = enzo::nint((CellLeftEdge[dim][0] -
 			    ParentGrid->CellLeftEdge[dim][0])/
 			   CellWidth[dim][0]);
-    EndIndex[dim] = nint((CellLeftEdge[dim][GridDimension[dim]-1] +
+    EndIndex[dim] = enzo::nint((CellLeftEdge[dim][GridDimension[dim]-1] +
 			  CellWidth[dim][GridDimension[dim]-1]
 			  - ParentGrid->CellLeftEdge[dim][0])/
 			 CellWidth[dim][0]) - 1;

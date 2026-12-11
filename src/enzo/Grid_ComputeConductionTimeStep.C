@@ -162,7 +162,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 
 	    // kappa is the spitzer conductivity, which scales as 
 	    // the temperature to the 2.5 power
-	    r.kappa = POW(r.T, 2.5);
+	    r.kappa = enzo::pow(r.T, 2.5);
 	    // conduction saturation
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 
@@ -193,7 +193,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 	    r.rho = 0.5 * (rho[grid_index] + rho[right_side_index]);
 	    r.dT = Temp[grid_index] - Temp[right_side_index];
 	    
-	    r.kappa = POW(r.T, 2.5);
+	    r.kappa = enzo::pow(r.T, 2.5);
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 	  }
 
@@ -222,7 +222,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
 	    r.rho = 0.5 * (rho[grid_index] + rho[right_side_index]);
 	    r.dT = Temp[grid_index] - Temp[right_side_index];
 
-	    r.kappa = POW(r.T, 2.5);
+	    r.kappa = enzo::pow(r.T, 2.5);
 	    r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
 	  }
 
@@ -236,7 +236,7 @@ Real grid::ComputeConductionTimeStep (Real &dt) {
   // all of the units required to put this into the appropriate enzo internal
   // units, scaled correctly. Note that this does NOT contain a factor
   // of 1/mu, since we don't necessarily know anything about the gas in question.
-  all_units = POW(dx,2.0)*POW(LengthUnits,2.0)*DensityUnits*kboltz /
+  all_units = enzo::pow(dx,2.0)*enzo::pow(LengthUnits,2.0)*DensityUnits*kboltz /
     ( 6.0e-7 * SpitzerFraction * mh * TimeUnits );
   
   dt *= Real(all_units);

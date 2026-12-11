@@ -60,11 +60,11 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox,
   rho_0 = FreeExpansionDensity * DensityUnits;
   M_ej = FreeExpansionMass * SolarMass;
   E_ej = FreeExpansionEnergy;
-  R_M = POW((3 * M_ej) / (4 * pi * rho_0), 1.0/3);
+  R_M = enzo::pow((3 * M_ej) / (4 * pi * rho_0), 1.0/3);
   r_max = FreeExpansionRadius * LengthUnits;
 
   if (FreeExpansionMaxVelocity == FLOAT_UNDEFINED)
-    v_max = 1.165 * sqrt(2.0 * E_ej / M_ej) / (1.0 + POW(r_max / R_M, 3.0)) 
+    v_max = 1.165 * sqrt(2.0 * E_ej / M_ej) / (1.0 + enzo::pow(r_max / R_M, 3.0)) 
       / VelocityUnits;
   else
     v_max = FreeExpansionMaxVelocity * 1e5 / VelocityUnits;
@@ -73,7 +73,7 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox,
   v_core = sqrt( (10.0 * E_ej * (DensitySlope-5)) /
 		 (3.0 * M_ej * (DensitySlope-3)) );
   normalization = (10.0 * (DensitySlope-5) * E_ej) / (4.0 * pi * DensitySlope) /
-    POW(v_core, 5.0);
+    enzo::pow(v_core, 5.0);
     
 
   if (FreeExpansionFullBox)
@@ -100,10 +100,10 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox,
 	  radius = sqrt(r2);
 	  speed = radius / BlastTime;
 	  if (speed <= v_core)
-	    density = normalization / POW(BlastTime*TimeUnits, 3.0) / DensityUnits;
+	    density = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) / DensityUnits;
 	  else if (speed <= v_max)
-	    density = normalization / POW(BlastTime*TimeUnits, 3.0) / 
-	      POW(speed/v_core, DensitySlope) / DensityUnits;
+	    density = normalization / enzo::pow(BlastTime*TimeUnits, 3.0) / 
+	      enzo::pow(speed/v_core, DensitySlope) / DensityUnits;
 	  else
 	    density = FreeExpansionDensity;
 	  density = enzo::max(density, FreeExpansionDensity);

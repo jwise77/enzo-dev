@@ -47,7 +47,7 @@ Eint Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity,
 
   /* Check if the star type is correct */
 
-  if ((ABS(this->type) != MBH) || 
+  if ((enzo::abs(this->type) != MBH) || 
       (this->FeedbackFlag != MBH_THERMAL && this->FeedbackFlag != MBH_JETS))
     return SUCCESS;
 

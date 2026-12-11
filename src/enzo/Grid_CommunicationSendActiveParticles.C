@@ -53,7 +53,7 @@ Eint grid::CommunicationSendActiveParticles(
     return SUCCESS;
 
   char *buffer;
-  Eint32 position = 0;
+  std::int32_t position = 0;
   Eint i, NumberToSend, type;
   Eint element_size;
   Eint *type_element_size, *type_count;
@@ -121,14 +121,14 @@ Eint grid::CommunicationSendActiveParticles(
     if ((MyProcessorNumber == ProcessorNumber) && 
        ((CommunicationDirection == COMMUNICATION_SEND_RECEIVE) || 
         (CommunicationDirection == COMMUNICATION_SEND))) {
-      CommunicationBufferedSend(type_count, Count, IntDataType, 
+      CommunicationBufferedSend(type_count, Count, enzo::mpi_type<Eint>(), 
         Dest, MPI_SENDAP_TAG, MPI_COMM_WORLD, BUFFER_IN_PLACE);
     }
     
     // recv
     if (MyProcessorNumber == ToProcessor) { 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(type_count, Count, IntDataType, Source, MPI_SENDAP_TAG,
+        MPI_Irecv(type_count, Count, enzo::mpi_type<Eint>(), Source, MPI_SENDAP_TAG,
           MPI_COMM_WORLD, CommunicationReceiveMPI_Request+CommunicationReceiveIndex);
       
 	    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
@@ -141,7 +141,7 @@ Eint grid::CommunicationSendActiveParticles(
 	    CommunicationReceiveIndex++;
 	  }
 	  if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
-	    MPI_Recv(type_count, Count, IntDataType, Source, MPI_SENDAP_TAG,
+	    MPI_Recv(type_count, Count, enzo::mpi_type<Eint>(), Source, MPI_SENDAP_TAG,
           MPI_COMM_WORLD, &status);
       }
     } // myproc == toproc

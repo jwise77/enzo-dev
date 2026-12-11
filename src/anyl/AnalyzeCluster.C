@@ -30,6 +30,7 @@
 #include "../enzo/macros_and_parameters.h"
 #include "../enzo/units.h"
 #include "../enzo/typedefs.h"
+#include "../enzo/CommunicationUtilities.h"
 #include "../enzo/global_data.h"
 #include "../enzo/Fluxes.h"
 #include "../enzo/GridList.h"
@@ -75,8 +76,6 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
 			  ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
 Eint CommunicationInitialize(int *argc, char **argv[]);
 Eint CommunicationFinalize();
-Eint CommunicationSumValues(FLOAT *values, Eint number);
-Eint CommunicationAllSumValues(FLOAT *values, Eint number);
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
 		      Real critical_density, Real BoxSize,
 		      FLOAT *Center, FLOAT OuterEdge, FLOAT MeanVelocity[MAX_DIMENSION][3], 
@@ -389,8 +388,8 @@ int main(int argc, char *argv[])
 	for (dim = 0; dim < MAX_DIMENSION; dim++)
 	  Buffer1[dim+1] = Center[dim];
 	Buffer1[0] = FLOAT(MaxDensity);
-	MPI_Gather(Buffer1, MAX_DIMENSION+1, MY_MPIFLOAT, 
-		   Buffer2, NumberOfProcessors*(MAX_DIMENSION+1), MY_MPIFLOAT,
+	MPI_Gather(Buffer1, MAX_DIMENSION+1, enzo::mpi_type<Coord>(), 
+		   Buffer2, NumberOfProcessors*(MAX_DIMENSION+1), enzo::mpi_type<Coord>(),
 		   ROOT_PROCESSOR, MPI_COMM_WORLD);
 
 	/* Find max on root. */
@@ -405,7 +404,7 @@ int main(int argc, char *argv[])
 
 	/* Broadcast back center and maxdensity. */
 
-	MPI_Bcast(Buffer2+MaxIndex, MAX_DIMENSION+1, MY_MPIFLOAT, 
+	MPI_Bcast(Buffer2+MaxIndex, MAX_DIMENSION+1, enzo::mpi_type<Coord>(), 
 		  ROOT_PROCESSOR, MPI_COMM_WORLD);
 	MaxDensity = Real(Buffer2[MaxIndex]);
 	for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -439,7 +438,7 @@ int main(int argc, char *argv[])
     Real dlogRadius = (log10(OuterEdge) - log10(InnerEdge)) /
       Real(NumberOfPoints-1);
     for (i = 1; i < NumberOfPoints+1; i++)
-      ProfileRadius[i] = POW(10, log10(InnerEdge) + Real(i-1)*dlogRadius); 
+      ProfileRadius[i] = enzo::pow(10, log10(InnerEdge) + Real(i-1)*dlogRadius); 
 
     /* Linearly binned "ProfileRadius2" for .Vertical profile only 
        becuase logarithmic interval may not make sense for vertical profile. - Ji-hoon Kim */
@@ -802,7 +801,7 @@ int main(int argc, char *argv[])
 
     if (parameters.ComputeClumpingFactor)
       if (AnalyzeClusterComputeClumpingFactor(LevelArray, &MetaData,
-		 nint(RvirValue[0][4]), nint(RvirValue[0][32]), 
+		 enzo::nint(RvirValue[0][4]), enzo::nint(RvirValue[0][32]), 
                  Center, rvir, Name) == FAIL) {
 	enzo::print(stderr, "Error in AnalyzeClusterComputeClumpingFactor\n");
 	my_exit(EXIT_FAILURE);
@@ -877,7 +876,7 @@ int main(int argc, char *argv[])
 
       Eint ret = HDF_FAIL;
       char DiskImageName[MAX_LINE_LENGTH];
-      Eint32 OutDims[2];
+      std::int32_t OutDims[2];
       OutDims[0] = OutDims[1] = parameters.DiskImageSize;
       if (DFSDsetdims(2, OutDims) == HDF_FAIL) {
 	enzo::print(stderr, "Error in DFSDsetdims.\n");
@@ -887,16 +886,16 @@ int main(int argc, char *argv[])
       strcpy(DiskImageName, Name);
       strcat(DiskImageName, ".DiskImage");
 
-      float32 *float_temp = new float32[image_size];
+      float *float_temp = new float[image_size];
       for (j = 0; j < nimages; j++) {
 	
 	for (i = 0; i < image_size; i++)
-	  float_temp[i] = float32(DiskImage[j][i]);
+	  float_temp[i] = float(DiskImage[j][i]);
 
 	if (j == 0)
-	  ret = DFSDputdata(DiskImageName, 2, OutDims, (VOIDP) float_temp);
+	  ret = DFSDputdata(DiskImageName, 2, OutDims, (void *) float_temp);
 	if (j != 0)
-	  ret = DFSDadddata(DiskImageName, 2, OutDims, (VOIDP) float_temp);
+	  ret = DFSDadddata(DiskImageName, 2, OutDims, (void *) float_temp);
 
 	if (ret == HDF_FAIL) {
 	  enzo::print(stderr, "Error in DFSDput/adddata.\n");
@@ -1157,8 +1156,8 @@ int main(int argc, char *argv[])
 	  enzo::print(fptrs[ProfileFile[profile]], "{} ", enzo::full_prec((ProfileValue[j][profile] == 0) ? 
 		  tiny_number : ProfileValue[j][profile]));  
 
-      enzo::print(fptrs[0], "{} {} {} ", enzo::full_prec(ProfileWeight[j][0]), enzo::full_prec(FLOAT((POW(ProfileRadius[j+1], 3) - POW(ProfileRadius[j], 3) ) *
-	      POW(BoxSize, 3) * 4.0*pi/3.0)), enzo::full_prec(ProfileWeight[j][30]));
+      enzo::print(fptrs[0], "{} {} {} ", enzo::full_prec(ProfileWeight[j][0]), enzo::full_prec(FLOAT((enzo::pow(ProfileRadius[j+1], 3) - enzo::pow(ProfileRadius[j], 3) ) *
+	      enzo::pow(BoxSize, 3) * 4.0*pi/3.0)), enzo::full_prec(ProfileWeight[j][30]));
 
       /* Print vertical profile using ProfileRadius2.  JHK in Dec.2007 */
 
@@ -1199,7 +1198,7 @@ int main(int argc, char *argv[])
 
       for (j = 1; j < NumberOfPoints; j++) {
 
-	enzo::print(fpLKS, "{}   {}   {} \n", enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/POW(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/POW(1e3, 2) ))));
+	enzo::print(fpLKS, "{}   {}   {} \n", enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/enzo::pow(1e3, 2) ))));
 
 	AverageGasSurfaceDensity += ProfileValue[j][106]*ProfileWeight[j][106];//weights are annuli
 	AverageSFRSurfaceDensity += ProfileValue[j][116]*ProfileWeight[j][116];
@@ -1209,14 +1208,14 @@ int main(int argc, char *argv[])
       /* Print disk-averaged gas surface density and disk-averaged SFR surface
 	 density for global K-S law.  Msun/pc^2 vs. Msun/yr/kpc^2  */
 
-      enzo::print(fpGKS, "{}   {}   {}    {:g}    {:g}    {:g}    {:g}    {:g}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(FLOAT(log10( AverageGasSurfaceDensity/pi/POW((ObservableDiskRadiusForKS*BoxSize),2)/POW(1e6, 2) ))), enzo::full_prec(FLOAT(log10( AverageSFRSurfaceDensity/pi/POW((ObservableDiskRadiusForKS*BoxSize),2)/POW(1e3, 2) ))), rvir*BoxSize, mvir, mvir_star, mvir_gas, mvir - mvir_gas - mvir_star); 
+      enzo::print(fpGKS, "{}   {}   {}    {:g}    {:g}    {:g}    {:g}    {:g}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(FLOAT(log10( AverageGasSurfaceDensity/pi/enzo::pow((ObservableDiskRadiusForKS*BoxSize),2)/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( AverageSFRSurfaceDensity/pi/enzo::pow((ObservableDiskRadiusForKS*BoxSize),2)/enzo::pow(1e3, 2) ))), rvir*BoxSize, mvir, mvir_star, mvir_gas, mvir - mvir_gas - mvir_star); 
 
       /* Print stellar/gas/SFR surface density w.r.t. time and radius (in Msun/pc^2, Msun/yr/kpc^2) */
 
       for (j = 1; j < NumberOfPoints; j++) {
 
 	if (ProfileValue[j][114] != 0)
-	  enzo::print(fpSSD, "{}   {}   {}   {}   {}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][114] == 0) ? tiny_number : ProfileValue[j][114]/POW(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/POW(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/POW(1e3, 2) ))));
+	  enzo::print(fpSSD, "{}   {}   {}   {}   {}\n", enzo::full_prec(MetaData.Time), enzo::full_prec(ProfileRadius[j]), enzo::full_prec(FLOAT(log10( (ProfileValue[j][114] == 0) ? tiny_number : ProfileValue[j][114]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][106] == 0) ? tiny_number : ProfileValue[j][106]/enzo::pow(1e6, 2) ))), enzo::full_prec(FLOAT(log10( (ProfileValue[j][116] == 0) ? tiny_number : ProfileValue[j][116]/enzo::pow(1e3, 2) ))));
 
       }
 

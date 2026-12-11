@@ -191,7 +191,7 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor,
 	  enzo::print(stderr, "P({}): MPI_Recv error {}\n", MyProcessorNumber, status.MPI_ERROR);
 	  enzo::print(stderr, "P({}): TransferSize = {} ProcessorNumber = {}\n", MyProcessorNumber, Count*sizeof(PhotonBuffer), ProcessorNumber);
 	  char errstr[MPI_MAX_ERROR_STRING];
-	  Eint32 errlen;
+	  std::int32_t errlen;
 	  MPI_Error_string(status.MPI_ERROR, errstr, &errlen);
 	  ENZO_VFAIL("MPI Error {}\n", errstr)
 	}

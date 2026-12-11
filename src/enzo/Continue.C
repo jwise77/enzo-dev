@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -28,7 +29,6 @@
 #include "version.def"
 
 
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 void my_exit(Eint status);
 
 void ContinueExecution(void)

@@ -36,7 +36,7 @@ Eint grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, Eint c
 	
   // at most use all photons for photo-ionizations
   if (tau > 2.e1) 
-    dPXray[species] = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
+    dPXray[species] = (1.0+enzo::real_epsilon) * (*PP)->Photons;
   else if (tau > 1.e-4) 
     dPXray[species] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else
@@ -81,7 +81,7 @@ Eint grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXra
   
   // at most use all photons for Compton scattering
   if (tau > 2.e1) 
-    dPXray[COMPTON] = (1.0+BFLOAT_EPSILON) * (*PP)->Photons;
+    dPXray[COMPTON] = (1.0+enzo::real_epsilon) * (*PP)->Photons;
   else if (tau > 1.e-4) 
     dPXray[COMPTON] = enzo::min((*PP)->Photons*(1-expf(-tau)), (*PP)->Photons);
   else

@@ -148,8 +148,8 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile,
       }
     }
 #ifdef USE_MPI
-  MPI_Allreduce(&numtypes, &global_active_particles, 1, IntDataType, MPI_SUM, MPI_COMM_WORLD);
-  MPI_Allreduce(Masterarray, RMasterarray, MAX_ACTIVE_PARTICLE_TYPES, IntDataType, MPI_MAX, MPI_COMM_WORLD);
+  MPI_Allreduce(&numtypes, &global_active_particles, 1, enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(Masterarray, RMasterarray, MAX_ACTIVE_PARTICLE_TYPES, enzo::mpi_type<Eint>(), MPI_MAX, MPI_COMM_WORLD);
   MPI_Barrier(MPI_COMM_WORLD);
 #else
   global_active_particles = numtypes;
@@ -202,7 +202,7 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile,
   }
 
 #ifdef USE_MPI
-  MPI_Allreduce(&TotalNumberOfNewParticles, &GlobalTotalNumberOfNewParticles, 1, IntDataType, MPI_SUM,
+  MPI_Allreduce(&TotalNumberOfNewParticles, &GlobalTotalNumberOfNewParticles, 1, enzo::mpi_type<Eint>(), MPI_SUM,
 		MPI_COMM_WORLD);
 #else
   GlobalTotalNumberOfNewParticles = TotalNumberOfNewParticles;
@@ -225,7 +225,7 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile,
 void CollectParticleTypes(char **active_particle_types, Eint global_active_particles)
 {
 #ifdef USE_MPI
-  Eint32 my_gsize = 0;
+  std::int32_t my_gsize = 0;
   char **ap_types;
   char **ap_types2;
   MPI_Comm_size(MPI_COMM_WORLD, &my_gsize);

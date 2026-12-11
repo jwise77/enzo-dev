@@ -58,7 +58,7 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[],
 			    Eint NumberOfGrids, Eint MoveParticles = TRUE);
 Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[],
 					  TopGridData *MetaData, Eint level);
-Eint DetermineSubgridSizeExtrema(long_int NumberOfCells, Eint level, Eint MaximumStaticSubgridLevel);
+Eint DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, Eint level, Eint MaximumStaticSubgridLevel);
 Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids,
 				   Eint TopGridDims[]);
 Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids,
@@ -84,7 +84,7 @@ Eint SetSubgridMarker(TopGridData &MetaData,
 #endif
 double ReturnWallTime(void);
 
-void fpcol(Eflt64 *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 bool _first = true;
 static double RHperf[16];
 
@@ -129,7 +129,7 @@ Eint RebuildHierarchy(TopGridData *MetaData,
  
   bool ParticlesAreLocal, SyncNumberOfParticles = true;
   bool MoveStars = true;
-  long_int ncells;
+  std::int64_t ncells;
   Eint i, j, k, grids, grids2, subgrids, MoveParticles;
   Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
@@ -188,7 +188,7 @@ Eint RebuildHierarchy(TopGridData *MetaData,
 
   /* Calculate number of cells on each level */
 
-  long_int NumberOfCells[MAX_DEPTH_OF_HIERARCHY];
+  std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY];
   if (SubgridSizeAutoAdjust == TRUE) {
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
       NumberOfCells[i] = 0;

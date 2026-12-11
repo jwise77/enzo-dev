@@ -21,6 +21,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -29,7 +30,6 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-void CommunicationBarrier();
 
 Eint CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                Eint level, Eint from_topgrid)

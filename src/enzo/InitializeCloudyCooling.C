@@ -46,9 +46,9 @@ Eint InitializeCloudyCooling(FLOAT Time)
 
   FLOAT a = 1, dadt;
   Eint q, w;
-  float64 *temp_data;
-  long_int temp_int;
-  long_int *temp_int_arr;
+  double *temp_data;
+  std::int64_t temp_int;
+  std::int64_t *temp_int_arr;
   char parameter_name[MAX_LINE_LENGTH];
 
   // Initialize things needed even if cloudy cooling is not used.
@@ -99,9 +99,9 @@ Eint InitializeCloudyCooling(FLOAT Time)
 
   double tbase1 = TimeUnits;
   double xbase1 = LengthUnits/(a*aUnits);
-  double dbase1 = DensityUnits * POW(a*aUnits, 3);
-  double CoolUnit = (POW(aUnits,5) * POW(xbase1,2) * POW(mh,2)) /
-                    (POW(tbase1,3) * dbase1);
+  double dbase1 = DensityUnits * enzo::pow(a*aUnits, 3);
+  double CoolUnit = (enzo::pow(aUnits,5) * enzo::pow(xbase1,2) * enzo::pow(mh,2)) /
+                    (enzo::pow(tbase1,3) * dbase1);
 
   // Read cooling data in from hdf5 file.
 
@@ -126,7 +126,7 @@ Eint InitializeCloudyCooling(FLOAT Time)
     enzo::print(stderr, "Failed to open Rank attribute in Cooling dataset.\n");
     return FAIL;
   }
-  status = H5Aread(attr_id, HDF5_I8, &temp_int);
+  status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), &temp_int);
   if (attr_id == h5_error) {
     enzo::print(stderr, "Failed to read Rank attribute in Cooling dataset.\n");
     return FAIL;
@@ -140,13 +140,13 @@ Eint InitializeCloudyCooling(FLOAT Time)
   }
 
   // Grid dimension.
-  temp_int_arr = new long_int[CloudyCoolingData.CloudyCoolingGridRank];
+  temp_int_arr = new std::int64_t[CloudyCoolingData.CloudyCoolingGridRank];
   attr_id = H5Aopen_name(dset_id, "Dimension");
   if (attr_id == h5_error) {
     enzo::print(stderr, "Failed to open Dimension attribute in Cooling dataset.\n");
     return FAIL;
   }
-  status = H5Aread(attr_id, HDF5_I8,temp_int_arr);
+  status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(),temp_int_arr);
   if (attr_id == h5_error) {
     enzo::print(stderr, "Failed to read Dimension attribute in Cooling dataset.\n");
     return FAIL;
@@ -169,9 +169,9 @@ Eint InitializeCloudyCooling(FLOAT Time)
   for (q = 0;q < CloudyCoolingData.CloudyCoolingGridRank;q++) {
     CloudyCoolingData.CloudyDataSize *= CloudyCoolingData.CloudyCoolingGridDimension[q];
   }
-  temp_data = new float64[CloudyCoolingData.CloudyDataSize];
+  temp_data = new double[CloudyCoolingData.CloudyDataSize];
 
-  status = H5Dread(dset_id, HDF5_R8, H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
+  status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
   if (debug) enzo::print(stderr, "Reading Cloudy Cooling dataset.\n");
   if (status == h5_error) {
     enzo::print(stderr, "Failed to read Cooling dataset.\n");
@@ -196,7 +196,7 @@ Eint InitializeCloudyCooling(FLOAT Time)
   // Read Heating data.
   if (CloudyCoolingData.IncludeCloudyHeating > 0) {
 
-    temp_data = new float64[CloudyCoolingData.CloudyDataSize];
+    temp_data = new double[CloudyCoolingData.CloudyDataSize];
 
     dset_id =  H5Dopen(file_id, "/Heating");
     if (dset_id == h5_error) {
@@ -204,7 +204,7 @@ Eint InitializeCloudyCooling(FLOAT Time)
       return FAIL;
     }
 
-    status = H5Dread(dset_id, HDF5_R8, H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
     if (debug) enzo::print(stderr, "Reading Cloudy Heating dataset.\n");
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read Heating dataset.\n");
@@ -237,7 +237,7 @@ Eint InitializeCloudyCooling(FLOAT Time)
       enzo::format_to_buf(parameter_name, "/Temperature");
     }
 
-    temp_data = new float64[CloudyCoolingData.CloudyCoolingGridDimension[q]];
+    temp_data = new double[CloudyCoolingData.CloudyCoolingGridDimension[q]];
 
     dset_id =  H5Dopen(file_id, parameter_name);
     if (dset_id == h5_error) {
@@ -245,7 +245,7 @@ Eint InitializeCloudyCooling(FLOAT Time)
       return FAIL;
     }
 
-    status = H5Dread(dset_id, HDF5_R8, H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
+    status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
     if (debug) enzo::print(stderr, "Reading Cloudy {} dataset.\n", parameter_name);
     if (status == h5_error) {
       enzo::print(stderr, "Failed to read {} dataset.\n", parameter_name);

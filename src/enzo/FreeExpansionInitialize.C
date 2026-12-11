@@ -181,10 +181,10 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       NumberOfSubgridZones[dim] =
-	nint((FreeExpansionSubgridRight - FreeExpansionSubgridLeft)/
+	enzo::nint((FreeExpansionSubgridRight - FreeExpansionSubgridLeft)/
 	     ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
 	      Real(MetaData.TopGridDims[dim])))
-        *POW(RefineBy, lev + 1);
+        *enzo::pow(RefineBy, lev + 1);
 
     if (debug)
       enzo::print("FreeExpansion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);

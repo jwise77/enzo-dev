@@ -175,16 +175,16 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
   {
  
     case 4:
-      int_mem_type_id = HDF5_I4;
-      int_file_type_id = HDF5_FILE_I4;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
       break;
     case 8:
-      int_mem_type_id = HDF5_I8;
-      int_file_type_id = HDF5_FILE_I8;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
       break;
     default:
-      int_mem_type_id = HDF5_I8;
-      int_file_type_id = HDF5_FILE_I8;
+      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
+      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
   }
  
  
@@ -205,7 +205,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
 // If Rank = 1, chunk according to size
 
   if( Rank == 1 ) {
-    numchunks = nint(POW( ((double) dimm) , (1.0/3.0) ));
+    numchunks = enzo::nint(enzo::pow( ((double) dimm) , (1.0/3.0) ));
     bsize = dimm / numchunks;
     if ( dimm % bsize > 0 ) numchunks = numchunks+1;
     enzo::print(stderr, "1D Chunk by N^(1/3)\n");
@@ -218,7 +218,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
     if (io_log) enzo::print(log, "H5Screate mem_dsp_id: {}\n", (long) mem_dsp_id);
     assert( mem_dsp_id != HDF_FAIL );
 
-  file_dsp_id = H5Screate_simple(((Eint32) slab_rank), slab_dims, NULL);
+  file_dsp_id = H5Screate_simple(((std::int32_t) slab_rank), slab_dims, NULL);
     if (io_log) enzo::print(log, "H5Screate file_dsp_id: {}\n", (long) file_dsp_id);
     assert( file_dsp_id != HDF_FAIL );
 

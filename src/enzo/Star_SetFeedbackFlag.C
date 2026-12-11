@@ -39,7 +39,7 @@ void Star::SetFeedbackFlag(Eint flag)
 }
 
 #ifdef LARGE_INTS
-void Star::SetFeedbackFlag(Eint32 flag)
+void Star::SetFeedbackFlag(int flag)
 {
   this->FeedbackFlag = flag;
   return;
@@ -62,7 +62,7 @@ Eint Star::SetFeedbackFlag(FLOAT Time)
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits,
 	   &TimeUnits, &VelocityUnits, Time);
 
-  abs_type = ABS(this->type);
+  abs_type = enzo::abs(this->type);
   switch (abs_type) {
 
   case PopIII:

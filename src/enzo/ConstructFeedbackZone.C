@@ -79,7 +79,7 @@ grid* ConstructFeedbackZone(ActiveParticleType* ThisParticle,Eint FeedbackRadius
     CellSize = APGrid->GetCellWidth(dim,0);
     GridGZLeftEdge = APGrid->GetCellLeftEdge(dim,0);
 
-    MODF((ParticlePosition[dim]-GridGZLeftEdge)/CellSize,&ncells[dim]);
+    enzo::modf((ParticlePosition[dim]-GridGZLeftEdge)/CellSize,&ncells[dim]);
 
     FeedbackZoneLeftEdge[dim]  = GridGZLeftEdge + CellSize*(ncells[dim]-FeedbackRadius);
     FeedbackZoneRightEdge[dim] = GridGZLeftEdge + CellSize*(ncells[dim]+FeedbackRadius+1);

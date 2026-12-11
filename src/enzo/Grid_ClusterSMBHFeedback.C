@@ -71,7 +71,7 @@ Eint grid::ClusterSMBHFeedback(Eint level)
     enzo::print(stderr, "Error in GetUnits.\n");
     return FAIL;
   }
-  MassUnits = DensityUnits*POW(LengthUnits,3);
+  MassUnits = DensityUnits*enzo::pow(LengthUnits,3);
   /* If Time is earlier than ClusterSMBHStartTime, return. */
   if (Time-ClusterSMBHStartTime < 0.0)
     return SUCCESS;
@@ -112,8 +112,8 @@ Eint grid::ClusterSMBHFeedback(Eint level)
 
     /* Compute start and end indices of jet */
 
-    JetStartIndex[dim] = nint((JetLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
-    JetEndIndex[dim] = nint((JetRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
+    JetStartIndex[dim] = enzo::nint((JetLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
+    JetEndIndex[dim] = enzo::nint((JetRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[dim][0]);
 
     /* If Jet is not on this grid, return. */
 
@@ -128,9 +128,9 @@ Eint grid::ClusterSMBHFeedback(Eint level)
     if (ClusterSMBHCalculateGasMass != 4 && level != MaximumRefinementLevel)
       JetOnGrid = false;
 
-    DiskStartIndex[dim] = nint((DiskLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth
+    DiskStartIndex[dim] = enzo::nint((DiskLeftCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth
 [dim][0]);
-    DiskEndIndex[dim] = nint((DiskRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[
+    DiskEndIndex[dim] = enzo::nint((DiskRightCorner[dim] - CellLeftEdge[dim][0] - 0.5*CellWidth[dim][0])/CellWidth[
 dim][0]);
     DiskStartIndex[dim] = enzo::max(DiskStartIndex[dim], GridStartIndex[dim]);
     DiskEndIndex[dim] = enzo::min(DiskEndIndex[dim], GridEndIndex[dim]);
@@ -147,36 +147,36 @@ if (JetOnGrid == true){
   if (jet_dim == 2){
     for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
       for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-        radius = sqrt(POW((CellLeftEdge[0][0] + (i+0.5)*CellWidth[0][0] - JetCenter[0]), 2) +
-                      POW((CellLeftEdge[1][0] + (j+0.5)*CellWidth[1][0] - JetCenter[1]), 2) )/
+        radius = sqrt(enzo::pow((CellLeftEdge[0][0] + (i+0.5)*CellWidth[0][0] - JetCenter[0]), 2) +
+                      enzo::pow((CellLeftEdge[1][0] + (j+0.5)*CellWidth[1][0] - JetCenter[1]), 2) )/
                  CellWidth[0][0];
-        JetNormalization += exp(-POW(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
+        JetNormalization += exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
       }
     }
   }
   else if(jet_dim == 0){
     for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
       for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
-        radius = sqrt(POW((CellLeftEdge[2][0] + (k+0.5)*CellWidth[2][0] - JetCenter[2]), 2) +
-                      POW((CellLeftEdge[1][0] + (j+0.5)*CellWidth[1][0] - JetCenter[1]), 2) )/
+        radius = sqrt(enzo::pow((CellLeftEdge[2][0] + (k+0.5)*CellWidth[2][0] - JetCenter[2]), 2) +
+                      enzo::pow((CellLeftEdge[1][0] + (j+0.5)*CellWidth[1][0] - JetCenter[1]), 2) )/
                  CellWidth[0][0];
-        JetNormalization += exp(-POW(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
+        JetNormalization += exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
       }
     }
   }
   if (jet_dim == 1){
     for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
       for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-        radius = sqrt(POW((CellLeftEdge[0][0] + (i+0.5)*CellWidth[0][0] - JetCenter[0]), 2) +
-                      POW((CellLeftEdge[2][0] + (k+0.5)*CellWidth[2][0] - JetCenter[2]), 2) )/
+        radius = sqrt(enzo::pow((CellLeftEdge[0][0] + (i+0.5)*CellWidth[0][0] - JetCenter[0]), 2) +
+                      enzo::pow((CellLeftEdge[2][0] + (k+0.5)*CellWidth[2][0] - JetCenter[2]), 2) )/
                  CellWidth[0][0];
-        JetNormalization += exp(-POW(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
+        JetNormalization += exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);   //add 2!!!!!!!!!!!!!!, print stqtement
       }
     }
   }
 
   /* Convert to code units. */
-  density_normalization = (JetMdot/JetNormalization)*dtFixed/POW(CellWidth[0][0], 3);
+  density_normalization = (JetMdot/JetNormalization)*dtFixed/enzo::pow(CellWidth[0][0], 3);
   Tramp = ClusterSMBHTramp*1.0e6*yr_s/TimeUnits;  // from Myr to code units 
 
   JetVelocity = sqrt((ClusterSMBHJetEdot*1.0e44*ClusterSMBHKineticFraction*2)/(ClusterSMBHJetMdot*SolarMass/yr_s))/VelocityUnits;
@@ -201,9 +201,9 @@ if (jet_dim == 2){
     for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
       xpos = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - JetCenter[0];  //in the cell surface center
       ypos = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - JetCenter[1];  //not in cellwidth
-      radius = sqrt(POW(xpos,2) + POW(ypos, 2))/CellWidth[0][0];  //in cell width
-      density_add = density_normalization*exp(-POW(radius/JetScaleRadius,2)/2.0);
-      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*POW(JetVelocity, 2.0);
+      radius = sqrt(enzo::pow(xpos,2) + enzo::pow(ypos, 2))/CellWidth[0][0];  //in cell width
+      density_add = density_normalization*exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);
+      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*enzo::pow(JetVelocity, 2.0);
       //JetVelocity = (radius > ClusterSMBHFastJetRadius) ? SlowJetVelocity : FastJetVelocity;
       if (ClusterSMBHJetOpenAngleRadius < 0.00001) {   // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
 	JetVelocity_z = JetVelocity*cos(ClusterSMBHJetAngleTheta*pi);
@@ -213,8 +213,8 @@ if (jet_dim == 2){
            ClusterSMBHJetAnglePhi = Time*2.0/(ClusterSMBHJetPrecessionPeriod*1.0e6*yr_s/TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
       }
       else {
-	JetVelocity_z = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
-	JetVelocity_xy = JetVelocity * radius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
+	JetVelocity_z = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
+	JetVelocity_xy = JetVelocity * radius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
         JetVelocity_x = JetVelocity_xy * (xpos/CellWidth[0][0]) / radius;
         JetVelocity_y = JetVelocity_xy * (ypos/CellWidth[0][0]) / radius; 
       }
@@ -263,9 +263,9 @@ if (jet_dim == 0){
     for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
       zpos = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - JetCenter[2];  //in the cell surface center
       ypos = CellLeftEdge[1][j] + 0.5*CellWidth[1][j] - JetCenter[1];  //not in cellwidth
-      radius = sqrt(POW(zpos,2) + POW(ypos, 2))/CellWidth[0][0];  //in cell width
-      density_add = density_normalization*exp(-POW(radius/JetScaleRadius,2)/2.0);
-      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*POW(JetVelocity, 2.0);
+      radius = sqrt(enzo::pow(zpos,2) + enzo::pow(ypos, 2))/CellWidth[0][0];  //in cell width
+      density_add = density_normalization*exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);
+      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*enzo::pow(JetVelocity, 2.0);
       if (ClusterSMBHJetOpenAngleRadius < 0.00001) {   // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
         JetVelocity_x = JetVelocity*cos(ClusterSMBHJetAngleTheta*pi);
         JetVelocity_z = JetVelocity;  // mutiplied by sincos later
@@ -274,8 +274,8 @@ if (jet_dim == 0){
            ClusterSMBHJetAnglePhi = Time*2.0/(ClusterSMBHJetPrecessionPeriod*1.0e6*yr_s/TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
       }
       else {
-        JetVelocity_x = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
-        JetVelocity_zy = JetVelocity * radius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
+        JetVelocity_x = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
+        JetVelocity_zy = JetVelocity * radius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
         JetVelocity_z = JetVelocity_zy * (zpos/CellWidth[0][0]) / radius;
         JetVelocity_y = JetVelocity_zy * (ypos/CellWidth[0][0]) / radius;
       }
@@ -325,9 +325,9 @@ if (jet_dim == 1){
     for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
       zpos = CellLeftEdge[2][k] + 0.5*CellWidth[2][k] - JetCenter[2];  //in the cell surface center
       xpos = CellLeftEdge[0][i] + 0.5*CellWidth[0][i] - JetCenter[0];  //not in cellwidth
-      radius = sqrt(POW(zpos,2) + POW(xpos, 2))/CellWidth[0][0];  //in cell width
-      density_add = density_normalization*exp(-POW(radius/JetScaleRadius,2)/2.0);
-      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*POW(JetVelocity, 2.0);
+      radius = sqrt(enzo::pow(zpos,2) + enzo::pow(xpos, 2))/CellWidth[0][0];  //in cell width
+      density_add = density_normalization*exp(-enzo::pow(radius/JetScaleRadius,2)/2.0);
+      energy_add = ((1.0-ClusterSMBHKineticFraction)/ClusterSMBHKineticFraction)*0.5*density_add*enzo::pow(JetVelocity, 2.0);
       if (ClusterSMBHJetOpenAngleRadius < 0.00001) {   // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
         JetVelocity_y = JetVelocity*cos(ClusterSMBHJetAngleTheta*pi);
         JetVelocity_z = JetVelocity;  // mutiplied by sincos later
@@ -336,8 +336,8 @@ if (jet_dim == 1){
            ClusterSMBHJetAnglePhi = Time*2.0/(ClusterSMBHJetPrecessionPeriod*1.0e6*yr_s/TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
       }
       else {
-        JetVelocity_y = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
-        JetVelocity_zx = JetVelocity * radius / sqrt(POW(ClusterSMBHJetOpenAngleRadius, 2) + POW(radius, 2));
+        JetVelocity_y = JetVelocity * ClusterSMBHJetOpenAngleRadius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
+        JetVelocity_zx = JetVelocity * radius / sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
         JetVelocity_z = JetVelocity_zx * (zpos/CellWidth[0][0]) / radius;
         JetVelocity_x = JetVelocity_zx * (xpos/CellWidth[0][0]) / radius;
       }

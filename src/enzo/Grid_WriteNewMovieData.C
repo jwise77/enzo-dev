@@ -232,7 +232,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   Eint ghostzoneFlags[6];
   Eint numGhostzones[3];
   Eint AmiraDims[3];
-  Eint64 integerOrigin[3];
+  std::int64_t integerOrigin[3];
   double delta[3], doubleGridLeftEdge[3];
 
   //PART 1
@@ -245,7 +245,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Create attributes for this grid's entry */
 
-  thislevel = (Eint) nint( -log( *CellWidth[0] * RootResolution) / ln2);
+  thislevel = (Eint) enzo::nint( -log( *CellWidth[0] * RootResolution) / ln2);
   doubleTime = (double) WriteTime;
   doubleRedshift = (double) CurrentRedshift;
 
@@ -256,7 +256,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   for (dim = 0; dim < 3; dim++) {
     numGhostzones[dim] = 0;
-    integerOrigin[dim] = (Eint64) (GridLeftEdge[dim] / *CellWidth[0]);
+    integerOrigin[dim] = (std::int64_t) (GridLeftEdge[dim] / *CellWidth[0]);
     delta[dim] = (double) *CellWidth[0];
     //AmiraDims[2-dim] = ActiveDim[dim];
     AmiraDims[dim] = ActiveDim[dim] + DimensionCorrection;

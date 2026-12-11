@@ -157,22 +157,22 @@ Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime)
   // grackle_data->Compton_xray_heating already set
   // grackle_data->LWbackground_intensity already set
   // grackle_data->LWbackground_sawtooth_suppression already set
-  grackle_data->use_grackle                    = (Eint32) use_grackle;
+  grackle_data->use_grackle                    = (std::int32_t) use_grackle;
   grackle_data->Gamma                          = (double) Gamma;
-  grackle_data->primordial_chemistry           = (Eint32) MultiSpecies;
-  grackle_data->metal_cooling                  = (Eint32) MetalCooling;
-  grackle_data->h2_on_dust                     = (Eint32) H2FormationOnDust;
-  grackle_data->cmb_temperature_floor          = (Eint32) CloudyCoolingData.CMBTemperatureFloor;
-  grackle_data->three_body_rate                = (Eint32) ThreeBodyRate;
-  grackle_data->cie_cooling                    = (Eint32) CIECooling;
-  grackle_data->h2_optical_depth_approximation = (Eint32) H2OpticalDepthApproximation;
-  grackle_data->photoelectric_heating          = (Eint32) PhotoelectricHeating;
+  grackle_data->primordial_chemistry           = (std::int32_t) MultiSpecies;
+  grackle_data->metal_cooling                  = (std::int32_t) MetalCooling;
+  grackle_data->h2_on_dust                     = (std::int32_t) H2FormationOnDust;
+  grackle_data->cmb_temperature_floor          = (std::int32_t) CloudyCoolingData.CMBTemperatureFloor;
+  grackle_data->three_body_rate                = (std::int32_t) ThreeBodyRate;
+  grackle_data->cie_cooling                    = (std::int32_t) CIECooling;
+  grackle_data->h2_optical_depth_approximation = (std::int32_t) H2OpticalDepthApproximation;
+  grackle_data->photoelectric_heating          = (std::int32_t) PhotoelectricHeating;
   grackle_data->photoelectric_heating_rate     = (double) PhotoelectricHeatingRate;
-  grackle_data->NumberOfTemperatureBins        = (Eint32) CoolData.NumberOfTemperatureBins;
-  grackle_data->CaseBRecombination             = (Eint32) RateData.CaseBRecombination;
+  grackle_data->NumberOfTemperatureBins        = (std::int32_t) CoolData.NumberOfTemperatureBins;
+  grackle_data->CaseBRecombination             = (std::int32_t) RateData.CaseBRecombination;
   grackle_data->TemperatureStart               = (double) CoolData.TemperatureStart;
   grackle_data->TemperatureEnd                 = (double) CoolData.TemperatureEnd;
-  grackle_data->NumberOfDustTemperatureBins    = (Eint32) RateData.NumberOfDustTemperatureBins;
+  grackle_data->NumberOfDustTemperatureBins    = (std::int32_t) RateData.NumberOfDustTemperatureBins;
   grackle_data->DustTemperatureStart           = (double) RateData.DustTemperatureStart;
   grackle_data->DustTemperatureEnd             = (double) RateData.DustTemperatureEnd;
   grackle_data->HydrogenFractionByMass         = (double) CoolData.HydrogenFractionByMass;
@@ -182,7 +182,7 @@ Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime)
   grackle_data->UVbackground_redshift_off      = (double) CoolData.RadiationRedshiftOff;
   grackle_data->UVbackground_redshift_fullon   = (double) CoolData.RadiationRedshiftFullOn;
   grackle_data->UVbackground_redshift_drop     = (double) CoolData.RadiationRedshiftDropOff;
-  grackle_data->use_radiative_transfer         = (Eint32) RadiativeTransfer;
+  grackle_data->use_radiative_transfer         = (std::int32_t) RadiativeTransfer;
   // grackle_data->radiative_transfer_coupled_rate_solver set in RadiativeTransferReadParameters
   // grackle_data->radiative_transfer_hydrogen_only set in RadiativeTransferReadParameters
 
@@ -216,7 +216,7 @@ Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime)
     }
     grackle_units.a_units            = (double) (1.0 / (1.0 + InitialRedshift));
   }
-  grackle_units.comoving_coordinates = (Eint32) ComovingCoordinates;
+  grackle_units.comoving_coordinates = (std::int32_t) ComovingCoordinates;
   grackle_units.density_units        = (double) DensityUnits;
   grackle_units.length_units         = (double) LengthUnits;
   grackle_units.time_units           = (double) TimeUnits;

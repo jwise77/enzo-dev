@@ -22,8 +22,6 @@
 
 #ifdef USE_MPI
 #include <mpi.h>
-#else
-typedef int MPI_Request;
 #endif
 
 #include <stdio.h>
@@ -267,6 +265,7 @@ EnzoVector::~EnzoVector()
   delete[] SendBufX2r_comp;
   delete[] RecvBufX2r;
   delete[] RecvBufX2r_comp;
+#ifdef USE_MPI
   MPI_Request *tmp;
   tmp = (MPI_Request *) id_recv_x0l;  delete tmp;
   tmp = (MPI_Request *) id_recv_x0l_comp;  delete tmp;
@@ -292,6 +291,7 @@ EnzoVector::~EnzoVector()
   tmp = (MPI_Request *) id_recv_x2r_comp;  delete tmp;
   tmp = (MPI_Request *) id_send_x2r;  delete tmp;
   tmp = (MPI_Request *) id_send_x2r_comp;  delete tmp;
+#endif
 }
 
 

@@ -117,9 +117,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
       file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, 
 			  H5P_DEFAULT);
       group_id = H5Gcreate(file_id, "/Parameters", 0);
-      writeScalarAttribute(group_id, HDF5_REAL, "Redshift", &redshift);
-      writeScalarAttribute(group_id, HDF5_PREC, "Time", &EnzoTime);
-      writeScalarAttribute(group_id, HDF5_INT, "Number of groups", &D.NgroupsAll);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
+      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups", &D.NgroupsAll);
       H5Gclose(group_id);
 
     } // ENDIF output particle list
@@ -210,40 +210,40 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 	    
 	    enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 	    group_id = H5Gcreate(file_id, halo_name, 0);
-	    writeScalarAttribute(group_id, HDF5_INT, "NumberOfSubhalos", &nsubs);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Stellar Mass", &mstars);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Spin parameter", &spin);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Velocity dispersion", &vrms);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Center of mass", cm);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Mean velocity [km/s]", cmv);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Angular momentum [Mpc * km/s]", AM);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "NumberOfSubhalos", &nsubs);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Velocity dispersion", &vrms);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Center of mass", cm);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Mean velocity [km/s]", cmv);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Angular momentum [Mpc * km/s]", AM);
 
 	    if (nsubs > 0) {
 
 	      hdims[0] = (hsize_t) nsubs;
 	      hdims[1] = 1;
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Mass", HDF5_REAL, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Mass", enzo::hdf5_mem_type<Real>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_REAL, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) msub);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) msub);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Size", HDF5_INT, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<Eint>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) sublen);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) sublen);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Offset", HDF5_INT, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<Eint>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) fsuboffset);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) fsuboffset);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
@@ -255,17 +255,17 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 	    dset_id = H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE,
 				dspace_id, H5P_DEFAULT);
 	    H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, 
-		     H5P_DEFAULT, (VOIDP) temp);
+		     H5P_DEFAULT, (void *) temp);
 	    H5Sclose(dspace_id);
 	    H5Dclose(dset_id);
 	
 	    hdims[0] = (hsize_t) len;
 	    hdims[1] = 1;
 	    dspace_id = H5Screate_simple(1, hdims, NULL);
-	    dset_id = H5Dcreate(group_id, "Particle ID", HDF5_PINT, dspace_id,
+	    dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
 				H5P_DEFAULT);
-	    H5Dwrite(dset_id, HDF5_PINT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		     (VOIDP) TempPINT);
+	    H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		     (void *) TempPINT);
 	    H5Sclose(dspace_id);
 	    H5Dclose(dset_id);
 
@@ -290,9 +290,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 	    bufsuboffset = new Eint[nsubs];
 	    fbufsuboffset = new Eint[nsubs];
 
-	    MPI_Recv(bufsublen, nsubs, IntDataType, task, task, MPI_COMM_WORLD,
+	    MPI_Recv(bufsublen, nsubs, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD,
 		     &status);
-	    MPI_Recv(bufsuboffset, nsubs, IntDataType, task, task, MPI_COMM_WORLD,
+	    MPI_Recv(bufsuboffset, nsubs, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD,
 		     &status);
 
 	    for (i = 0; i < nsubs; i++) {
@@ -337,42 +337,42 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 	    
 	    enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
 	    group_id = H5Gcreate(file_id, halo_name, 0);
-	    writeScalarAttribute(group_id, HDF5_INT, "NumberOfSubhalos", &nsubs);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Total Mass", &mtot);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Stellar Mass", &mstars);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Spin parameter", &spin);
-	    writeScalarAttribute(group_id, HDF5_REAL, "Velocity dispersion", &vrms);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Center of mass", cm);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Mean velocity [km/s]", cmv);
-	    writeArrayAttribute(group_id, HDF5_REAL, 3, "Angular momentum [Mpc * km/s]", AM);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "NumberOfSubhalos", &nsubs);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
+	    writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Velocity dispersion", &vrms);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Center of mass", cm);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Mean velocity [km/s]", cmv);
+	    writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Angular momentum [Mpc * km/s]", AM);
 
 	    if (nsubs > 0) {
 
 	      hdims[0] = (hsize_t) nsubs;
 	      hdims[1] = 1;
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Mass", HDF5_REAL, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Mass", enzo::hdf5_mem_type<Real>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_REAL, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) bufmsub);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) bufmsub);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Size", HDF5_INT, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<Eint>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) bufsublen);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) bufsublen);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
 	      hdims[0] = (hsize_t) nsubs;
 	      hdims[1] = 1;
 	      dspace_id = H5Screate_simple(1, hdims, NULL);
-	      dset_id = H5Dcreate(group_id, "Subhalo Offset", HDF5_INT, dspace_id,
+	      dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<Eint>(), dspace_id,
 				  H5P_DEFAULT);
-	      H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		       (VOIDP) fbufsuboffset);
+	      H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		       (void *) fbufsuboffset);
 	      H5Sclose(dspace_id);
 	      H5Dclose(dset_id);
 
@@ -384,17 +384,17 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime)
 	    dset_id = H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE,
 				dspace_id, H5P_DEFAULT);
 	    H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, 
-		     H5P_DEFAULT, (VOIDP) temp);
+		     H5P_DEFAULT, (void *) temp);
 	    H5Sclose(dspace_id);
 	    H5Dclose(dset_id);
 	
 	    hdims[0] = (hsize_t) len;
 	    hdims[1] = 1;
 	    dspace_id = H5Screate_simple(1, hdims, NULL);
-	    dset_id = H5Dcreate(group_id, "Particle ID", HDF5_INT, dspace_id,
+	    dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<Eint>(), dspace_id,
 				H5P_DEFAULT);
-	    H5Dwrite(dset_id, HDF5_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, 
-		     (VOIDP) TempPINT);
+	    H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, 
+		     (void *) TempPINT);
 	    H5Sclose(dspace_id);
 	    H5Dclose(dset_id);
 

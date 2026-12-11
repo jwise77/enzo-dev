@@ -67,7 +67,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
        velocity:  km/s */
  
     VelocityConversion = VelocityUnits / km_cm;
-    DensityConversion = Real(double(DensityUnits) / SolarMass * POW(Mpc_cm, 3));
+    DensityConversion = Real(double(DensityUnits) / SolarMass * enzo::pow(Mpc_cm, 3));
   }
  
   /* Set number of values for particle lists. */
@@ -169,7 +169,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 		BaryonField[Vel1Num+dim][findex]*VelocityConversion;
  
 	    ParticleList[0]->ParticleRadius[index] = BaseRadius *
-	      POW(1.0/BaryonField[DensNum][findex], 0.3333);
+	      enzo::pow(1.0/BaryonField[DensNum][findex], 0.3333);
  
 	    ParticleList[0]->ParticleValue[0][index] =
 	            BaryonField[DensNum][findex]*CellVolume*DensityConversion;
@@ -287,7 +287,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
       //      ParticleList[itype]->ParticleRadius[count] = CellWidth[0][0]*
       //	max(POW(ParticleMass[n]/density, 0.3333), 3);
       ParticleList[itype]->ParticleRadius[count] = BaseRadius *
-	POW(1.0/density, 0.3333);
+	enzo::pow(1.0/density, 0.3333);
       ParticleList[itype]->ParticleValue[0][count] =
 	ParticleMass[n]*CellVolume*DensityConversion;
       ParticleList[itype]->ParticleValue[1][count] = density;

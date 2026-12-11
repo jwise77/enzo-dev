@@ -128,8 +128,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars)
 
     /* Gather a list of particle counts on each processor */
 
-    Eint32 *nCount = new Eint32[NumberOfProcessors];
-    Eint32 *displace = new Eint32[NumberOfProcessors];
+    std::int32_t *nCount = new std::int32_t[NumberOfProcessors];
+    std::int32_t *displace = new std::int32_t[NumberOfProcessors];
 
     MPI_Allgather(&LocalNumberOfStars, 1, MPI_INT, nCount, 1, MPI_INT, 
 		  MPI_COMM_WORLD);

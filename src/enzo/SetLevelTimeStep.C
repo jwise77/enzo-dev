@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -26,7 +27,6 @@
 #include "LevelHierarchy.h"
 
  
-Real CommunicationMinValue(Real Value);
 
 Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
 		     Real *dtThisLevelSoFar, Real *dtThisLevel,
@@ -104,7 +104,7 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
 
     //    dtLimit = LevelZeroDeltaT/(4.0)/POW(RefineBy,level);
 
-    dtLimit = 0.5/(4.0)/POW(2.0,level);
+    dtLimit = 0.5/(4.0)/enzo::pow(2.0,level);
 
     if ( dtActual < dtLimit )
       *dtThisLevel = dtLimit;

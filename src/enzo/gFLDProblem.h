@@ -57,25 +57,25 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Real RTtime;
   
   // HYPRE Struct-specific data
-  Eint32 mattype;                // HYPRE matrix type for solve
-  Eint32 stSize;                 // stencil size
+  std::int32_t mattype;                // HYPRE matrix type for solve
+  std::int32_t stSize;                 // stencil size
 #ifdef USE_HYPRE
   HYPRE_StructGrid grid;         // HYPRE grid object for setup
   HYPRE_StructStencil stencil;   // stencil object
 #endif
 
   // HYPRE Solver-specific data
-  Eint32 sol_zeroguess;          // use a zero initial guess
-  Eint32 sol_maxit;              // maximum number of iterations
-  Eint32 sol_relch;              // relative change stopping criteria
-  Eint32 sol_rlxtype;            // relaxation type:
+  std::int32_t sol_zeroguess;          // use a zero initial guess
+  std::int32_t sol_maxit;              // maximum number of iterations
+  std::int32_t sol_relch;              // relative change stopping criteria
+  std::int32_t sol_rlxtype;            // relaxation type:
                                  //    0,1 -> weighted Jacobi
                                  //    2,3 -> red-black Gauss-Seidel
-  Eint32 sol_npre;               // num. pre-relaxation sweeps
-  Eint32 sol_npost;              // num. post-relaxation sweeps
-  Eint32 sol_printl;             // print output level
-  Eint32 sol_log;                // amount of logging
-  Eint32 SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
+  std::int32_t sol_npre;               // num. pre-relaxation sweeps
+  std::int32_t sol_npost;              // num. post-relaxation sweeps
+  std::int32_t sol_printl;             // print output level
+  std::int32_t sol_log;                // amount of logging
+  std::int32_t SolvIndices[3][2];      // L/R edge indices of subdomain in global mesh
                                  // Note: these INCLUDE Dirichlet zones, even 
                                  //   though those are not included as active 
                                  //   data in the vectors or physics routines.
@@ -89,8 +89,8 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   HYPRE_StructVector rhsvec;     // holds Schur complement rhs vector
   HYPRE_StructVector solvec;     // holds Schur complement solution vector
 #endif
-  Eflt64 *Ptmpvec;               // holds Schur complement matrix entries
-  Eflt64 *HYPREbuff;             // holds contiguous sections of rhs/sol
+  double *Ptmpvec;               // holds Schur complement matrix entries
+  double *HYPREbuff;             // holds contiguous sections of rhs/sol
 
   // HYPRE solver diagnostics
   Eint totIters;                  // total MG iterations for solves
@@ -248,9 +248,9 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Eint ComputeRHS(EnzoVector *rhsval, Real time, EnzoVector *u);
   Eint ComputeTemperature(Real *Temperature, Real time, 
 			 FLOAT a, EnzoVector *u);
-  Eint MatrixEntries(Eflt64 *matentries, Real *Eg, Real *Eg0, 
+  Eint MatrixEntries(double *matentries, Real *Eg, Real *Eg0, 
 		    Real *Temperature, Real *OpacityE, Real *adjvec);
-  Eint SetNewtonBCs(Eflt64 *matentries, Real *rhsentries);
+  Eint SetNewtonBCs(double *matentries, Real *rhsentries);
   Eint DiffRHS(Real *drhs, Real *Eg, Real *Eg0, Real *Temperature, 
 	      Real *OpacityE);
   Eint LocalRHS(Real *Egrhs, Real *ecrhs, Real *HIrhs, Real *HeIrhs, 

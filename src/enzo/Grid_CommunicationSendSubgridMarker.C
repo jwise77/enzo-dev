@@ -52,19 +52,19 @@ Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor)
     return SUCCESS;
 
   Eint i, dim, size, level, marker_level, MarkerRefinement;
-  Eint32 *buffer;
+  std::int32_t *buffer;
   
   /* Calculate the grid size and level */
 
   for (dim = 0, size = 1; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  level = nint(log(TopGridDx[0] / CellWidth[0][0]) / log(RefineBy));
+  level = enzo::nint(log(TopGridDx[0] / CellWidth[0][0]) / log(RefineBy));
 
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (Eint32*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = (std::int32_t*) CommunicationReceiveBuffer[CommunicationReceiveIndex];
   else
-    buffer = new Eint32[size];
+    buffer = new std::int32_t[size];
 
   /* If this is the from processor, pack the SubgridMarker */
 
@@ -75,7 +75,7 @@ Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor)
 	buffer[i] = SubgridMarker[i]->GetGridID();
 	if ( CellWidth[0][0] <= SubgridMarker[i]->CellWidth[0][0] ) {
 	  // Coarser & sibling grids
-	  MarkerRefinement = nint( SubgridMarker[i]->CellWidth[0][0] / 
+	  MarkerRefinement = enzo::nint( SubgridMarker[i]->CellWidth[0][0] / 
 				   CellWidth[0][0] );
 	  marker_level = level;
 	  while (MarkerRefinement > 1) {
@@ -84,7 +84,7 @@ Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor)
 	  }
 	} else {
 	  // Fine grids
-	  MarkerRefinement = nint( CellWidth[0][0] / SubgridMarker[i]->CellWidth[0][0] );
+	  MarkerRefinement = enzo::nint( CellWidth[0][0] / SubgridMarker[i]->CellWidth[0][0] );
 	  marker_level = level;
 	  while (MarkerRefinement > 1) {
 	    MarkerRefinement /= RefineBy;

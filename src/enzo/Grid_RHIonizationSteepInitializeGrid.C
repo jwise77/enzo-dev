@@ -196,42 +196,42 @@ Eint grid::RHIonizationSteepInitializeGrid(Eint NumChemicals,
 	  // corners (5/96 the weight each, 5/12 the weight total)
 	  radius = sqrt(x0l*x0l + x1l*x1l + x2l*x2l);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-   	           NumDensity*POW(DensityRadius/radius,2.0);
+   	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0r*x0r + x1l*x1l + x2l*x2l);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0l*x0l + x1r*x1r + x2l*x2l);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0r*x0r + x1r*x1r + x2l*x2l);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0l*x0l + x1l*x1l + x2r*x2r);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0r*x0r + x1l*x1l + x2r*x2r);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0l*x0l + x1r*x1r + x2r*x2r);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  radius = sqrt(x0r*x0r + x1r*x1r + x2r*x2r);
 	  ndens += (radius < DensityRadius) ? NumDensity :
-	           NumDensity*POW(DensityRadius/radius,2.0);
+	           NumDensity*enzo::pow(DensityRadius/radius,2.0);
 	  
 	  ndens *= 5.0/96.0;
 	  
 	  // center (7/12 the weight)
 	  radius = sqrt(x0c*x0c + x1c*x1c + x2c*x2c);
 	  ndens += (radius < DensityRadius) ? NumDensity*(7.0/12.0) :
-	           NumDensity*(7.0/12.0)*POW(DensityRadius/radius,2.0);	
+	           NumDensity*(7.0/12.0)*enzo::pow(DensityRadius/radius,2.0);	
 	  
 	  // fill in the density-dependent quantities
 	  nH = ndens*HydrogenMassFraction;

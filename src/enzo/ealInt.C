@@ -94,7 +94,7 @@ void ealInt::ReduceSum(){
   Eint *RecvBuffer = new Eint[Size];
 
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, Size,
-			       IntDataType, MPI_SUM, MPI_COMM_WORLD );
+			       enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealInt::ReduceSum, mpi_err = {}, exiting.\n", mpi_err);
@@ -113,9 +113,9 @@ void ealInt::ReduceMin(){
 
 #ifdef USE_MPI
   Eint *RecvBuffer = new Eint[Size];
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       IntDataType, MPI_MIN, MPI_COMM_WORLD );
+			       enzo::mpi_type<Eint>(), MPI_MIN, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealInt::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
@@ -134,9 +134,9 @@ void ealInt::ReduceMax(){
 
 #ifdef USE_MPI
   Eint *RecvBuffer = new Eint[Size];
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err = MPI_Allreduce( Array, RecvBuffer, array_size,
-			       IntDataType, MPI_MAX, MPI_COMM_WORLD );
+			       enzo::mpi_type<Eint>(), MPI_MAX, MPI_COMM_WORLD );
 
   if( mpi_err != MPI_SUCCESS ){
     enzo::print(stderr, "ealInt::ReduceMax, mpi_err = {}, exiting.\n", mpi_err);
@@ -184,9 +184,9 @@ Eint ealInt::GlobalMax(){
 void ealInt::Bcast(Eint FromProcessor){
 
 #ifdef USE_MPI
-  Eint32 array_size = (Eint32) Size;
+  std::int32_t array_size = (std::int32_t) Size;
   Eint mpi_err =   MPI_Bcast( Array, array_size, 
-			     IntDataType, FromProcessor,
+			     enzo::mpi_type<Eint>(), FromProcessor,
 			     MPI_COMM_WORLD);
 
   if( mpi_err != MPI_SUCCESS ){

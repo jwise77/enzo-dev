@@ -44,7 +44,7 @@ Eint grid::FindNewStarParticles(Eint level)
 	ParticleType[i] == -PARTICLE_TYPE_CLUSTER ||
 	ParticleType[i] == -PARTICLE_TYPE_COLOR_STAR ||
 	ParticleType[i] == -PARTICLE_TYPE_SIMPLE_SOURCE ||
-	ABS(ParticleType[i]) == PARTICLE_TYPE_MBH ||
+	enzo::abs(ParticleType[i]) == PARTICLE_TYPE_MBH ||
 	(StarParticleRadiativeFeedback == TRUE &&
 	 ParticleType[i] == PARTICLE_TYPE_STAR)) {
 

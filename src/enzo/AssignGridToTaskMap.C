@@ -32,12 +32,12 @@
 void my_exit(Eint status);
 
 
-extern "C" Eint64 FreeRealMem(char *name);
+extern "C" std::int64_t FreeRealMem(char *name);
 
 
 
 
-Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
+Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint Ntask)
 {
 
   Eint i, j, k, l, m, n;
@@ -47,7 +47,7 @@ Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
   Eint mnode;
   double maxmem;
 
-  Eint64 free;
+  std::int64_t free;
 
   double *grid_size;
   Eint *grid;
@@ -58,8 +58,8 @@ Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
   Eint *freecpu;
   Eint *actual_node;
   Eint *node_input;
-  Eint64 *free_input;
-  Eint64 *actual_free;
+  std::int64_t *free_input;
+  std::int64_t *actual_free;
   Eint *tasks_per_node;
   double *nodemem;
 
@@ -74,8 +74,8 @@ Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
   freecpu = new Eint[MAX_NUMBER_OF_NODES];
   actual_node = new Eint[MAX_NUMBER_OF_NODES];
   node_input = new Eint[MAX_NUMBER_OF_NODES];
-  actual_free = new Eint64[MAX_NUMBER_OF_NODES];
-  free_input = new Eint64[MAX_NUMBER_OF_NODES];
+  actual_free = new std::int64_t[MAX_NUMBER_OF_NODES];
+  free_input = new std::int64_t[MAX_NUMBER_OF_NODES];
   tasks_per_node = new Eint[MAX_NUMBER_OF_NODES];
   nodemem = new double[MAX_NUMBER_OF_NODES];
 
@@ -111,7 +111,7 @@ Eint AssignGridToTaskMap(Eint64 GridIndex[], Eint64 Memory[], Eint Ntask)
   int nn;
   int lname;
   int node_number;
-  MPI_Datatype DataTypeInt = (sizeof(Eint64) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = (sizeof(std::int64_t) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
     if( err != 0 ){my_exit(EXIT_FAILURE);}

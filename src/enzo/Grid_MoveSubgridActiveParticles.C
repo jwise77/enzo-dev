@@ -83,7 +83,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid* ToGrids[],
       /* Find subgrid number of this particle, add to count, and move
 	 star to "fake" grid. */
 
-      subgrid[i] = nint(BaryonField[NumberOfBaryonFields][index])-1;
+      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index])-1;
 
       if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids-1) {
 	ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)

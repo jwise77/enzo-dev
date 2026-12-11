@@ -162,10 +162,10 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
     ExpansionFactor = a/(1.0+InitialRedshift);
-    CriticalDensity = 2.78e11*POW(HubbleConstantNow, 2); // in Msolar/Mpc^3
+    CriticalDensity = 2.78e11*enzo::pow(HubbleConstantNow, 2); // in Msolar/Mpc^3
     BoxLength = ComovingBoxSize*ExpansionFactor/HubbleConstantNow;  // in Mpc
   } else {
-    CriticalDensity = 2.78e11*POW(0.74,2); // in Msolar/Mpc^3 for h=0.74
+    CriticalDensity = 2.78e11*enzo::pow(0.74,2); // in Msolar/Mpc^3 for h=0.74
     BoxLength = LengthUnits / Mpc_cm;
     HubbleConstantNow = 1.0;
     OmegaMatterNow = 1.0;
@@ -187,17 +187,17 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
   NFWPressure[0] = 1.0 * kboltz * InitialTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
   for (i = 0; i < NFW_POINTS; i++) {
-    NFWRadius[i] = SphereRadius[sphere]*POW(10, -3*(Real(i)/NFW_POINTS));
+    NFWRadius[i] = SphereRadius[sphere]*enzo::pow(10, -3*(Real(i)/NFW_POINTS));
     x1 = NFWRadius[i]/SphereCoreRadius[sphere];
     NFWDensity[i] = SphereDensity[sphere]/(x1*(1.0+x1)*(1.0+x1));
     NFWMass[i] = 4.0*pi*SphereDensity[sphere]*
-      (CriticalDensity/POW(ExpansionFactor, 3)) *
-      POW(SphereCoreRadius[sphere]*BoxLength, 3) *
+      (CriticalDensity/enzo::pow(ExpansionFactor, 3)) *
+      enzo::pow(SphereCoreRadius[sphere]*BoxLength, 3) *
       (log(1.0+x1) - x1/(x1+1.0));  // in Msolar
     dpdr_old = dpdr;
     dpdr = GravConst * NFWMass[i] * SolarMass * 
       NFWDensity[i] / 
-      POW(NFWRadius[i]*BoxLength*Mpc_cm, 2);
+      enzo::pow(NFWRadius[i]*BoxLength*Mpc_cm, 2);
     if (i > 0)
       NFWPressure[i] = NFWPressure[i-1] -
 	0.5*(dpdr+dpdr_old)*(NFWRadius[i]-NFWRadius[i-1])*BoxLength*Mpc_cm;
@@ -306,7 +306,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
       switch (SphereType[sphere]) {
 
       case 1:
-	SphereMass = (4*pi/3.0)*POW((SphereRadius[sphere]*LengthUnits), 3) *
+	SphereMass = (4*pi/3.0)*enzo::pow((SphereRadius[sphere]*LengthUnits), 3) *
 	  (SphereDensity[sphere]*DensityUnits);
 	enzo::print("mass = {:g}, lunit = {:g}, dunit = {:g}, rho = {:g}, r = {}\n", SphereMass, LengthUnits, DensityUnits, SphereDensity[sphere], enzo::full_prec(SphereRadius[sphere]));
 	break;
@@ -318,32 +318,32 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
       case 4:
 	// Integral of a Gaussian
 	term1 = 0.25 * sqrt(pi) * 0.3536 *  // 2^(-3/2) = 0.3536
-	  POW((SphereCoreRadius[sphere]), 3) *
+	  enzo::pow((SphereCoreRadius[sphere]), 3) *
 	  ERF(SphereRadius[sphere]/SphereCoreRadius[sphere]);
 	term2 = 0.25 * SphereRadius[sphere] *
-	  POW(SphereCoreRadius[sphere], 2) *
-	  PEXP(-0.5 * POW((SphereRadius[sphere]/SphereCoreRadius[sphere]), 2));
+	  enzo::pow(SphereCoreRadius[sphere], 2) *
+	  enzo::exp(-0.5 * enzo::pow((SphereRadius[sphere]/SphereCoreRadius[sphere]), 2));
 	SphereMass = (4*pi*SphereDensity[sphere]*DensityUnits) * 
-	  POW(LengthUnits, 3) * (term1 - term2);
+	  enzo::pow(LengthUnits, 3) * (term1 - term2);
 	break;
 
       case 5:
 	SphereCoreDens = (SphereDensity[sphere]*DensityUnits) * 
-	  POW(SphereCoreRadius[sphere] / SphereRadius[sphere], -2);
+	  enzo::pow(SphereCoreRadius[sphere] / SphereRadius[sphere], -2);
 	SphereCoreMass = (4*pi/3.0) * 
-	  POW((SphereCoreRadius[sphere]*LengthUnits),3) * (SphereCoreDens);
+	  enzo::pow((SphereCoreRadius[sphere]*LengthUnits),3) * (SphereCoreDens);
 	SphereMass = (4*pi*SphereDensity[sphere]*DensityUnits * 
-		      POW(SphereRadius[sphere]*LengthUnits, 2) *
+		      enzo::pow(SphereRadius[sphere]*LengthUnits, 2) *
 		      ((SphereRadius[sphere] - SphereCoreRadius[sphere]) * 
 		       LengthUnits)) + SphereCoreMass;
 	break;
 
       case 6:
-	SphereMass = POW(VelocitySound[sphere],3) / 
-	  (sqrt(4*pi*POW((GravConst)/(4*pi),3) * 
+	SphereMass = enzo::pow(VelocitySound[sphere],3) / 
+	  (sqrt(4*pi*enzo::pow((GravConst)/(4*pi),3) * 
 		(SphereDensity[sphere]))) * 
 	  q(SphereCutOff[sphere]);
-	SphereMass = SphereMass*DensityUnits*POW(LengthUnits,3);
+	SphereMass = SphereMass*DensityUnits*enzo::pow(LengthUnits,3);
 	break;
 
       case 7:
@@ -360,7 +360,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 	break;
 
       case 8:
-	SphereMass = (4*pi/3.0)*POW((SphereRadius[sphere]*LengthUnits), 3) *
+	SphereMass = (4*pi/3.0)*enzo::pow((SphereRadius[sphere]*LengthUnits), 3) *
 	  (SphereDensity[sphere]*DensityUnits);
 	ComputeRadialVelocity(SphereDensity[sphere], SphereMass, 
 			      SphereRadius[sphere], VelocityUnits,
@@ -385,14 +385,14 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 	BHMass = SphereMass / SolarMass;  // in solar masses
 	SchwarzschildRadius = 2.0 * GravConst * SphereMass / 
 	  (clight*clight);
-	CavityRadius = 117.0 * SchwarzschildRadius * POW((BHMass/1e6), 0.08);
-	InnerDensity = 4.31e-10 * POW((BHMass/1e8), -0.8) *
-	  POW((CavityRadius/SchwarzschildRadius/1e3), -0.6) / DensityUnits;
-	InnerTemperature = 1.7e6 * POW((BHMass/1e6), -0.28);
-	InnerScaleHeight = 0.46 * CavityRadius * POW(BHMass/1e6, -0.12) / 
+	CavityRadius = 117.0 * SchwarzschildRadius * enzo::pow((BHMass/1e6), 0.08);
+	InnerDensity = 4.31e-10 * enzo::pow((BHMass/1e8), -0.8) *
+	  enzo::pow((CavityRadius/SchwarzschildRadius/1e3), -0.6) / DensityUnits;
+	InnerTemperature = 1.7e6 * enzo::pow((BHMass/1e6), -0.28);
+	InnerScaleHeight = 0.46 * CavityRadius * enzo::pow(BHMass/1e6, -0.12) / 
 	  LengthUnits;
 	ThickenTransitionRadius = 1.9e3 * SchwarzschildRadius * 
-	  POW((BHMass/1e6), 2.0/21) / LengthUnits;
+	  enzo::pow((BHMass/1e6), 2.0/21) / LengthUnits;
 	CavityRadius /= LengthUnits;
 	enzo::print("cgs: {:g} {:g} {:g} {:g} {:g} {:g}\n", SchwarzschildRadius, CavityRadius*LengthUnits, InnerDensity*DensityUnits, InnerTemperature, ThickenTransitionRadius*LengthUnits, InnerScaleHeight*LengthUnits);
 	enzo::print("code: {:g} {:g} {:g} {:g} {:g} {:g}\n", SchwarzschildRadius/LengthUnits, CavityRadius, InnerDensity, InnerTemperature, ThickenTransitionRadius, InnerScaleHeight);
@@ -506,7 +506,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 		RotVelocity[2] = 2*pi*(xpos*sin(a)) / 
 		  SphereRotationalPeriod[sphere];
 		if (SphereType[sphere] == 7 || SphereType[sphere] == 9)
-		  GasRotVelocityCorrection = POW(rcyl/SphereRadius[sphere],-1.5);
+		  GasRotVelocityCorrection = enzo::pow(rcyl/SphereRadius[sphere],-1.5);
 		for (dim = 0; dim < MAX_DIMENSION; dim++) {
 		  Velocity[dim] = GasRotVelocityCorrection * RotVelocity[dim];
 		  DMVelocity[dim] = DMRotVelocityCorrection * RotVelocity[dim];
@@ -546,7 +546,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 	      /* 2) r^-2 POWer law */
 
 	      if (SphereType[sphere] == 2)
-		dens1 = SphereDensity[sphere]*POW(r/SphereRadius[sphere], -2);
+		dens1 = SphereDensity[sphere]*enzo::pow(r/SphereRadius[sphere], -2);
 
 	      /* 3) NFW profile (use look-up table for temperature and
 		 velocity dispersion)*/
@@ -568,17 +568,17 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 
 	      if (SphereType[sphere] == 4) {
 		dens1 = SphereDensity[sphere]*
-		  PEXP(-0.5*POW(r/SphereCoreRadius[sphere], 2));
+		  enzo::exp(-0.5*enzo::pow(r/SphereCoreRadius[sphere], 2));
 	      }
 
 	      /* 5) r^-2 POWer law with core radius */
 
 	      if (SphereType[sphere] == 5) {
 		if (r < SphereCoreRadius[sphere]) {
-		  dens1 = SphereDensity[sphere]*POW(SphereCoreRadius[sphere]/
+		  dens1 = SphereDensity[sphere]*enzo::pow(SphereCoreRadius[sphere]/
 						    SphereRadius[sphere], -2);
 		} else {
-		  dens1 = SphereDensity[sphere]*POW(r/SphereRadius[sphere], -2);
+		  dens1 = SphereDensity[sphere]*enzo::pow(r/SphereRadius[sphere], -2);
 		}
 	      }
 
@@ -615,14 +615,14 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 	      /* 9) Circumbinary BH accretion disk (Lippai et al. 2008) */
 
 	      if (SphereType[sphere] == 9) {
-		MidplaneDensity = InnerDensity * POW(rcyl/CavityRadius, -0.6);
+		MidplaneDensity = InnerDensity * enzo::pow(rcyl/CavityRadius, -0.6);
 		MidplaneTemperature = 
-		  InnerTemperature * POW(rcyl/CavityRadius, -0.9);
+		  InnerTemperature * enzo::pow(rcyl/CavityRadius, -0.9);
 		if (rcyl < ThickenTransitionRadius)
 		  ScaleHeight = InnerScaleHeight;
 		else
 		  ScaleHeight = InnerScaleHeight * 
-		    POW(rcyl/ThickenTransitionRadius, 1.05);
+		    enzo::pow(rcyl/ThickenTransitionRadius, 1.05);
 		ScaleHeight = enzo::max(ScaleHeight, 2*CellWidth[0][0]);
 
 //		printf("r=%" FSYM", z=%" FSYM", h=%" GSYM", rho=%" GSYM", T=%" GSYM"\n", 
@@ -684,8 +684,8 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 		  /* Compute density (van der Kruit & Searle 1982  1982A&A...110...61V ). */
 
 		  if (dim == 0)
-		    dens1 = SphereDensity[sphere]*PEXP(-drad/ScaleHeightR)/
-		      POW(cosh(zheight/enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
+		    dens1 = SphereDensity[sphere]*enzo::exp(-drad/ScaleHeightR)/
+		      enzo::pow(cosh(zheight/enzo::max(ScaleHeightz, CellWidth[0][0])), 2);
 
 		  //		if (dens1 < density)
 		  //		  break;
@@ -700,11 +700,11 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 		  Real accel = PointSourceGravityConstant;
 		  if (PointSourceGravity == 1)
 		    accel = PointSourceGravityConstant/
-		      (POW(drad,3) + POW(PointSourceGravityCoreRadius, 3));
+		      (enzo::pow(drad,3) + enzo::pow(PointSourceGravityCoreRadius, 3));
 		  if (PointSourceGravity == 2) {
 		    x1 = drad/PointSourceGravityCoreRadius;
 		    accel = PointSourceGravityConstant*(log(1+x1)-x1/(1+x1))/
-		      POW(drad, 3);
+		      enzo::pow(drad, 3);
 		  }
 		
 		  Real vel = sqrt(accel);
@@ -728,7 +728,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
                /* 11) stellar wind, with r^-2 POWer law density*/
               if (SphereType[sphere] == 11) {
                 radial_velocity = StellarWindSpeed/VelocityUnits;
-                dens1 = StellarWindDensity*POW(r/StellarWindRadius, -2);
+                dens1 = StellarWindDensity*enzo::pow(r/StellarWindRadius, -2);
                 Velocity[0] += radial_velocity * xpos / r;
                 Velocity[1] += radial_velocity * ypos / r;
                 Velocity[2] += radial_velocity * zpos / r;
@@ -877,13 +877,13 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 
 	    if (MultiSpecies > 1) {
 	      BaryonField[HMNum][n] = CollapseTestInitialFractionHM *
-		BaryonField[HIINum][n]* POW(temperature,Real(0.88));
+		BaryonField[HIINum][n]* enzo::pow(temperature,Real(0.88));
 	      BaryonField[H2IINum][n] = CollapseTestInitialFractionH2II *
-		2.0*BaryonField[HIINum][n]* POW(temperature,Real(1.8));
+		2.0*BaryonField[HIINum][n]* enzo::pow(temperature,Real(1.8));
 	      if (ComovingCoordinates)
 		BaryonField[H2INum][n] = H2I_Fraction *
-		  BaryonField[0][n]*CoolData.HydrogenFractionByMass*POW(301.0,5.1)*
-		  POW(OmegaMatterNow, Real(1.5))/
+		  BaryonField[0][n]*CoolData.HydrogenFractionByMass*enzo::pow(301.0,5.1)*
+		  enzo::pow(OmegaMatterNow, Real(1.5))/
 		  (OmegaMatterNow*BaryonMeanDensity)/
 		  //	      CosmologySimulationOmegaBaryonNow/
 		  HubbleConstantNow*2.0;
@@ -943,7 +943,7 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 
 	  if (HydroMethod != Zeus_Hydro)
 	    for (dim = 0; dim < GridRank; dim++)
-	      BaryonField[1][n] += 0.5*POW(BaryonField[ivel+dim][n], 2);
+	      BaryonField[1][n] += 0.5*enzo::pow(BaryonField[ivel+dim][n], 2);
 
 	  /* Set particles if being used (generate a number of particle
 	     proportional to density). */
@@ -952,11 +952,11 @@ Eint grid::CollapseTestInitializeGrid(Eint NumberOfSpheres,
 	    if (i >= GridStartIndex[0] && i <= GridEndIndex[0] &&
 		j >= GridStartIndex[1] && j <= GridEndIndex[1] &&
 		k >= GridStartIndex[2] && k <= GridEndIndex[2]  ) {
-	      ParticleCount += density/POW(Real(RefineBy), GridRank*level);
+	      ParticleCount += density/enzo::pow(Real(RefineBy), GridRank*level);
 	      while (ParticleCount > 1) {
 		if (SetupLoopCount > 0) {
 		  ParticleMass[npart] = ParticleMeanDensity*
-		    POW(Real(RefineBy), GridRank*level);
+		    enzo::pow(Real(RefineBy), GridRank*level);
 		  ParticleNumber[npart] = CollapseTestParticleCount++;
 		  ParticleType[npart] = PARTICLE_TYPE_DARK_MATTER;
 
@@ -1039,8 +1039,8 @@ Real gasdev()
 double BE(double r)
 {
   double factor;
-  factor = 4.8089e-04*POW(r,5) - 1.0173e-02*POW(r,4) + 7.7899e-02*POW(r,3) - 
-    2.3299e-01*POW(r,2) + 1.4721e-02*r + 1.0008e+00;
+  factor = 4.8089e-04*enzo::pow(r,5) - 1.0173e-02*enzo::pow(r,4) + 7.7899e-02*enzo::pow(r,3) - 
+    2.3299e-01*enzo::pow(r,2) + 1.4721e-02*r + 1.0008e+00;
   return factor;
 }
 
@@ -1049,8 +1049,8 @@ double BE(double r)
 double q(double r)
 {
   double factor;
-  factor = 0.0015970*POW(r,5) - 0.0229113*POW(r,4) + 0.0386709*POW(r,3) + 
-    0.7350457*POW(r,2) - 0.5490283*r + 0.0872061;
+  factor = 0.0015970*enzo::pow(r,5) - 0.0229113*enzo::pow(r,4) + 0.0386709*enzo::pow(r,3) + 
+    0.7350457*enzo::pow(r,2) - 0.5490283*r + 0.0872061;
   return factor;
 }
 
@@ -1069,7 +1069,7 @@ double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma)
 
   // Compute temperature in cgs units
   double c = c_tilda*vel_unit;
-  double T = (POW(c,2)*mu*mh)/(kboltz*gamma);
+  double T = (enzo::pow(c,2)*mu*mh)/(kboltz*gamma);
 
   // Compute random Maxwellian velocity
   double mean = 0;
@@ -1085,7 +1085,7 @@ double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma)
 double ERF(double x)
 {
   return (2.0 / sqrt(pi)) *
-    (x - POW(x,3)/3.0 + POW(x,5)/10.0 - POW(x,7)/42.0 + POW(x,9)/216.0);
+    (x - enzo::pow(x,3)/3.0 + enzo::pow(x,5)/10.0 - enzo::pow(x,7)/42.0 + enzo::pow(x,9)/216.0);
 }
 
 Eint ComputeRadialVelocity(Real density, double mass, Real r_init, 
@@ -1107,10 +1107,10 @@ Eint ComputeRadialVelocity(Real density, double mass, Real r_init,
   dtheta = (theta1 - theta0) / (NTHETA-1.0);
   for (i = 0; i < NTHETA; i++) {
     Theta[i] = theta0 + i*dtheta;
-    Lambda[i] = POW(sin(Theta[i]/2), 2) * 
-      POW((Theta[i] - sin(Theta[i])) / pi, -8.0/9);
-    delta_t[i] = 4.5 * POW((Theta[i] - sin(Theta[i])), 2) / 
-      POW((1.0 - cos(Theta[i])), 3) - 1.0;
+    Lambda[i] = enzo::pow(sin(Theta[i]/2), 2) * 
+      enzo::pow((Theta[i] - sin(Theta[i])) / pi, -8.0/9);
+    delta_t[i] = 4.5 * enzo::pow((Theta[i] - sin(Theta[i])), 2) / 
+      enzo::pow((1.0 - cos(Theta[i])), 3) - 1.0;
     beta[i] = sin(0.5*Theta[i]) * sin(0.5*Theta[i]);
     little_d[i] = 0.75 * (Theta[i] - sin(Theta[i]));
     if (delta_t[i] < density)
@@ -1119,32 +1119,32 @@ Eint ComputeRadialVelocity(Real density, double mass, Real r_init,
       ;
   }
 
-  t_init = 5.38e8 * yr_s * POW((1+InitialRedshift) / 10.0, -1.5);
-  z_vir = POW((Theta[iinit] - sin(Theta[iinit])) / (2*pi), 2.0/3.0) * 
+  t_init = 5.38e8 * yr_s * enzo::pow((1+InitialRedshift) / 10.0, -1.5);
+  z_vir = enzo::pow((Theta[iinit] - sin(Theta[iinit])) / (2*pi), 2.0/3.0) * 
     (1 + InitialRedshift) - 1.0;
-  t_vir = 5.38e8 * yr_s * POW((1+z_vir) / 10.0, -1.5);
+  t_vir = 5.38e8 * yr_s * enzo::pow((1+z_vir) / 10.0, -1.5);
   t_ta = 0.5 * t_vir;
-  t_i = t_ta * POW(delta_i, 1.5) / (3*pi/4);
+  t_i = t_ta * enzo::pow(delta_i, 1.5) / (3*pi/4);
   rho_ci = 1.0 / (6 * pi * GravConst * t_i*t_i);
-  r_i = POW(mass / (4*pi/3.0 * rho_ci), 1.0/3.0);
+  r_i = enzo::pow(mass / (4*pi/3.0 * rho_ci), 1.0/3.0);
 
-  dm_rotvel_corr = 2 * POW(2*r_init/r_i, 2);
+  dm_rotvel_corr = 2 * enzo::pow(2*r_init/r_i, 2);
   //  dm_rotvel_corr = 1;
 
-  r_ta_now = POW((3*pi/4), -8.0/9) * POW(delta_i, 1.0/3.0) * r_i 
-    * POW(t_init / t_i, 8.0/9);
+  r_ta_now = enzo::pow((3*pi/4), -8.0/9) * enzo::pow(delta_i, 1.0/3.0) * r_i 
+    * enzo::pow(t_init / t_i, 8.0/9);
 
   for (i = 0; i < NTHETA; i++) {
     local_Vr[NTHETA-i-1] = (Lambda[i] * r_ta_now / t_init) * 
       sin(Theta[i]) * (Theta[i] - sin(Theta[i])) / 
-      POW(1.0 - cos(Theta[i]), 2);
+      enzo::pow(1.0 - cos(Theta[i]), 2);
     Vl = local_Vr[NTHETA-i-1] / (r_ta_now / t_init);
     
     // Subtract Hubble flow and convert to code units
     local_Vr[NTHETA-i-1] = (Vl - (2.0/3.0)*Lambda[i]) * r_ta_now / t_init;
     local_Vr[NTHETA-i-1] /= VelocityUnits;
     Chi = 1.0 - 1.5 * Vl / Lambda[i];
-    local_rho[NTHETA-i-1] = POW(little_d[i],2) / POW(beta[i],3) / 
+    local_rho[NTHETA-i-1] = enzo::pow(little_d[i],2) / enzo::pow(beta[i],3) / 
       (1.0 + 3*Chi);
     local_radius[NTHETA-i-1] = Lambda[i] * r_ta_now / LengthUnits;
     if (local_radius[NTHETA-i-1] > r_init)

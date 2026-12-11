@@ -109,7 +109,7 @@ inline Real minmod(Real a, Real b)
   /*if (a*b <= 0) {
     return 0.0;
     } */
-  return 0.5*(sign(a)+sign(b))*enzo::min(fabs(a), fabs(b));
+  return 0.5*(enzo::sign(a)+enzo::sign(b))*enzo::min(fabs(a), fabs(b));
 }  
   
 
@@ -128,7 +128,7 @@ inline Real minmod(Real a, Real b, Real c)
   }
   return r1;*/
   //return sign(a)*Min(fabs(a), fabs(b), fabs(c));
-  return 0.25*(sign(a)+sign(b))*ABS((sign(a)+sign(c)))*Min(fabs(a), fabs(b), fabs(c));
+  return 0.25*(enzo::sign(a)+enzo::sign(b))*enzo::abs((enzo::sign(a)+enzo::sign(c)))*Min(fabs(a), fabs(b), fabs(c));
 }
 
 inline Eint same_sign(Real a, Real b, Real c)
@@ -139,7 +139,7 @@ inline Eint same_sign(Real a, Real b, Real c)
   if (b*c <= 0)
     return 0;
     return 1;*/
-  return 0.25*(sign(a)+sign(b))*(sign(a)+sign(c));
+  return 0.25*(enzo::sign(a)+enzo::sign(b))*(enzo::sign(a)+enzo::sign(c));
 }
 
 inline Eint which_MIN(Real a, Real b, Real c)

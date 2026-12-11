@@ -60,7 +60,7 @@ Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
 		    Eint in, Eint jn, Eint kn, Eint rank,
 		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
 		    Real dt, Real dx[], Real *f1, Eint bottom,
-		    Eint nsubgrids, long_int GridGlobalStart[],
+		    Eint nsubgrids, std::int64_t GridGlobalStart[],
 		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
 		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
 		    Eint NumberOfColours, Eint colnum[]);
@@ -69,7 +69,7 @@ Eint Zeus_yTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
 		    Eint in, Eint jn, Eint kn, Eint rank,
 		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
 		    Real dt, Real dy[], Real *f1, Eint bottom,
-		    Eint nsubgrids, long_int GridGlobalStart[],
+		    Eint nsubgrids, std::int64_t GridGlobalStart[],
 		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
 		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
 		    Eint NumberOfColours, Eint colnum[]);
@@ -78,7 +78,7 @@ Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w,
 		    Eint in, Eint jn, Eint kn, Eint rank,
 		    Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
 		    Real dt, Real dz[], Real *f1, Eint bottom,
-		    Eint nsubgrids, long_int GridGlobalStart[],
+		    Eint nsubgrids, std::int64_t GridGlobalStart[],
 		    fluxes *SubgridFluxes[], Eint DensNum, Eint TENum, 
 		    Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Real *BaryonField[],
 		    Eint NumberOfColours, Eint colnum[]);
@@ -107,7 +107,7 @@ Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, 
 		     Real dx[], Real dy[], Real dz[], 
-		     Eint gravity, Eint NumberOfSubgrids, long_int GridGlobalStart[],
+		     Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
 		     fluxes *SubgridFluxes[],
 		     Eint NumberOfColours, Eint colnum[], Eint bottom,
 		     Real minsupecoef)
@@ -233,7 +233,7 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy,
     Real afloat = Real(a);
     Real hmcoef = 5.9157166856e27*TimeUnits/pow(LengthUnits/afloat,2)/FDMMass;
     //(hbar/m)^2/2
-    double lapcoef = POW(hmcoef,2)/2.;
+    double lapcoef = enzo::pow(hmcoef,2)/2.;
   
     if (ZeusFDM(d, e, u, v, w, p,
 		GridDimension[0], GridDimension[1], GridDimension[2],

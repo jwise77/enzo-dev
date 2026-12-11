@@ -46,7 +46,7 @@ void my_exit(Eint status);
 /********************* PROTOTYPES *********************/
 Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
        Eint EndIndex[], Eint BufferOffset[], Real *buffer,
-       inits_type **tempbuffer, Eint Part, Eint Npart);
+       enzo::InitsReal **tempbuffer, Eint Part, Eint Npart);
  
 Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[],
     Eint EndIndex[], Eint BufferOffset[], Eint *buffer,
@@ -75,7 +75,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
   Eint dim;
  
  
-  inits_type *tempbuffer = NULL;
+  enzo::InitsReal *tempbuffer = NULL;
  
   FILE *log_fptr;
  
@@ -115,7 +115,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
  
   if (ParallelRootGridIO == TRUE && TotalRefinement == -1)
     for (dim = 0; dim < GridRank; dim++)
-      Offset[dim] = nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
+      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim])/CellWidth[dim][0]);
 
 
   /* create fields */
@@ -254,7 +254,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName,
          // Set random position within cell.
 		    theta = acos(2*(FLOAT(rand())/FLOAT(RAND_MAX) - 0.5));
 			phi = 2*M_PI*(FLOAT(rand())/FLOAT(RAND_MAX));
-		    r = cluster_radius*POW(FLOAT(rand())/FLOAT(RAND_MAX),1./3.);
+		    r = cluster_radius*enzo::pow(FLOAT(rand())/FLOAT(RAND_MAX),1./3.);
 		    ParticlePosition[0][npart] = 0.5 + r*sin(theta)*cos(phi);
 		    ParticlePosition[1][npart] = 0.5 + r*sin(theta)*sin(phi);
 		    ParticlePosition[2][npart] = 0.5 + r*cos(theta);

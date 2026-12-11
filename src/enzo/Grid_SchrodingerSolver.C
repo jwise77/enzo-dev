@@ -155,14 +155,14 @@ Eint grid::SchrodingerSolver( Eint nhy )
 
   Eint Offset[MAX_DIMENSION] = {0,0,0};
   for (Eint dim = 0; dim < GridRank; dim++) {
-    Offset[dim] = nint((CellLeftEdge[dim][0] -
+    Offset[dim] = enzo::nint((CellLeftEdge[dim][0] -
 			GravitatingMassFieldLeftEdge[dim])/ CellWidth[dim][0]);
     //printf("offset %" ISYM " %" ISYM "\n", dim , GravitatingMassFieldDimension[dim]);
   }
 
   // calculate hbar/m
   double afloat = double(a);
-  double hmcoef = 5.9157166856e27*TimeUnits/POW(LengthUnits/afloat,2)/FDMMass;
+  double hmcoef = 5.9157166856e27*TimeUnits/enzo::pow(LengthUnits/afloat,2)/FDMMass;
 
   //printf("hmcoef %f \n", hmcoef);
 
@@ -215,7 +215,7 @@ Eint grid::SchrodingerSolver( Eint nhy )
 	r0squared = (PointSourceGravityPosition[0] - 0.5)*(PointSourceGravityPosition[0] - 0.5) + (PointSourceGravityPosition[1] - 0.5)*(PointSourceGravityPosition[1] - 0.5) + (PointSourceGravityPosition[2] - 0.5)*(PointSourceGravityPosition[2] - 0.5);
 	r0 = sqrt(r0squared);
 	
-	worb2 = PointSourceGravityConstant/POW(r0,3);
+	worb2 = PointSourceGravityConstant/enzo::pow(r0,3);
 	
 	xh = r0*cos(sqrt(worb2)*Time);
 	yh = r0*sin(sqrt(worb2)*Time);

@@ -233,9 +233,9 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   // solve the free-streaming radiation problem to obtain the 
   // background propagation.
 #ifdef USE_HYPRE
-  Eint32 entries[7] = {0, 1, 2, 3, 4, 5, 6};
-  Eint32 ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
-  Eint32 iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
+  std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};
+  std::int32_t ilower[3] = {SolvIndices[0][0],SolvIndices[1][0],SolvIndices[2][0]};
+  std::int32_t iupper[3] = {SolvIndices[0][1],SolvIndices[1][1],SolvIndices[2][1]};
   HYPRE_StructMatrixSetBoxValues(J, ilower, iupper, stSize, entries, matentries); 
 
   //       assemble matrix
@@ -245,7 +245,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   HYPRE_StructVectorSetBoxValues(rhsvec, ilower, iupper, rhsentries);
 
   //       set the linear solver tolerance (rescale to relative residual and not actual)
-  Eflt64 delta = enzo::min(sol_tolerance/rhsnorm, 1.0e-8);
+  double delta = enzo::min(sol_tolerance/rhsnorm, 1.0e-8);
 
   //       insert zero initial guess into HYPRE vector solvec
   Eint ix, iy, iz, size;
@@ -302,9 +302,9 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
   HYPRE_StructGMRESSolve(solver, J, rhsvec, solvec);
 
   //       extract solver & preconditioner statistics
-  Eflt64 finalresid=1.0;
-  Eint32 Sits=0;
-  Eint32 Pits=0;
+  double finalresid=1.0;
+  std::int32_t Sits=0;
+  std::int32_t Pits=0;
   HYPRE_StructGMRESGetFinalRelativeResidualNorm(solver, &finalresid);
   HYPRE_StructGMRESGetNumIterations(solver, &Sits);
   HYPRE_StructPFMGGetNumIterations(preconditioner, &Pits);
@@ -381,7 +381,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 	    diff = Efnew[(k*x1len + j)*x0len + i] 
   	         - Efold[(k*x1len + j)*x0len + i];
 	    tmp = fabs(diff/w);
-	    loc_est += POW(tmp,dtnorm);
+	    loc_est += enzo::pow(tmp,dtnorm);
 	  }
     }
     else {
@@ -415,7 +415,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat)
 #endif
     
     // compute overall norm
-    if (dtnorm > 0.0) glob_est = POW(glob_est/Nglobal, 1.0/dtnorm);
+    if (dtnorm > 0.0) glob_est = enzo::pow(glob_est/Nglobal, 1.0/dtnorm);
     
     // compute time step estimate (physical units)
     dt_suggest = (glob_est == 0.0) ? huge_number : dt/glob_est;

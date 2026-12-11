@@ -8,6 +8,10 @@ target_include_directories(enzo_core INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
+if (NOT ENZO_USE_HDF4 AND HDF5_INCLUDE_DIRS)
+    target_include_directories(enzo_core INTERFACE ${HDF5_INCLUDE_DIRS})
+endif()
+
 if (ENZO_USE_STD_FORMAT_FLAG)
     target_compile_definitions(enzo_core INTERFACE ENZO_USE_STD_FORMAT=1)
 else()

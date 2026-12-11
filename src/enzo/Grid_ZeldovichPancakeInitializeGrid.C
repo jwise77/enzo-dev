@@ -171,12 +171,12 @@ Eint grid::ZeldovichPancakeInitializeGrid(Eint  ZeldovichPancakeDirection,
     /* Set total energy, gas energy. */
  
     BaryonField[iTE][i] = ZeldovichPancakeInitialTemperature/TemperatureUnits *
-          POW(BaryonField[0][i]/ZeldovichPancakeOmegaBaryonNow,Gamma-1)
+          enzo::pow(BaryonField[0][i]/ZeldovichPancakeOmegaBaryonNow,Gamma-1)
 	                  / (Gamma-1);
     if (DualEnergyFormalism)
       BaryonField[iTE+1][i] = BaryonField[iTE][i];
     if (HydroMethod != Zeus_Hydro)
-      BaryonField[iTE][i]  += 0.5*POW(AmplitudeVel*sin(kx*xEulerian) + bulkv,2);
+      BaryonField[iTE][i]  += 0.5*enzo::pow(AmplitudeVel*sin(kx*xEulerian) + bulkv,2);
  
     /* Set velocities (some may be set to zero later -- see below). */
  

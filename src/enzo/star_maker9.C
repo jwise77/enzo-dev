@@ -45,12 +45,11 @@
 #include "global_data.h"
 #include "phys_constants.h"
 
-// #include "CommunicationUtilities.h"
+#include "CommunicationUtilities.h"
 
 #define USE
 
 /* function prototypes */
-Eint CommunicationBroadcastValue(Eint *Value, Eint BroadcastProcessor);
 
 Eint  GetUnits(Real *DensityUnits, Real *LengthUnits,
 	      Real *TemperatureUnits, Real *TimeUnits,
@@ -79,19 +78,19 @@ Eint star_maker9(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
   Real densthresh, ugrid, vgrid, wgrid;
   double	jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
   FLOAT		xpos, ypos, zpos, delx, dely, delz;
-  double umass = (*d1)*POW(*x1,3)/SolarMass;
+  double umass = (*d1)*enzo::pow(*x1,3)/SolarMass;
 
   //printf("Star Maker 9 running.......\n");
 
   /* Convert mass threshold to density */
 
-  densthresh = *massthresh / POW(*dx,3);
+  densthresh = *massthresh / enzo::pow(*dx,3);
   //densthresh = 1e-12/(*d1);
   dx2 = (*dx)*(*dx);
   //printf("Star Maker 8: densthresh = %g\n", densthresh);
   if (*jlrefine > 0) {
     jlsquared = ((double)((*gamma) * pi * kboltz / GravConst) /
-		 ((double)(*d1) * mh)) / POW(*x1,2) / (*mu) / POW((*jlrefine),2);
+		 ((double)(*d1) * mh)) / enzo::pow(*x1,2) / (*mu) / enzo::pow((*jlrefine),2);
   }
 
   /* Set new particle index to number of created star particles */
@@ -153,7 +152,7 @@ Eint star_maker9(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
 		dist2 = delx*delx + dely*dely + delz*delz;
 
 		/* If sink is within 5 cells of the closest one, then add to it */
-		if (dist2 < POW(BigStarSeparation,2) && dist2 < nearestdx2) {
+		if (dist2 < enzo::pow(BigStarSeparation,2) && dist2 < nearestdx2) {
 		  nearestdx2 = dist2;
 		}
 

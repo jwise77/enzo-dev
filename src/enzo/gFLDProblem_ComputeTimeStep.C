@@ -104,7 +104,7 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
 	      diff = Enew[(k*x1len + j)*x0len + i] 
 		   - Eold[(k*x1len + j)*x0len + i];
 	      tmp = fabs(diff/w);
-	      loc_est[0] += POW(tmp,dtnorm);
+	      loc_est[0] += enzo::pow(tmp,dtnorm);
 	    }
       }
       else {
@@ -136,7 +136,7 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
 			    + atol);
 	      diff = ec[(k*x1len + j)*x0len + i];
 	      tmp = fabs(diff/w);
-	      loc_est[1] += POW(tmp,dtnorm);
+	      loc_est[1] += enzo::pow(tmp,dtnorm);
 	    }
       }
       else {
@@ -171,7 +171,7 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
 		diff = ninew[(k*x1len + j)*x0len + i] 
 		     - niold[(k*x1len + j)*x0len + i];
 		tmp = fabs(diff/w);
-		loc_est[l] += POW(tmp,dtnorm);
+		loc_est[l] += enzo::pow(tmp,dtnorm);
 	      }
 	}
 	else {
@@ -212,7 +212,7 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew,
     if (dtnorm > 0.0) 
       for (l=0; l<Nvar; l++) {
 	glob_est[l] /= Nglobal;
-	glob_est[l] = POW(glob_est[l],1.0/dtnorm);
+	glob_est[l] = enzo::pow(glob_est[l],1.0/dtnorm);
       }
 
     // compute variable-specific time step estimates (physical units)

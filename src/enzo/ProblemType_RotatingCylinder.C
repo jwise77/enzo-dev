@@ -175,10 +175,10 @@ class ProblemType_RotatingCylinder : public EnzoProblemType
 
         for (dim = 0; dim < MetaData.TopGridRank; dim++)
           NumberOfSubgridZones[dim] =
-            nint((RotatingCylinderSubgridRight - RotatingCylinderSubgridLeft)/
+            enzo::nint((RotatingCylinderSubgridRight - RotatingCylinderSubgridLeft)/
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim] )/
                  Real(MetaData.TopGridDims[dim])))
-            *Eint(POW(RefineBy, lev + 1));
+            *Eint(enzo::pow(RefineBy, lev + 1));
 
         if (debug)
           enzo::print("RotatingCylinder:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev+1, NumberOfSubgridZones[0]);
@@ -375,8 +375,8 @@ This is the grid-by-grid initializer.
             /* Find distance from center. */
 
             // it's REALLY r^2 right now
-            radius = POW(x-RotatingCylinderCenterPosition[0], 2.0) +
-              POW(y-RotatingCylinderCenterPosition[1], 2.0);
+            radius = enzo::pow(x-RotatingCylinderCenterPosition[0], 2.0) +
+              enzo::pow(y-RotatingCylinderCenterPosition[1], 2.0);
 
             radius = sqrt(radius);  // ok, now it's just radius
 

@@ -120,7 +120,7 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel)
     if (MaxDens == BaryonField[DensNum][i])
       MaxDensVel = BaryonField[Vel1Num][i];
     MinEntropy = enzo::min(MinEntropy, BaryonField[GENum][i]/
-                                 POW(BaryonField[DensNum][i], Gamma-1));
+                                 enzo::pow(BaryonField[DensNum][i], Gamma-1));
   }
  
   /* Open output file. */

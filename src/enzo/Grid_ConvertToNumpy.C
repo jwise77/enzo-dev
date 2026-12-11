@@ -77,7 +77,6 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
                 return ;
             }
 
-#undef int
         grid_data = PyDict_New();
         old_grid_data = PyDict_New();
         PyArrayObject *dataset;
@@ -89,13 +88,13 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
             /* This gives back a new reference 
                So we need to decref it after we add it to the dict */
             dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                    3, dims, ENPY_BFLOAT, BaryonField[field]);
+                    3, dims, enzo::numpy_type<Real>(), BaryonField[field]);
             PyDict_SetItemString(grid_data, DataLabel[field], (PyObject*) dataset);
             Py_DECREF(dataset);
 
 			/* Now the old grid data */
             dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                    3, dims, ENPY_BFLOAT, OldBaryonField[field]);
+                    3, dims, enzo::numpy_type<Real>(), OldBaryonField[field]);
             PyDict_SetItemString(old_grid_data, DataLabel[field], (PyObject*) dataset);
             Py_DECREF(dataset);
         }
@@ -110,7 +109,7 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
 	  ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
 	}
 	dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-	        3, dims, ENPY_BFLOAT, YT_TemperatureField);
+	        3, dims, enzo::numpy_type<Real>(), YT_TemperatureField);
 	PyArray_ENABLEFLAGS(dataset, NPY_OWNDATA);
 	PyDict_SetItemString(grid_data, "Temperature", (PyObject*) dataset);
 	Py_DECREF(dataset);
@@ -122,14 +121,14 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
           for(dim = 0; dim < this->GridRank; dim++) {
             /* Position */
             dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                    1, dims, ENPY_PFLOAT, ParticlePosition[dim]);
+                    1, dims, enzo::numpy_type<Coord>(), ParticlePosition[dim]);
             PyDict_SetItemString(grid_data, ParticlePositionLabel[dim],
                 (PyObject*) dataset);
             Py_DECREF(dataset);
 
             /* Velocity */
             dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                    1, dims, ENPY_BFLOAT, ParticleVelocity[dim]);
+                    1, dims, enzo::numpy_type<Real>(), ParticleVelocity[dim]);
             PyDict_SetItemString(grid_data, ParticleVelocityLabel[dim],
                 (PyObject*) dataset);
             Py_DECREF(dataset);
@@ -137,14 +136,14 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
           }
           /* Mass */
           dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                  1, dims, ENPY_BFLOAT, ParticleMass);
+                  1, dims, enzo::numpy_type<Real>(), ParticleMass);
           PyDict_SetItemString(grid_data, "particle_mass",
               (PyObject*) dataset);
           Py_DECREF(dataset);
 
           /* Number */
           dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-                  1, dims, ENPY_PINT, ParticleNumber);
+                  1, dims, enzo::numpy_type<PINT>(), ParticleNumber);
           PyDict_SetItemString(grid_data, "particle_index",
               (PyObject*) dataset);
           Py_DECREF(dataset);
@@ -154,28 +153,28 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
 
 	    /* Type */
 	    dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-		    1, dims, ENPY_INT, ParticleType);
+		    1, dims, enzo::numpy_type<Eint>(), ParticleType);
 	    PyDict_SetItemString(grid_data, "particle_type",
 	       (PyObject*) dataset);
 	    Py_DECREF(dataset);
 
 	    /* creation time */
 	    dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-		    1, dims, ENPY_BFLOAT, ParticleAttribute[0]);
+		    1, dims, enzo::numpy_type<Real>(), ParticleAttribute[0]);
 	    PyDict_SetItemString(grid_data, "creation_time",
 	       (PyObject*) dataset);
 	    Py_DECREF(dataset);
 
 	    /* dynamical time */
 	    dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-		    1, dims, ENPY_BFLOAT, ParticleAttribute[1]);
+		    1, dims, enzo::numpy_type<Real>(), ParticleAttribute[1]);
 	    PyDict_SetItemString(grid_data, "dynamical_time",
 	       (PyObject*) dataset);
 	    Py_DECREF(dataset);
 
 	    /* dynamical time */
 	    dataset = (PyArrayObject *) PyArray_SimpleNewFromData(
-		    1, dims, ENPY_BFLOAT, ParticleAttribute[2]);
+		    1, dims, enzo::numpy_type<Real>(), ParticleAttribute[2]);
 	    PyDict_SetItemString(grid_data, "metallicity_fraction",
 	       (PyObject*) dataset);
 	    Py_DECREF(dataset);
@@ -196,52 +195,52 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
     Eint j = 0;
     /* Fill our hierarchy information */
     for (Eint i = 0; i < 3; i++) {
-        *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
-            (enpy_int) this->GridDimension[i];
+        *(Eint *) PyArray_GETPTR2(container[j], GridID-1, i) =
+            (Eint) this->GridDimension[i];
     }
     j++;
 
     for (Eint i = 0; i < 3; i++) {
-        *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
-            (enpy_int) this->GridStartIndex[i];
+        *(Eint *) PyArray_GETPTR2(container[j], GridID-1, i) =
+            (Eint) this->GridStartIndex[i];
     }
     j++;
 
     for (Eint i = 0; i < 3; i++) {
-        *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, i) =
-            (enpy_int) this->GridEndIndex[i];
+        *(Eint *) PyArray_GETPTR2(container[j], GridID-1, i) =
+            (Eint) this->GridEndIndex[i];
     }
     j++;
 
     for (Eint i = 0; i < 3; i++) {
-        *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, i) =
-            (enpy_pfloat) this->GridLeftEdge[i];
+        *(Coord *) PyArray_GETPTR2(container[j], GridID-1, i) =
+            (Coord) this->GridLeftEdge[i];
     }
     j++;
 
     for (Eint i = 0; i < 3; i++) {
-        *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, i) =
-            (enpy_pfloat) this->GridRightEdge[i];
+        *(Coord *) PyArray_GETPTR2(container[j], GridID-1, i) =
+            (Coord) this->GridRightEdge[i];
     }
     j++;
 
-    *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_int) level; j++;
+    *(Eint *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Eint) level; j++;
 
-    *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_pfloat) this->Time; j++;
+    *(Coord *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Coord) this->Time; j++;
 
-    *(enpy_pfloat *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_pfloat) this->OldTime; j++;
+    *(Coord *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Coord) this->OldTime; j++;
 
-    *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_int) this->ProcessorNumber; j++;
+    *(Eint *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Eint) this->ProcessorNumber; j++;
 
-    *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_int) this->ReturnNumberOfParticles(); j++;
+    *(Eint *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Eint) this->ReturnNumberOfParticles(); j++;
 
-    *(enpy_int *) PyArray_GETPTR2(container[j], GridID-1, 0) =
-        (enpy_int) ParentID; j++;
+    *(Eint *) PyArray_GETPTR2(container[j], GridID-1, 0) =
+        (Eint) ParentID; j++;
 
 }
 #endif

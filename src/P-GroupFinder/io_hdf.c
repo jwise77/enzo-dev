@@ -31,7 +31,7 @@ void ReadParticleField_FLOAT64 (int32 sd_id, char *label, int nPart,
   int32 	 DummyIntArray[3];
   int32 	 HDFdummyInt, num_type, attributes;
   intn 		 hdf_status;
-  float32 	*temp  = NULL;
+  float 	*temp  = NULL;
   int32 start[]        = {0, 0, 0};
   int32 TempIntArray[] = {0, 0, 0};
 
@@ -49,22 +49,22 @@ void ReadParticleField_FLOAT64 (int32 sd_id, char *label, int nPart,
 			 &num_type, &attributes);
   switch (num_type) {
   case DFNT_FLOAT32:
-    temp = (float32 *) malloc(sizeof(float32) * nPart);
+    temp = (float *) malloc(sizeof(float) * nPart);
     break;
   case DFNT_FLOAT64:
-    temp = (float32 *) malloc(sizeof(float64) * nPart);
+    temp = (float *) malloc(sizeof(double) * nPart);
     break;
   case DFNT_FLOAT128:
-    temp = (float32 *) malloc(sizeof(long double) * nPart);
+    temp = (float *) malloc(sizeof(long double) * nPart);
     break;
   }
   
   TempIntArray[0] = (int32) nPart;
   hdf_status = SDreaddata(sds_id, start, (int32 *) NULL, TempIntArray, 
-			  (VOIDP) temp);
+			  (void *) temp);
   
   (*data) = (double *) malloc(sizeof(double) * nPart);
-  float64 *temp64 = (float64 *) temp;
+  double *temp64 = (double *) temp;
   long double *temp128 = (long double *) temp;
   
   switch (num_type) {
@@ -100,7 +100,7 @@ void ReadParticleField_FLOAT32 (int32 sd_id, char *label, int nPart,
   int32 	 DummyIntArray[3];
   int32 	 HDFdummyInt, num_type, attributes;
   intn 		 hdf_status;
-  float32 	*temp  = NULL;
+  float 	*temp  = NULL;
   int32 start[]        = {0, 0, 0};
   int32 TempIntArray[] = {0, 0, 0};
 
@@ -118,22 +118,22 @@ void ReadParticleField_FLOAT32 (int32 sd_id, char *label, int nPart,
 			 &num_type, &attributes);
   switch (num_type) {
   case DFNT_FLOAT32:
-    temp = (float32 *) malloc(sizeof(float32) * nPart);
+    temp = (float *) malloc(sizeof(float) * nPart);
     break;
   case DFNT_FLOAT64:
-    temp = (float32 *) malloc(sizeof(float64) * nPart);
+    temp = (float *) malloc(sizeof(double) * nPart);
     break;
   case DFNT_FLOAT128:
-    temp = (float32 *) malloc(sizeof(long double) * nPart);
+    temp = (float *) malloc(sizeof(long double) * nPart);
     break;
   }
   
   TempIntArray[0] = (int32) nPart;
   hdf_status = SDreaddata(sds_id, start, (int32 *) NULL, TempIntArray, 
-			  (VOIDP) temp);
+			  (void *) temp);
   
   (*data) = (float *) malloc(sizeof(float) * nPart);
-  float64 *temp64 = (float64 *) temp;
+  double *temp64 = (double *) temp;
   long double *temp128 = (long double *) temp;
   
   switch (num_type) {
@@ -197,7 +197,7 @@ void ReadParticleField_INT (int32 sd_id, char *label, int nPart, int **data)
   
   TempIntArray[0] = (int32) nPart;
   hdf_status = SDreaddata(sds_id, start, (int32 *) NULL, TempIntArray, 
-			  (VOIDP) temp);
+			  (void *) temp);
   
   (*data) = (int *) malloc(sizeof(int) * nPart);
   //  int64 *temp64 = (int64 *) temp;
