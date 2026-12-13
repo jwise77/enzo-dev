@@ -109,6 +109,13 @@ For example, to build with 32-bit floating point precision and enable Grackle ch
     ~/enzo-dev $ cmake -B build -S . -DENZO_PRECISION=32 -DENZO_USE_GRACKLE=ON
     ~/enzo-dev $ cmake --build build
 
+To enable hybrid MPI + OpenMP multithreading (requires a C/C++/Fortran toolchain with OpenMP support):
+
+::
+
+    ~/enzo-dev $ cmake -B build -S . -G Ninja -DENZO_USE_OPENMP=ON
+    ~/enzo-dev $ cmake --build build --parallel 8
+
 Common Configuration Options
 ++++++++++++++++++++++++++++
 
@@ -118,6 +125,7 @@ Below are some frequently used CMake options:
 - ``-DENZO_INTEGERS=32|64``: Grid integer size (default: 64)
 - ``-DENZO_PARTICLES=32|64|128``: Particle position precision (default: 64)
 - ``-DENZO_USE_MPI=ON|OFF``: Enable/disable MPI parallel support (default: ON)
+- ``-DENZO_USE_OPENMP=ON|OFF``: Enable/disable OpenMP multithreading (default: OFF)
 - ``-DENZO_USE_GRACKLE=ON|OFF``: Enable/disable Grackle cooling library (default: OFF)
 - ``-DENZO_USE_HYPRE=ON|OFF``: Enable/disable HYPRE linear solvers (default: OFF)
 

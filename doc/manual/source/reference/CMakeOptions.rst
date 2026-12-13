@@ -59,6 +59,7 @@ External Feature & Library Options
 Option                  Default      Description
 ======================  ===========  ==============================================================
 **ENZO_USE_MPI**        ``ON``       Enable MPI parallel support.
+**ENZO_USE_OPENMP**     ``OFF``      Enable OpenMP multithreading across C, C++, and Fortran.
 **ENZO_USE_HDF4**       ``OFF``      Use HDF4 instead of HDF5.
 **ENZO_USE_GRACKLE**    ``OFF``      Enable Grackle chemistry and cooling library integration.
 **ENZO_USE_HYPRE**      ``OFF``      Enable HYPRE linear solver library (for implicit FLD RT).

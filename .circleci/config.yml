@@ -153,6 +153,9 @@ commands:
             # test without mpi
             # hypre is built against MPI, so it cannot be used without it
             try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF
+            # test OpenMP (hybrid MPI+OpenMP and pure OpenMP without MPI)
+            try_config openmp -DENZO_USE_OPENMP=ON
+            try_config nompi-openmp -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON
             # test without radiative transfer
             try_config notransfer -DENZO_TRANSFER=OFF
             command -v ccache >/dev/null 2>&1 && ccache -s || true

@@ -59,6 +59,37 @@ indicates the number of processors).
 The -d flag triggers a debug option that produces a substantial amount
 of output. 
 
+Running with OpenMP and Hybrid Parallelism
+------------------------------------------
+
+When Enzo is compiled with ``-DENZO_USE_OPENMP=ON`` (see :ref:`obtaining_and_building_enzo`),
+grid loops, PPM hydro sweeps, FFT wrappers, particle transfers, and Moray adaptive ray tracing
+can execute across multiple OpenMP threads per MPI process.
+
+Set ``OMP_NUM_THREADS`` to control the number of OpenMP threads per MPI rank. When launching
+under MPI (such as OpenMPI), disable default single-core process pinning (``--bind-to none``
+or ``--map-by slot:PE=<threads>``) so that OpenMP threads are free to run across distinct
+CPU cores rather than sharing a single pinned core:
+
+::
+
+    # Pure OpenMP (1 MPI rank x 4 OpenMP threads)
+    env -u OMP_PLACES OMP_PROC_BIND=false OMP_NUM_THREADS=4 \
+        mpirun --bind-to none -np 1 ./bin/enzo parameter_file
+
+    # Hybrid MPI + OpenMP (2 MPI ranks x 4 OpenMP threads = 8 cores total)
+    env -u OMP_PLACES OMP_PROC_BIND=false OMP_NUM_THREADS=4 \
+        mpirun --bind-to none -np 2 ./bin/enzo parameter_file
+
+    # Non-MPI OpenMP build (-DENZO_USE_MPI=OFF -DENZO_USE_OPENMP=ON)
+    env -u OMP_PLACES OMP_PROC_BIND=false OMP_NUM_THREADS=4 \
+        ./bin/enzo parameter_file
+
+By default, Enzo decomposes the root grid across ``NumberOfProcessors * OMP_NUM_THREADS`` tiles
+(``HybridParallelRootGridSplit = 1``) so root-level grid loops also benefit from thread-level
+parallelism. Note that with ``-DENZO_USE_OPENMP=ON``, PPM reconstruction is restricted to
+``ReconstructionMethod = 0`` (piecewise parabolic).
+
 
 Restarting
 ----------

@@ -12,7 +12,7 @@
   - `anyl` (`src/anyl/`)
   - `P-GroupFinder` (`src/P-GroupFinder/`)
   - `lcaperf` tools (`src/lcaperf/`)
-- Applies across all supported CMake compile-time configurations (32/64-bit grid precision, 32/64/128-bit particle precision, 32/64-bit integers and particle IDs, MPI on/off, radiative transfer on/off, and Grackle/HYPRE integrations).
+- Applies across all supported CMake compile-time configurations (32/64-bit grid precision, 32/64/128-bit particle precision, 32/64-bit integers and particle IDs, MPI on/off, OpenMP on/off, radiative transfer on/off, and Grackle/HYPRE integrations).
 
 ### Root-Cause Fixes Only — No Suppressions
 - **Never** add `-Wno-*` or `-w` flags to `CMakeLists.txt` for Enzo source files (the sole historical exemption is the third-party vendor FFTE kernel `ffte4X.F` / `ffte4X.F90`).
@@ -24,6 +24,7 @@
   - Use `const char *` for string literal pointers and label tables.
   - Size string buffers generously and prefer `snprintf(buf, sizeof(buf), ...)` over unbounded `sprintf` / `strcpy` / `strcat`.
   - Add explicit braces `{}` whenever nested `if`/`else` or multi-line indentation is ambiguous.
+  - Guard every C/C++ `#pragma omp ...` directive with `#ifdef _OPENMP` ... `#endif` so default `ENZO_USE_OPENMP=OFF` builds never emit `-Wunknown-pragmas` under `-Wall` (Fortran `!$omp` sentinels are comments when OpenMP is disabled and need no preprocessor guard). Never allow C++ exceptions (`ENZO_FAIL` / `ENZO_VFAIL`) to escape an OpenMP parallel region; capture failure state via atomic/critical variables and report after the region exits.
 
 ---
 
@@ -86,7 +87,9 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
    - `-DENZO_PRECISION=32 -DENZO_PARTICLES=32`
    - `-DENZO_PRECISION=32 -DENZO_PARTICLES=128`
    - `-DENZO_PRECISION=64 -DENZO_PARTICLES=128`
+   - `-DENZO_USE_OPENMP=ON`
    - `-DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF`
+   - `-DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF -DENZO_USE_OPENMP=ON`
    - `-DENZO_TRANSFER=OFF`
    - `-DENZO_USE_GRACKLE=ON` and `-DENZO_USE_HYPRE=ON` (when installed)
 3. **Test Suite & Documentation**:
