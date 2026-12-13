@@ -819,7 +819,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     heavy_pot_grids.reserve(nloc_pot);
     light_pot_grids.reserve(nloc_pot);
     const double pot_heavy_thresh =
-        (pot_max_t > 1) ? (pot_total_work * 0.5) : 1.0e30;
+        (pot_max_t > 1) ? (pot_total_work * 0.35) : 1.0e30;
     for (Eint idx = 0; idx < nloc_pot; idx++) {
       Eint g1 = local_pot_grids[idx];
       double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());

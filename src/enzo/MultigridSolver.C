@@ -298,7 +298,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
       };
 
-      auto restrict_3d = [&](Eint dep) {
+      auto restrict_3d = [&](Eint dep, bool do_edges_and_zero) {
         const Eint sd1 = Dims[0][dep], sd2 = Dims[1][dep], sd3 = Dims[2][dep];
         const Eint dd1 = Dims[0][dep + 1], dd2 = Dims[1][dep + 1], dd3 = Dims[2][dep + 1];
         const Real *src = defect[dep];
@@ -308,124 +308,177 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
         const Eint splane = sd1 * sd2;
         const Eint dplane = dd1 * dd2;
+        if (do_edges_and_zero) {
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static) nowait
 #endif
-        for (Eint k = 1; k < dd3 - 1; k++) {
-          for (Eint j = 1; j < dd2 - 1; j++) {
-            const Real z = Real(k) * fact3 + Real(0.5);
-            const Eint k1 = static_cast<Eint>(z);
-            const Real tmz = Real(k1 + 1) - z;
-            const Real tpz = z - Real(k1);
-            const Real dzm = Real(0.5) * tmz * tmz;
-            const Real dzp = Real(0.5) * tpz * tpz;
-            const Real dz0 = Real(1.0) - dzp - dzm;
+          for (Eint k = 1; k < dd3 - 1; k++) {
+            for (Eint j = 1; j < dd2 - 1; j++) {
+              const Real z = Real(k) * fact3 + Real(0.5);
+              const Eint k1 = static_cast<Eint>(z);
+              const Real tmz = Real(k1 + 1) - z;
+              const Real tpz = z - Real(k1);
+              const Real dzm = Real(0.5) * tmz * tmz;
+              const Real dzp = Real(0.5) * tpz * tpz;
+              const Real dz0 = Real(1.0) - dzp - dzm;
 
-            const Real y = Real(j) * fact2 + Real(0.5);
-            const Eint j1 = static_cast<Eint>(y);
-            const Real tmy = Real(j1 + 1) - y;
-            const Real tpy = y - Real(j1);
-            const Real dym = Real(0.5) * tmy * tmy;
-            const Real dyp = Real(0.5) * tpy * tpy;
-            const Real dy0 = Real(1.0) - dyp - dym;
+              const Real y = Real(j) * fact2 + Real(0.5);
+              const Eint j1 = static_cast<Eint>(y);
+              const Real tmy = Real(j1 + 1) - y;
+              const Real tpy = y - Real(j1);
+              const Real dym = Real(0.5) * tmy * tmy;
+              const Real dyp = Real(0.5) * tpy * tpy;
+              const Real dy0 = Real(1.0) - dyp - dym;
 
-            const Eint dbase = k * dplane + j * dd1;
-            const Eint skm = (k1 - 1) * splane;
-            const Eint sk0 = k1 * splane;
-            const Eint skp = (k1 + 1) * splane;
-            const Eint sjm = (j1 - 1) * sd1;
-            const Eint sj0 = j1 * sd1;
-            const Eint sjp = (j1 + 1) * sd1;
+              const Eint dbase = k * dplane + j * dd1;
+              const Eint skm = (k1 - 1) * splane;
+              const Eint sk0 = k1 * splane;
+              const Eint skp = (k1 + 1) * splane;
+              const Eint sjm = (j1 - 1) * sd1;
+              const Eint sj0 = j1 * sd1;
+              const Eint sjp = (j1 + 1) * sd1;
 
-            for (Eint ii = 1; ii < dd1 - 1; ii++) {
-              const Real x = Real(ii) * fact1 + Real(0.5);
-              const Eint i1 = static_cast<Eint>(x);
-              const Real tmx = Real(i1 + 1) - x;
-              const Real tpx = x - Real(i1);
-              const Real dxm = Real(0.5) * tmx * tmx;
-              const Real dxp = Real(0.5) * tpx * tpx;
-              const Real dx0 = Real(1.0) - dxp - dxm;
+              for (Eint ii = 1; ii < dd1 - 1; ii++) {
+                const Real x = Real(ii) * fact1 + Real(0.5);
+                const Eint i1 = static_cast<Eint>(x);
+                const Real tmx = Real(i1 + 1) - x;
+                const Real tpx = x - Real(i1);
+                const Real dxm = Real(0.5) * tmx * tmx;
+                const Real dxp = Real(0.5) * tpx * tpx;
+                const Real dx0 = Real(1.0) - dxp - dxm;
 
-              const Real p_km =
-                  (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
-                   src[skm + sjm + i1 + 1] * dxp) *
-                      dym +
-                  (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
-                   src[skm + sj0 + i1 + 1] * dxp) *
-                      dy0 +
-                  (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
-                   src[skm + sjp + i1 + 1] * dxp) *
-                      dyp;
-              const Real p_k0 =
-                  (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
-                   src[sk0 + sjm + i1 + 1] * dxp) *
-                      dym +
-                  (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
-                   src[sk0 + sj0 + i1 + 1] * dxp) *
-                      dy0 +
-                  (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
-                   src[sk0 + sjp + i1 + 1] * dxp) *
-                      dyp;
-              const Real p_kp =
-                  (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
-                   src[skp + sjm + i1 + 1] * dxp) *
-                      dym +
-                  (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
-                   src[skp + sj0 + i1 + 1] * dxp) *
-                      dy0 +
-                  (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
-                   src[skp + sjp + i1 + 1] * dxp) *
-                      dyp;
-              dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
+                const Real p_km =
+                    (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
+                     src[skm + sjm + i1 + 1] * dxp) * dym +
+                    (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
+                     src[skm + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
+                     src[skm + sjp + i1 + 1] * dxp) * dyp;
+                const Real p_k0 =
+                    (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
+                     src[sk0 + sjm + i1 + 1] * dxp) * dym +
+                    (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
+                     src[sk0 + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
+                     src[sk0 + sjp + i1 + 1] * dxp) * dyp;
+                const Real p_kp =
+                    (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
+                     src[skp + sjm + i1 + 1] * dxp) * dym +
+                    (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
+                     src[skp + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
+                     src[skp + sjp + i1 + 1] * dxp) * dyp;
+                dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
+              }
+              dst[dbase] = src[sk0 + sj0];
+              dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
             }
-            dst[dbase] = src[sk0 + sj0];
-            dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
           }
-        }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint k = 1; k < dd3 - 1; k++) {
-          const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
-          const Eint sk0 = k1 * splane;
-          const Eint dbase0 = k * dplane;
-          const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
-          for (Eint ii = 0; ii < dd1; ii++) {
-            Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-            if (i1 < 0)
-              i1 = 0;
-            if (i1 >= sd1)
-              i1 = sd1 - 1;
-            dst[dbase0 + ii] = src[sk0 + i1];
-            dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
+          for (Eint k = 1; k < dd3 - 1; k++) {
+            const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
+            const Eint sk0 = k1 * splane;
+            const Eint dbase0 = k * dplane;
+            const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
+            for (Eint ii = 0; ii < dd1; ii++) {
+              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+              if (i1 < 0) i1 = 0;
+              if (i1 >= sd1) i1 = sd1 - 1;
+              dst[dbase0 + ii] = src[sk0 + i1];
+              dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
+            }
           }
-        }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint j = 0; j < dd2; j++) {
-          Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
-          if (j1 < 0)
-            j1 = 0;
-          if (j1 >= sd2)
-            j1 = sd2 - 1;
-          const Eint dbase0 = j * dd1;
-          const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
-          for (Eint ii = 0; ii < dd1; ii++) {
-            Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-            if (i1 < 0)
-              i1 = 0;
-            if (i1 >= sd1)
-              i1 = sd1 - 1;
-            dst[dbase0 + ii] = src[j1 * sd1 + i1];
-            dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
+          for (Eint j = 0; j < dd2; j++) {
+            Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
+            if (j1 < 0) j1 = 0;
+            if (j1 >= sd2) j1 = sd2 - 1;
+            const Eint dbase0 = j * dd1;
+            const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
+            for (Eint ii = 0; ii < dd1; ii++) {
+              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+              if (i1 < 0) i1 = 0;
+              if (i1 >= sd1) i1 = sd1 - 1;
+              dst[dbase0 + ii] = src[j1 * sd1 + i1];
+              dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
+            }
           }
-        }
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint ii = 0; ii < Size[dep + 1]; ii++)
-          Solution[dep + 1][ii] = 0;
+          for (Eint ii = 0; ii < Size[dep + 1]; ii++)
+            Solution[dep + 1][ii] = 0;
+        } else {
+#ifdef _OPENMP
+#pragma omp for collapse(2) schedule(static)
+#endif
+          for (Eint k = 1; k < dd3 - 1; k++) {
+            for (Eint j = 1; j < dd2 - 1; j++) {
+              const Real z = Real(k) * fact3 + Real(0.5);
+              const Eint k1 = static_cast<Eint>(z);
+              const Real tmz = Real(k1 + 1) - z;
+              const Real tpz = z - Real(k1);
+              const Real dzm = Real(0.5) * tmz * tmz;
+              const Real dzp = Real(0.5) * tpz * tpz;
+              const Real dz0 = Real(1.0) - dzp - dzm;
+
+              const Real y = Real(j) * fact2 + Real(0.5);
+              const Eint j1 = static_cast<Eint>(y);
+              const Real tmy = Real(j1 + 1) - y;
+              const Real tpy = y - Real(j1);
+              const Real dym = Real(0.5) * tmy * tmy;
+              const Real dyp = Real(0.5) * tpy * tpy;
+              const Real dy0 = Real(1.0) - dyp - dym;
+
+              const Eint dbase = k * dplane + j * dd1;
+              const Eint skm = (k1 - 1) * splane;
+              const Eint sk0 = k1 * splane;
+              const Eint skp = (k1 + 1) * splane;
+              const Eint sjm = (j1 - 1) * sd1;
+              const Eint sj0 = j1 * sd1;
+              const Eint sjp = (j1 + 1) * sd1;
+
+              for (Eint ii = 1; ii < dd1 - 1; ii++) {
+                const Real x = Real(ii) * fact1 + Real(0.5);
+                const Eint i1 = static_cast<Eint>(x);
+                const Real tmx = Real(i1 + 1) - x;
+                const Real tpx = x - Real(i1);
+                const Real dxm = Real(0.5) * tmx * tmx;
+                const Real dxp = Real(0.5) * tpx * tpx;
+                const Real dx0 = Real(1.0) - dxp - dxm;
+
+                const Real p_km =
+                    (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
+                     src[skm + sjm + i1 + 1] * dxp) * dym +
+                    (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
+                     src[skm + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
+                     src[skm + sjp + i1 + 1] * dxp) * dyp;
+                const Real p_k0 =
+                    (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
+                     src[sk0 + sjm + i1 + 1] * dxp) * dym +
+                    (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
+                     src[sk0 + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
+                     src[sk0 + sjp + i1 + 1] * dxp) * dyp;
+                const Real p_kp =
+                    (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
+                     src[skp + sjm + i1 + 1] * dxp) * dym +
+                    (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
+                     src[skp + sj0 + i1 + 1] * dxp) * dy0 +
+                    (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
+                     src[skp + sjp + i1 + 1] * dxp) * dyp;
+                dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
+              }
+              dst[dbase] = src[sk0 + sj0];
+              dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+            }
+          }
+        }
       };
 
       auto prolong_add_3d = [&](Eint dep) {
@@ -488,16 +541,58 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
               relax_3d(dep);
             calc_defect_3d(dep);
             if (dep < bottom) {
-              restrict_3d(dep);
+              restrict_3d(dep, (dep + 1 < par_bottom));
             }
           }
 
-          // Fused coarse sub-V-cycle (all coarse depths par_bottom..bottom)
-          // executes in ONE single block with ONE barrier!
+          // Fused coarse sub-V-cycle (finish RHS[par_bottom] edges + zero Solution[par_bottom]
+          // + all coarse depths par_bottom..bottom) in ONE single block!
 #ifdef _OPENMP
 #pragma omp single
 #endif
           {
+            if (par_bottom > 0 && par_bottom <= bottom) {
+              const Eint dep0 = par_bottom - 1;
+              const Eint sd1 = Dims[0][dep0], sd2 = Dims[1][dep0], sd3 = Dims[2][dep0];
+              const Eint dd1 = Dims[0][par_bottom], dd2 = Dims[1][par_bottom],
+                         dd3 = Dims[2][par_bottom];
+              const Real *src = defect[dep0];
+              Real *dst = RHS[par_bottom];
+              const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+              const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+              const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+              const Eint splane = sd1 * sd2;
+              const Eint dplane = dd1 * dd2;
+              for (Eint k = 1; k < dd3 - 1; k++) {
+                const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
+                const Eint sk0 = k1 * splane;
+                const Eint dbase0 = k * dplane;
+                const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
+                for (Eint ii = 0; ii < dd1; ii++) {
+                  Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+                  if (i1 < 0) i1 = 0;
+                  if (i1 >= sd1) i1 = sd1 - 1;
+                  dst[dbase0 + ii] = src[sk0 + i1];
+                  dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
+                }
+              }
+              for (Eint j = 0; j < dd2; j++) {
+                Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
+                if (j1 < 0) j1 = 0;
+                if (j1 >= sd2) j1 = sd2 - 1;
+                const Eint dbase0 = j * dd1;
+                const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
+                for (Eint ii = 0; ii < dd1; ii++) {
+                  Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+                  if (i1 < 0) i1 = 0;
+                  if (i1 >= sd1) i1 = sd1 - 1;
+                  dst[dbase0 + ii] = src[j1 * sd1 + i1];
+                  dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
+                }
+              }
+              for (Eint ii = 0; ii < Size[par_bottom]; ii++)
+                Solution[par_bottom][ii] = 0;
+            }
             for (Eint dep = par_bottom; dep < bottom; dep++) {
               for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
                 FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep],

@@ -113,7 +113,7 @@ c     2) 3D
 c
         if (ndim .eq. 3) then
           nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 8192_IKIND) then
+          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
 !$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
@@ -215,7 +215,7 @@ c     2) 3D
 c
         if (ndim .eq. 3) then
           nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 8192_IKIND) then
+          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
 !$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
@@ -300,7 +300,7 @@ c     2) 3D
 c
         if (ndim .eq. 3) then
           nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 8192_IKIND) then
+          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
 !$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
