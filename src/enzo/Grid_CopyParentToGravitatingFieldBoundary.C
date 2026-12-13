@@ -109,12 +109,21 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
      ParentStartIndex to reflect the fact that we are only coping part of
      the grid. */
 
+  Real *direct_parent_gmf = NULL;
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
-    ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, GRAVITATING_MASS_FIELD,
-                                        NEW_ONLY, ParentStartIndex, ParentTempDim);
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-        CommunicationDirection == COMMUNICATION_SEND)
-      return SUCCESS;
+#ifdef USE_MPI
+    if (CommunicationDirection == COMMUNICATION_RECEIVE) {
+      direct_parent_gmf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+    } else
+#endif
+    {
+      ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, GRAVITATING_MASS_FIELD,
+                                          NEW_ONLY, ParentStartIndex, ParentTempDim);
+      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+          CommunicationDirection == COMMUNICATION_SEND)
+        return SUCCESS;
+    }
     for (dim = 0; dim < GridRank; dim++) {
       ParentOffset[dim] -= Refinement[dim] * ParentStartIndex[dim];
       ParentDim[dim] = ParentTempDim[dim];
@@ -126,14 +135,17 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  Real *ParentGMF =
+      (direct_parent_gmf != NULL) ? direct_parent_gmf : ParentGrid->GravitatingMassField;
+
   /* Interpolate (linear interpolation) */
 
 #define NO_INTERPOLATE_LINEAR
 
 #ifdef INTERPOLATE_LINEAR
 
-  FORTRAN_NAME(prolong)(ParentGrid->GravitatingMassField, GravitatingMassField, &GridRank,
-                        ParentDim, ParentDim + 1, ParentDim + 2, GravitatingMassFieldDimension,
+  FORTRAN_NAME(prolong)(ParentGMF, GravitatingMassField, &GridRank, ParentDim, ParentDim + 1,
+                        ParentDim + 2, GravitatingMassFieldDimension,
                         GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
                         ParentOffset, ParentOffset + 1, ParentOffset + 2, Refinement,
                         Refinement + 1, Refinement + 2);
@@ -142,7 +154,7 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
   /* Interpolate (nearest neighbour) */
 
-  if (ParentGrid->GravitatingMassField == NULL)
+  if (ParentGMF == NULL)
     ENZO_FAIL("NO GMF in PARENT");
   Eint iparent, jparent, kparent, parentindex;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
@@ -154,8 +166,7 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
       for (i = 0; i < GravitatingMassFieldDimension[0]; i++, gravityindex++) {
         iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
 
-        GravitatingMassField[gravityindex] =
-            ParentGrid->GravitatingMassField[parentindex + iparent];
+        GravitatingMassField[gravityindex] = ParentGMF[parentindex + iparent];
       }
     }
   }
@@ -164,7 +175,9 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
   /* Clean up parent. */
 
-  if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
+  if (direct_parent_gmf != NULL) {
+    delete[] direct_parent_gmf;
+  } else if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
     delete[] ParentGrid->GravitatingMassField;
     ParentGrid->GravitatingMassField = NULL;
   }

@@ -353,14 +353,39 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
           }  // ENDFOR grids
         }  // ENDIF TotalNumberOfRecv > 0
 
-        /* Calculate and send field */
+        /* Calculate and send field: issue remote MPI sends on master thread,
+           then process local grids concurrently with OpenMP. */
 
         CommunicationDirection = COMMUNICATION_SEND;
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-          if (Grids[grid1]->GridData->SetParticleMassFlaggingField(
-                  StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod) == FAIL) {
-            ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(send).\n");
+        std::vector<Eint> local_pmf_grids;
+        local_pmf_grids.reserve(EndGrid - StartGrid);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            local_pmf_grids.push_back(grid1);
+          } else {
+            if (Grids[grid1]->GridData->SetParticleMassFlaggingField(
+                    StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod) == FAIL) {
+              ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(send).\n");
+            }
           }
+        }
+        const Eint nloc_pmf = static_cast<Eint>(local_pmf_grids.size());
+        Eint pmf_failed = FALSE;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc_pmf > 1) schedule(dynamic, 1)
+#endif
+        for (Eint idx = 0; idx < nloc_pmf; idx++) {
+          if (Grids[local_pmf_grids[idx]]->GridData->SetParticleMassFlaggingField(
+                  StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            pmf_failed = TRUE;
+          }
+        }
+        if (pmf_failed) {
+          ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(local send).\n");
+        }
 
         /* Wait for the receives and sum field */
 

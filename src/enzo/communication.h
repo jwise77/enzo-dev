@@ -69,9 +69,14 @@ EXTERN Eint CommunicationDirection;
 
 EXTERN Eint CommunicationReceiveCurrentDependsOn;
 
-/* This is the index of the current receive buffer. */
+/* This is the index of the current receive buffer.
+   Marked threadprivate under OpenMP so conflict-free completed receives can be
+   unpacked and processed concurrently in CommunicationReceiveHandler. */
 
 EXTERN Eint CommunicationReceiveIndex;
+#ifdef _OPENMP
+#pragma omp threadprivate(CommunicationReceiveIndex)
+#endif
 
 /* The following variables contain information about each receive buffer
    handler.  They are:

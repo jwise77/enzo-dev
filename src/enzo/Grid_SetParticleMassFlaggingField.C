@@ -36,6 +36,9 @@ Eint Return_MPI_Tag(Eint grid_num, Eint proc);
 /* The following is defined in Grid_DepositParticlePositions.C. */
 
 extern Real DepositParticleMaximumParticleMass;
+#ifdef _OPENMP
+#pragma omp threadprivate(DepositParticleMaximumParticleMass)
+#endif
 
 Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level,
                                         Eint ParticleMassMethod, Eint MustRefineMethod,

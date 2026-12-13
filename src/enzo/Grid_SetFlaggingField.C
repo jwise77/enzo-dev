@@ -24,6 +24,9 @@
 /* The following is defined in Grid_DepositParticlePositions.C. */
 
 extern Real DepositParticleMaximumParticleMass;
+#ifdef _OPENMP
+#pragma omp threadprivate(DepositParticleMaximumParticleMass)
+#endif
 
 Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
   /* Return if this doesn't concern us. */

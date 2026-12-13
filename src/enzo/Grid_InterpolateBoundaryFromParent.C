@@ -243,13 +243,22 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
        ParentStartIndex to reflect the fact that we are only coping part of
        the grid. */
 
+    Real *direct_recv_buf = NULL;
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
       Eint NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
-      ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, ALL_FIELDS, NewOrOld,
-                                          ParentStartIndex, ParentTempDim);
-      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-          CommunicationDirection == COMMUNICATION_SEND)
-        return SUCCESS;
+#ifdef USE_MPI
+      if (!UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
+        direct_recv_buf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+        CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+      } else
+#endif
+      {
+        ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, ALL_FIELDS, NewOrOld,
+                                            ParentStartIndex, ParentTempDim);
+        if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+            CommunicationDirection == COMMUNICATION_SEND)
+          return SUCCESS;
+      }
       for (dim = 0; dim < GridRank; dim++) {
         ParentDim[dim] = ParentTempDim[dim];
         ParentStartIndex[dim] = 0;
@@ -277,21 +286,24 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     for (field = 0; field < NumberOfBaryonFields; field++) {
       VelocityShiftFlag = 0;
 
-      /*      if (HydroMethod == Zeus_Hydro &&
-	  FieldType[field] >= Velocity1 && FieldType[field] <= Velocity3)
-	  VelocityShiftFlag = FieldType[field] - Velocity1 + 1; */
+      Real *ParentNew = (direct_recv_buf != NULL) ? &direct_recv_buf[field * ParentTempSize]
+                                                  : ParentGrid->BaryonField[field];
+      Real *ParentOld =
+          (direct_recv_buf != NULL)
+              ? ((Time == ParentGrid->Time)
+                     ? ParentNew
+                     : &direct_recv_buf[(NumberOfBaryonFields + field) * ParentTempSize])
+              : ((Time == ParentGrid->Time) ? ParentGrid->BaryonField[field]
+                                            : ParentGrid->OldBaryonField[field]);
 
-      Real *ParentOld = ParentGrid->OldBaryonField[field];
-      if (Time == ParentGrid->Time)
-        ParentOld = ParentGrid->BaryonField[field];  // not used
-
-      if (ParentOld != NULL && ParentGrid->BaryonField[field] != NULL)
-        FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentGrid->BaryonField[field], &coef2,
-                                ParentTemp[field], ParentDim, ParentDim + 1, ParentDim + 2,
-                                ParentTempDim, ParentTempDim + 1, ParentTempDim + 2, &Zero, &Zero,
-                                &Zero, ParentStartIndex, ParentStartIndex + 1, ParentStartIndex + 2,
-                                &VelocityShiftFlag, Refinement);
+      if (ParentOld != NULL && ParentNew != NULL)
+        FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentNew, &coef2, ParentTemp[field], ParentDim,
+                                ParentDim + 1, ParentDim + 2, ParentTempDim, ParentTempDim + 1,
+                                ParentTempDim + 2, &Zero, &Zero, &Zero, ParentStartIndex,
+                                ParentStartIndex + 1, ParentStartIndex + 2, &VelocityShiftFlag,
+                                Refinement);
     }
+    delete[] direct_recv_buf;
 
     /* Multiply ParentTemp fields by their own density to get conserved
        quantities. */
@@ -717,10 +729,10 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 
   this->DebugCheck("InterpolateBoundaryFromParent (after)");
 
-  /* Clean up if we have transfered data. */
+  /* Clean up if we have transfered data into ParentGrid. */
 
-  if (MyProcessorNumber != ParentGrid->ProcessorNumber)
-
+  if (MyProcessorNumber != ParentGrid->ProcessorNumber &&
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && !UseMHDCT))
     ParentGrid->DeleteAllFields();
 
   return SUCCESS;

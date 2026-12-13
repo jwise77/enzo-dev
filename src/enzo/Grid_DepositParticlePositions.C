@@ -61,6 +61,9 @@ double ReturnWallTime(void);
    the MASS_FLAGGING_FIELD.  Only set in Grid_SetFlaggingField. */
 
 Real DepositParticleMaximumParticleMass = 0;
+#ifdef _OPENMP
+#pragma omp threadprivate(DepositParticleMaximumParticleMass)
+#endif
 
 Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint DepositField) {
   /* Return if this doesn't concern us. */

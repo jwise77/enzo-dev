@@ -424,11 +424,12 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 #endif
       for (j = 0; j < grids; j++)
         FindSubgrids(GridHierarchyPointer[j], i, TotalFlaggedCells, FlaggedGrids);
-      CommunicationSumValues(&TotalFlaggedCells, 1);
-      CommunicationSumValues(&FlaggedGrids, 1);
-      if (debug)
+      if (debug) {
+        CommunicationSumValues(&TotalFlaggedCells, 1);
+        CommunicationSumValues(&FlaggedGrids, 1);
         enzo::print("RebuildHierarchy[{}]: Flagged {}/{} grids. {} flagged cells\n", i,
                     FlaggedGrids, grids, TotalFlaggedCells);
+      }
       tt1 = ReturnWallTime();
       RHperf[4] += tt1 - tt0;
 

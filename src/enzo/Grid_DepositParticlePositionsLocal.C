@@ -34,6 +34,9 @@
    the MASS_FLAGGING_FIELD.  Only set in Grid_SetFlaggingField. */
 
 extern Real DepositParticleMaximumParticleMass;
+#ifdef _OPENMP
+#pragma omp threadprivate(DepositParticleMaximumParticleMass)
+#endif
 
 Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, bool BothFlags) {
   /* Declarations. */

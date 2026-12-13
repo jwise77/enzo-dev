@@ -220,13 +220,22 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     enzo::print(tracePtr, "CopyZones SendRegion from {} to {}\n", ProcessorNumber,
                 OtherGrid->ProcessorNumber);
 
+  Real *direct_recv_buf = NULL;
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
-    OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY, StartOther,
-                                       ShearingCommunicationDims);
+#ifdef USE_MPI
+    if (!isShearing && !UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
+      direct_recv_buf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+    } else
+#endif
+    {
+      OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
+                                         StartOther, ShearingCommunicationDims);
 
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-        CommunicationDirection == COMMUNICATION_SEND)
-      return SUCCESS;
+      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+          CommunicationDirection == COMMUNICATION_SEND)
+        return SUCCESS;
+    }
 
     for (dim = 0; dim < GridRank; dim++) {
       OtherDim[dim] = ShearingCommunicationDims[dim];
@@ -267,12 +276,18 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   Eint addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
   Eint velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
 
-  if (!isShearing)
-    for (field = 0; field < NumberOfBaryonFields; field++)
-      FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
-                              Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
-                              GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
-                              StartOther + 2, Start, Start + 1, Start + 2);
+  if (!isShearing) {
+    const Eint RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
+    for (field = 0; field < NumberOfBaryonFields; field++) {
+      Real *src_field = (direct_recv_buf != NULL) ? &direct_recv_buf[field * RegionSize]
+                                                  : OtherGrid->BaryonField[field];
+      FORTRAN_NAME(copy3drel)(src_field, BaryonField[field], Dim, Dim + 1, Dim + 2, OtherDim,
+                              OtherDim + 1, OtherDim + 2, GridDimension, GridDimension + 1,
+                              GridDimension + 2, StartOther, StartOther + 1, StartOther + 2, Start,
+                              Start + 1, Start + 2);
+    }
+    delete[] direct_recv_buf;
+  }
 
   if (isShearing) {
     for (field = 0; field < NumberOfBaryonFields; field++)
@@ -420,7 +435,8 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   /* Clean up if we have transfered data. */
 
-  if (MyProcessorNumber != OtherGrid->ProcessorNumber)
+  if (MyProcessorNumber != OtherGrid->ProcessorNumber &&
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && !isShearing && !UseMHDCT))
     OtherGrid->DeleteAllFields();
 
   this->DebugCheck("CopyZonesFromGrid (after)");

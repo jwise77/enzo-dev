@@ -47,7 +47,7 @@ void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
 #define ALPHA_FADE 0.1
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
-#define SYNC_TIMING
+#define NO_SYNC_TIMING
 #define GRIDS_PER_LOOP 10000
 
 Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
@@ -94,16 +94,17 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
     ;
 
   /* Compute the position of each grid on a Hilbert curve */
-  // TODO: PARALLELIZE
 
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids >= 64) \
+    schedule(static) private(dim, Rank, Dims, LeftEdge, RightEdge, GridCenter)
+#endif
   for (i = 0; i < NumberOfGrids; i++) {
     GridHierarchyPointer[i]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
     // Center relative to the bounding box
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
-    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
 
     HilbertData[i].grid_num = i;
     HilbertData[i].hkey = HilbertCurve3D(GridCenter);

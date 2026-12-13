@@ -229,17 +229,17 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
   CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList);
 
-  Eint TotalNumberOfReceives = NumberOfReceives;
-  Eint TotalStarNumberOfReceives = StarNumberOfReceives;
-  Eint TotalAPNumberOfReceives = APNumberOfReceives;
-  CommunicationSumValues(&TotalNumberOfReceives, 1);
-  CommunicationSumValues(&TotalStarNumberOfReceives, 1);
-  CommunicationSumValues(&TotalAPNumberOfReceives, 1);
-
-  if (debug)
+  if (debug) {
+    Eint TotalNumberOfReceives = NumberOfReceives;
+    Eint TotalStarNumberOfReceives = StarNumberOfReceives;
+    Eint TotalAPNumberOfReceives = APNumberOfReceives;
+    CommunicationSumValues(&TotalNumberOfReceives, 1);
+    CommunicationSumValues(&TotalStarNumberOfReceives, 1);
+    CommunicationSumValues(&TotalAPNumberOfReceives, 1);
     enzo::print(
         "TransferSubgridParticles[{}]: Moved {} particles, {} stars, {} active particles.\n", level,
         TotalNumberOfReceives, TotalStarNumberOfReceives, TotalAPNumberOfReceives);
+  }
 
   /*******************************************************************/
   /****************** Copy particles back to grids. ******************/

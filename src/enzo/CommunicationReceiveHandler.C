@@ -18,8 +18,11 @@
 #endif /* USE_MPI */
 #include <stdlib.h>
 #include <stdio.h>
+#include <unordered_set>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "TopGridData.h"
@@ -32,42 +35,183 @@
 #ifdef USE_MPI
 static int ListOfIndices[MAX_RECEIVE_BUFFERS];
 static MPI_Status ListOfStatuses[MAX_RECEIVE_BUFFERS];
+
+namespace {
+
+bool IsParallelSafeReceiveType(Eint call_type) {
+  return (call_type >= 1 && call_type <= 13) || call_type == 16 || call_type == 21;
+}
+
+Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint NumberOfSubgrids[],
+                          TopGridData *MetaData) {
+  const Eint Zero[] = {0, 0, 0};
+  Eint GridDimension[MAX_DIMENSION];
+  FLOAT EdgeOffset[MAX_DIMENSION];
+  grid *grid_one = CommunicationReceiveGridOne[index];
+  grid *grid_two = CommunicationReceiveGridTwo[index];
+  CommunicationReceiveIndex = index;
+
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    EdgeOffset[dim] = CommunicationReceiveArgument[dim][index];
+  }
+
+  Eint errcode = SUCCESS;
+  const Eint call_type = CommunicationReceiveCallType[index];
+  switch (call_type) {
+    case 1:
+      errcode = grid_one->InterpolateBoundaryFromParent(grid_two);
+      break;
+
+    case 2:
+      errcode = grid_one->CopyZonesFromGrid(grid_two, EdgeOffset);
+      break;
+
+    case 3:
+      errcode = grid_one->DepositParticlePositions(grid_two, CommunicationReceiveArgument[0][index],
+                                                   CommunicationReceiveArgumentInt[0][index]);
+      break;
+
+    case 4:
+      errcode = grid_one->CopyParentToGravitatingFieldBoundary(grid_two);
+      break;
+
+    case 5:
+      errcode = grid_one->DepositBaryons(grid_two, CommunicationReceiveArgument[0][index]);
+      break;
+
+    case 6:
+      errcode = grid_one->AddOverlappingParticleMassField(grid_two, EdgeOffset);
+      break;
+
+    case 7:
+      errcode = grid_one->PreparePotentialField(grid_two);
+      break;
+
+    case 8:
+      errcode = grid_one->CopyOverlappingMassField(grid_two, EdgeOffset);
+      break;
+
+    case 9:
+      errcode = grid_one->CopyPotentialField(grid_two, EdgeOffset);
+      break;
+
+    case 10:
+      errcode = grid_one->InterpolateAccelerations(grid_two);
+      break;
+
+    case 11: {
+      fluxes LocalFluxRefined;
+      InitializeFluxes(&LocalFluxRefined);
+      if (grid_one->GetProjectedBoundaryFluxes(grid_two, LocalFluxRefined) == FAIL) {
+        return FAIL;
+      }
+      const Eint igrid = CommunicationReceiveArgumentInt[0][index];
+      const Eint isubgrid = CommunicationReceiveArgumentInt[1][index];
+      const Eint subling = CommunicationReceiveArgumentInt[2][index];
+      errcode = grid_two->CorrectForRefinedFluxes(
+          SubgridFluxesEstimate[igrid][isubgrid], &LocalFluxRefined,
+          SubgridFluxesEstimate[igrid][NumberOfSubgrids[igrid] - 1], subling, MetaData);
+      break;
+    }
+
+    case 12:
+      errcode = grid_one->ProjectSolutionToParentGrid(*grid_two);
+      break;
+
+    case 13:
+      errcode = grid_one->SetParticleMassFlaggingField();
+      break;
+
+    case 14: {
+      const Eint FromStart = CommunicationReceiveArgumentInt[0][index];
+      const Eint FromNumber = CommunicationReceiveArgumentInt[1][index];
+      const Eint ToStart = CommunicationReceiveArgumentInt[2][index];
+      errcode = grid_one->CommunicationSendParticles(grid_two, MyProcessorNumber, FromStart,
+                                                     FromNumber, ToStart);
+      break;
+    }
+
+#ifdef TRANSFER
+    case 15: {
+      const Eint ToNumber = CommunicationReceiveArgumentInt[0][index];
+      const Eint FromNumber = CommunicationReceiveArgumentInt[1][index];
+      PhotonPackageEntry *PP = grid_one->ReturnPhotonPackagePointer();
+      errcode = grid_one->CommunicationSendPhotonPackages(grid_two, MyProcessorNumber, ToNumber,
+                                                          FromNumber, &PP);
+      break;
+    }
+#endif /* TRANSFER */
+
+    case 16:
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+        GridDimension[dim] = CommunicationReceiveArgumentInt[dim][index];
+      }
+      errcode = grid_one->CommunicationSendRegion(grid_two, MyProcessorNumber, ALL_FIELDS, NEW_ONLY,
+                                                  const_cast<Eint *>(Zero), GridDimension);
+      break;
+
+    case 17:
+      errcode = grid_one->InterpolateParticlesToGrid(NULL);
+      break;
+
+    case 18:
+      errcode = grid_one->CommunicationSendStars(grid_two, MyProcessorNumber);
+      break;
+
+#ifdef TRANSFER
+    case 19: {
+      const Eint level = CommunicationReceiveArgumentInt[0][index];
+      errcode = grid_one->SetSubgridMarkerFromParent(grid_two, level);
+      break;
+    }
+
+    case 20:
+      errcode = grid_one->CommunicationSendSubgridMarker(grid_two, MyProcessorNumber);
+      break;
+#endif
+
+    case 21: {
+      const Eint SendField = CommunicationReceiveArgumentInt[0][index];
+      errcode = grid_one->CopyActiveZonesFromGrid(grid_two, EdgeOffset, SendField);
+      break;
+    }
+
+    case 22:
+      errcode = grid_one->CommunicationSendActiveParticles(grid_two, MyProcessorNumber);
+      break;
+
+    default:
+      return FAIL;
+  }
+
+  return errcode;
+}
+
+}  // namespace
 #endif /* USE_MPI */
 
 double ReturnWallTime(void);
 
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOfSubgrids[],
-                                 Eint FluxFlag, TopGridData *MetaData) {
+                                 [[maybe_unused]] Eint FluxFlag, TopGridData *MetaData) {
 #ifdef USE_MPI
 
   Eint NoErrorSoFar = TRUE;
-  Eint Zero[] = {0, 0, 0};
 
   /* Set the communication mode. */
 
   CommunicationDirection = COMMUNICATION_RECEIVE;
 
-  //  printf("P(%" ISYM") in CRH with %" ISYM" requests\n", MyProcessorNumber,
-  //  	 CommunicationReceiveIndex);
-
   int NumberOfCompleteRequests, TotalReceives;
-  Eint ReceivesCompletedToDate = 0, index, index2, errcode, SUBling, igrid, isubgrid, dim,
-       FromStart, FromNumber, ToStart;
-  Eint GridDimension[MAX_DIMENSION];
-  FLOAT EdgeOffset[MAX_DIMENSION];
-  grid *grid_one, *grid_two, *temp_grid;
+  Eint ReceivesCompletedToDate = 0, index, index2;
+  grid *temp_grid;
   TotalReceives = CommunicationReceiveIndex;
   Eint gCSAPs_count, gCSAPs_done;
-  Eint SendField;
-#ifdef TRANSFER
-  Eint level, ToNumber;
-  PhotonPackageEntry *PP;
-#endif
 
-  /* Define a temporary flux holder for the refined fluxes. */
-
-  fluxes SubgridFluxesRefined;
-  InitializeFluxes(&SubgridFluxesRefined);
+  std::vector<Eint> ready_parallel;
+  std::vector<Eint> wave;
+  std::vector<Eint> next_ready;
+  std::unordered_set<const void *> locked_targets;
 
   while (ReceivesCompletedToDate < TotalReceives) {
     /* Call the MPI wait handler. */
@@ -76,21 +220,11 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
 
     MPI_Waitsome(TotalReceives, CommunicationReceiveMPI_Request, &NumberOfCompleteRequests,
                  ListOfIndices, ListOfStatuses);
-    //    printf("MPI: %" ISYM" %" ISYM" %" ISYM"\n", TotalReceives,
-    //	   ReceivesCompletedToDate, NumberOfCompleteRequests);
 
     CommunicationTime += ReturnWallTime() - time1;
 
-    /* Error check */
-
-#if 0
-    if (NumberOfCompleteRequests == MPI_UNDEFINED) {
-      ENZO_FAIL("Error in MPI_Waitsome\n");
-    }
-#endif
-
     /* Should loop over newly received completions and check error msgs now. */
-    for (index = 0; index < NumberOfCompleteRequests; index++)
+    for (index = 0; index < NumberOfCompleteRequests; index++) {
       if (ListOfStatuses[index].MPI_ERROR != 0) {
         if (NoErrorSoFar) {
           enzo::print(stderr, "MPI Error on processor {}. Error number {} on request {}\n",
@@ -105,11 +239,9 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
                     static_cast<const void *>((void *)CommunicationReceiveMPI_Request[index]),
                     CommunicationReceiveDependsOn[index]);
       }
+    }
 
-    /* Here we loop over the handles looking only for the ones for
-       grid::CommunicationSendActiveParticles, and count how many there are,
-       and how many are finished receiving. If all are, we can go ahead
-       and call g:CSAP below. */
+    /* Count g:CSAP receives and check whether all have arrived. */
     gCSAPs_count = 0;
     gCSAPs_done = 0;
     for (index = 0; index < TotalReceives; index++) {
@@ -122,204 +254,145 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
       }
     }
 
-    /* Loop over the receive handles, looking for completed (i.e. null)
-       requests associated with unprocessed (i.e. non-null) grids. 
-       It's insufficient to just loop over newly completed receives because
-       there may be some completed receives which were not processed due
-       to dependence issues. */
+    /* Collect ready receives and process parallel-safe receives in deterministic
+       conflict-free OpenMP waves (preserving original serial relative order for
+       any two receives that share grid_one, grid_two, or flux parent igrid). */
+    bool made_progress = true;
+    while (made_progress) {
+      made_progress = false;
+      ready_parallel.clear();
 
-    for (index = 0; index < TotalReceives; index++) {
-      // if we are looking at a g:CSAP recv, only go forth if ALL
-      // g:CSAP recvs are done.
-      if ((CommunicationReceiveCallType[index] == 22) && (gCSAPs_count != gCSAPs_done)) {
-        continue;
-      }
-      if (CommunicationReceiveGridOne[index] != NULL &&
-          CommunicationReceiveMPI_Request[index] == MPI_REQUEST_NULL) {
-        // fprintf(stdout, "::MPI:: %" ISYM " %" ISYM " %" ISYM " %" ISYM " %" ISYM "\n", index,
-        // 	CommunicationReceiveCallType[index],
-        // 	CommunicationReceiveGridOne[index],
-        // 	CommunicationReceiveMPI_Request[index],
-        // 	CommunicationReceiveDependsOn[index]);
-
-        /* If this depends on an un-processed receive, then skip it. */
-
-        if (CommunicationReceiveDependsOn[index] != COMMUNICATION_NO_DEPENDENCE)
-          if (CommunicationReceiveGridOne[CommunicationReceiveDependsOn[index]] != NULL)
-            continue;
-
-        grid_one = CommunicationReceiveGridOne[index];
-        grid_two = CommunicationReceiveGridTwo[index];
-        CommunicationReceiveIndex = index;
-
-        /* Copy out the argument if needed */
-
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          EdgeOffset[dim] = CommunicationReceiveArgument[dim][index];
-
-        /* Handle the buffers received, calling the appropriate method. */
-
-        switch (CommunicationReceiveCallType[index]) {
-          case 1:
-            errcode = grid_one->InterpolateBoundaryFromParent(grid_two);
-            break;
-
-          case 2:
-            errcode = grid_one->CopyZonesFromGrid(grid_two, EdgeOffset);
-            break;
-
-          case 3:
-            errcode =
-                grid_one->DepositParticlePositions(grid_two, CommunicationReceiveArgument[0][index],
-                                                   CommunicationReceiveArgumentInt[0][index]);
-            break;
-
-          case 4:
-            errcode = grid_one->CopyParentToGravitatingFieldBoundary(grid_two);
-            break;
-
-          case 5:
-            errcode = grid_one->DepositBaryons(grid_two, CommunicationReceiveArgument[0][index]);
-            break;
-
-          case 6:
-            errcode = grid_one->AddOverlappingParticleMassField(grid_two, EdgeOffset);
-            break;
-
-          case 7:
-            errcode = grid_one->PreparePotentialField(grid_two);
-            break;
-
-          case 8:
-            errcode = grid_one->CopyOverlappingMassField(grid_two, EdgeOffset);
-            break;
-
-          case 9:
-            errcode = grid_one->CopyPotentialField(grid_two, EdgeOffset);
-            break;
-
-          case 10:
-            errcode = grid_one->InterpolateAccelerations(grid_two);
-            break;
-
-          case 11: /* Note this one involves two calls. */
-
-            /* Project subgrid's refined fluxes to the level of this grid. */
-
-            if (grid_one->GetProjectedBoundaryFluxes(grid_two, SubgridFluxesRefined) == FAIL) {
-              ENZO_FAIL("Error in grid->GetProjectedBoundaryFluxes.\n");
-            }
-
-            /* Correct this grid for the refined fluxes (step #19)
-	     (this also deletes the fields in SubgridFluxesRefined). */
-
-            // For SUBlings, the subgrid number is flagged by setting it to negative
-
-            igrid = CommunicationReceiveArgumentInt[0][index];
-            isubgrid = CommunicationReceiveArgumentInt[1][index];
-            SUBling = CommunicationReceiveArgumentInt[2][index];
-            if ((errcode = grid_two->CorrectForRefinedFluxes(
-                     SubgridFluxesEstimate[igrid][isubgrid], &SubgridFluxesRefined,
-                     SubgridFluxesEstimate[igrid][NumberOfSubgrids[igrid] - 1], SUBling,
-                     MetaData)) == FAIL) {
-              ENZO_FAIL("Error in grid->CorrectForRefinedFluxes.\n");
-            }
-            break;
-
-          case 12:
-            errcode = grid_one->ProjectSolutionToParentGrid(*grid_two);
-            break;
-
-          case 13:
-            errcode = grid_one->SetParticleMassFlaggingField();
-            break;
-
-          case 14:
-            FromStart = CommunicationReceiveArgumentInt[0][index];
-            FromNumber = CommunicationReceiveArgumentInt[1][index];
-            ToStart = CommunicationReceiveArgumentInt[2][index];
-            errcode = grid_one->CommunicationSendParticles(grid_two, MyProcessorNumber, FromStart,
-                                                           FromNumber, ToStart);
-            break;
-
-#ifdef TRANSFER
-          case 15:
-            ToNumber = CommunicationReceiveArgumentInt[0][index];
-            FromNumber = CommunicationReceiveArgumentInt[1][index];
-            PP = grid_one->ReturnPhotonPackagePointer();
-            errcode = grid_one->CommunicationSendPhotonPackages(grid_two, MyProcessorNumber,
-                                                                ToNumber, FromNumber, &PP);
-            break;
-#endif /* TRANSFER */
-
-          case 16:
-            for (dim = 0; dim < MAX_DIMENSION; dim++)
-              GridDimension[dim] = CommunicationReceiveArgumentInt[dim][index];
-            errcode = grid_one->CommunicationSendRegion(grid_two, MyProcessorNumber, ALL_FIELDS,
-                                                        NEW_ONLY, Zero, GridDimension);
-            break;
-
-          case 17:
-            errcode = grid_one->InterpolateParticlesToGrid(NULL);
-            break;
-
-          case 18:
-            errcode = grid_one->CommunicationSendStars(grid_two, MyProcessorNumber);
-            break;
-
-#ifdef TRANSFER
-          case 19:
-            level = CommunicationReceiveArgumentInt[0][index];
-            errcode = grid_one->SetSubgridMarkerFromParent(grid_two, level);
-            break;
-
-          case 20:
-            errcode = grid_one->CommunicationSendSubgridMarker(grid_two, MyProcessorNumber);
-            break;
-#endif
-
-          case 21:
-            SendField = CommunicationReceiveArgumentInt[0][index];
-            errcode = grid_one->CopyActiveZonesFromGrid(grid_two, EdgeOffset, SendField);
-
-          case 22:
-            errcode = grid_one->CommunicationSendActiveParticles(grid_two, MyProcessorNumber);
-            break;
-
-          default:
-            ENZO_VFAIL("Unrecognized call type {}\n", CommunicationReceiveCallType[index])
-
-        }  // end: switch on call type
-
-        /* Report error if there has been one in any of the above calls. */
-
-        if (errcode == FAIL) {
-          ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
-                     CommunicationReceiveCallType[index])
+      for (index = 0; index < TotalReceives; index++) {
+        if ((CommunicationReceiveCallType[index] == 22) && (gCSAPs_count != gCSAPs_done)) {
+          continue;
+        }
+        if (CommunicationReceiveGridOne[index] == NULL ||
+            CommunicationReceiveMPI_Request[index] != MPI_REQUEST_NULL) {
+          continue;
+        }
+        if (CommunicationReceiveDependsOn[index] != COMMUNICATION_NO_DEPENDENCE &&
+            CommunicationReceiveGridOne[CommunicationReceiveDependsOn[index]] != NULL) {
+          continue;
         }
 
-        /* Mark this receive complete. */
+        const Eint call_type = CommunicationReceiveCallType[index];
+        if (!IsParallelSafeReceiveType(call_type) || enzo_omp::max_threads() <= 1) {
+          /* Flush any queued parallel receives before executing a serial receive. */
+          if (!ready_parallel.empty()) {
+            break;
+          }
+          if (call_type < 1 || call_type > 22) {
+            ENZO_VFAIL("Unrecognized call type {}\n", call_type)
+          }
+          if (ProcessSingleReceive(index, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
+              FAIL) {
+            ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n", call_type)
+          }
+          if (call_type == 22) {
+            temp_grid = CommunicationReceiveGridOne[index];
+            for (index2 = 0; index2 < TotalReceives; index2++) {
+              if (CommunicationReceiveCallType[index2] == 22 &&
+                  CommunicationReceiveGridOne[index2] == temp_grid) {
+                CommunicationReceiveGridOne[index2] = NULL;
+                ReceivesCompletedToDate++;
+              }
+            }
+          } else {
+            CommunicationReceiveGridOne[index] = NULL;
+            ReceivesCompletedToDate++;
+          }
+          made_progress = true;
+        } else {
+          ready_parallel.push_back(index);
+        }
+      }
 
-        // if this is a g:CSAPs recv, mark ALL g:CSAPs done, including this one.
-        if (CommunicationReceiveCallType[index] == 22) {
-          temp_grid = CommunicationReceiveGridOne[index];
-          for (index2 = 0; index2 < TotalReceives; index2++) {
-            if (CommunicationReceiveCallType[index2] == 22 &&
-                CommunicationReceiveGridOne[index2] == temp_grid) {
-              CommunicationReceiveGridOne[index2] = NULL;
-              ReceivesCompletedToDate++;
+      /* Drain ready_parallel in conflict-free waves. */
+      while (!ready_parallel.empty()) {
+        wave.clear();
+        next_ready.clear();
+        locked_targets.clear();
+
+        for (Eint ridx : ready_parallel) {
+          const Eint rtype = CommunicationReceiveCallType[ridx];
+          const void *g1 = static_cast<const void *>(CommunicationReceiveGridOne[ridx]);
+          /* For receives that unpack directly from their own receive buffer without
+             mutating grid_two (cases 1 [!UseMHDCT], 2 [!UseMHDCT && non-shearing], 4, and 7),
+             grid_two is read-only metadata and does not conflict across concurrent targets. */
+          const bool g2_readonly = (rtype == 1 && !UseMHDCT) ||
+                                   (rtype == 2 && !UseMHDCT && ShearingBoundaryDirection == -1) ||
+                                   rtype == 4 || rtype == 7;
+          const void *g2 =
+              g2_readonly ? NULL : static_cast<const void *>(CommunicationReceiveGridTwo[ridx]);
+          const void *flux_key =
+              (CommunicationReceiveCallType[ridx] == 11 && SubgridFluxesEstimate != NULL)
+                  ? static_cast<const void *>(
+                        &SubgridFluxesEstimate[CommunicationReceiveArgumentInt[0][ridx]])
+                  : NULL;
+          const bool conflict =
+              (locked_targets.find(g1) != locked_targets.end()) ||
+              (g2 != NULL && locked_targets.find(g2) != locked_targets.end()) ||
+              (flux_key != NULL && locked_targets.find(flux_key) != locked_targets.end());
+          /* Lock any grid touched by an earlier ready receive even if that earlier
+             receive was deferred to next_ready, strictly preserving serial write order! */
+          locked_targets.insert(g1);
+          if (g2 != NULL) {
+            locked_targets.insert(g2);
+          }
+          if (flux_key != NULL) {
+            locked_targets.insert(flux_key);
+          }
+          if (!conflict) {
+            wave.push_back(ridx);
+          } else {
+            next_ready.push_back(ridx);
+          }
+        }
+
+        const Eint nwave = static_cast<Eint>(wave.size());
+        if (nwave == 1) {
+          const Eint ridx = wave[0];
+          if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
+              FAIL) {
+            ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
+                       CommunicationReceiveCallType[ridx])
+          }
+          CommunicationReceiveGridOne[ridx] = NULL;
+          ReceivesCompletedToDate++;
+        } else if (nwave > 1) {
+          Eint failed_idx = -1;
+          enzo_omp::ScopedNestedGuard recv_guard(nwave, 1);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+          for (Eint wi = 0; wi < nwave; wi++) {
+            const Eint ridx = wave[wi];
+            if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
+                FAIL) {
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+              {
+                if (failed_idx < 0 || ridx < failed_idx) {
+                  failed_idx = ridx;
+                }
+              }
             }
           }
-        } else {
-          CommunicationReceiveGridOne[index] = NULL;
-          //MPI_Request_free(CommunicationReceiveMPI_Request+index);
-          ReceivesCompletedToDate++;
+          if (failed_idx >= 0) {
+            ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
+                       CommunicationReceiveCallType[failed_idx])
+          }
+          for (Eint wi = 0; wi < nwave; wi++) {
+            CommunicationReceiveGridOne[wave[wi]] = NULL;
+          }
+          ReceivesCompletedToDate += nwave;
         }
 
-      }  // end: if statement to check if receive should be processed
-
-    }  // end: loop over all receives
-
+        ready_parallel.swap(next_ready);
+        made_progress = true;
+      }
+    }
   }  // end: while loop waiting for all receives to be processed
 
   CommunicationReceiveIndex = 0;
@@ -327,7 +400,6 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
   /* Reset the communication mode. */
 
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-  //  printf("P(%" ISYM ") out of CRH\n", MyProcessorNumber);
 
 #endif /* USE_MPI */
 

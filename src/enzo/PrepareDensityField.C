@@ -83,15 +83,108 @@ Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyE
 
 extern Eint CopyPotentialFieldAverage;
 
-static bool AllDescendantsLocal(HierarchyEntry *Grid) {
-  for (HierarchyEntry *child = Grid->NextGridNextLevel; child != NULL;
-       child = child->NextGridThisLevel) {
-    if (child->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-      return false;
-    if (!AllDescendantsLocal(child))
-      return false;
+static Eint SendRemoteDepositParticleChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
+                                              FLOAT DepositTime) {
+  const Eint target_proc = DepositGrid->GridData->ReturnProcessorNumber();
+  const Eint cur_proc = Grid->GridData->ReturnProcessorNumber();
+  if (cur_proc != target_proc && cur_proc == MyProcessorNumber) {
+    START_LOAD_TIMER;
+    if (Grid->GridData->DepositParticlePositions(DepositGrid->GridData, DepositTime,
+                                                 GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
+      return FAIL;
+    }
+    END_LOAD_TIMER(DepositGrid->GridData, 0);
   }
-  return true;
+  if (Grid->NextGridThisLevel != NULL) {
+    if (SendRemoteDepositParticleChildren(DepositGrid, Grid->NextGridThisLevel, DepositTime) ==
+        FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridNextLevel != NULL) {
+    if (SendRemoteDepositParticleChildren(DepositGrid, Grid->NextGridNextLevel, DepositTime) ==
+        FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
+}
+
+static Eint DepositLocalParticleSubtree(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
+                                        FLOAT DepositTime) {
+  if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+    START_LOAD_TIMER;
+    if (Grid->GridData->DepositParticlePositions(DepositGrid->GridData, DepositTime,
+                                                 GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
+      return FAIL;
+    }
+    END_LOAD_TIMER(DepositGrid->GridData, 0);
+  }
+  if (Grid->NextGridThisLevel != NULL) {
+    if (DepositLocalParticleSubtree(DepositGrid, Grid->NextGridThisLevel, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridNextLevel != NULL) {
+    if (DepositLocalParticleSubtree(DepositGrid, Grid->NextGridNextLevel, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
+}
+
+static void MarkChildUnderSubgrid(HierarchyEntry *Grid) {
+  Grid->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
+  for (HierarchyEntry *sub = Grid->NextGridNextLevel; sub != NULL; sub = sub->NextGridThisLevel) {
+    Grid->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE,
+                                             TRUE);
+  }
+}
+
+static Eint SendRemoteDepositBaryonChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
+                                            FLOAT DepositTime) {
+  const Eint target_proc = DepositGrid->GridData->ReturnProcessorNumber();
+  const Eint cur_proc = Grid->GridData->ReturnProcessorNumber();
+  if (cur_proc != target_proc && cur_proc == MyProcessorNumber) {
+    MarkChildUnderSubgrid(Grid);
+    if (Grid->GridData->DepositBaryons(DepositGrid->GridData, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridThisLevel != NULL) {
+    if (SendRemoteDepositBaryonChildren(DepositGrid, Grid->NextGridThisLevel, DepositTime) ==
+        FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridNextLevel != NULL) {
+    if (SendRemoteDepositBaryonChildren(DepositGrid, Grid->NextGridNextLevel, DepositTime) ==
+        FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
+}
+
+static Eint DepositLocalBaryonSubtree(HierarchyEntry *DepositGrid, HierarchyEntry *Grid,
+                                      FLOAT DepositTime) {
+  if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+    MarkChildUnderSubgrid(Grid);
+    if (Grid->GridData->DepositBaryons(DepositGrid->GridData, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridThisLevel != NULL) {
+    if (DepositLocalBaryonSubtree(DepositGrid, Grid->NextGridThisLevel, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  if (Grid->NextGridNextLevel != NULL) {
+    if (DepositLocalBaryonSubtree(DepositGrid, Grid->NextGridNextLevel, DepositTime) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
 }
 
 #define GRIDS_PER_LOOP 100000
@@ -172,22 +265,59 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
         DepositParticleMassField(Grids[grid1], EvaluateTime);
     } else {
+      /* Step A (master thread): send cross-rank descendant particle deposits over MPI. */
       std::vector<Eint> local_dep_grids;
       local_dep_grids.reserve(EndGrid - StartGrid);
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
-            AllDescendantsLocal(Grids[grid1])) {
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
           local_dep_grids.push_back(grid1);
-        } else {
-          DepositParticleMassField(Grids[grid1], EvaluateTime);
+        }
+        if (Grids[grid1]->NextGridNextLevel != NULL) {
+          FLOAT TimeMidStep = EvaluateTime;
+          if (TimeMidStep < 0) {
+            TimeMidStep = Grids[grid1]->GridData->ReturnTime() +
+                          0.5 * Grids[grid1]->GridData->ReturnTimeStep();
+          }
+          if (SendRemoteDepositParticleChildren(Grids[grid1], Grids[grid1]->NextGridNextLevel,
+                                                TimeMidStep) == FAIL) {
+            ENZO_FAIL("Error in SendRemoteDepositParticleChildren.\n");
+          }
         }
       }
+      /* Step B (OpenMP parallel across local target grids): deposit self and all
+         local descendants into each target grid while MPI messages are in flight. */
       const Eint nloc = static_cast<Eint>(local_dep_grids.size());
+      Eint dep_failed = FALSE;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
 #endif
-      for (Eint idx = 0; idx < nloc; idx++)
-        DepositParticleMassField(Grids[local_dep_grids[idx]], EvaluateTime);
+      for (Eint idx = 0; idx < nloc; idx++) {
+        HierarchyEntry *target = Grids[local_dep_grids[idx]];
+        FLOAT TimeMidStep = EvaluateTime;
+        if (TimeMidStep < 0) {
+          TimeMidStep = target->GridData->ReturnTime() + 0.5 * target->GridData->ReturnTimeStep();
+        }
+        START_LOAD_TIMER;
+        if (target->GridData->DepositParticlePositions(target->GridData, TimeMidStep,
+                                                       GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          dep_failed = TRUE;
+        }
+        END_LOAD_TIMER(target->GridData, 0);
+        if (target->NextGridNextLevel != NULL) {
+          if (DepositLocalParticleSubtree(target, target->NextGridNextLevel, TimeMidStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            dep_failed = TRUE;
+          }
+        }
+      }
+      if (dep_failed) {
+        ENZO_FAIL("Error in local DepositParticleMassField.\n");
+      }
     }
 
     /* Finally, receive the data and process it. */
@@ -302,32 +432,87 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
         PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
     } else {
+      /* Step A (master thread): send all cross-rank child baryon deposits and
+         cross-rank sibling particle-mass overlaps over MPI immediately. */
       std::vector<Eint> local_pgmf2a;
       local_pgmf2a.reserve(EndGrid - StartGrid);
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        bool all_local = (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) &&
-                         AllDescendantsLocal(Grids[grid1]);
-        if (all_local) {
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-            if (SiblingList[grid1].GridList[grid2]->ReturnProcessorNumber() != MyProcessorNumber) {
-              all_local = false;
-              break;
-            }
+        grid *cur_grid = Grids[grid1]->GridData;
+        const Eint p1 = cur_grid->ReturnProcessorNumber();
+        if (p1 == MyProcessorNumber) {
+          local_pgmf2a.push_back(grid1);
+        }
+        if (!SelfGravityGasOff && Grids[grid1]->NextGridNextLevel != NULL) {
+          const FLOAT TimeMidStep = cur_grid->ReturnTime() + When * cur_grid->ReturnTimeStep();
+          if (SendRemoteDepositBaryonChildren(Grids[grid1], Grids[grid1]->NextGridNextLevel,
+                                              TimeMidStep) == FAIL) {
+            ENZO_FAIL("Error in SendRemoteDepositBaryonChildren.\n");
           }
         }
-        if (all_local) {
-          local_pgmf2a.push_back(grid1);
-        } else {
-          PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
+        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+          grid *sib = SiblingList[grid1].GridList[grid2];
+          const Eint p2 = sib->ReturnProcessorNumber();
+          if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+            cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                      MetaData->RightFaceBoundaryCondition,
+                                      &grid::AddOverlappingParticleMassField);
+          }
         }
       }
+      /* Step B (OpenMP parallel across local target grids): deposit local baryons,
+         add local sibling particle-mass overlaps, and apply ComovingGravitySourceTerm. */
       const Eint nloc = static_cast<Eint>(local_pgmf2a.size());
+      Eint pgmf2a_failed = FALSE;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
 #endif
       for (Eint idx = 0; idx < nloc; idx++) {
-        Eint g1 = local_pgmf2a[idx];
-        PrepareGravitatingMassField2a(Grids[g1], g1, SiblingList, MetaData, level, When);
+        const Eint g1 = local_pgmf2a[idx];
+        HierarchyEntry *he = Grids[g1];
+        grid *cur_grid = he->GridData;
+        START_LOAD_TIMER;
+        if (!SelfGravityGasOff) {
+          const FLOAT TimeMidStep = cur_grid->ReturnTime() + When * cur_grid->ReturnTimeStep();
+          cur_grid->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+          for (HierarchyEntry *sub = he->NextGridNextLevel; sub != NULL;
+               sub = sub->NextGridThisLevel) {
+            cur_grid->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD);
+          }
+          if (cur_grid->DepositBaryons(cur_grid, TimeMidStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            pgmf2a_failed = TRUE;
+          }
+          if (he->NextGridNextLevel != NULL) {
+            if (DepositLocalBaryonSubtree(he, he->NextGridNextLevel, TimeMidStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              pgmf2a_failed = TRUE;
+            }
+          }
+        }
+        for (Eint s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
+          grid *sib = SiblingList[g1].GridList[s2];
+          if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+            cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                      MetaData->RightFaceBoundaryCondition,
+                                      &grid::AddOverlappingParticleMassField);
+          }
+        }
+        if (ComovingCoordinates) {
+          if (cur_grid->ComovingGravitySourceTerm() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            pgmf2a_failed = TRUE;
+          }
+        }
+        END_LOAD_TIMER(cur_grid, 0);
+      }
+      if (pgmf2a_failed) {
+        ENZO_FAIL("Error in local PrepareGravitatingMassField2a.\n");
       }
     }
 #else

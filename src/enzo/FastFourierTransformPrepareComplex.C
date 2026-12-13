@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
@@ -39,7 +40,8 @@ Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionR
   // Error check.
 
   if (Rank < 1 || Rank > 3) {
-    ENZO_VFAIL("Does not support Rank = {}\n", Rank)
+    enzo::print(stderr, "FastFourierTransformPrepareComplex: Does not support Rank = {}\n", Rank);
+    return FAIL;
   }
 
   // Copy passed dims to Real dims to make sure they are at least 3d.
@@ -64,41 +66,24 @@ Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionR
         FFT so we must convert real part to complex; done in prefort */
 
   if (type == REAL_TO_COMPLEX) {
-    // Allocate temporary buffer.
-
-    Real *tempbuffer = new Real[2 * size];
+    // Reuse thread-local temporary buffer across FFT slices.
+    const std::size_t needed = 2 * static_cast<std::size_t>(size);
+    thread_local std::vector<Real> tempbuffer;
+    if (tempbuffer.size() < needed) {
+      tempbuffer.resize(needed);
+    }
 
     // Prepare and carry out transform.
-
-    direction *= -1;
-
-    FORTRAN_NAME(prefort)(buffer, tempbuffer, &Dim[0], &Dim[1], &Dim[2], &DimReal[0], &DimReal[1],
-                          &DimReal[2], &Rank, &direction);
-
-    direction *= -1;
-
-    // Clean up.
-
-    delete[] tempbuffer;
+    Eint dir_inv = -direction;
+    FORTRAN_NAME(prefort)(buffer, tempbuffer.data(), &Dim[0], &Dim[1], &Dim[2], &DimReal[0],
+                          &DimReal[1], &DimReal[2], &Rank, &dir_inv);
   }
 
   /* b) complex-to-complex.  Just pass the data to fortfft */
 
   if (type == COMPLEX_TO_COMPLEX) {
-    direction *= -1;
-
-    FORTRAN_NAME(fortfft)(buffer, &Rank, &Dim[0], &Dim[1], &Dim[2], &direction);
-
-    direction *= -1;
-
-    // Scale on inverse.
-
-    //    if (direction == FFT_INVERSE) {
-
-    //      float factor = 1.0/size;
-    //      for (int i = 0; i < size*2; i++)
-    //        buffer[i] *= factor;
-    //    }
+    Eint dir_inv = -direction;
+    FORTRAN_NAME(fortfft)(buffer, &Rank, &Dim[0], &Dim[1], &Dim[2], &dir_inv);
   }
 
   return SUCCESS;

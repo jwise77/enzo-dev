@@ -124,12 +124,21 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
      ParentStartIndex to reflect the fact that we are only coping part of
      the grid. */
 
+  Real *direct_parent_pot = NULL;
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
-    ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, POTENTIAL_FIELD, NEW_ONLY,
-                                        ParentStartIndex, ParentTempDim);
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
-        CommunicationDirection == COMMUNICATION_SEND)
-      return SUCCESS;
+#ifdef USE_MPI
+    if (CommunicationDirection == COMMUNICATION_RECEIVE) {
+      direct_parent_pot = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+    } else
+#endif
+    {
+      ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, POTENTIAL_FIELD, NEW_ONLY,
+                                          ParentStartIndex, ParentTempDim);
+      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+          CommunicationDirection == COMMUNICATION_SEND)
+        return SUCCESS;
+    }
     for (dim = 0; dim < GridRank; dim++) {
       ParentOffset[dim] -= Refinement[dim] * ParentStartIndex[dim];
       ParentDim[dim] = ParentTempDim[dim];
@@ -140,6 +149,8 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
+
+  Real *ParentPot = (direct_parent_pot != NULL) ? direct_parent_pot : ParentGrid->PotentialField;
 
   /* Interpolate */
 
@@ -152,8 +163,8 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
   Real *Temp1 = new Real[size1];
   Real *Temp2 = new Real[size2];
 
-  FORTRAN_NAME(int_spline)(ParentGrid->PotentialField, PotentialField, &GridRank, ParentDim,
-                           ParentDim + 1, ParentDim + 2, GravitatingMassFieldDimension,
+  FORTRAN_NAME(int_spline)(ParentPot, PotentialField, &GridRank, ParentDim, ParentDim + 1,
+                           ParentDim + 2, GravitatingMassFieldDimension,
                            GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
                            ParentOffset, ParentOffset + 1, ParentOffset + 2, Refinement,
                            Refinement + 1, Refinement + 2, Temp1, Temp2);
@@ -163,8 +174,8 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
 #else /* SPLINE */
 
-  FORTRAN_NAME(prolong)(ParentGrid->PotentialField, PotentialField, &GridRank, ParentDim,
-                        ParentDim + 1, ParentDim + 2, GravitatingMassFieldDimension,
+  FORTRAN_NAME(prolong)(ParentPot, PotentialField, &GridRank, ParentDim, ParentDim + 1,
+                        ParentDim + 2, GravitatingMassFieldDimension,
                         GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
                         ParentOffset, ParentOffset + 1, ParentOffset + 2, Refinement,
                         Refinement + 1, Refinement + 2);
@@ -175,8 +186,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
   for (Eint i = 0; i < GridDimension[0] + 6; i++) {
     Eint igrid = GRIDINDEX_NOGHOST(i, (6 + GridDimension[0]) / 2, (6 + GridDimension[0]) / 2);
     Eint igrid2 = (18 * (*(ParentDim + 1)) + 18) * (*ParentDim) + i;
-    enzo::print("i: {} \tParent {:g}  \t Sub {:g}\n", i, ParentGrid->PotentialField[igrid2],
-                PotentialField[igrid]);
+    enzo::print("i: {} \tParent {:g}  \t Sub {:g}\n", i, ParentPot[igrid2], PotentialField[igrid]);
   }
 
   Real maxPot = -1e30, minPot = 1e30;
@@ -190,7 +200,9 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
   /* Clean up parent. */
 
-  if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
+  if (direct_parent_pot != NULL) {
+    delete[] direct_parent_pot;
+  } else if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
     delete[] ParentGrid->PotentialField;
     ParentGrid->PotentialField = NULL;
   }

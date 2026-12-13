@@ -430,17 +430,20 @@ using FLOAT = enzo::Coord;
 #define TIME_MSG(A) ;
 #endif
 
-/* Timing macros for load balancing */
-#if defined(USE_MPI)
+/* Timing macros for load balancing.
+   Prefer omp_get_wtime() whenever OpenMP is enabled so worker threads never invoke
+   MPI_Wtime() under MPI_THREAD_FUNNELED. */
+#if defined(_OPENMP)
+#include <omp.h>
+#define START_GRID_TIMER [[maybe_unused]] double _omp_time = omp_get_wtime()
+#define END_GRID_TIMER(A) this->ObservedCost[A] += omp_get_wtime() - _omp_time
+#define START_LOAD_TIMER [[maybe_unused]] double _omp_time = omp_get_wtime()
+#define END_LOAD_TIMER(A, B) (A)->AddToCost((B), omp_get_wtime() - _omp_time)
+#elif defined(USE_MPI)
 #define START_GRID_TIMER [[maybe_unused]] double _mpi_time = MPI_Wtime()
 #define END_GRID_TIMER(A) this->ObservedCost[A] += MPI_Wtime() - _mpi_time
 #define START_LOAD_TIMER [[maybe_unused]] double _mpi_time = MPI_Wtime()
 #define END_LOAD_TIMER(A, B) (A)->AddToCost((B), MPI_Wtime() - _mpi_time)
-#elif defined(_OPENMP)
-#define START_GRID_TIMER [[maybe_unused]] double _mpi_time = omp_get_wtime()
-#define END_GRID_TIMER(A) this->ObservedCost[A] += omp_get_wtime() - _mpi_time
-#define START_LOAD_TIMER [[maybe_unused]] double _mpi_time = omp_get_wtime()
-#define END_LOAD_TIMER(A, B) (A)->AddToCost((B), omp_get_wtime() - _mpi_time)
 #else
 #define START_GRID_TIMER ((void)0)
 #define END_GRID_TIMER(A) ((void)0)
