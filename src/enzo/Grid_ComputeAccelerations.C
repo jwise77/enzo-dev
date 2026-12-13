@@ -34,6 +34,7 @@ Eint grid::ComputeAccelerations(Eint level) {
     return SUCCESS;
 
   Eint DiffType;
+  bool accel_reusable = false;
 
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
     /* Set differencing type to be used (normal, face-centered) or
@@ -48,12 +49,6 @@ Eint grid::ComputeAccelerations(Eint level) {
       ENZO_FAIL("Error in grid->ComputeAccelerationField.\n");
     }
 
-    /* Add any fixed (external) acceleration to field. */
-    /*
-    if (this->AddExternalAcceleration() == FAIL) {
-      ENZO_FAIL("Error in grid->AddFixedAcceleration.\n");
-    }
-*/
     /* Clear particle accelerations. */
 
     this->DeleteParticleAcceleration();
@@ -71,15 +66,19 @@ Eint grid::ComputeAccelerations(Eint level) {
 
     this->UpdateParticlePosition(-0.5 * dtFixed);
 
-    /* Clean up. */
+    /* Reuse AccelerationField for baryon cells when DiffType matches (non-Zeus). */
 
-    this->DeleteAccelerationField();
+    if (NumberOfBaryonFields > 0 && HydroMethod != Zeus_Hydro) {
+      accel_reusable = true;
+    } else {
+      this->DeleteAccelerationField();
+    }
 
   }  // end: if (NumberOfParticles > 0)
 
   /* Compute acceleration field for cells. */
 
-  if (NumberOfBaryonFields > 0) {
+  if (NumberOfBaryonFields > 0 && !accel_reusable) {
     /* Zeus hydro requires the acceleration field to be face-centered,
        while ppm assumed it is cell-centered. */
 

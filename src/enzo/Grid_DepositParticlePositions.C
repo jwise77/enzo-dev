@@ -24,8 +24,10 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -335,10 +337,58 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
          &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
          Dimension + 1, Dimension + 2, &FCellSize);
       } else {
-        PFORTRAN_NAME(cic_deposit)
-        (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
-         &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
-         Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+        [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+        const std::size_t dsize = static_cast<std::size_t>(Dimension[0]) *
+                                  static_cast<std::size_t>(Dimension[1]) *
+                                  static_cast<std::size_t>(Dimension[2]);
+        if (inner_nt > 1 && GridRank == 3 && NumberOfParticles >= 8192 && dsize <= 262144) {
+          std::vector<Real *> thread_bufs(static_cast<std::size_t>(inner_nt), NULL);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(inner_nt)
+#endif
+          {
+#ifdef _OPENMP
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+#else
+            const int tid = 0;
+            const int nt = 1;
+#endif
+            thread_local std::vector<Real> cic_local_buf;
+            if (cic_local_buf.size() < dsize)
+              cic_local_buf.resize(dsize);
+            Real *lbuf = cic_local_buf.data();
+            for (std::size_t ci = 0; ci < dsize; ci++)
+              lbuf[ci] = 0.0;
+            thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
+
+            const Eint chunk = (NumberOfParticles + nt - 1) / nt;
+            const Eint p0 = tid * chunk;
+            const Eint p1 = enzo::min(NumberOfParticles, p0 + chunk);
+            Eint cnt = p1 - p0;
+            if (cnt > 0) {
+              PFORTRAN_NAME(cic_deposit)
+              (ParticlePosition[0] + p0, ParticlePosition[1] + p0, ParticlePosition[2] + p0,
+               &GridRank, &cnt, ParticleMassPointer + p0, lbuf, LeftEdge, Dimension, Dimension + 1,
+               Dimension + 2, &FCellSize, &FCloudSize);
+            }
+#ifdef _OPENMP
+#pragma omp barrier
+#pragma omp for schedule(static)
+#endif
+            for (std::size_t ci = 0; ci < dsize; ci++) {
+              Real acc = DepositFieldPointer[ci];
+              for (int t = 0; t < nt; t++)
+                acc += thread_bufs[static_cast<std::size_t>(t)][ci];
+              DepositFieldPointer[ci] = acc;
+            }
+          }
+        } else {
+          PFORTRAN_NAME(cic_deposit)
+          (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
+           &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
+           Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+        }
       }
 
     } else {

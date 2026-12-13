@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <utility>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -50,10 +52,8 @@ Star *StarBufferToList(StarBuffer *buffer, Eint n);
 Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
 
 Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
-  Eint level, GridNum, TotalNumberOfStars, LocalNumberOfStars;
+  Eint level, TotalNumberOfStars, LocalNumberOfStars;
   Star *LocalStars = NULL, *GridStars = NULL, *cstar = NULL;
-  HierarchyEntry **Grids;
-  Eint NumberOfGrids, *NumberOfStarsInGrids;
 
   minStarLifetime = 1e20;
   TotalNumberOfStars = 0;
@@ -62,65 +62,53 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   if (AllStars != NULL)
     DeleteStarList(AllStars);
 
+  std::vector<std::pair<Eint, grid *>> all_local_grids;
+  all_local_grids.reserve(128);
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-    NumberOfStarsInGrids = new Eint[NumberOfGrids];
+    for (LevelHierarchyEntry *Temp = LevelArray[level]; Temp != NULL;
+         Temp = Temp->NextGridThisLevel) {
+      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        all_local_grids.emplace_back(level, Temp->GridData);
+      }
+    }
+  }
 
-    Eint star_err = 0;
+  const Eint nloc_all = static_cast<Eint>(all_local_grids.size());
+  Eint star_err = 0;
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nloc_all > 1) schedule(dynamic, 1)
 #endif
-    for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-      // First update any existing star particles (e.g. position,
-      // velocity)
-      if (Grids[GridNum]->GridData->UpdateStarParticles(level) == FAIL) {
+  for (Eint idx = 0; idx < nloc_all; idx++) {
+    const Eint lv = all_local_grids[idx].first;
+    grid *g = all_local_grids[idx].second;
+    if (g->UpdateStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        star_err = 1;
-      }
-
-      // Then find any newly created star particles
-      if (Grids[GridNum]->GridData->FindNewStarParticles(level) == FAIL) {
+      star_err = 1;
+    }
+    if (g->FindNewStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        star_err = 2;
-      }
+      star_err = 2;
     }
-    if (star_err == 1) {
-      ENZO_FAIL("Error in grid::UpdateStarParticles.");
-    } else if (star_err == 2) {
-      ENZO_FAIL("Error in grid::FindNewStarParticles.");
+  }
+  if (star_err == 1) {
+    ENZO_FAIL("Error in grid::UpdateStarParticles.");
+  } else if (star_err == 2) {
+    ENZO_FAIL("Error in grid::FindNewStarParticles.");
+  }
+
+  for (Eint idx = 0; idx < nloc_all; idx++) {
+    GridStars = all_local_grids[idx].second->ReturnStarPointer();
+    while (GridStars != NULL) {
+      cstar = GridStars->copy();
+      InsertStarAfter(LocalStars, cstar);
+      GridStars = GridStars->NextStar;
+      LocalNumberOfStars++;
     }
-
-    for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
-      // Now copy any stars into the local linked list
-      NumberOfStarsInGrids[GridNum] = 0;
-      GridStars = Grids[GridNum]->GridData->ReturnStarPointer();
-      while (GridStars != NULL) {
-        cstar = GridStars->copy();
-        InsertStarAfter(LocalStars, cstar);
-        GridStars = GridStars->NextStar;
-        NumberOfStarsInGrids[GridNum]++;
-      }  // ENDWHILE stars
-
-      LocalNumberOfStars += NumberOfStarsInGrids[GridNum];
-
-    }  // ENDFOR grids
-
-    /* Synchronize number of stars across processors */
-
-#ifdef USE_MPI
-//    CommunicationAllReduceValues(NumberOfStarsInGrids, NumberOfGrids, MPI_MAX);
-//    for (GridNum = 0; GridNum < NumberOfGrids; GridNum++)
-//      Grids[GridNum]->GridData->SetNumberOfStars(NumberOfStarsInGrids[GridNum]);
-#endif
-
-    delete[] Grids;
-    delete[] NumberOfStarsInGrids;
-
-  }  // ENDFOR level
+  }
 
   /***********************************************/
   /*                                             */

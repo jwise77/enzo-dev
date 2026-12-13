@@ -16,9 +16,11 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -75,7 +77,11 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
   }
   tol_dim = enzo::max(sqrt(Real(size)) * 1e-6, tol_dim);
 
-  Real *rhs = new Real[size];
+  thread_local std::vector<Real> pot_rhs_buf;
+  if (pot_rhs_buf.size() < static_cast<std::size_t>(size)) {
+    pot_rhs_buf.resize(static_cast<std::size_t>(size));
+  }
+  Real *rhs = pot_rhs_buf.data();
 
   Real Constant =
       GravitationalConstant * InverseVolumeElement * enzo::pow(GravitatingMassFieldCellSize, 2) / a;
@@ -85,21 +91,15 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 
   FORTRAN_NAME(smooth2)(GravitatingMassField, rhs, &GridRank, GravitatingMassFieldDimension,
                         GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2);
-#if 0
-  FORTRAN_NAME(smooth2)(rhs, GravitatingMassField, &GridRank,
-			GravitatingMassFieldDimension,
-			GravitatingMassFieldDimension+1,
-			GravitatingMassFieldDimension+2);
-  FORTRAN_NAME(smooth2)(GravitatingMassField, rhs, &GridRank,
-			GravitatingMassFieldDimension,
-			GravitatingMassFieldDimension+1,
-			GravitatingMassFieldDimension+2);
-#endif
   for (i = 0; i < size; i++)
     rhs[i] *= Constant;
 
 #else /* SMOOTH_SOURCE */
 
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 8192) num_threads(inner_nt) schedule(static)
+#endif
   for (i = 0; i < size; i++)
     rhs[i] = GravitatingMassField[i] * Constant;
 
@@ -135,9 +135,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
   }
 #endif /* UNUSED */
 
-  /* Clean up. */
-
-  delete[] rhs;
+  /* rhs uses reusable thread_local buffer. */
 
 #define NO_POTENTIALDEBUGOUTPUT
 #ifdef POTENTIALDEBUGOUTPUT

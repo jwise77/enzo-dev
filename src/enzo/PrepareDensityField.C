@@ -721,15 +721,12 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     /* Order local grids by descending active size and choose outer/inner threads. */
     std::vector<Eint> local_pot_grids;
     local_pot_grids.reserve(NumberOfGrids);
-    double pot_max_work = 0.0;
     double pot_total_work = 0.0;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         local_pot_grids.push_back(grid1);
         double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
         pot_total_work += w;
-        if (w > pot_max_work)
-          pot_max_work = w;
       }
     }
     const Eint nloc_pot = static_cast<Eint>(local_pot_grids.size());
@@ -738,22 +735,51 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
       });
     }
-    Eint pot_outer = 1, pot_inner = 1;
-    enzo_omp::choose_grid_threads(nloc_pot, pot_max_work, pot_total_work, 32768.0, pot_outer,
-                                  pot_inner);
+    /* Use outer-grid parallelism when >= 2 local patches exist (zero barriers per V-cycle
+       and full CACHE_AWARE smoothing), except when 1 dominant patch holds >50% of work
+       or only 1 local patch exists, in which case all threads collaborate in the low-barrier
+       persistent-team MultigridSolver. */
+    const Eint pot_max_t = static_cast<Eint>(enzo_omp::max_threads());
+    std::vector<Eint> heavy_pot_grids;
+    std::vector<Eint> light_pot_grids;
+    heavy_pot_grids.reserve(nloc_pot);
+    light_pot_grids.reserve(nloc_pot);
+    const double pot_heavy_thresh =
+        (pot_max_t > 1) ? (pot_total_work * 0.5) : 1.0e30;
+    for (Eint idx = 0; idx < nloc_pot; idx++) {
+      Eint g1 = local_pot_grids[idx];
+      double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 4096.0 && w > pot_heavy_thresh))) {
+        heavy_pot_grids.push_back(g1);
+      } else {
+        light_pot_grids.push_back(g1);
+      }
+    }
+    const Eint nheavy_pot = static_cast<Eint>(heavy_pot_grids.size());
+    const Eint nlight_pot = static_cast<Eint>(light_pot_grids.size());
+    const Eint light_pot_outer = (nlight_pot < pot_max_t) ? nlight_pot : pot_max_t;
 
     CopyPotentialFieldAverage = 1;
     for (iterate = 0; iterate < PotentialIterations; iterate++) {
       if (iterate > 0)
         CopyPotentialFieldAverage = 2;
 
-      {
-        enzo_omp::ScopedNestedGuard pot_guard(pot_outer, pot_inner);
+      if (nheavy_pot > 0) {
+        enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
+        for (Eint idx = 0; idx < nheavy_pot; idx++) {
+          Eint g1 = heavy_pot_grids[idx];
+          Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+          if (CopyGravPotential)
+            Grids[g1]->GridData->CopyPotentialToBaryonField();
+        }
+      }
+      if (nlight_pot > 0) {
+        enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (pot_outer > 1) num_threads(pot_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (light_pot_outer > 1) num_threads(light_pot_outer) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nloc_pot; idx++) {
-          Eint g1 = local_pot_grids[idx];
+        for (Eint idx = 0; idx < nlight_pot; idx++) {
+          Eint g1 = light_pot_grids[idx];
           Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
           if (CopyGravPotential)
             Grids[g1]->GridData->CopyPotentialToBaryonField();

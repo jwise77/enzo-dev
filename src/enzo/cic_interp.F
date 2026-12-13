@@ -50,7 +50,9 @@ c
 c
 c  locals
 c
-        INTG_PREC i1, j1, k1, n
+        INTG_PREC i1, j1, k1, n, nthreads
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC    xpos, ypos, zpos, dx, dy, dz
         P_PREC half, edge1, edge2, edge3, fact
 c
@@ -132,6 +134,13 @@ c     3D
 c
         if (ndim .eq. 3) then
 c
+          nthreads = 1_IKIND
+          if (npositions .ge. 16384_IKIND) then
+!$          nthreads = enzo_omp_inner_threads()
+          endif
+!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(n, xpos, ypos, zpos, i1, j1, k1,
+!$omp& dx, dy, dz) schedule(static)
           do n=1, npositions
 c
 c           Compute the position of the central cell

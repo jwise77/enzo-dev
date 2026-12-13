@@ -326,12 +326,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
     });
   }
-  Eint grav_outer_threads = 1;
-  Eint grav_inner_threads = 1;
   Eint hydro_outer_threads = 1;
   Eint hydro_inner_threads = 1;
-  enzo_omp::choose_grid_threads(local_grids, hydro_max_work, hydro_total_work, 32768.0,
-                                grav_outer_threads, grav_inner_threads);
   enzo_omp::choose_grid_threads(local_grids, hydro_max_work, hydro_total_work, 4096.0,
                                 hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
@@ -529,13 +525,35 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       {
         enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
-        enzo_omp::ScopedNestedGuard grav_omp_guard(grav_outer_threads, grav_inner_threads);
-#ifdef _OPENMP
-#pragma omp parallel for if (grav_outer_threads > 1) num_threads(grav_outer_threads) \
-    schedule(dynamic, 1)
-#endif
+        const Eint grav_max_t = static_cast<Eint>(enzo_omp::max_threads());
+        double grav_tot_w = 0.0;
         for (Eint idx = 0; idx < NumberOfGrids; idx++) {
           Eint g1 = HydroGridOrder[idx];
+          if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            grav_tot_w += static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
+                          8.0 * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
+          }
+        }
+        std::vector<Eint> HeavyGravGrids;
+        std::vector<Eint> LightGravGrids;
+        HeavyGravGrids.reserve(local_grids);
+        LightGravGrids.reserve(NumberOfGrids);
+        const double grav_heavy_thresh = (grav_max_t > 1) ? (grav_tot_w * 0.55) : 1.0e30;
+        for (Eint idx = 0; idx < NumberOfGrids; idx++) {
+          Eint g1 = HydroGridOrder[idx];
+          if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+            LightGravGrids.push_back(g1);
+            continue;
+          }
+          double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
+                     8.0 * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
+          if (grav_max_t > 1 && (local_grids == 1 || (w >= 16384.0 && w > grav_heavy_thresh))) {
+            HeavyGravGrids.push_back(g1);
+          } else {
+            LightGravGrids.push_back(g1);
+          }
+        }
+        auto run_grav_grid = [&](Eint g1) {
           START_LOAD_TIMER;
 
           CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
@@ -564,25 +582,36 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           Grids[g1]->GridData->AddRadiationPressureAcceleration();
 #endif /* TRANSFER */
 
-          /* Check for energy conservation. */
-          /*
-           if (ComputePotential)
-           if (CheckEnergyConservation(Grids, grid, NumberOfGrids, level,
-           dtThisLevel) == FAIL) {
-           ENZO_FAIL("Error in CheckEnergyConservation.\n");
-           }
-           */
 #ifdef SAB
           END_LOAD_TIMER(Grids[g1]->GridData, 0);
-        }  // End of loop over grids
+#endif
+        };
+
+        if (!HeavyGravGrids.empty()) {
+          enzo_omp::ScopedNestedGuard heavy_grav_guard(1, grav_max_t);
+          for (Eint g1 : HeavyGravGrids)
+            run_grav_grid(g1);
+        }
+        if (!LightGravGrids.empty()) {
+          const Eint nlg = static_cast<Eint>(LightGravGrids.size());
+          const Eint lg_outer = (nlg < grav_max_t) ? nlg : grav_max_t;
+          enzo_omp::ScopedNestedGuard light_grav_guard(lg_outer, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (lg_outer > 1) num_threads(lg_outer) schedule(dynamic, 1)
+#endif
+          for (Eint idx = 0; idx < nlg; idx++)
+            run_grav_grid(LightGravGrids[idx]);
+        }
       }
 
+#ifdef SAB
       //Ensure the consistency of the AccelerationField
       {
         enzo_omp::ScopedProfile prof_sab(enzo_omp::PROF_EL_SAB, level);
         SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level], LevelCycleCount[level]);
       }
+#endif  //SAB.
 
       {
         enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
@@ -787,7 +816,6 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           for (Eint idx = 0; idx < NumberOfGrids; idx++) {
             Eint g1 = HydroGridOrder[idx];
             START_LOAD_TIMER;
-#endif  //SAB.
             /* Copy current fields (with their boundaries) to the old fields
              in preparation for the new step. */
 
@@ -826,9 +854,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
             END_LOAD_TIMER(Grids[g1]->GridData, 0);
           }  //grids
-#ifdef SAB
         }
-#endif
       }
 
       if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {

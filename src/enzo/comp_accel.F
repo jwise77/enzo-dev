@@ -46,7 +46,9 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k
+        INTG_PREC i, j, k, nthreads
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC    fact1, fact2, fact3
 
 
@@ -110,6 +112,12 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
+          nthreads = 1_IKIND
+          if (ddim1*ddim2*ddim3 .ge. 16384_IKIND) then
+!$          nthreads = enzo_omp_inner_threads()
+          endif
+!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2
               do i=1, ddim1
@@ -206,6 +214,12 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
+          nthreads = 1_IKIND
+          if (ddim1*ddim2*ddim3 .ge. 16384_IKIND) then
+!$          nthreads = enzo_omp_inner_threads()
+          endif
+!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2
               do i=1, ddim1
@@ -285,6 +299,12 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
+          nthreads = 1_IKIND
+          if (ddim1*ddim2*ddim3 .ge. 16384_IKIND) then
+!$          nthreads = enzo_omp_inner_threads()
+          endif
+!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2
               do i=1, ddim1
