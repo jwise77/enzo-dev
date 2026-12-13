@@ -17,6 +17,7 @@ set(ENZO_IO_PRECISION "32" CACHE STRING "IO precision (32, 64)")
 
 # Feature Flags
 option(ENZO_USE_MPI "Enable MPI support" ON)
+option(ENZO_USE_OPENMP "Enable OpenMP multithreading" OFF)
 option(ENZO_TASKMAP "Enable taskmap" OFF)
 option(ENZO_PACKED_AMR "Enable packed AMR" ON)
 option(ENZO_PACKED_MEM "Enable packed memory with packed AMR" OFF)

@@ -67,6 +67,14 @@ if (ENZO_USE_MPI)
     target_link_libraries(enzo_lib PUBLIC MPI::MPI_CXX MPI::MPI_Fortran)
 endif()
 
+if (ENZO_USE_OPENMP)
+    target_link_libraries(enzo_lib PUBLIC
+        OpenMP::OpenMP_C
+        OpenMP::OpenMP_CXX
+        OpenMP::OpenMP_Fortran
+    )
+endif()
+
 if (ENZO_USE_GRACKLE AND TARGET Grackle::Grackle)
     target_link_libraries(enzo_lib PUBLIC Grackle::Grackle)
 elseif (ENZO_USE_GRACKLE)
@@ -118,6 +126,9 @@ if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
         if (NOT ENZO_USE_HDF4)
             string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
         endif()
+    endif()
+    if (ENZO_USE_OPENMP)
+        string(APPEND _enzo_pch_content "#include <omp.h>\n")
     endif()
     string(APPEND _enzo_pch_content "#endif\n")
     set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")

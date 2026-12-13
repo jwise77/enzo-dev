@@ -15,6 +15,11 @@ if (ENZO_USE_MPI)
     find_package(MPI REQUIRED COMPONENTS C CXX Fortran)
 endif()
 
+# OpenMP Dependency
+if (ENZO_USE_OPENMP)
+    find_package(OpenMP REQUIRED COMPONENTS C CXX Fortran)
+endif()
+
 # UUID Dependency
 if (ENZO_USE_UUID)
     find_package(PkgConfig QUIET)
