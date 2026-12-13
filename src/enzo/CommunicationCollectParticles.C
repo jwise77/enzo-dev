@@ -258,7 +258,18 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       StarsToMove[j] = 0;   // Zero-out to use in the next step
       APNumberToMove[j] = 0;
     }
-    SendList = new particle_data[TotalNumber];
+    static std::vector<particle_data> s_send_pool;
+    static std::vector<particle_data> s_shared_pool;
+    bool send_pooled = false;
+    bool shared_pooled = false;
+    if (KeepLocal) {
+      if (s_send_pool.size() < static_cast<std::size_t>(TotalNumber))
+        s_send_pool.resize(static_cast<std::size_t>(TotalNumber));
+      SendList = s_send_pool.data();
+      send_pooled = true;
+    } else {
+      SendList = new particle_data[TotalNumber];
+    }
     StarSendList = new star_data[TotalStars];
 
     Eint ParticleCounter = 0;
@@ -311,8 +322,11 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       NumberOfReceives = NumberToMove[MyProcessorNumber];
       if (NumberOfReceives >= 1024 && NumberOfSubgrids > 1) {
         /* Parallel O(N) counting sort by destination subgrid ID */
-        SharedList = new particle_data[NumberOfReceives];
-        if (ccp_max_t > 1 && NumberOfReceives >= 4096) {
+        if (s_shared_pool.size() < static_cast<std::size_t>(NumberOfReceives))
+          s_shared_pool.resize(static_cast<std::size_t>(NumberOfReceives));
+        SharedList = s_shared_pool.data();
+        shared_pooled = true;
+        if (ccp_max_t > 1 && NumberOfReceives >= 1024) {
           std::vector<Eint> t_hist(static_cast<std::size_t>(ccp_max_t) * NumberOfSubgrids, 0);
           std::vector<Eint> t_off(static_cast<std::size_t>(ccp_max_t) * NumberOfSubgrids, 0);
 #ifdef _OPENMP
@@ -552,9 +566,10 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
 
     /* Cleanup. */
 
-    if (SendList != SharedList)
+    if (SendList != SharedList && !shared_pooled)
       delete[] SharedList;
-    delete[] SendList;
+    if (!send_pooled)
+      delete[] SendList;
     if (StarSendList != StarSharedList)
       delete[] StarSendList;
     delete[] StarSharedList;

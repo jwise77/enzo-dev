@@ -178,7 +178,6 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       double pad[6];
     };
     PaddedAccum tacc[64];
-    Eint repeat = 0;
 
 #ifdef _OPENMP
 #pragma omp parallel num_threads(inner_nt)
@@ -191,12 +190,15 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       const int tid = 0;
       const int nt = 1;
 #endif
+      Eint loc_iter = 0;
+      Eint loc_repeat = 0;
+      Real loc_tol = 2 * tolerance;
       auto relax_3d = [&](Eint dep) {
         const Eint d1 = Dims[0][dep];
         const Eint d2 = Dims[1][dep];
         const Eint d3 = Dims[2][dep];
-        Real *sol = Solution[dep];
-        const Real *rhs = RHS[dep];
+        Real * __restrict__ sol = Solution[dep];
+        const Real * __restrict__ rhs = RHS[dep];
         const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
         const Eint plane = d1 * d2;
         for (Eint ipass = 0; ipass < 2; ipass++) {
@@ -207,6 +209,9 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
             for (Eint j = 1; j < d2 - 1; j++) {
               const Eint base = (k * d2 + j) * d1;
               const Eint istart = 1 + ((k + j + ipass) & 1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
               for (Eint ii = istart; ii < d1 - 1; ii += 2) {
                 const Eint idx = base + ii;
                 sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
@@ -221,9 +226,9 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         const Eint d1 = Dims[0][dep];
         const Eint d2 = Dims[1][dep];
         const Eint d3 = Dims[2][dep];
-        const Real *sol = Solution[dep];
-        const Real *rhs = RHS[dep];
-        Real *def = defect[dep];
+        const Real * __restrict__ sol = Solution[dep];
+        const Real * __restrict__ rhs = RHS[dep];
+        Real * __restrict__ def = defect[dep];
         const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
         const Eint plane = d1 * d2;
 #ifdef _OPENMP
@@ -232,6 +237,9 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         for (Eint k = 1; k < d3 - 1; k++) {
           for (Eint j = 1; j < d2 - 1; j++) {
             const Eint base = (k * d2 + j) * d1;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
             for (Eint ii = 1; ii < d1 - 1; ii++) {
               const Eint idx = base + ii;
               def[idx] = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
@@ -280,21 +288,24 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         tacc[tid].mean = lmn;
 #ifdef _OPENMP
 #pragma omp barrier
-#pragma omp single
 #endif
-        {
-          double ssq = 0.0, smn = 0.0;
-          for (int t = 0; t < nt; t++) {
-            ssq += tacc[t].sq;
-            smn += tacc[t].mean;
-          }
-          norm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[0]));
-          mean = static_cast<Real>(smn / static_cast<double>(Size[0]));
-          tol_check = norm / mean;
-          if (inc_iter)
-            iter++;
-          if (inc_repeat)
-            repeat++;
+        double ssq = 0.0, smn = 0.0;
+        for (int t = 0; t < nt; t++) {
+          ssq += tacc[t].sq;
+          smn += tacc[t].mean;
+        }
+        const Real loc_norm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[0]));
+        const Real loc_mean = static_cast<Real>(smn / static_cast<double>(Size[0]));
+        loc_tol = loc_norm / loc_mean;
+        if (inc_iter)
+          loc_iter++;
+        if (inc_repeat)
+          loc_repeat++;
+        if (tid == 0) {
+          norm = loc_norm;
+          mean = loc_mean;
+          tol_check = loc_tol;
+          iter = loc_iter;
         }
       };
 
@@ -533,7 +544,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
       };
 
-      while (iter < max_iter && tol_check > tolerance) {
+      while (loc_iter < max_iter && loc_tol > tolerance) {
         for (Eint cyc = 0; cyc < NUM_CYCLES; cyc++) {
           // Parallel down-sweep including restriction into par_bottom!
           for (Eint dep = 0; dep < par_bottom; dep++) {
@@ -633,7 +644,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         calc_norm_and_mean_0(true, false);
       }
 
-      while (repeat < 200 && tol_check > tolerance) {
+      while (loc_repeat < 200 && loc_tol > tolerance) {
         relax_3d(0);
         calc_norm_and_mean_0(false, true);
       }
@@ -894,9 +905,9 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
       for (Eint j = 1; j < cd2 - 1; j++)
         coarse_int_lines.push_back({b, k, j});
   }
-  const Eint n_fine_int = static_cast<Eint>(fine_int_lines.size());
-  const Eint n_fine_all = static_cast<Eint>(fine_all_lines.size());
-  const Eint n_coarse_int = static_cast<Eint>(coarse_int_lines.size());
+  Eint n_fine_int = static_cast<Eint>(fine_int_lines.size());
+  Eint n_fine_all = static_cast<Eint>(fine_all_lines.size());
+  Eint n_coarse_int = static_cast<Eint>(coarse_int_lines.size());
 
   const Real coef3 = Real(1.0) / Real(6.0);
   const Real r_coef3 = Real(0.52);
@@ -944,10 +955,13 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
           const Eint plane = d1 * d2;
           const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
-          Real *sol = Solution[b][0];
-          const Real *rhs = RHS[b][0];
+          Real * __restrict__ sol = Solution[b][0];
+          const Real * __restrict__ rhs = RHS[b][0];
           const Eint base = (k * d2 + j) * d1;
           const Eint istart = 1 + ((k + j + ipass) & 1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
           for (Eint ii = istart; ii < d1 - 1; ii += 2) {
             const Eint idx = base + ii;
             sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
@@ -1005,6 +1019,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 #endif
       {
         bool any = false;
+        bool changed = false;
         for (Eint b = 0; b < num_patches; b++) {
           if (!active[b])
             continue;
@@ -1016,9 +1031,29 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           const Real nm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[b][0]));
           const Real mn = static_cast<Real>(smn / static_cast<double>(Size[b][0]));
           tol_check[b] = nm / mn;
-          active[b] = (tol_check[b] > tol_in[b]);
-          if (active[b])
+          const bool still = (tol_check[b] > tol_in[b]);
+          if (!still)
+            changed = true;
+          active[b] = still;
+          if (still)
             any = true;
+        }
+        if (changed && any) {
+          Eint w_fi = 0;
+          for (Eint li = 0; li < n_fine_int; li++)
+            if (active[fine_int_lines[li].b])
+              fine_int_lines[w_fi++] = fine_int_lines[li];
+          n_fine_int = w_fi;
+          Eint w_fa = 0;
+          for (Eint li = 0; li < n_fine_all; li++)
+            if (active[fine_all_lines[li].b])
+              fine_all_lines[w_fa++] = fine_all_lines[li];
+          n_fine_all = w_fa;
+          Eint w_ci = 0;
+          for (Eint li = 0; li < n_coarse_int; li++)
+            if (active[coarse_int_lines[li].b])
+              coarse_int_lines[w_ci++] = coarse_int_lines[li];
+          n_coarse_int = w_ci;
         }
         any_active = any;
         if (inc_iter)

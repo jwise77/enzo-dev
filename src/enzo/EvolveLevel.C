@@ -315,7 +315,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         hydro_max_work = w;
     }
   }
-  if (local_grids > 1) {
+  if (local_grids > 0 && NumberOfGrids > 1) {
     std::sort(HydroGridOrder.begin(), HydroGridOrder.end(), [&](Eint a, Eint b) {
       const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
       const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -1017,7 +1017,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           phys_total_work += w;
         }
       }
-      if (local_grids > 1) {
+      if (local_grids > 0 && NumberOfGrids > 1) {
         std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](Eint a, Eint b) {
           const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
           const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -1166,7 +1166,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         if (!LightPhysGrids.empty()) {
           const Eint nlight = static_cast<Eint>(LightPhysGrids.size());
           const Eint light_outer = (nlight < phys_max_t) ? nlight : phys_max_t;
-          enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
+          const Eint light_inner = (nlight == 1 && phys_max_t > 1) ? phys_max_t : 1;
+          enzo_omp::ScopedNestedGuard light_guard(light_outer, light_inner);
 #ifdef _OPENMP
 #pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
 #endif

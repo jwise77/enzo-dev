@@ -672,9 +672,12 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     Eint MaximumNumberOfNewParticles = Eint(0.25 * Real(size)) + 5;
     tg->AllocateNewParticles(MaximumNumberOfNewParticles);
 
-    /* Compute the cooling time. */
+    /* Compute the cooling time (reusing thread-local scratch). */
 
-    Real *cooling_time = new Real[size];
+    thread_local std::vector<Real> sph_cooltime_buf;
+    if (sph_cooltime_buf.size() < static_cast<std::size_t>(size))
+      sph_cooltime_buf.resize(static_cast<std::size_t>(size));
+    Real *cooling_time = sph_cooltime_buf.data();
     this->ComputeCoolingTime(cooling_time);
 
     /* Call FORTRAN routine to do the actual work. */
@@ -1208,7 +1211,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       for (i = 0; i < NumberOfNewParticles; i++)
         tg->ParticleAttribute[2][i] = 0.0;
 
-    delete[] cooling_time;
+    /* cooling_time uses thread_local sph_cooltime_buf. */
 
     /* Add magnetic energy to total energy with the new density field */
     if (HydroMethod == MHD_RK)

@@ -1407,6 +1407,7 @@ gradient force to gravitational force for one-zone collapse test. */
     (for step #13) */
 
   Eint UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate = FALSE);
+  Eint UpdateParticlePositionsFused(Real TimeStep);
 
   /* Particles: Move particles from TargetGrid to this grid. */
 

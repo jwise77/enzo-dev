@@ -27,6 +27,15 @@ Eint UpdateParticlePositions(grid *Grid) {
 
   LCAPERF_START("UpdateParticlePositions");
 
+  if (!TracerParticleOn && ProblemType != 23 && ProblemType != 29 && dt >= Real(0) &&
+      Grid->ReturnNumberOfActiveParticles() == 0) {
+    if (Grid->UpdateParticlePositionsFused(dt) == FAIL) {
+      ENZO_FAIL("Error in grid->UpdateParticlePositionsFused.\n");
+    }
+    LCAPERF_STOP("UpdateParticlePositions");
+    return SUCCESS;
+  }
+
   /* 1) v(n) --> v(n+1/2) with a(n+1/2) */
 
   Grid->DebugCheck("UpdateParticlePosition step 1");

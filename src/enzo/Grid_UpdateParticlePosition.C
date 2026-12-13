@@ -107,3 +107,95 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   }
   return SUCCESS;
 }
+
+Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
+  if (ProcessorNumber != MyProcessorNumber)
+    return SUCCESS;
+
+  if (NumberOfParticles == 0)
+    return SUCCESS;
+
+  const Real half_dt = Real(0.5) * TimeStep;
+  FLOAT a = 1.0, dadt = 0.0;
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(Time + half_dt, &a, &dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+    }
+  }
+
+  const Real pos_coef = TimeStep / a;
+  for (Eint d = 0; d < GridRank; d++) {
+    if (ParticleVelocity[d] == NULL) {
+      ENZO_FAIL("No ParticleVelocity present.");
+    }
+  }
+
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  [[maybe_unused]] const bool use_omp =
+      (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 2048);
+
+  if (ParticleAcceleration[0] == NULL) {
+#ifdef _OPENMP
+#pragma omp parallel if (use_omp)
+#endif
+    for (Eint d = 0; d < GridRank; d++) {
+      FLOAT * __restrict__ pos = ParticlePosition[d];
+      const Real * __restrict__ vel = ParticleVelocity[d];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        pos[pidx] += pos_coef * vel[pidx];
+    }
+    return SUCCESS;
+  }
+
+  for (Eint d = 0; d < GridRank; d++) {
+    if (ParticleAcceleration[d] == NULL) {
+      ENZO_FAIL("No ParticleAcceleration present.");
+    }
+  }
+
+  if (ComovingCoordinates) {
+    const FLOAT coef = 0.5 * dadt / a * half_dt;
+    const FLOAT coef1 = 1.0 - coef;
+    const FLOAT coef2 = 1.0 / (1.0 + coef);
+#ifdef _OPENMP
+#pragma omp parallel if (use_omp)
+#endif
+    for (Eint d = 0; d < GridRank; d++) {
+      FLOAT * __restrict__ pos = ParticlePosition[d];
+      Real * __restrict__ vel = ParticleVelocity[d];
+      const Real * __restrict__ acc = ParticleAcceleration[d];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+        const Real a_dt = acc[pidx] * half_dt;
+        const Real v_half = (coef1 * vel[pidx] + a_dt) * coef2;
+        pos[pidx] += pos_coef * v_half;
+        vel[pidx] = (coef1 * v_half + a_dt) * coef2;
+      }
+    }
+  } else {
+#ifdef _OPENMP
+#pragma omp parallel if (use_omp)
+#endif
+    for (Eint d = 0; d < GridRank; d++) {
+      FLOAT * __restrict__ pos = ParticlePosition[d];
+      Real * __restrict__ vel = ParticleVelocity[d];
+      const Real * __restrict__ acc = ParticleAcceleration[d];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+        const Real a_dt = acc[pidx] * half_dt;
+        const Real v_half = vel[pidx] + a_dt;
+        pos[pidx] += pos_coef * v_half;
+        vel[pidx] = v_half + a_dt;
+      }
+    }
+  }
+
+  return SUCCESS;
+}
