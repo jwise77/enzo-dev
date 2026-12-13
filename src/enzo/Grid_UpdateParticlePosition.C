@@ -23,6 +23,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -65,20 +66,23 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   /* Loop over dimensions. */
 
   if (NumberOfParticles > 0) {
+    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
     for (dim = 0; dim < GridRank; dim++) {
-      /* Error check. */
-
       if (ParticleVelocity[dim] == NULL) {
         ENZO_FAIL("No ParticleVelocity present.");
       }
-
-      /* update velocities. */
-
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticlePosition[dim][i] += Coefficient * ParticleVelocity[dim][i];
-
-      /* wrap particle positions for periodic case.
-       (now done in CommunicationTransferParticles) */
+    }
+#ifdef _OPENMP
+#pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
+#endif
+    for (Eint d = 0; d < GridRank; d++) {
+      FLOAT *pos = ParticlePosition[d];
+      const Real *vel = ParticleVelocity[d];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        pos[pidx] += Coefficient * vel[pidx];
     }
   }
 

@@ -1828,6 +1828,12 @@ iveParticles;
 
   /* PPM Direct Euler Solver. */
 
+  Eint PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[], Eint level,
+                             std::int64_t GridGlobalStart[MAX_DIMENSION],
+                             Real *CellWidthTemp[MAX_DIMENSION], Eint &GravityOn,
+                             Eint &NumberOfColours, Eint colnum[],
+                             Real &MinimumSupportEnergyCoefficient);
+
   Eint SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                    Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                    Eint NumberOfColours, Eint colnum[], Real MinimumSupportEnergyCoefficient);

@@ -237,7 +237,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   TIME_MSG("Depositing particle mass field");
   LCAPERF_START("DepositParticleMassField");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_DEPPART, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* First, generate the receive calls. */
@@ -325,6 +327,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveHandler();
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("DepositParticleMassField");
 
 #ifdef FORCE_BUFFER_PURGE
@@ -344,7 +347,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   TIME_MSG("PrepareGravitatingMassField1");
   LCAPERF_START("PrepareGravitatingMassField1");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF1, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 1 ---- */
@@ -387,6 +392,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveHandler();
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("PrepareGravitatingMassField1");
 
 #ifdef FORCE_MSG_PROGRESS
@@ -398,7 +404,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   TIME_MSG("PrepareGravitatingMassField2");
   LCAPERF_START("PrepareGravitatingMassField2a");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF2A, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 2 ---- */
@@ -528,6 +536,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 #endif /* BITWISE_IDENTICALITY */
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("PrepareGravitatingMassField2a");
 
 #ifdef FORCE_BUFFER_PURGE
@@ -540,7 +549,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   /************************************************************************/
   LCAPERF_START("PrepareGravitatingMassField2b");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF2B, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* ----- section 2 ---- */
@@ -579,6 +590,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveHandler();
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("PrepareGravitatingMassField2b");
 
   /************************************************************************/
@@ -591,7 +603,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   TIME_MSG("CopyOverlappingMassField");
   LCAPERF_START("CopyOverlappingMassField");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_COMF, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -656,6 +670,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveHandler();
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("CopyOverlappingMassField");
 
 #ifdef FORCE_BUFFER_PURGE
@@ -679,6 +694,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
   /* Compute the potential for the top grid. */
 
   if (level == 0) {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_L0POT, level);
     TIME_MSG("ComputePotentialFieldLevelZero");
     LCAPERF_START("ComputePotentialFieldLevelZero");
     TIMER_START("ComputePotentialFieldLevelZero");
@@ -699,6 +715,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
   Eint iterate;
   if (level > 0) {
+    enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_POT, level);
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
     /* Order local grids by descending active size and choose outer/inner threads. */

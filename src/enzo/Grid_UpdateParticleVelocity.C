@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -54,63 +55,47 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
     }
 
   /* Loop over dimensions. */
-
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    /* Error check. */
-
-    if (ParticleAcceleration[dim] == NULL) {
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  for (Eint d = 0; d < GridRank; d++) {
+    if (ParticleAcceleration[d] == NULL) {
       ENZO_FAIL("No ParticleAcceleration present.");
     }
-
-    /* Update velocities.  */
-
+  }
+  if (ComovingCoordinates) {
+    coef = 0.5 * dadt / a * TimeStep;
+    coef1 = 1.0 - coef;
+    coef2 = 1.0 / (1.0 + coef);
+  }
+#ifdef _OPENMP
+#pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
+#endif
+  for (Eint d = 0; d < GridRank; d++) {
+    Real *vel = ParticleVelocity[d];
+    const Real *acc = ParticleAcceleration[d];
     if (ComovingCoordinates) {
-      coef = 0.5 * dadt / a * TimeStep;
-      coef1 = 1.0 - coef;
-      coef2 = 1.0 / (1.0 + coef);
-
-      /* If using comoving coordinates, subtract the (time-centered)
-	 drag-like term and add the acceleration. The acceleration has
-	 already been divided by a(t). */
-
-      for (i = 0; i < NumberOfParticles; i++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
 #ifdef VELOCITY_METHOD1
-
-        /* i) partially time-centered. */
-
-        VelocityMidStep = ParticleVelocity[dim][i] + ParticleAcceleration[dim][i] * 0.5 * TimeStep;
-
-        ParticleVelocity[dim][i] +=
-            (-VelocityMidStep * dadt / a + ParticleAcceleration[dim][i]) * TimeStep;
-
+        Real VelocityMidStep = vel[pidx] + acc[pidx] * 0.5 * TimeStep;
+        vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
 #endif /* VELOCITY_METHOD1 */
-
 #ifdef VELOCITY_METHOD2
-
-        /* ii) partially backward. */
-
-        VelocityMidStep = ParticleVelocity[dim][i];
-
-        ParticleVelocity[dim][i] +=
-            (-VelocityMidStep * dadt / a + ParticleAcceleration[dim][i]) * TimeStep;
-
+        Real VelocityMidStep = vel[pidx];
+        vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
 #endif /* VELOCITY_METHOD2 */
-
 #ifdef VELOCITY_METHOD3
-
-        /* iii) Semi-implicit way */
-
-        ParticleVelocity[dim][i] =
-            (coef1 * ParticleVelocity[dim][i] + ParticleAcceleration[dim][i] * TimeStep) * coef2;
-
+        vel[pidx] = (coef1 * vel[pidx] + acc[pidx] * TimeStep) * coef2;
 #endif /* VELOCITY_METHOD3 */
       }
-    } else
-
-      /* Otherwise, just add the acceleration. */
-
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleVelocity[dim][i] += ParticleAcceleration[dim][i] * TimeStep;
+    } else {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        vel[pidx] += acc[pidx] * TimeStep;
+    }
   }
 
   if (ProblemType == 29) {

@@ -78,6 +78,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 #endif
 
     if (loop == 0) {
+      enzo_omp::ScopedProfile prof_sbc(enzo_omp::PROF_EL_SBC_PARENT, level);
       TIME_MSG("Interpolating boundaries from parent");
 
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
@@ -180,7 +181,9 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
     }
     TIME_MSG("Copying zones in SetBoundaryConditions");
     LCAPERF_START("SetBC_Siblings");
-    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+    {
+      enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SBC_SIB, level);
+      for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
       /* -------------- FIRST PASS ----------------- */
@@ -275,6 +278,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
       LCAPERF_STOP("SetBC_Siblings");
 
     }  // end loop over batchs of grids
+    }
 
     // ENDFOR loop (for ShearingBox)
 

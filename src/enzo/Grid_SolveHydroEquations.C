@@ -577,3 +577,150 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
   LCAPERF_STOP("grid_SolveHydroEquations");
   return SUCCESS;
 }
+
+Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[], Eint level,
+                                 std::int64_t GridGlobalStart[MAX_DIMENSION],
+                                 Real *CellWidthTemp[MAX_DIMENSION], Eint &GravityOn,
+                                 Eint &NumberOfColours, Eint colnum[],
+                                 Real &MinimumSupportEnergyCoefficient) {
+  if (ProcessorNumber != MyProcessorNumber || !UseHydro || NumberOfBaryonFields == 0)
+    return SUCCESS;
+
+  Eint dim, i, j, field, size, n;
+  FLOAT a = 1, dadt;
+
+  NumberOfColours = 0;
+  Eint ColourNum;
+
+  if (MultiSpecies > 0 && RadiativeTransferFLD != 2) {
+    NumberOfColours = 6 + 3 * (MultiSpecies - 1);
+    if ((ColourNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0)
+      return FAIL;
+    for (i = 0; i < NumberOfColours; i++)
+      colnum[i] = ColourNum + i;
+  }
+  if (RadiativeTransferFLD == 2 && ImplicitProblem < 4) {
+    if ((ColourNum = FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0)
+      return FAIL;
+    colnum[0] = ColourNum;
+    const field_type fld_species[] = {ElectronDensity, HIDensity,  HIIDensity, HeIDensity,
+                                      HeIIDensity,     HeIIIDensity, HMDensity, H2IDensity,
+                                      H2IIDensity,     DIDensity,  DIIDensity, HDIDensity};
+    for (field_type ft : fld_species) {
+      if ((ColourNum = FindField(ft, FieldType, NumberOfBaryonFields)) >= 0)
+        colnum[++NumberOfColours] = ColourNum;
+    }
+    NumberOfColours++;
+  }
+
+  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+      MetalIINum;
+  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
+    return FAIL;
+  if (MetalNum != -1) {
+    colnum[NumberOfColours++] = MetalNum;
+    if (MultiMetals || TestProblemData.MultiMetals) {
+      colnum[NumberOfColours++] = MetalNum + 1;
+      colnum[NumberOfColours++] = MetalNum + 2;
+    }
+  }
+  if (MetalIaNum != -1)
+    colnum[NumberOfColours++] = MetalIaNum;
+  if (MetalIINum != -1)
+    colnum[NumberOfColours++] = MetalIINum;
+  if (SNColourNum != -1)
+    colnum[NumberOfColours++] = SNColourNum;
+  if (MBHColourNum != -1)
+    colnum[NumberOfColours++] = MBHColourNum;
+  if (Galaxy1ColourNum != -1)
+    colnum[NumberOfColours++] = Galaxy1ColourNum;
+  if (Galaxy2ColourNum != -1)
+    colnum[NumberOfColours++] = Galaxy2ColourNum;
+
+  if (ShockMethod) {
+    Eint MachNum, PSTempNum, PSDenNum;
+    if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL)
+      return FAIL;
+    colnum[NumberOfColours++] = MachNum;
+    if (StorePreShockFields) {
+      colnum[NumberOfColours++] = PSTempNum;
+      colnum[NumberOfColours++] = PSDenNum;
+    }
+  }
+
+  MinimumSupportEnergyCoefficient = 0;
+  if (UseMinimumPressureSupport == TRUE && level > MaximumRefinementLevel - 1) {
+    if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL)
+      return FAIL;
+  }
+
+  this->SubgridFluxStorage = SubgridFluxes;
+  this->NumberOfSubgrids = NumberOfSubgrids;
+
+  for (i = 0; i < NumberOfSubgrids; i++) {
+    for (dim = 0; dim < GridRank; dim++) {
+      size = 1;
+      for (j = 0; j < GridRank; j++)
+        size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
+                SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
+      for (j = GridRank; j < 3; j++) {
+        SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] = 0;
+        SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] = 0;
+        SubgridFluxes[i]->RightFluxStartGlobalIndex[dim][j] = 0;
+        SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
+      }
+      for (field = 0; field < NumberOfBaryonFields; field++) {
+        if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
+          SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[size];
+        if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
+          SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
+        for (n = 0; n < size; n++) {
+          SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
+          SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
+        }
+      }
+      for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+        SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
+        SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
+      }
+    }
+    for (dim = GridRank; dim < 3; dim++)
+      for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+        SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
+        SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
+      }
+  }
+
+  for (dim = 0; dim < GridRank; dim++)
+    GridGlobalStart[dim] = enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) /
+                                                    (*(CellWidth[dim]))) -
+                           GridStartIndex[dim];
+  for (i = GridRank; i < 3; i++) {
+    GridDimension[i] = 1;
+    GridStartIndex[i] = 0;
+    GridEndIndex[i] = 0;
+    GridVelocity[i] = 0.0;
+    GridGlobalStart[i] = 0;
+  }
+
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL)
+      return FAIL;
+  }
+
+  for (dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (i = 0; i < GridDimension[dim]; i++)
+      CellWidthTemp[dim][i] = (dim < GridRank) ? Real(a * CellWidth[dim][i]) : Real(1.0);
+  }
+
+  GravityOn = 0;
+  if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity)
+    GravityOn = 1;
+#ifdef TRANSFER
+  if (RadiationPressure)
+    GravityOn = 1;
+#endif
+
+  return SUCCESS;
+}

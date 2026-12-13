@@ -27,6 +27,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -201,7 +202,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   }
 
   tt0 = ReturnWallTime();
-  for (i = MAX_DEPTH_OF_HIERARCHY - 1; i > level; i--) {
+  {
+    enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_MOVEUP, level);
+    for (i = MAX_DEPTH_OF_HIERARCHY - 1; i > level; i--) {
     Temp = LevelArray[i];
 
     /* Find the parents (at level=level) of all the grids (at level=i). */
@@ -239,6 +242,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       }  // end: if grid pointer valid
 
   }  // end: loop over levels
+  }
   tt1 = ReturnWallTime();
   RHperf[0] += tt1 - tt0;
 
@@ -248,13 +252,16 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
      this. */
 
   tt0 = ReturnWallTime();
-  if (level > MaximumStaticSubgridLevel) {
-    ParticlesAreLocal = false;
-    SyncNumberOfParticles = false;
-    CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
-                                  MoveStars, SIBLINGS_ONLY);
-    ParticlesAreLocal = true;
-    SyncNumberOfParticles = true;
+  {
+    enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, level);
+    if (level > MaximumStaticSubgridLevel) {
+      ParticlesAreLocal = false;
+      SyncNumberOfParticles = false;
+      CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
+                                    MoveStars, SIBLINGS_ONLY);
+      ParticlesAreLocal = true;
+      SyncNumberOfParticles = true;
+    }
   }
   tt1 = ReturnWallTime();
   RHperf[2] += tt1 - tt0;
@@ -397,7 +404,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       MoveParticles = (ParticlesAreLocal) ? TRUE : FALSE;
 
       tt0 = ReturnWallTime();
-      DepositParticleMassFlaggingField(LevelArray, i, ParticlesAreLocal);
+      {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FLAGDEP, i);
+        DepositParticleMassFlaggingField(LevelArray, i, ParticlesAreLocal);
+      }
       tt1 = ReturnWallTime();
       RHperf[3] += tt1 - tt0;
 
@@ -419,11 +429,14 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       tt0 = ReturnWallTime();
       TotalFlaggedCells = FlaggedGrids = 0;
+      {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FINDSUB, i);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(guided) reduction(+ : TotalFlaggedCells, FlaggedGrids)
 #endif
-      for (j = 0; j < grids; j++)
-        FindSubgrids(GridHierarchyPointer[j], i, TotalFlaggedCells, FlaggedGrids);
+        for (j = 0; j < grids; j++)
+          FindSubgrids(GridHierarchyPointer[j], i, TotalFlaggedCells, FlaggedGrids);
+      }
       if (debug) {
         CommunicationSumValues(&TotalFlaggedCells, 1);
         CommunicationSumValues(&FlaggedGrids, 1);
@@ -477,8 +490,11 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 	 balancing to distribute memory usage.. */
 
       tt0 = ReturnWallTime();
-      CommunicationCollectParticles(LevelArray, i, ParticlesAreLocal, SyncNumberOfParticles,
-                                    MoveStars, SUBGRIDS_LOCAL);
+      {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
+        CommunicationCollectParticles(LevelArray, i, ParticlesAreLocal, SyncNumberOfParticles,
+                                      MoveStars, SUBGRIDS_LOCAL);
+      }
       tt1 = ReturnWallTime();
       RHperf[7] += tt1 - tt0;
 
@@ -512,29 +528,32 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 	 Overlap counter, deleting the grid which it reaches zero. */
 
       tt0 = ReturnWallTime();
+      {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (!RandomForcing) schedule(guided)
 #endif
-      for (j = 0; j < subgrids; j++) {
-        SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");
+        for (j = 0; j < subgrids; j++) {
+          SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");
 
-        if (RandomForcing) {  //AK
-          SubgridHierarchyPointer[j]->GridData->AppendForcingToBaryonFields();
-          SubgridHierarchyPointer[j]->ParentGrid->GridData->AppendForcingToBaryonFields();
+          if (RandomForcing) {  //AK
+            SubgridHierarchyPointer[j]->GridData->AppendForcingToBaryonFields();
+            SubgridHierarchyPointer[j]->ParentGrid->GridData->AppendForcingToBaryonFields();
+          }
+
+          SubgridHierarchyPointer[j]->GridData->InterpolateFieldValues(
+              SubgridHierarchyPointer[j]->ParentGrid->GridData, TempLevelArray[i + 1], MetaData);
+
+          if (RandomForcing) {  //AK
+            SubgridHierarchyPointer[j]->GridData->RemoveForcingFromBaryonFields();
+            SubgridHierarchyPointer[j]->ParentGrid->GridData->RemoveForcingFromBaryonFields();
+          }
+
+          SubgridHierarchyPointer[j]->GridData->SetParentCost(
+              SubgridHierarchyPointer[j]->ParentGrid->GridData);
+
+          SubgridHierarchyPointer[j]->GridData->DebugCheck("Rebuild child");
         }
-
-        SubgridHierarchyPointer[j]->GridData->InterpolateFieldValues(
-            SubgridHierarchyPointer[j]->ParentGrid->GridData, TempLevelArray[i + 1], MetaData);
-
-        if (RandomForcing) {  //AK
-          SubgridHierarchyPointer[j]->GridData->RemoveForcingFromBaryonFields();
-          SubgridHierarchyPointer[j]->ParentGrid->GridData->RemoveForcingFromBaryonFields();
-        }
-
-        SubgridHierarchyPointer[j]->GridData->SetParentCost(
-            SubgridHierarchyPointer[j]->ParentGrid->GridData);
-
-        SubgridHierarchyPointer[j]->GridData->DebugCheck("Rebuild child");
       }
       tt1 = ReturnWallTime();
       RHperf[8] += tt1 - tt0;
@@ -570,7 +589,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       /* Copy data from old to new grids */
 
       tt0 = ReturnWallTime();
-      CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
+      {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COPYOLD, i + 1);
+        CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
+      }
       tt1 = ReturnWallTime();
       RHperf[12] += tt1 - tt0;
 

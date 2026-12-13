@@ -13,6 +13,7 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -73,7 +74,11 @@ Eint grid::ComovingExpansionTerms() {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
 
-    Real *Pressure = new Real[size];
+    thread_local std::vector<Real> expand_pressure_buf;
+    if (expand_pressure_buf.size() < static_cast<std::size_t>(size)) {
+      expand_pressure_buf.resize(static_cast<std::size_t>(size));
+    }
+    Real *Pressure = expand_pressure_buf.data();
 
     /* If we can, compute the pressure at the mid-point. */
 
@@ -285,9 +290,7 @@ Eint grid::ComovingExpansionTerms() {
 
 #endif /* USE_FORTRAN */
 
-    /* clean up */
-
-    delete[] Pressure;
+    /* Pressure uses reusable thread_local buffer. */
   }
 
   LCAPERF_STOP("ComovingExpansionTerms");

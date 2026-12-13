@@ -96,6 +96,63 @@ class ScopedNestedGuard {
 #endif
 };
 
+enum ProfSection {
+  PROF_PDF_DEPPART = 0,
+  PROF_PDF_PGMF1,
+  PROF_PDF_PGMF2A,
+  PROF_PDF_PGMF2B,
+  PROF_PDF_COMF,
+  PROF_PDF_L0POT,
+  PROF_PDF_POT,
+  PROF_EL_GRAV,
+  PROF_EL_SAB,
+  PROF_EL_HYDRO,
+  PROF_EL_COOL,
+  PROF_EL_PARTPUSH,
+  PROF_EL_STAR,
+  PROF_EL_PHYS_OTHER,
+  PROF_EL_SBC_PARENT,
+  PROF_EL_SBC_SIB,
+  PROF_EL_UFG_FLUX,
+  PROF_EL_UFG_PROJ,
+  PROF_EL_OTHER,
+  PROF_RH_MOVEUP,
+  PROF_RH_COLLECT,
+  PROF_RH_FLAGDEP,
+  PROF_RH_FINDSUB,
+  PROF_RH_INTERP,
+  PROF_RH_COPYOLD,
+  PROF_RH_OTHER,
+  PROF_COUNT
+};
+
+bool profile_enabled();
+double profile_wtime();
+void profile_add(ProfSection sec, Eint level, double dt);
+void profile_report();
+
+class ScopedProfile {
+ public:
+  ScopedProfile(ProfSection sec, Eint level) : sec_(sec), level_(level), active_(profile_enabled()) {
+    if (active_) {
+      t0_ = profile_wtime();
+    }
+  }
+  ~ScopedProfile() {
+    if (active_) {
+      profile_add(sec_, level_, profile_wtime() - t0_);
+    }
+  }
+  ScopedProfile(const ScopedProfile &) = delete;
+  ScopedProfile &operator=(const ScopedProfile &) = delete;
+
+ private:
+  ProfSection sec_;
+  Eint level_;
+  bool active_;
+  double t0_ = 0.0;
+};
+
 }  // namespace enzo_omp
 
 #endif  // ENZO_OPENMP_H_

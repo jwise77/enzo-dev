@@ -21,8 +21,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -138,7 +140,11 @@ Real grid::ComputeTimeStep() {
 
     /* Compute the pressure. */
 
-    Real *pressure_field = new Real[size];
+    thread_local std::vector<Real> dt_pressure_buf;
+    if (dt_pressure_buf.size() < static_cast<std::size_t>(size)) {
+      dt_pressure_buf.resize(static_cast<std::size_t>(size));
+    }
+    Real *pressure_field = dt_pressure_buf.data();
     this->ComputePressure(Time, pressure_field, 0,
                           1);  // Note: Force use of CRs to get sound speed correct
 
@@ -184,10 +190,6 @@ Real grid::ComputeTimeStep() {
       dtMHD *= CourantSafetyNumber;
       dtMHD *= afloat;
     }  //if HydroMethod== MHD_Li
-
-    /* Clean up */
-
-    delete[] pressure_field;
 
     /* Multiply resulting dt by CourantSafetyNumber (for extra safety!). */
 
@@ -350,11 +352,23 @@ Real grid::ComputeTimeStep() {
 
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
     /* Compute dt constraint from particle velocities. */
+    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
     for (dim = 0; dim < GridRank; dim++) {
       Real dCell = CellWidth[dim][0] * a;
-      for (i = 0; i < NumberOfParticles; i++) {
-        dtTemp = dCell / enzo::max(fabs(ParticleVelocity[dim][i]), tiny_number);
+      const Real *pvel = ParticleVelocity[dim];
+      Real max_vel = tiny_number;
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 16384) num_threads(inner_nt) \
+    schedule(static) reduction(max : max_vel)
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+        Real av = fabs(pvel[pidx]);
+        if (av > max_vel)
+          max_vel = av;
+      }
+      if (NumberOfParticles > 0) {
+        dtTemp = dCell / max_vel;
         dtParticles = enzo::min(dtParticles, dtTemp);
       }
       for (i = 0; i < NumberOfActiveParticles; i++) {

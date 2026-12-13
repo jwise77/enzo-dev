@@ -442,7 +442,16 @@ c
         bjmin = ny + 1
         bjmax = 0
         bkmin = nz + 1
+        nthreads = 1_IKIND
+!$      nthreads = enzo_omp_inner_threads()
+
         bkmax = 0
+!$omp parallel do if (nthreads .gt. 1_IKIND .and.
+!$omp& npart .ge. 8192_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(n, xv1, i, j, k)
+!$omp& reduction(+:nactive)
+!$omp& reduction(min:bimin, bjmin, bkmin)
+!$omp& reduction(max:bimax, bjmax, bkmax) schedule(static)
         do n = 1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
      &        type(n) .eq. 2) then
@@ -483,16 +492,12 @@ c
      &           (bjmax - bjmin + 1_IKIND) *
      &           (bkmax - bkmin + 1_IKIND)
 
-        nthreads = 1_IKIND
-        if (nactive .ge. 256_IKIND .and.
-     &      bcells .le. 131072_IKIND) then
-!$        nthreads = enzo_omp_inner_threads()
-        endif
-
-        if (nactive .ge. 256_IKIND .and.
+        if (nactive .ge. 64_IKIND .and.
      &      bcells .le. 131072_IKIND .and.
      &      ((nthreads .gt. 1_IKIND .and.
-     &        nactive * 8_IKIND .ge. nthreads * bcells) .or.
+     &        (nactive * 32_IKIND .ge. nthreads * bcells .or.
+     &         (nactive .ge. 64_IKIND .and.
+     &          bcells .le. 8192_IKIND))) .or.
      &       (nthreads .eq. 1_IKIND .and.
      &        nactive * 4_IKIND .ge. bcells))) then
           ncomp = 5_IKIND
@@ -515,8 +520,7 @@ c
           gkmin = bkmax + 1
           gkmax = bkmin - 1
 
-          if (nthreads .gt. 1_IKIND .and.
-     &        nactive * 8_IKIND .ge. nthreads * bcells) then
+          if (nthreads .gt. 1_IKIND) then
 !$omp parallel num_threads(nthreads) default(shared)
 !$omp& private(n, xv1, xv2, e1, e2, minitial, mform, i, j, k,
 !$omp& distmass, energy, e_th, e_cr, z_add, px_add, py_add, pz_add,
@@ -768,8 +772,7 @@ c
 
           if (gimin .le. gimax) then
 !$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& (gkmax - gkmin + 1_IKIND) .ge. 4_IKIND .and.
-!$omp& bcells .ge. 4096_IKIND) num_threads(nthreads)
+!$omp& bcells .ge. 256_IKIND) num_threads(nthreads) collapse(2)
 !$omp& default(shared) private(kc, jc, ic, d0, dnew, dratio)
 !$omp& schedule(static)
             do kc = gkmin, gkmax

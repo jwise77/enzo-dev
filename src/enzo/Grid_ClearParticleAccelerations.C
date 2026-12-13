@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -25,9 +26,9 @@
 Eint grid::ClearParticleAccelerations() {
   Eint i, dim;
 
-  if (NumberOfParticles > 0)
-
+  if (NumberOfParticles > 0) {
     /* Loop over active dimension */
+    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
     for (dim = 0; dim < GridRank + ComputePotential; dim++) {
       /* Error check. */
@@ -41,9 +42,15 @@ Eint grid::ClearParticleAccelerations() {
 
       /* Clear it. */
 
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleAcceleration[dim][i] = 0.0;
+      Real *acc = ParticleAcceleration[dim];
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt) \
+    schedule(static)
+#endif
+      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        acc[pidx] = 0.0;
     }
+  }
 
   if (NumberOfActiveParticles > 0)
 

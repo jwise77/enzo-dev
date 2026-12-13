@@ -18,9 +18,11 @@
 #include <time.h>
 #include <math.h>
 #include <iostream>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -494,12 +496,28 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       bool has_active_feedback_star = false;
       if (STARFEED_METHOD(NORMAL_STAR) && NumberOfParticles > 0) {
-        for (i = 0; i < NumberOfParticles; i++) {
-          if (ParticleType[i] == PARTICLE_TYPE_STAR && ParticleMass[i] > 0.0 &&
-              ParticleAttribute[0][i] > 0.0 &&
-              (Time - ParticleAttribute[0][i]) <= 12.0 * ParticleAttribute[1][i]) {
-            has_active_feedback_star = true;
-            break;
+        [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+        if (inner_nt > 1 && NumberOfParticles >= 2048) {
+          Eint active_cnt = 0;
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(inner_nt) schedule(static) reduction(+ : active_cnt)
+#endif
+          for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+            if (ParticleType[pidx] == PARTICLE_TYPE_STAR && ParticleMass[pidx] > 0.0 &&
+                ParticleAttribute[0][pidx] > 0.0 &&
+                (Time - ParticleAttribute[0][pidx]) <= 12.0 * ParticleAttribute[1][pidx]) {
+              active_cnt++;
+            }
+          }
+          has_active_feedback_star = (active_cnt > 0);
+        } else {
+          for (i = 0; i < NumberOfParticles; i++) {
+            if (ParticleType[i] == PARTICLE_TYPE_STAR && ParticleMass[i] > 0.0 &&
+                ParticleAttribute[0][i] > 0.0 &&
+                (Time - ParticleAttribute[0][i]) <= 12.0 * ParticleAttribute[1][i]) {
+              has_active_feedback_star = true;
+              break;
+            }
           }
         }
       }
@@ -514,9 +532,14 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* Compute the temperature field. */
 
+  thread_local std::vector<Real> sph_temp_buf;
+  thread_local std::vector<Real> sph_dm_buf;
   Real *temperature = NULL;
   if (need_temp_and_dm) {
-    temperature = new Real[size];
+    if (sph_temp_buf.size() < static_cast<std::size_t>(size)) {
+      sph_temp_buf.resize(static_cast<std::size_t>(size));
+    }
+    temperature = sph_temp_buf.data();
     this->ComputeTemperatureField(temperature);
   }
 
@@ -527,7 +550,10 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   Real *dmfield = NULL;
   if (need_temp_and_dm) {
-    dmfield = new Real[size];
+    if (sph_dm_buf.size() < static_cast<std::size_t>(size)) {
+      sph_dm_buf.resize(static_cast<std::size_t>(size));
+    }
+    dmfield = sph_dm_buf.data();
     Eint StartIndex[MAX_DIMENSION], Zero[] = {0, 0, 0};
     if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -1666,8 +1692,6 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   delete[] h2field;
   delete[] TotalMetals;
-  delete[] temperature;
-  delete[] dmfield;
   delete[] BaryonField[NumberOfBaryonFields];  // refinement flag field
   BaryonField[NumberOfBaryonFields] = NULL;
 

@@ -31,6 +31,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -81,7 +82,9 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
   TIME_MSG("UpdateFromFinerGrids");
   LCAPERF_START("GetProjectedBoundaryFluxes");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_FLUX, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* -------------- FIRST PASS ----------------- */
@@ -218,6 +221,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
     CommunicationReceiveHandler(SubgridFluxesEstimate, NumberOfSubgrids, FALSE, MetaData);
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("GetProjectedBoundaryFluxes");
 
   /************************************************************************
@@ -227,7 +231,9 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
   TIME_MSG("Projecting solution to parent");
   LCAPERF_START("ProjectSolutionToParentGrid");
-  for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+  {
+    enzo_omp::ScopedProfile prof_ufg(enzo_omp::PROF_EL_UFG_PROJ, level);
+    for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
     EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
     /* -------------- FIRST PASS ----------------- */
@@ -296,6 +302,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
     CommunicationReceiveHandler();
 
   }  // ENDFOR grid batches
+  }
   LCAPERF_STOP("ProjectSolutionToParentGrid");
 
   /* -------------- Face Projection.  Still with blocking receive. ----------------- */

@@ -20,6 +20,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -37,8 +38,6 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
                            Eint IncludeCRs) {
   /* declarations */
 
-  Real density, gas_energy, total_energy = 0, min_pressure;
-  Real velocity1, velocity2 = 0, velocity3 = 0;
   Eint i, size = 1;
 
   /* Error Check */
@@ -88,131 +87,134 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
 
   /* special loop for no interpolate. */
 
-  if (time == Time)
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
-    for (i = 0; i < size; i++) {
+  if (time == Time) {
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096 && EOSType == 0) num_threads(inner_nt) \
+    schedule(static)
+#endif
+    for (Eint ci = 0; ci < size; ci++) {
       if (EquationOfState == 1) {
-        pressure[i] = IsothermalSoundSpeed * IsothermalSoundSpeed * BaryonField[DensNum][i];
+        pressure[ci] = IsothermalSoundSpeed * IsothermalSoundSpeed * BaryonField[DensNum][ci];
       } else {
-        if (EquationOfState == 0)
-          total_energy = BaryonField[TENum][i];
-        density = BaryonField[DensNum][i];
-        velocity1 = BaryonField[Vel1Num][i];
-        if (MaxVelocityIndex > 1)
-          velocity2 = BaryonField[Vel2Num][i];
-        if (MaxVelocityIndex > 2)
-          velocity3 = BaryonField[Vel3Num][i];
+        Real l_total_energy = (EquationOfState == 0) ? BaryonField[TENum][ci] : Real(0);
+        Real l_density = BaryonField[DensNum][ci];
+        Real l_v1 = BaryonField[Vel1Num][ci];
+        Real l_v2 = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][ci] : Real(0);
+        Real l_v3 = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][ci] : Real(0);
 
         if (EOSType > 0) {
           /* If using polytropic EOS, calculate pressure directly from density */
 
           Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
+          EOS(pressure[ci], l_density, e, h, cs, dpdrho, dpde, EOSType, 0);
 
           /* also reset energy */
-          Real kineticE =
-              OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
-          BaryonField[TENum][i] = e + kineticE;
+          Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
+          BaryonField[TENum][ci] = e + kineticE;
 
           if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                      pow(BaryonField[B3Num][i], 2);
-            BaryonField[TENum][i] += OneHalf * B2 / density;
+            Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
+                      pow(BaryonField[B3Num][ci], 2);
+            BaryonField[TENum][ci] += OneHalf * B2 / l_density;
           }
 
         } else {
+          Real l_gas_energy;
           if (DualEnergyFormalism == 0) {
             /* gas energy = E - 1/2 v^2. */
-            gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
-                                                   velocity3 * velocity3);
+            l_gas_energy = l_total_energy - OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
 
             if (UseMHD) {
-              Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                        pow(BaryonField[B3Num][i], 2);
-              gas_energy -= OneHalf * B2 / density;
+              Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
+                        pow(BaryonField[B3Num][ci], 2);
+              l_gas_energy -= OneHalf * B2 / l_density;
             }
           } else {
-            gas_energy = BaryonField[GENum][i];
+            l_gas_energy = BaryonField[GENum][ci];
           }
 
-          pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          Real l_p = (Gamma - 1.0) * l_density * l_gas_energy;
+          if (l_p < tiny_number)
+            l_p = tiny_number;
 
-          if (pressure[i] < tiny_number)
-            pressure[i] = tiny_number;
-
-          min_pressure = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * density * density;
-
-          if (pressure[i] < min_pressure)
-            pressure[i] = min_pressure;
+          Real l_min_p = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * l_density * l_density;
+          if (l_p < l_min_p)
+            l_p = l_min_p;
+          pressure[ci] = l_p;
         }
 
       }  //EquationOfState == 0
 
     }  // end of loop
-
-  else
-
+  } else {
     /* general case: */
 
-    for (i = 0; i < size; i++) {
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096 && EOSType == 0) num_threads(inner_nt) \
+    schedule(static)
+#endif
+    for (Eint ci = 0; ci < size; ci++) {
       if (EquationOfState == 1) {
-        pressure[i] = coef * BaryonField[DensNum][i] + coefold * OldBaryonField[DensNum][i];
-        pressure[i] *= IsothermalSoundSpeed * IsothermalSoundSpeed;
+        pressure[ci] = coef * BaryonField[DensNum][ci] + coefold * OldBaryonField[DensNum][ci];
+        pressure[ci] *= IsothermalSoundSpeed * IsothermalSoundSpeed;
 
       } else {
-        total_energy = coef * BaryonField[TENum][i] + coefold * OldBaryonField[TENum][i];
-        density = coef * BaryonField[DensNum][i] + coefold * OldBaryonField[DensNum][i];
-        velocity1 = coef * BaryonField[Vel1Num][i] + coefold * OldBaryonField[Vel1Num][i];
-        if (MaxVelocityIndex > 1)
-          velocity2 = coef * BaryonField[Vel2Num][i] + coefold * OldBaryonField[Vel2Num][i];
-        if (MaxVelocityIndex > 2)
-          velocity3 = coef * BaryonField[Vel3Num][i] + coefold * OldBaryonField[Vel3Num][i];
+        Real l_total_energy = coef * BaryonField[TENum][ci] + coefold * OldBaryonField[TENum][ci];
+        Real l_density = coef * BaryonField[DensNum][ci] + coefold * OldBaryonField[DensNum][ci];
+        Real l_v1 = coef * BaryonField[Vel1Num][ci] + coefold * OldBaryonField[Vel1Num][ci];
+        Real l_v2 = (MaxVelocityIndex > 1)
+                        ? (coef * BaryonField[Vel2Num][ci] + coefold * OldBaryonField[Vel2Num][ci])
+                        : Real(0);
+        Real l_v3 = (MaxVelocityIndex > 2)
+                        ? (coef * BaryonField[Vel3Num][ci] + coefold * OldBaryonField[Vel3Num][ci])
+                        : Real(0);
 
         if (EOSType > 0) {
           /* If using polytropic EOS, calculate pressure directly from density */
           Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
+          EOS(pressure[ci], l_density, e, h, cs, dpdrho, dpde, EOSType, 0);
 
           /* also reset energy */
-          Real kineticE =
-              OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
-          BaryonField[TENum][i] = e + kineticE;
+          Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
+          BaryonField[TENum][ci] = e + kineticE;
 
           if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                      pow(BaryonField[B3Num][i], 2);
-            BaryonField[TENum][i] += OneHalf * B2 / density;
+            Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
+                      pow(BaryonField[B3Num][ci], 2);
+            BaryonField[TENum][ci] += OneHalf * B2 / l_density;
           }
 
         } else {
           /* gas energy = E - 1/2 v^2. */
+          Real l_gas_energy;
           if (DualEnergyFormalism == 0) {
-            Real kineticE =
-                OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
-            gas_energy = total_energy - kineticE;
+            Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
+            l_gas_energy = l_total_energy - kineticE;
 
             if (HydroMethod == MHD_RK || UseMHDCT) {
-              Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                        pow(BaryonField[B3Num][i], 2);
-              gas_energy -= OneHalf * B2 / density;
+              Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
+                        pow(BaryonField[B3Num][ci], 2);
+              l_gas_energy -= OneHalf * B2 / l_density;
             }
           } else {
-            gas_energy = coef * BaryonField[GENum][i] + coefold * OldBaryonField[GENum][i];
+            l_gas_energy = coef * BaryonField[GENum][ci] + coefold * OldBaryonField[GENum][ci];
           }
 
-          pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          Real l_p = (Gamma - 1.0) * l_density * l_gas_energy;
+          if (l_p < tiny_number)
+            l_p = tiny_number;
 
-          if (pressure[i] < tiny_number)
-            pressure[i] = tiny_number;
-
-          min_pressure = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * density * density;
-
-          if (pressure[i] < min_pressure)
-            pressure[i] = min_pressure;
+          Real l_min_p = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * l_density * l_density;
+          if (l_p < l_min_p)
+            l_p = l_min_p;
+          pressure[ci] = l_p;
         }
       }  //EquationOfState == 0
 
     } /* end of loop over cells */
+  }
 
   /* Correct for Gamma from H2. */
 
