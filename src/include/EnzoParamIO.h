@@ -343,16 +343,20 @@ inline int read_param_indexed(const char *line, std::string_view name, T (&arr)[
 }
 
 // Indexed vector parameter reader: `Name[idx] = v0 v1 ...`
-template <typename T, std::size_t N, std::size_t M>
-inline int read_param_indexed_array(const char *line, std::string_view name, T (&arr)[N][M]) {
+template <typename T, std::size_t M>
+inline int read_param_indexed_array(const char *line, std::string_view name, T (*arr)[M],
+                                    std::size_t max_count) {
+  if (arr == nullptr || max_count == 0) {
+    return 0;
+  }
   std::ptrdiff_t idx = -1;
   const char *p = nullptr;
   if (!detail::match_indexed_param_name(line, name, idx, p)) {
     return 0;
   }
-  if (idx < 0 || static_cast<std::size_t>(idx) >= N) {
+  if (idx < 0 || static_cast<std::size_t>(idx) >= max_count) {
     enzo::print(stderr, "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
-                name, idx, N - 1);
+                name, idx, max_count - 1);
     return 0;
   }
   int parsed = 0;
@@ -365,6 +369,11 @@ inline int read_param_indexed_array(const char *line, std::string_view name, T (
     p = next;
   }
   return parsed;
+}
+
+template <typename T, std::size_t N, std::size_t M>
+inline int read_param_indexed_array(const char *line, std::string_view name, T (&arr)[N][M]) {
+  return read_param_indexed_array(line, name, arr, N);
 }
 
 // Expose bracket-indexed matcher for custom value tokenizers (`Name[idx] = ...`).

@@ -24,6 +24,10 @@
 #include "mpi.h"
 #endif
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "EnzoTypes.h"
 #include "EnzoTraits.h"
 #include "EnzoFormat.h"
@@ -95,6 +99,8 @@ using FLOAT = enzo::Coord;
 #define MAX_ACTIVE_PARTICLE_TYPES 30
 
 #define MAX_CROSS_SECTIONS 4
+
+#define MAX_COMPUTE_TIMERS 5
 
 #define ROOT_PROCESSOR 0
 
@@ -422,6 +428,24 @@ using FLOAT = enzo::Coord;
     enzo::print("{} :: P{} :: {}", A, MyProcessorNumber, asctime(timeinfo));
 #else
 #define TIME_MSG(A) ;
+#endif
+
+/* Timing macros for load balancing */
+#if defined(USE_MPI)
+#define START_GRID_TIMER [[maybe_unused]] double _mpi_time = MPI_Wtime()
+#define END_GRID_TIMER(A) this->ObservedCost[A] += MPI_Wtime() - _mpi_time
+#define START_LOAD_TIMER [[maybe_unused]] double _mpi_time = MPI_Wtime()
+#define END_LOAD_TIMER(A, B) (A)->AddToCost((B), MPI_Wtime() - _mpi_time)
+#elif defined(_OPENMP)
+#define START_GRID_TIMER [[maybe_unused]] double _mpi_time = omp_get_wtime()
+#define END_GRID_TIMER(A) this->ObservedCost[A] += omp_get_wtime() - _mpi_time
+#define START_LOAD_TIMER [[maybe_unused]] double _mpi_time = omp_get_wtime()
+#define END_LOAD_TIMER(A, B) (A)->AddToCost((B), omp_get_wtime() - _mpi_time)
+#else
+#define START_GRID_TIMER ((void)0)
+#define END_GRID_TIMER(A) ((void)0)
+#define START_LOAD_TIMER ((void)0)
+#define END_LOAD_TIMER(A, B) ((void)0)
 #endif
 
 #endif

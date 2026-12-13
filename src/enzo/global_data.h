@@ -49,6 +49,7 @@ EXTERN Eint CoresPerNode;
 EXTERN Eint PreviousMaxTask;
 EXTERN Eint LoadBalancingMinLevel;
 EXTERN Eint LoadBalancingMaxLevel;
+EXTERN Eint HybridParallelRootGridSplit;
 
 /* FileDirectedOutput checks for file existence: 
    stopNow (writes, stops),   outputNow, subgridcycleCount */
@@ -574,6 +575,7 @@ EXTERN FLOAT EvolveCoolingRefineRegionRightEdge[MAX_REFINE_REGIONS][3];  // righ
 
 EXTERN Eint MyProcessorNumber;
 EXTERN Eint NumberOfProcessors;
+EXTERN Eint NumberOfCores;
 EXTERN Real CommunicationTime;
 
 /* Parameter to indicate if top grid should do parallel IO

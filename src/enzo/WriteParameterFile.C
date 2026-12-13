@@ -729,6 +729,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::print(fptr, "UnigridTranspose                = {}\n", UnigridTranspose);
   enzo::print(fptr, "NumberOfRootGridTilesPerDimensionPerProcessor = {}\n",
               NumberOfRootGridTilesPerDimensionPerProcessor);
+  enzo::print(fptr, "HybridParallelRootGridSplit     = {}\n", HybridParallelRootGridSplit);
   enzo::print(fptr, "PartitionNestedGrids            = {}\n", PartitionNestedGrids);
   enzo::print(fptr, "ExtractFieldsOnly               = {}\n", ExtractFieldsOnly);
   enzo::print(fptr, "CubeDumpEnabled                 = {}\n", CubeDumpEnabled);

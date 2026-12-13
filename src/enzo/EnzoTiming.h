@@ -368,6 +368,49 @@ class enzo_timer {
   //int last_cycle;         // The last cycle number that was written out.
   bool first_write;  // Is this the first time we've written out?
 };
+
+inline void start(enzo_timer *timer, const char *name) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->start(name);
+}
+
+inline void stop(enzo_timer *timer, const char *name) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->stop(name);
+}
+
+inline void write_out(enzo_timer *timer, int cycle) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->write_out(cycle);
+}
+
+inline void create(enzo_timer *timer, const char *name) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->create(name);
+}
+
+inline void add_cells_to_level(enzo_timer *timer, int level, double cells) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->get_level(level)->add_cells(cells);
+}
+
+inline void add_grids_to_level(enzo_timer *timer, int level, long int grids) {
+#ifdef _OPENMP
+#pragma omp masked
+#endif
+  timer->get_level(level)->set_ngrids(grids);
+}
+
 }  // namespace enzo_timing
 
 #ifdef DEFINE_STORAGE
@@ -380,12 +423,12 @@ EXTERN enzo_timing::enzo_timer *enzo_timer;  // Add global timer
 
 // Macros to start, stop, and write timers.
 #ifdef ENZO_PERFORMANCE
-#define TIMER_START(section_name) enzo_timer->start(section_name)
-#define TIMER_STOP(section_name) enzo_timer->stop(section_name)
-#define TIMER_WRITE(cycle_number) enzo_timer->write_out(cycle_number)
-#define TIMER_REGISTER(name) enzo_timer->create(name)
-#define TIMER_ADD_CELLS(level, cells) enzo_timer->get_level(level)->add_cells(cells)
-#define TIMER_SET_NGRIDS(level, grids) enzo_timer->get_level(level)->set_ngrids(grids)
+#define TIMER_START(section_name) enzo_timing::start(enzo_timer, section_name)
+#define TIMER_STOP(section_name) enzo_timing::stop(enzo_timer, section_name)
+#define TIMER_WRITE(cycle_number) enzo_timing::write_out(enzo_timer, cycle_number)
+#define TIMER_REGISTER(name) enzo_timing::create(enzo_timer, name)
+#define TIMER_ADD_CELLS(level, cells) enzo_timing::add_cells_to_level(enzo_timer, level, cells)
+#define TIMER_SET_NGRIDS(level, grids) enzo_timing::add_grids_to_level(enzo_timer, level, grids)
 #else
 #define TIMER_START(section_name)
 #define TIMER_STOP(section_name)

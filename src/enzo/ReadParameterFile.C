@@ -616,6 +616,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "UnigridTranspose", UnigridTranspose);
     ret += enzo::read_param(line, "NumberOfRootGridTilesPerDimensionPerProcessor",
                             NumberOfRootGridTilesPerDimensionPerProcessor);
+    ret += enzo::read_param(line, "HybridParallelRootGridSplit", HybridParallelRootGridSplit);
     ret += enzo::read_param_array(line, "UserDefinedRootGridLayout", UserDefinedRootGridLayout, 3);
 
     ret += enzo::read_param(line, "PartitionNestedGrids", PartitionNestedGrids);
@@ -1745,6 +1746,11 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     UseHydro = FALSE;
   }
 
+#ifndef USE_MPI
+  if (UnigridTranspose == 2)
+    UnigridTranspose = 1;
+#endif
+
   if ((MetaData.GravityBoundary != TopGridPeriodic) && (UnigridTranspose)) {
     /* it turns out that Robert Harkness' unigrid transpose stuff is incompatible with the top
        grid isolated gravity boundary conditions.  I'm not 100 percent sure why this is - in the
@@ -1909,7 +1915,20 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
-  //
+#ifdef _OPENMP
+  if (ConservativeReconstruction == TRUE)
+    ENZO_FAIL("ConservativeReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
+  if (PositiveReconstruction == TRUE)
+    ENZO_FAIL("PositiveReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
+#endif
+
+  /* Turn off resetting LB if we're running serially */
+
+  if (NumberOfProcessors == 1 && ResetLoadBalancing)
+    ResetLoadBalancing = FALSE;
+
+  if (HybridParallelRootGridSplit == FALSE)
+    NumberOfCores = NumberOfProcessors;
 
   CheckShearingBoundaryConsistency(MetaData);
 

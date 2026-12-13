@@ -1,7 +1,9 @@
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <memory>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -27,31 +29,23 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   Eint i, source, dim, ret;
 
   Eint PhotonTestNumberOfSources = 1;
-  Eint PhotonTestSourceType[MAX_SOURCES];
-  Eint PhotonTestSourceEnergyBins[MAX_SOURCES];
-  double PhotonTestSourceLuminosity[MAX_SOURCES];
-  FLOAT PhotonTestSourcePosition[MAX_SOURCES][MAX_DIMENSION];
-  Real PhotonTestSourceLifeTime[MAX_SOURCES];
-  Real PhotonTestSourceCreationTime[MAX_SOURCES];
-  Real PhotonTestSourceRampTime[MAX_SOURCES];
-  Real *PhotonTestSourceSED[MAX_SOURCES];
-  Real *PhotonTestSourceEnergy[MAX_SOURCES];
-  Real PhotonTestSourceOrientation[MAX_SOURCES][MAX_DIMENSION];
+  std::vector<Eint> PhotonTestSourceType(MAX_SOURCES, Isotropic);
+  std::vector<Eint> PhotonTestSourceEnergyBins(MAX_SOURCES, 1);
+  std::vector<double> PhotonTestSourceLuminosity(MAX_SOURCES, 0.0);
+  using PosDim = FLOAT[MAX_DIMENSION];
+  std::unique_ptr<PosDim[]> PhotonTestSourcePosition(new PosDim[MAX_SOURCES]);
+  std::vector<Real> PhotonTestSourceLifeTime(MAX_SOURCES, 0.0);
+  std::vector<Real> PhotonTestSourceCreationTime(MAX_SOURCES,
+                                                 (CurrentTime > 0) ? 0.999 * CurrentTime : -1.0);
+  std::vector<Real> PhotonTestSourceRampTime(MAX_SOURCES, 0.0);
+  std::vector<Real *> PhotonTestSourceSED(MAX_SOURCES, NULL);
+  std::vector<Real *> PhotonTestSourceEnergy(MAX_SOURCES, NULL);
+  using OrientDim = Real[MAX_DIMENSION];
+  std::unique_ptr<OrientDim[]> PhotonTestSourceOrientation(new OrientDim[MAX_SOURCES]);
 
   // Set defaults
 
   for (source = 0; source < MAX_SOURCES; source++) {
-    PhotonTestSourceType[source] = Isotropic;
-    PhotonTestSourceLuminosity[source] = 0.;
-    PhotonTestSourceLifeTime[source] = 0.;
-    if (CurrentTime > 0)
-      PhotonTestSourceCreationTime[source] = 0.999 * CurrentTime;
-    else
-      PhotonTestSourceCreationTime[source] = -1.0;
-    PhotonTestSourceRampTime[source] = 0.;
-    PhotonTestSourceEnergyBins[source] = 1;
-    PhotonTestSourceSED[source] = NULL;
-    PhotonTestSourceEnergy[source] = NULL;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       PhotonTestSourcePosition[source][dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
     }
@@ -75,22 +69,26 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     ret = 0;
     ret += enzo::read_param(line, "PhotonTestNumberOfSources", PhotonTestNumberOfSources);
-    if (enzo::read_param_indexed(line, "PhotonTestSourceType", PhotonTestSourceType) == 1) {
+    if (enzo::read_param_indexed(line, "PhotonTestSourceType", PhotonTestSourceType.data(),
+                                 MAX_SOURCES) == 1) {
       ret++;
       if (debug)
         enzo::print(stdout, "ReadPhotonSources: Reading Parameters of Source...\n");
     }
-    ret +=
-        enzo::read_param_indexed_array(line, "PhotonTestSourcePosition", PhotonTestSourcePosition);
-    ret += enzo::read_param_indexed(line, "PhotonTestSourceLuminosity", PhotonTestSourceLuminosity);
+    ret += enzo::read_param_indexed_array(line, "PhotonTestSourcePosition",
+                                          PhotonTestSourcePosition.get(), MAX_SOURCES);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceLuminosity",
+                                    PhotonTestSourceLuminosity.data(), MAX_SOURCES);
     ret += enzo::read_param_indexed(line, "PhotonTestSourceCreationTime",
-                                    PhotonTestSourceCreationTime);
-    ret += enzo::read_param_indexed(line, "PhotonTestSourceLifeTime", PhotonTestSourceLifeTime);
-    ret += enzo::read_param_indexed(line, "PhotonTestSourceRampTime", PhotonTestSourceRampTime);
+                                    PhotonTestSourceCreationTime.data(), MAX_SOURCES);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceLifeTime",
+                                    PhotonTestSourceLifeTime.data(), MAX_SOURCES);
+    ret += enzo::read_param_indexed(line, "PhotonTestSourceRampTime",
+                                    PhotonTestSourceRampTime.data(), MAX_SOURCES);
     ret += enzo::read_param_indexed_array(line, "PhotonTestSourceOrientation",
-                                          PhotonTestSourceOrientation);
-    if (enzo::read_param_indexed(line, "PhotonTestSourceEnergyBins", PhotonTestSourceEnergyBins) ==
-        1) {
+                                          PhotonTestSourceOrientation.get(), MAX_SOURCES);
+    if (enzo::read_param_indexed(line, "PhotonTestSourceEnergyBins",
+                                 PhotonTestSourceEnergyBins.data(), MAX_SOURCES) == 1) {
       ret++;
       EnergyBinsDefined = true;
     }
@@ -226,7 +224,7 @@ Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime) {
 
   /* Delete allocated memory for temporary (for I/O) photon sources */
 
-  for (source = 0; source < PhotonTestNumberOfSources; source++) {
+  for (source = 0; source < MAX_SOURCES; source++) {
     delete[] PhotonTestSourceEnergy[source];
     delete[] PhotonTestSourceSED[source];
   }

@@ -54,17 +54,10 @@ Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, source, level, ret;
+  Eint level, ret;
   Real dummyf;
 
   char *PhotonTestRestartName = NULL;
-
-  // Set defaults
-
-  for (source = 0; source < MAX_SOURCES; source++) {
-    for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    }
-  }
 
   /* Read input from file. */
   char *dummy = new char[MAX_LINE_LENGTH];

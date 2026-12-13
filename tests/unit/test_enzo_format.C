@@ -118,6 +118,14 @@ int main() {
   double pos[4][3] = {};
   REQUIRE(enzo::read_param_indexed_array("SpherePosition[1] = 0.1 0.2 0.3\n", "SpherePosition",
                                          pos) == 3);
+  using HeapRow3 = double[3];
+  HeapRow3 *heap_pos = new HeapRow3[4]{};
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[3] = 0.4 0.5 0.6\n", "SpherePosition",
+                                         heap_pos, 4) == 3);
+  REQUIRE(std::fabs(heap_pos[3][0] - 0.4) < 1e-12 && std::fabs(heap_pos[3][2] - 0.6) < 1e-12);
+  REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition",
+                                         heap_pos, 4) == 0);
+  delete[] heap_pos;
   REQUIRE(std::fabs(pos[1][0] - 0.1) < 1e-12 && std::fabs(pos[1][1] - 0.2) < 1e-12 &&
           std::fabs(pos[1][2] - 0.3) < 1e-12);
   REQUIRE(enzo::read_param_indexed_array("SpherePosition[4] = 1.0 2.0 3.0\n", "SpherePosition",

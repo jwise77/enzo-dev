@@ -225,6 +225,14 @@ class grid {
   Real **freefall_pressure;
 
   //
+  // Performance counters for load balancing
+  //
+  Real ParentCostPerCell[MAX_COMPUTE_TIMERS];
+  Real ParentEstimatedCostPerCell[MAX_COMPUTE_TIMERS];
+  Real ObservedCost[MAX_COMPUTE_TIMERS];
+  Real EstimatedCost[MAX_COMPUTE_TIMERS];
+
+  //
   // Friends
   //
   friend Eint ExternalBoundary::Prepare(grid *TopGrid);
@@ -1602,6 +1610,32 @@ iveParticles;
   /* Return grid's processor number. */
 
   Eint ReturnProcessorNumber() { return ProcessorNumber; }
+
+  /* Performance counters for load balancing */
+
+  void ResetCost(void) {
+    for (Eint i = 0; i < MAX_COMPUTE_TIMERS; i++)
+      ObservedCost[i] = 0.0;
+  }
+  void ResetCost(Eint i) { ObservedCost[i] = 0.0; }
+  Real ReturnCost(Eint i) { return ObservedCost[i]; }
+  Real ReturnEstimatedCost(Eint i) { return EstimatedCost[i]; }
+  void SetEstimatedCost(Real a, Eint i) { EstimatedCost[i] = a; }
+  void AddToCost(Eint i, double a) {
+    if (MyProcessorNumber == ProcessorNumber)
+      ObservedCost[i] += a;
+  }
+  void SetParentCost(grid *Parent) {
+    if (MyProcessorNumber == ProcessorNumber) {
+      for (Eint i = 0; i < MAX_COMPUTE_TIMERS; i++) {
+        this->ParentCostPerCell[i] = Parent->ReturnCost(i) / Parent->GetGridSize();
+        this->ParentEstimatedCostPerCell[i] =
+            Parent->ReturnEstimatedCost(i) / Parent->GetGridSize();
+        this->ObservedCost[i] = this->ParentCostPerCell[i] * this->GetGridSize();
+        this->EstimatedCost[i] = this->ParentEstimatedCostPerCell[i] * this->GetGridSize();
+      }
+    }
+  }
 
   /* Send a region from a real grid to a 'fake' grid on another processor. */
 
