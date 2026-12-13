@@ -833,6 +833,10 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
       }
 
     }  // next dimension
+#ifdef TRANSFER
+    this->MarkRTFieldsDirty();
+    this->MarkKdissH2IDirty();
+#endif
   }  // Number of baryons fields > 0
 
   return SUCCESS;

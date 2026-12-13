@@ -162,7 +162,36 @@ Eint RadiationPresent(void) {
 }
 void SetRadiation(char value) {
   HasRadiation = value;
+  if (value) {
+    RTFieldsDirty = TRUE;
+  }
 }
+Eint ReturnRTFieldsDirty(void) const {
+  return RTFieldsDirty;
+}
+void MarkRTFieldsDirty(void) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+  RTFieldsDirty = TRUE;
+}
+Eint ReturnKdissH2IDirty(void) const {
+  return kdissH2IDirty;
+}
+void MarkKdissH2IDirty(void) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+  kdissH2IDirty = TRUE;
+}
+Eint GetRTGridFlatID(void) const {
+  return RTGridFlatID;
+}
+void SetRTGridFlatID(Eint id) {
+  RTGridFlatID = id;
+}
+static Eint EvolvePhotonsUnifiedLocal(HierarchyEntry **Grids[], Eint *nGrids, grid **Grids0,
+                                      Eint nGrids0, Eint &nmerges_out);
 
 void InitializePhotonPackages(void);
 void ResetPhotonPackagePointer(void);
@@ -195,6 +224,9 @@ Eint CountPhotonNumber(void);
 
 Eint CountRadiationCells(void) {
   if (MyProcessorNumber != ProcessorNumber)
+    return 0;
+
+  if (!HasRadiation && !RTFieldsDirty)
     return 0;
 
   Eint i, dim, ncells, size = 1;

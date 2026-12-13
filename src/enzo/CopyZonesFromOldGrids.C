@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <algorithm>
 #include <unordered_map>
 #include <vector>
 
@@ -78,34 +79,36 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 
     EndGrid = gridcount;
 
-    /* Post receives, looping over the old grids */
+    /* Post receives, looping over the old grids (only needed for multi-rank MPI) */
 
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    if (NumberOfProcessors > 1) {
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
-         Temp = Temp->NextGridThisLevel, gridcount++) {
-      // Find sibling grids
-      Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
-                                                     MetaData->LeftFaceBoundaryCondition,
-                                                     MetaData->RightFaceBoundaryCondition);
+      for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
+           Temp = Temp->NextGridThisLevel, gridcount++) {
+        // Find sibling grids
+        Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
+                                                       MetaData->LeftFaceBoundaryCondition,
+                                                       MetaData->RightFaceBoundaryCondition);
 
-      // For each of the sibling grids, copy data.
-      for (i = 0; i < SiblingList.NumberOfSiblings; i++)
-        SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
+        // For each of the sibling grids, copy data.
+        for (i = 0; i < SiblingList.NumberOfSiblings; i++)
+          SiblingList.GridList[i]->CopyZonesFromGrid(Temp->GridData, ZeroVector);
 
-      // Don't delete the old grids yet, we need to copy their data in
-      // the next step.
+        // Don't delete the old grids yet, we need to copy their data in
+        // the next step.
 
-      delete[] SiblingList.GridList;
+        delete[] SiblingList.GridList;
+      }
     }
 
     /* Send data */
 
     CommunicationDirection = COMMUNICATION_SEND;
 
-    if (EndGrid > 1 && ShearingBoundaryDirection == -1) {
+    if (EndGrid >= 1 && ShearingBoundaryDirection == -1 && !UseMHDCT) {
       std::vector<grid *> old_grids(EndGrid);
       for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
            Temp = Temp->NextGridThisLevel, gridcount++) {
@@ -113,7 +116,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
       std::vector<SiblingGridList> sib_lists(EndGrid);
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 1)
+#pragma omp parallel for if (EndGrid > 1) schedule(dynamic, 1)
 #endif
       for (Eint og = 0; og < EndGrid; og++) {
         old_grids[og]->FastSiblingLocatorFindSiblings(&ChainingMesh, &sib_lists[og],
@@ -122,8 +125,9 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
 
       /* Execute remote copies serially (MPI sends), and group local old->new
-         copies by destination new grid so each new grid is written by at most
-         one thread without races. */
+         copies by destination new grid so each (dst, field_chunk) is written by
+         at most one thread without races, splitting large zoom patches across
+         baryon fields to prevent straggler imbalance. */
       std::unordered_map<grid *, std::vector<grid *>> local_by_dest;
       local_by_dest.reserve(EndGrid * 2);
       std::vector<grid *> dest_list;
@@ -145,19 +149,55 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         delete[] sib_lists[og].GridList;
       }
 
-      const Eint ndest = static_cast<Eint>(dest_list.size());
-#ifdef _OPENMP
-#pragma omp parallel for if (ndest > 1) schedule(dynamic, 1)
-#endif
-      for (Eint di = 0; di < ndest; di++) {
-        grid *dst = dest_list[di];
+      struct CopyTask {
+        grid *dst;
+        const std::vector<grid *> *srcs;
+        Eint f_start;
+        Eint f_end;
+        std::int64_t work;
+      };
+      std::vector<CopyTask> tasks;
+      tasks.reserve(dest_list.size() * 4);
+      for (grid *dst : dest_list) {
         const auto &srcs = local_by_dest[dst];
+        const Eint nbf = dst->ReturnNumberOfBaryonFields();
+        const Eint gsz = dst->GetGridSize();
+        if (nbf <= 0)
+          continue;
+        if (gsz >= 16384 && nbf > 2) {
+          const Eint chunk = (gsz >= 65536) ? 2 : 5;
+          for (Eint fs = 0; fs < nbf; fs += chunk) {
+            const Eint fe = enzo::min(fs + chunk, nbf);
+            tasks.push_back({dst, &srcs, fs, fe,
+                             static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
+          }
+        } else {
+          tasks.push_back({dst, &srcs, 0, nbf,
+                           static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
+        }
+      }
+      const Eint ntasks = static_cast<Eint>(tasks.size());
+      if (ntasks > 1) {
+        std::sort(tasks.begin(), tasks.end(),
+                  [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
+      }
+#ifdef _OPENMP
+#pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
+#endif
+      for (Eint ti = 0; ti < ntasks; ti++) {
+        grid *dst = tasks[ti].dst;
+        const auto &srcs = *(tasks[ti].srcs);
+        const Eint fs = tasks[ti].f_start;
+        const Eint fe = tasks[ti].f_end;
         FLOAT LocalZero[] = {0, 0, 0};
         for (grid *src : srcs) {
-          dst->CopyZonesFromGrid(src, LocalZero);
+          dst->CopyZonesFromGridFields(src, LocalZero, fs, fe);
         }
       }
 
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid > 1) schedule(dynamic, 1)
+#endif
       for (Eint og = 0; og < EndGrid; og++) {
         if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
           old_grids[og]->DeleteAllFields();
@@ -181,8 +221,10 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 
     /* Receive data */
 
-    if (CommunicationReceiveHandler() == FAIL)
-      ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL)
+        ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+    }
 
     /* Delete old grids and increase total grid count and then advance
        FirstGrid pointer */

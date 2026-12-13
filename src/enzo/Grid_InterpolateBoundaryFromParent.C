@@ -358,11 +358,10 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 #pragma omp single
 #endif
         {
-          FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[densfield], ParentTempDim,
-                                    ParentTempStartIndex, ParentTempEndIndex, Refinement,
-                                    TemporaryDensityField, TempDim, ZeroVector, Work,
-                                    &DensInterpolationMethod, &SecondOrderBFlag[densfield],
-                                    &interp_error);
+          FORTRAN_NAME(interpolate)(
+              &GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
+              ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim, ZeroVector, Work,
+              &DensInterpolationMethod, &SecondOrderBFlag[densfield], &interp_error);
         }
       }
 
@@ -397,10 +396,10 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
           } else if (FieldType[f] != Density) {
-            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim,
-                                      ParentTempStartIndex, ParentTempEndIndex, Refinement,
-                                      LocalTempField, TempDim, ZeroVector, LocalWork,
-                                      &LocalInterpMethod, &SecondOrderBFlag[f], &local_err);
+            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim, ParentTempStartIndex,
+                                      ParentTempEndIndex, Refinement, LocalTempField, TempDim,
+                                      ZeroVector, LocalWork, &LocalInterpMethod,
+                                      &SecondOrderBFlag[f], &local_err);
             if (local_err) {
 #ifdef _OPENMP
 #pragma omp critical(interp_boundary_err)
@@ -746,6 +745,14 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       this->MHD_ProlongFree();
     }  //UseMHDCT
   }  // end: if (NumberOfBaryonFields > 0)
+
+#ifdef TRANSFER
+  if (ParentGrid->ReturnRTFieldsDirty() || ParentGrid->RadiationPresent() ||
+      MyProcessorNumber != ParentGrid->ProcessorNumber)
+    this->MarkRTFieldsDirty();
+  if (ParentGrid->ReturnKdissH2IDirty() || MyProcessorNumber != ParentGrid->ProcessorNumber)
+    this->MarkKdissH2IDirty();
+#endif
 
   this->DebugCheck("InterpolateBoundaryFromParent (after)");
 

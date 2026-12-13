@@ -19,6 +19,10 @@ PhotonPackageEntry *PausedPhotonPackages;
 //int    NumberOfRadiationSources;
 grid **SubgridMarker;  // pointers to first array elements of subgrids for each cell
 Eint HasRadiation;
+Eint RTFieldsDirty;
+Eint kdissH2IDirty;
+Eint kdissH2IActiveNonZero;
+Eint RTGridFlatID;
 
 // For adaptive timestep control while restricting the change in HII
 // to 50%, we need to record the minimum kph for which a ray passes

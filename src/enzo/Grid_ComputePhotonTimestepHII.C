@@ -39,8 +39,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   if (ProcessorNumber != MyProcessorNumber)
     return huge_number;
 
-  //  if (this->HasRadiation == FALSE)
-  //    return huge_number;
+  if (!HasRadiation && !RTFieldsDirty)
+    return huge_number;
 
   Eint i, j, k, dim, index, indexn, size;
   Real dt, this_dt, *temperature;

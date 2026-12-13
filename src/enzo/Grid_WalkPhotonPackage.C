@@ -381,6 +381,9 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
 
   // Mark that this grid has radiation (mainly for the coupled rate solver)
   HasRadiation = TRUE;
+  RTFieldsDirty = TRUE;
+  if (type == LW)
+    kdissH2IDirty = TRUE;
 
   DeltaLevel = 0;
 

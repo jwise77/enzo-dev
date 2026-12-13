@@ -751,61 +751,58 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
         }
       }
       const Eint nrad = static_cast<Eint>(rad_grids.size());
-      const int cpl_max_t = enzo_omp::max_threads();
-      std::vector<grid *> heavy_rad;
-      std::vector<grid *> light_rad;
-      heavy_rad.reserve(static_cast<std::size_t>(nrad));
-      light_rad.reserve(static_cast<std::size_t>(nrad));
-      for (grid *g : rad_grids) {
-        const double asz = static_cast<double>(g->GetActiveSize());
-        if (cpl_max_t > 1 && asz >= 16384.0 &&
-            (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
-          heavy_rad.push_back(g);
-        } else {
-          light_rad.push_back(g);
-        }
-      }
       Eint cpl_status = SUCCESS;
-      auto run_coupled = [&](grid *g) {
-        if (cpl_status == FAIL)
-          return;
-        Eint RTCoupledSolverIntermediateStep = TRUE;
 #ifdef USE_GRACKLE
-        if (grackle_data->use_grackle == TRUE) {
-          EnzoSetGrackleRTIntermediateStep(RTCoupledSolverIntermediateStep);
-          if (g->GrackleWrapper() == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
+      if (grackle_data->use_grackle == TRUE) {
+        if (nrad > 0) {
+          if (grid::GrackleWrapperCoupledBatch(rad_grids.data(), nrad) == FAIL)
             cpl_status = FAIL;
-          }
-        } else
+        }
+      } else
 #endif  // USE_GRACKLE
-        {
+      {
+        const int cpl_max_t = enzo_omp::max_threads();
+        std::vector<grid *> heavy_rad;
+        std::vector<grid *> light_rad;
+        heavy_rad.reserve(static_cast<std::size_t>(nrad));
+        light_rad.reserve(static_cast<std::size_t>(nrad));
+        for (grid *g : rad_grids) {
+          const double asz = static_cast<double>(g->GetActiveSize());
+          if (cpl_max_t > 1 && asz >= 16384.0 &&
+              (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
+            heavy_rad.push_back(g);
+          } else {
+            light_rad.push_back(g);
+          }
+        }
+        auto run_coupled = [&](grid *g) {
+          if (cpl_status == FAIL)
+            return;
+          Eint RTCoupledSolverIntermediateStep = TRUE;
           if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
             cpl_status = FAIL;
           }
+        };
+        if (!heavy_rad.empty()) {
+          enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
+          for (grid *g : heavy_rad)
+            run_coupled(g);
         }
-      };
-      if (!heavy_rad.empty()) {
-        enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
-        for (grid *g : heavy_rad)
-          run_coupled(g);
-      }
-      const Eint n_lrad = static_cast<Eint>(light_rad.size());
-      if (n_lrad == 1) {
-        enzo_omp::ScopedNestedGuard single_cpl_guard(1, cpl_max_t);
-        run_coupled(light_rad[0]);
-      } else if (n_lrad > 1) {
-        enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
+        const Eint n_lrad = static_cast<Eint>(light_rad.size());
+        if (n_lrad == 1) {
+          enzo_omp::ScopedNestedGuard single_cpl_guard(1, cpl_max_t);
+          run_coupled(light_rad[0]);
+        } else if (n_lrad > 1) {
+          enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (cpl_max_t > 1) schedule(dynamic, 1)
 #endif
-        for (Eint gi = 0; gi < n_lrad; gi++)
-          run_coupled(light_rad[gi]);
+          for (Eint gi = 0; gi < n_lrad; gi++)
+            run_coupled(light_rad[gi]);
+        }
       }
       if (cpl_status == FAIL) {
         ENZO_FAIL("Error in coupled rate/chemistry solver.\n");
@@ -856,9 +853,12 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     START_PERF();
     if (RadiativeTransferHIIRestrictedTimestep) {
       Real LocalMaximumkph = -1e20;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          LocalMaximumkph = enzo::max(LocalMaximumkph, Temp->GridData->ReturnMaximumkphIfront());
+#ifdef _OPENMP
+#pragma omp parallel for if (n_nottop > 1) schedule(static) reduction(max : LocalMaximumkph)
+#endif
+      for (Eint gi = 0; gi < n_nottop; gi++)
+        LocalMaximumkph =
+            enzo::max(LocalMaximumkph, AllLocalGridsNotTop[gi]->ReturnMaximumkphIfront());
       LocalMaximumkph = CommunicationMaxValue(LocalMaximumkph);
       MetaData->GlobalMaximumkphIfront = LocalMaximumkph;
     }

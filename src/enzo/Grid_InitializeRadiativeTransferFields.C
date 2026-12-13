@@ -14,6 +14,7 @@
 ************************************************************************/
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -30,69 +31,64 @@ Eint grid::InitializeRadiativeTransferFields() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  //  if (HasRadiation == FALSE)
-  //    return SUCCESS;
+  const bool need_ray_zero = (HasRadiation == TRUE || RTFieldsDirty == TRUE);
+  const bool fused_lw_allstars = (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
+                                  EnabledActiveParticlesCount == 0);
+  const bool need_lw_zero =
+      (MultiSpecies > 1 && !RadiativeTransferFLD && (!fused_lw_allstars || kdissH2IDirty == TRUE));
+
+  if (!need_ray_zero && !need_lw_zero) {
+    HasRadiation = FALSE;
+    MaximumkphIfront = 0;
+    return SUCCESS;
+  }
 
   Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kdissH2IINum, kphHMNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 
-  Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+  std::size_t size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= static_cast<std::size_t>(GridDimension[dim]);
+  const std::size_t nbytes = size * sizeof(Real);
 
-  Eint i, j, k, index;
+  if (need_ray_zero) {
+    memset(BaryonField[kphHINum], 0, nbytes);
+    memset(BaryonField[gammaNum], 0, nbytes);
 
-  /* Initialize photo and heating rates and compute number densities */
-  /* All the fields should be zeroed - even if all won't be used.... */
-  for (k = 0; k < GridDimension[2]; k++)
-    for (j = 0; j < GridDimension[1]; j++) {
-      index = (k * GridDimension[1] + j) * GridDimension[0];
-      for (i = 0; i < GridDimension[0]; i++, index++) {
-        BaryonField[kphHINum][index] = BaryonField[gammaNum][index] = 0.0;
-      }
-    }  // loop over grid
+    if (RadiativeTransferHydrogenOnly == FALSE) {
+      memset(BaryonField[kphHeINum], 0, nbytes);
+      memset(BaryonField[kphHeIINum], 0, nbytes);
+    }
 
-  if (RadiativeTransferHydrogenOnly == FALSE)
-    for (k = 0; k < GridDimension[2]; k++)
-      for (j = 0; j < GridDimension[1]; j++) {
-        index = (k * GridDimension[1] + j) * GridDimension[0];
-        for (i = 0; i < GridDimension[0]; i++, index++) {
-          BaryonField[kphHeINum][index] = BaryonField[kphHeIINum][index] = 0.0;
-        }
-      }  // loop over grid
+    if (MultiSpecies > 1 && !RadiativeTransferFLD) {
+      memset(BaryonField[kphHMNum], 0, nbytes);
+      memset(BaryonField[kdissH2IINum], 0, nbytes);
+    }
 
-  if (MultiSpecies > 1 && !RadiativeTransferFLD)
-    for (k = 0; k < GridDimension[2]; k++)
-      for (j = 0; j < GridDimension[1]; j++) {
-        index = (k * GridDimension[1] + j) * GridDimension[0];
-        for (i = 0; i < GridDimension[0]; i++, index++) {
-          BaryonField[kdissH2INum][index] = BaryonField[kphHMNum][index] = 0.0;
-          BaryonField[kdissH2IINum][index] = 0.0;
-        }
-      }  // loop over grid
+    if (RadiationPressure) {
+      Eint RPresNum1, RPresNum2, RPresNum3;
+      IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+      memset(BaryonField[RPresNum1], 0, nbytes);
+      memset(BaryonField[RPresNum2], 0, nbytes);
+      memset(BaryonField[RPresNum3], 0, nbytes);
+    }
 
-  if (RadiationPressure) {
-    Eint RPresNum1, RPresNum2, RPresNum3;
-    IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+    if (RadiativeTransferLoadBalance) {
+      Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+      memset(BaryonField[RaySegNum], 0, nbytes);
+    }
 
-    /* Initialize acceleration fields from radiation pressure */
-    for (k = 0; k < GridDimension[2]; k++)
-      for (j = 0; j < GridDimension[1]; j++) {
-        index = (k * GridDimension[1] + j) * GridDimension[0];
-        for (i = 0; i < GridDimension[0]; i++, index++) {
-          BaryonField[RPresNum1][index] = BaryonField[RPresNum2][index] =
-              BaryonField[RPresNum3][index] = 0.0;
-        }
-      }  // loop over grid
+    RTFieldsDirty = FALSE;
+  }
 
-  } /* ENDIF RadiationPressure */
-
-  if (RadiativeTransferLoadBalance)
-    for (k = 0; k < GridDimension[2]; k++)
-      for (j = 0; j < GridDimension[1]; j++) {
-        index = (k * GridDimension[1] + j) * GridDimension[0];
-        for (i = 0; i < GridDimension[0]; i++, index++)
-          BaryonField[RaySegNum][index] = 0.0;
-      }  // loop over grid
+  if (need_lw_zero) {
+    memset(BaryonField[kdissH2INum], 0, nbytes);
+    if (fused_lw_allstars) {
+      kdissH2IDirty = FALSE;
+      kdissH2IActiveNonZero = FALSE;
+    }
+  }
 
   HasRadiation = FALSE;
   MaximumkphIfront = 0;

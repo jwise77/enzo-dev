@@ -14,6 +14,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <algorithm>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -33,7 +34,7 @@ Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, FLOAT EdgeOffset[MAX_DIMEN
 
   /* declarations */
 
-  Eint i, j, k, dim, index, size;
+  Eint j, k, dim, index, size;
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
@@ -44,8 +45,7 @@ Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, FLOAT EdgeOffset[MAX_DIMEN
     for (dim = 0, size = 1; dim < GridRank; dim++)
       size *= GridDimension[dim];
     SubgridMarker = new grid *[size];
-    for (i = 0; i < size; i++)
-      SubgridMarker[i] = NULL;
+    std::fill_n(SubgridMarker, size, static_cast<grid *>(NULL));
   }
 
   /* Compute the left and right edges of this grid (including ghost zones). */
@@ -84,11 +84,11 @@ Eint grid::SetSubgridMarkerFromSibling(grid *Sibling, FLOAT EdgeOffset[MAX_DIMEN
 
   /* Now that there is overlap mark this grid with the subgrid pointer. */
 
+  const Eint nx_ov = End[0] - Start[0] + 1;
   for (k = Start[2]; k <= End[2]; k++)
     for (j = Start[1]; j <= End[1]; j++) {
-      index = (k * GridDimension[1] + j) * GridDimension[0];
-      for (i = Start[0]; i <= End[0]; i++)
-        SubgridMarker[index + i] = Sibling;
+      index = (k * GridDimension[1] + j) * GridDimension[0] + Start[0];
+      std::fill_n(SubgridMarker + index, nx_ov, Sibling);
     }
 
   return SUCCESS;

@@ -163,6 +163,10 @@ grid::grid() {
   sfSeed = 0;
   ID = 0;
   HasRadiation = FALSE;
+  RTFieldsDirty = TRUE;
+  kdissH2IDirty = TRUE;
+  kdissH2IActiveNonZero = TRUE;
+  RTGridFlatID = -1;
   SubgridMarker = NULL;
 
   MaximumkphIfront = 0;

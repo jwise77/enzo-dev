@@ -352,11 +352,14 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
      are included.  We don't want the more massive particles
      to contaminate the high-resolution region. */
 
-  AdjustRefineRegion(LevelArray, MetaData, level);
+  {
+    enzo_omp::ScopedProfile prof_el_oth(enzo_omp::PROF_EL_OTHER, level);
+    AdjustRefineRegion(LevelArray, MetaData, level);
 
-  //EMISSIVITY if cleared here will not reach the FLD solver in 2.0, finding better place
-  /* Adjust MustRefineParticlesRefineToLevel parameter if requested */
-  AdjustMustRefineParticlesRefineToLevel(MetaData, level);
+    //EMISSIVITY if cleared here will not reach the FLD solver in 2.0, finding better place
+    /* Adjust MustRefineParticlesRefineToLevel parameter if requested */
+    AdjustMustRefineParticlesRefineToLevel(MetaData, level);
+  }
 
   /* ================================================================== */
   /* For each grid: a) interpolate boundaries from its parent.
@@ -485,8 +488,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       /* Initialize the radiative transfer */
 
       TIMER_STOP(level_name);
-      RadiativeTransferPrepare(LevelArray, level, MetaData, AllStars, dtLevelAbove);
-      RadiativeTransferCallFLD(LevelArray, level, MetaData, AllStars, ImplicitSolver);
+      {
+        enzo_omp::ScopedProfile prof_el_oth(enzo_omp::PROF_EL_OTHER, level);
+        RadiativeTransferPrepare(LevelArray, level, MetaData, AllStars, dtLevelAbove);
+        RadiativeTransferCallFLD(LevelArray, level, MetaData, AllStars, ImplicitSolver);
+      }
 
       /* Solve the radiative transfer */
 

@@ -421,6 +421,14 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       ParentGrid.BaryonField[field] = NULL;
     }
 
+#ifdef TRANSFER
+  if (this->RTFieldsDirty || this->HasRadiation || ParentGrid.ProcessorNumber != MyProcessorNumber)
+    ParentGrid.MarkRTFieldsDirty();
+  if (this->kdissH2IDirty || this->kdissH2IActiveNonZero ||
+      ParentGrid.ProcessorNumber != MyProcessorNumber)
+    ParentGrid.MarkKdissH2IDirty();
+#endif
+
   ParentGrid.DebugCheck("ProjectSolutionToParentGrid (Parent, after)");
 
   return SUCCESS;

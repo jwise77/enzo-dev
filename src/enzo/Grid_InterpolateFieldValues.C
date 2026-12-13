@@ -301,11 +301,10 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 #pragma omp single
 #endif
       {
-        FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[densfield], ParentTempDim,
-                                  ParentTempStartIndex, ParentTempEndIndex, Refinement,
-                                  TemporaryDensityField, TempDim, ZeroVector, Work,
-                                  &DensInterpolationMethod, &SecondOrderBFlag[densfield],
-                                  &interp_error);
+        FORTRAN_NAME(interpolate)(
+            &GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
+            ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim, ZeroVector, Work,
+            &DensInterpolationMethod, &SecondOrderBFlag[densfield], &interp_error);
       }
 
       /* Step 4: Interpolate remaining fields, convert back from conserved, and copy to grid. */
@@ -338,10 +337,10 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
           } else if (FieldType[f] != Density) {
-            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim,
-                                      ParentTempStartIndex, ParentTempEndIndex, Refinement,
-                                      LocalTempField, TempDim, ZeroVector, LocalWork,
-                                      &LocalInterpMethod, &SecondOrderBFlag[f], &local_err);
+            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim, ParentTempStartIndex,
+                                      ParentTempEndIndex, Refinement, LocalTempField, TempDim,
+                                      ZeroVector, LocalWork, &LocalInterpMethod,
+                                      &SecondOrderBFlag[f], &local_err);
             if (local_err) {
 #ifdef _OPENMP
 #pragma omp critical(ifv_interp_err)
@@ -561,6 +560,11 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     //      if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
 
   }  // end: if (NumberOfBaryonFields > 0)
+
+#ifdef TRANSFER
+  this->MarkRTFieldsDirty();
+  this->MarkKdissH2IDirty();
+#endif
 
   this->DebugCheck("InterpolateFieldValues (after)");
 

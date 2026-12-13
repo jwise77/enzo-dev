@@ -44,7 +44,6 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
     return SUCCESS;
 
   Eint i, grid1, grid2, StartLevel;
-  LevelHierarchyEntry *Temp;
   HierarchyEntry *Subgrid;
 
   ChainingMeshStructure ChainingMesh;
@@ -64,9 +63,14 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
   }
 
   // Initialize SubgridMarker only on root grid
-  if (level == 0)
-    for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->SetSubgridMarkerFromSubgrid(NULL);
+  if (level == 0 && NumberOfGrids[0] > 0) {
+    const Eint n0 = NumberOfGrids[0];
+#ifdef _OPENMP
+#pragma omp parallel for if (n0 > 1) schedule(dynamic, 1)
+#endif
+    for (Eint g0 = 0; g0 < n0; g0++)
+      Grids[0][g0]->GridData->SetSubgridMarkerFromSubgrid(NULL);
+  }
 
   StartLevel = enzo::max(level, 0);
 
@@ -98,21 +102,28 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
   }  // ENDELSE
 
   for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
+    const Eint nlev = NumberOfGrids[i];
+    if (nlev == 0)
+      continue;
+
     /* Initialize and fill out the fast sibling chaining mesh. */
 
     FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
-    for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+    for (grid1 = 0; grid1 < nlev; grid1++)
+      Grids[i][grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
 
     /* 1. First the grid marks itself */
 
-    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
+#endif
+    for (grid1 = 0; grid1 < nlev; grid1++) {
       if (UpdateMask[i][grid1]) {
-        Temp->GridData->CheckForOverlap(Temp->GridData, MetaData.LeftFaceBoundaryCondition,
-                                        MetaData.RightFaceBoundaryCondition,
-                                        &grid::SetSubgridMarkerFromSibling);
+        Grids[i][grid1]->GridData->CheckForOverlap(
+            Grids[i][grid1]->GridData, MetaData.LeftFaceBoundaryCondition,
+            MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
       }
-    //Temp->GridData->SetSubgridMarkerFromSubgrid(Temp->GridData);
+    }
 
     /* 2. Mark the parent in the ghost zones.  MOVED: after the grid
        loop to include SubgridMarker in parent's ghost zones. */
@@ -127,76 +138,127 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
     *******************************************************************/
 
     if (i > 0) {
-      /* First stage: Post receives */
-
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      CommunicationReceiveIndex = 0;
-      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++) {
-        if (UpdateMask[i][grid1])
-          Temp->GridData->SetSubgridMarkerFromParent(Temp->GridHierarchyEntry->ParentGrid->GridData,
-                                                     i);
+      bool any_remote_parent = false;
+      if (NumberOfProcessors > 1) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1] &&
+              Grids[i][grid1]->GridData->ReturnProcessorNumber() !=
+                  Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber()) {
+            any_remote_parent = true;
+            break;
+          }
+        }
       }
 
-      /* Second stage: Send data */
+      if (!any_remote_parent) {
+        CommunicationDirection = COMMUNICATION_SEND;
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
+#endif
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1] &&
+              Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                Grids[i][grid1]->ParentGrid->GridData, i);
+          }
+        }
+      } else {
+        /* First stage: Post receives */
 
-      CommunicationDirection = COMMUNICATION_SEND;
-      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++) {
-        if (UpdateMask[i][grid1])
-          Temp->GridData->SetSubgridMarkerFromParent(Temp->GridHierarchyEntry->ParentGrid->GridData,
-                                                     i);
-      }
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1])
+            Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                Grids[i][grid1]->ParentGrid->GridData, i);
+        }
 
-      /* Third stage: Receive and process data */
+        /* Second stage: Send data (remote serially, local in parallel) */
 
-      CommunicationReceiveHandler();
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1]) {
+            const Eint gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+            const Eint pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (gp != pp)
+              Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                  Grids[i][grid1]->ParentGrid->GridData, i);
+          }
+        }
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
+#endif
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (UpdateMask[i][grid1]) {
+            const Eint gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+            const Eint pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (gp == pp && gp == MyProcessorNumber)
+              Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                  Grids[i][grid1]->ParentGrid->GridData, i);
+          }
+        }
 
-      /* In parallel, we need to convert the packed integers (stored
+        /* Third stage: Receive and process data */
+
+        CommunicationReceiveHandler();
+
+        /* In parallel, we need to convert the packed integers (stored
 	 in the ghost zones of SubgridMarker) received during
 	 communication into grid pointers if the parent is on a
 	 different processor */
 
-      for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
-        if (UpdateMask[i][grid1])
-          Temp->GridData->SubgridMarkerPostParallelGZ(
-              Temp->GridHierarchyEntry->ParentGrid->GridData, Grids, NumberOfGrids);
+        for (grid1 = 0; grid1 < nlev; grid1++)
+          if (UpdateMask[i][grid1])
+            Grids[i][grid1]->GridData->SubgridMarkerPostParallelGZ(
+                Grids[i][grid1]->ParentGrid->GridData, Grids, NumberOfGrids);
+      }
 
     }  // ENDIF level > 0
 
     /* 3. Mark subgrids next */
 
-    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1) private(Subgrid)
+#endif
+    for (grid1 = 0; grid1 < nlev; grid1++) {
       if (UpdateMask[i][grid1]) {
-        Subgrid = Temp->GridHierarchyEntry->NextGridNextLevel;
+        Subgrid = Grids[i][grid1]->NextGridNextLevel;
         while (Subgrid != NULL) {
-          Temp->GridData->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Grids[i][grid1]->GridData->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
           Subgrid = Subgrid->NextGridThisLevel;
         }  // ENDWHILE Subgrid
       }  // ENDIF UpdateMask
+    }
 
     /* 4. Mark ghost zones with any siblings for level>0 because we
        have to treat the domain boundaries differntly */
 
-    for (Temp = LevelArray[i], grid1 = 0; Temp; Temp = Temp->NextGridThisLevel, grid1++)
-      if (UpdateMask[i][grid1]) {
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1) private(grid2, SiblingList)
+#endif
+    for (grid1 = 0; grid1 < nlev; grid1++) {
+      if (UpdateMask[i][grid1] &&
+          Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         /* Get a list of possible siblings from the chaining mesh */
 
-        Temp->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
-                                                       MetaData.LeftFaceBoundaryCondition,
-                                                       MetaData.RightFaceBoundaryCondition);
+        Grids[i][grid1]->GridData->FastSiblingLocatorFindSiblings(
+            &ChainingMesh, &SiblingList, MetaData.LeftFaceBoundaryCondition,
+            MetaData.RightFaceBoundaryCondition);
 
         for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++)
-          if (Temp->GridData != SiblingList.GridList[grid2])
-            Temp->GridData->CheckForOverlap(
+          if (Grids[i][grid1]->GridData != SiblingList.GridList[grid2])
+            Grids[i][grid1]->GridData->CheckForOverlap(
                 SiblingList.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
                 MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
 
         delete[] SiblingList.GridList;
 
       }  // ENDIF UpdateMask
+    }
 
 #define NO_DEBUG
 #ifdef DEBUG
-    for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel) {
+    for (LevelHierarchyEntry *Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel) {
       Temp->GridData->CheckSubgridMarker();
     }
 #endif

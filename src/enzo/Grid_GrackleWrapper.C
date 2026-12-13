@@ -14,6 +14,9 @@
 ************************************************************************/
 
 #include "preincludes.h"
+#include <algorithm>
+#include <utility>
+#include <vector>
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
@@ -308,13 +311,16 @@ Eint grid::GrackleWrapper() {
     if (MultiSpecies > 1)
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[kdissH2INum], size);
 
-    /* need to convert to CGS units */
-    Real *gamma_ptr = BaryonField[gammaNum];
+    /* need to convert to CGS units (skip when PhotoGamma is provably all zero) */
+    const bool gamma_nonzero = (HasRadiation == TRUE || RTFieldsDirty == TRUE);
+    if (gamma_nonzero) {
+      Real *gamma_ptr = BaryonField[gammaNum];
 #ifdef _OPENMP
 #pragma omp parallel for if (par_inner) schedule(static)
 #endif
-    for (Eint idx = 0; idx < size; idx++)
-      gamma_ptr[idx] *= rtunits;
+      for (Eint idx = 0; idx < size; idx++)
+        gamma_ptr[idx] *= rtunits;
+    }
 
     my_fields.RT_heating_rate = buf_rt_heat.prepare(BaryonField[gammaNum], size);
   }
@@ -439,7 +445,7 @@ Eint grid::GrackleWrapper() {
   }
 
 #ifdef TRANSFER
-  if (RadiativeTransfer) {
+  if (RadiativeTransfer && (HasRadiation == TRUE || RTFieldsDirty == TRUE)) {
     /* convert the RT units back to Enzo */
     const Real inv_rtunits = Real(1.0) / rtunits;
     Real *gamma_ptr = BaryonField[gammaNum];
@@ -458,6 +464,409 @@ Eint grid::GrackleWrapper() {
 
   LCAPERF_STOP("grid_GrackleWrapper");
 
+#endif
+  return SUCCESS;
+}
+
+Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
+                                      [[maybe_unused]] Eint ngrids) {
+#if defined(USE_GRACKLE) && defined(TRANSFER)
+  if (grackle_data->use_grackle == FALSE || ngrids <= 0)
+    return SUCCESS;
+
+  struct CoupledGridCtx {
+    grid *g = NULL;
+    Eint size = 0;
+    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    Eint iBx = 0, iBy = 0, iBz = 0;
+    Eint gammaNum = 0;
+    Real rtunits = Real(1.0);
+    double dt_cool = 0.0;
+    Eint temp_thermal = FALSE;
+    Real *thermal_energy = NULL;
+    Real *TotalMetals = NULL;
+    std::int32_t g_dim[MAX_DIMENSION] = {1, 1, 1};
+    std::int32_t g_start[MAX_DIMENSION] = {0, 0, 0};
+    std::int32_t g_end[MAX_DIMENSION] = {0, 0, 0};
+    code_units grackle_units = {};
+    grackle_field_data my_fields = {};
+    GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
+    GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
+    GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
+    GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
+    GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2, buf_rt_heat;
+    Eint prep_error = 0;
+    Real bad_metal_val = Real(0.0);
+    Real bad_dens_val = Real(0.0);
+    Eint bad_metal_cell = -1;
+    ~CoupledGridCtx() {
+      if (temp_thermal == TRUE)
+        delete[] thermal_energy;
+      delete[] TotalMetals;
+    }
+  };
+
+  CoupledGridCtx *ctxs = new CoupledGridCtx[ngrids];
+  Eint any_prep_err = 0;
+
+#ifdef _OPENMP
+#pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
+#endif
+  for (Eint gi = 0; gi < ngrids; gi++) {
+    CoupledGridCtx &c = ctxs[gi];
+    grid *g = grids[gi];
+    if (g->ProcessorNumber != MyProcessorNumber)
+      continue;
+    c.g = g;
+    c.dt_cool = dtPhoton;
+    Eint sz = 1;
+    for (Eint d = 0; d < g->GridRank; d++) {
+      sz *= g->GridDimension[d];
+      c.g_dim[d] = static_cast<std::int32_t>(g->GridDimension[d]);
+      c.g_start[d] = static_cast<std::int32_t>(g->GridStartIndex[d]);
+      c.g_end[d] = static_cast<std::int32_t>(g->GridEndIndex[d]);
+    }
+    c.size = sz;
+
+    if (g->IdentifyPhysicalQuantities(c.DensNum, c.GENum, c.Vel1Num, c.Vel2Num, c.Vel3Num,
+                                      c.TENum) == FAIL) {
+      c.prep_error = 1;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+      any_prep_err = 1;
+      continue;
+    }
+
+    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    if (MultiSpecies) {
+      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
+        c.prep_error = 2;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        any_prep_err = 1;
+        continue;
+      }
+    }
+
+    FLOAT a = 1.0, dadt;
+    Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+         aUnits = 1;
+    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, g->Time);
+    if (ComovingCoordinates) {
+      CosmologyComputeExpansionFactor(g->Time + 0.5 * c.dt_cool, &a, &dadt);
+      aUnits = 1.0 / (1.0 + InitialRedshift);
+    } else if (RadiationFieldRedshift > -1) {
+      a = 1.0 / (1.0 + RadiationFieldRedshift);
+      aUnits = 1.0;
+    }
+
+    c.grackle_units.comoving_coordinates = static_cast<std::int32_t>(ComovingCoordinates);
+    c.grackle_units.density_units = static_cast<double>(DensityUnits);
+    c.grackle_units.length_units = static_cast<double>(LengthUnits);
+    c.grackle_units.time_units = static_cast<double>(TimeUnits);
+    c.grackle_units.velocity_units = static_cast<double>(VelocityUnits);
+    c.grackle_units.a_units = static_cast<double>(aUnits);
+    c.grackle_units.a_value = static_cast<double>(a);
+
+    const Eint MetalNum = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+    const Eint SNColourNum = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+    if (MetalCooling && MetalNum == -1 && SNColourNum == -1) {
+      c.prep_error = 3;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+      any_prep_err = 1;
+      continue;
+    }
+
+    Real *MetalPointer = NULL;
+    if (MetalNum != -1 && SNColourNum != -1) {
+      c.TotalMetals = new Real[sz];
+      Real *m1 = g->BaryonField[MetalNum];
+      Real *m2 = g->BaryonField[SNColourNum];
+      for (Eint idx = 0; idx < sz; idx++)
+        c.TotalMetals[idx] = m1[idx] + m2[idx];
+      MetalPointer = c.TotalMetals;
+    } else if (MetalNum != -1) {
+      MetalPointer = g->BaryonField[MetalNum];
+    } else if (SNColourNum != -1) {
+      MetalPointer = g->BaryonField[SNColourNum];
+    }
+
+    if (MetalPointer != NULL) {
+      Real *dens_ptr = g->BaryonField[c.DensNum];
+      for (Eint idx = 0; idx < sz; idx++) {
+        if (MetalPointer[idx] > dens_ptr[idx]) {
+          c.prep_error = 4;
+          c.bad_metal_val = MetalPointer[idx];
+          c.bad_dens_val = dens_ptr[idx];
+          c.bad_metal_cell = idx;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          any_prep_err = 1;
+          break;
+        }
+        MetalPointer[idx] = enzo::min(MetalPointer[idx], Real(0.9) * dens_ptr[idx]);
+      }
+      if (c.prep_error != 0)
+        continue;
+    }
+
+    if (UseMHD) {
+      c.iBx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
+      c.iBy = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
+      if (g->GridRank == 3)
+        c.iBz = FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields);
+    }
+
+    if (HydroMethod == Zeus_Hydro) {
+      c.thermal_energy = g->BaryonField[c.TENum];
+    } else if (DualEnergyFormalism) {
+      c.thermal_energy = g->BaryonField[c.GENum];
+    } else {
+      c.temp_thermal = TRUE;
+      c.thermal_energy = new Real[sz];
+      Real *te = g->BaryonField[c.TENum];
+      Real *v1 = g->BaryonField[c.Vel1Num];
+      Real *v2 = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
+      Real *v3 = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
+      for (Eint idx = 0; idx < sz; idx++) {
+        Real e = te[idx] - Real(0.5) * v1[idx] * v1[idx];
+        if (v2 != NULL)
+          e -= Real(0.5) * v2[idx] * v2[idx];
+        if (v3 != NULL)
+          e -= Real(0.5) * v3[idx] * v3[idx];
+        if (UseMHD) {
+          Real b2 = g->BaryonField[c.iBx][idx] * g->BaryonField[c.iBx][idx] +
+                    g->BaryonField[c.iBy][idx] * g->BaryonField[c.iBy][idx] +
+                    g->BaryonField[c.iBz][idx] * g->BaryonField[c.iBz][idx];
+          e -= Real(0.5) * b2 / g->BaryonField[c.DensNum][idx];
+        }
+        c.thermal_energy[idx] = e;
+      }
+    }
+
+    c.my_fields.grid_rank = static_cast<std::int32_t>(g->GridRank);
+    c.my_fields.grid_dimension = c.g_dim;
+    c.my_fields.grid_start = c.g_start;
+    c.my_fields.grid_end = c.g_end;
+    c.my_fields.grid_dx = g->CellWidth[0][0];
+
+    c.my_fields.density = c.buf_dens.prepare(g->BaryonField[c.DensNum], sz);
+    c.my_fields.internal_energy = c.buf_te.prepare(c.thermal_energy, sz);
+    c.my_fields.x_velocity = c.buf_v1.prepare(g->BaryonField[c.Vel1Num], sz);
+    c.my_fields.y_velocity = c.buf_v2.prepare(g->BaryonField[c.Vel2Num], sz);
+    c.my_fields.z_velocity = c.buf_v3.prepare(g->BaryonField[c.Vel3Num], sz);
+    c.my_fields.HI_density = c.buf_HI.prepare(g->BaryonField[HINum], sz);
+    c.my_fields.HII_density = c.buf_HII.prepare(g->BaryonField[HIINum], sz);
+    c.my_fields.HeI_density = c.buf_HeI.prepare(g->BaryonField[HeINum], sz);
+    c.my_fields.HeII_density = c.buf_HeII.prepare(g->BaryonField[HeIINum], sz);
+    c.my_fields.HeIII_density = c.buf_HeIII.prepare(g->BaryonField[HeIIINum], sz);
+    c.my_fields.e_density = c.buf_e.prepare(g->BaryonField[DeNum], sz);
+    c.my_fields.HM_density = c.buf_HM.prepare(g->BaryonField[HMNum], sz);
+    c.my_fields.H2I_density = c.buf_H2I.prepare(g->BaryonField[H2INum], sz);
+    c.my_fields.H2II_density = c.buf_H2II.prepare(g->BaryonField[H2IINum], sz);
+    c.my_fields.DI_density = c.buf_DI.prepare(g->BaryonField[DINum], sz);
+    c.my_fields.DII_density = c.buf_DII.prepare(g->BaryonField[DIINum], sz);
+    c.my_fields.HDI_density = c.buf_HDI.prepare(g->BaryonField[HDINum], sz);
+    c.my_fields.metal_density = c.buf_metal.prepare(MetalPointer, sz);
+    Real *null_heat = NULL;
+    c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(null_heat, sz);
+    c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);
+
+    Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+    g->IdentifyRadiativeTransferFields(kphHINum, c.gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                       kphHMNum, kdissH2IINum);
+    c.rtunits = erg_eV / TimeUnits;
+    if (RadiativeTransfer) {
+      c.my_fields.RT_HI_ionization_rate = c.buf_rt_hi.prepare(g->BaryonField[kphHINum], sz);
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        c.my_fields.RT_HeI_ionization_rate = c.buf_rt_hei.prepare(g->BaryonField[kphHeINum], sz);
+        c.my_fields.RT_HeII_ionization_rate = c.buf_rt_heii.prepare(g->BaryonField[kphHeIINum], sz);
+      }
+      if (MultiSpecies > 1)
+        c.my_fields.RT_H2_dissociation_rate = c.buf_rt_h2.prepare(g->BaryonField[kdissH2INum], sz);
+
+      Real *gamma_ptr = g->BaryonField[c.gammaNum];
+      for (Eint idx = 0; idx < sz; idx++)
+        gamma_ptr[idx] *= c.rtunits;
+      c.my_fields.RT_heating_rate = c.buf_rt_heat.prepare(gamma_ptr, sz);
+    }
+  }
+
+  if (any_prep_err) {
+    Eint err_code = 0;
+    Real bad_m = 0, bad_d = 0;
+    Eint bad_cell = -1;
+    for (Eint gi = 0; gi < ngrids; gi++) {
+      if (ctxs[gi].prep_error != 0) {
+        err_code = ctxs[gi].prep_error;
+        bad_m = ctxs[gi].bad_metal_val;
+        bad_d = ctxs[gi].bad_dens_val;
+        bad_cell = ctxs[gi].bad_metal_cell;
+        break;
+      }
+    }
+    delete[] ctxs;
+    if (err_code == 4) {
+      ENZO_VFAIL("Metal density ({:e}) exceeds total density ({:e}) at cell {}!\n", bad_m, bad_d,
+                 bad_cell)
+    }
+    ENZO_FAIL("Error preparing GrackleWrapperCoupledBatch.\n");
+  }
+
+  /* Build flat list of (grid_idx, z_plane) tasks so stiff I-front z-planes across
+     all radiated grids load-balance dynamically across all OpenMP threads. */
+  struct PlaneTask {
+    Eint gi;
+    Eint k;
+    Eint plane_cells;
+  };
+  std::vector<PlaneTask> planes;
+  planes.reserve(static_cast<std::size_t>(ngrids) * 16);
+  for (Eint gi = 0; gi < ngrids; gi++) {
+    grid *g = ctxs[gi].g;
+    if (g == NULL)
+      continue;
+    if (g->GridRank == 3) {
+      const Eint pcells = (g->GridEndIndex[0] - g->GridStartIndex[0] + 1) *
+                          (g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
+      for (Eint k = g->GridStartIndex[2]; k <= g->GridEndIndex[2]; k++) {
+        planes.push_back({gi, k, pcells});
+      }
+    } else {
+      planes.push_back({gi, -1, g->GetActiveSize()});
+    }
+  }
+  const Eint nplanes = static_cast<Eint>(planes.size());
+  if (nplanes > 1) {
+    std::sort(planes.begin(), planes.end(), [](const PlaneTask &a, const PlaneTask &b) {
+      if (a.plane_cells != b.plane_cells)
+        return a.plane_cells > b.plane_cells;
+      return a.gi < b.gi;
+    });
+  }
+
+  chemistry_data base_chem = *grackle_data;
+  base_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(TRUE);
+  Eint grackle_rc = SUCCESS;
+
+  {
+    enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
+#ifdef _OPENMP
+#pragma omp parallel for if (nplanes > 1) schedule(dynamic, 1)
+#endif
+    for (Eint pidx = 0; pidx < nplanes; pidx++) {
+      const Eint gi = planes[pidx].gi;
+      const Eint k = planes[pidx].k;
+      CoupledGridCtx &c = ctxs[gi];
+      chemistry_data thr_chem = base_chem;
+      code_units thr_units = c.grackle_units;
+      grackle_field_data sub_fields = c.my_fields;
+      std::int32_t sub_start[3] = {c.g_start[0], c.g_start[1], c.g_start[2]};
+      std::int32_t sub_end[3] = {c.g_end[0], c.g_end[1], c.g_end[2]};
+      if (k >= 0) {
+        sub_start[2] = static_cast<std::int32_t>(k);
+        sub_end[2] = static_cast<std::int32_t>(k);
+        sub_fields.grid_start = sub_start;
+        sub_fields.grid_end = sub_end;
+      }
+      if (local_solve_chemistry(&thr_chem, &grackle_rates, &thr_units, &sub_fields, c.dt_cool) ==
+          FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        grackle_rc = FAIL;
+      }
+    }
+  }
+
+  if (grackle_rc == FAIL) {
+    delete[] ctxs;
+    enzo::print(stderr, "Error in Grackle solve_chemistry.\n");
+    return FAIL;
+  }
+
+  Eint nan_found = FALSE;
+#ifdef _OPENMP
+#pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1) reduction(| : nan_found)
+#endif
+  for (Eint gi = 0; gi < ngrids; gi++) {
+    CoupledGridCtx &c = ctxs[gi];
+    grid *g = c.g;
+    if (g == NULL)
+      continue;
+    c.buf_dens.copy_back();
+    c.buf_te.copy_back();
+    c.buf_v1.copy_back();
+    c.buf_v2.copy_back();
+    c.buf_v3.copy_back();
+    c.buf_HI.copy_back();
+    c.buf_HII.copy_back();
+    c.buf_HeI.copy_back();
+    c.buf_HeII.copy_back();
+    c.buf_HeIII.copy_back();
+    c.buf_e.copy_back();
+    c.buf_HM.copy_back();
+    c.buf_H2I.copy_back();
+    c.buf_H2II.copy_back();
+    c.buf_DI.copy_back();
+    c.buf_DII.copy_back();
+    c.buf_HDI.copy_back();
+    c.buf_metal.copy_back();
+
+    Real *dens_chk = g->BaryonField[c.DensNum];
+    const Eint sz = c.size;
+    for (Eint idx = 0; idx < sz; idx++) {
+      if (std::isnan(dens_chk[idx]) || std::isnan(c.thermal_energy[idx])) {
+        nan_found = TRUE;
+        break;
+      }
+    }
+
+    if (HydroMethod != Zeus_Hydro) {
+      Real *te_ptr = g->BaryonField[c.TENum];
+      Real *v1_ptr = g->BaryonField[c.Vel1Num];
+      Real *v2_ptr = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
+      Real *v3_ptr = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
+      Real *bx_ptr = UseMHD ? g->BaryonField[c.iBx] : NULL;
+      Real *by_ptr = UseMHD ? g->BaryonField[c.iBy] : NULL;
+      Real *bz_ptr = UseMHD ? g->BaryonField[c.iBz] : NULL;
+      for (Eint idx = 0; idx < sz; idx++) {
+        Real v2 = v1_ptr[idx] * v1_ptr[idx];
+        if (v2_ptr != NULL)
+          v2 += v2_ptr[idx] * v2_ptr[idx];
+        if (v3_ptr != NULL)
+          v2 += v3_ptr[idx] * v3_ptr[idx];
+        Real te = c.thermal_energy[idx] + Real(0.5) * v2;
+        if (UseMHD) {
+          te +=
+              Real(0.5) *
+              (bx_ptr[idx] * bx_ptr[idx] + by_ptr[idx] * by_ptr[idx] + bz_ptr[idx] * bz_ptr[idx]) /
+              dens_chk[idx];
+        }
+        te_ptr[idx] = te;
+      }
+    }
+
+    if (RadiativeTransfer) {
+      const Real inv_rtunits = Real(1.0) / c.rtunits;
+      Real *gamma_ptr = g->BaryonField[c.gammaNum];
+      for (Eint idx = 0; idx < sz; idx++)
+        gamma_ptr[idx] *= inv_rtunits;
+    }
+  }
+
+  delete[] ctxs;
+
+  if (nan_found) {
+    ENZO_FAIL("NaN detected in baryon fields (density or energy) after Grackle solve_chemistry!");
+  }
 #endif
   return SUCCESS;
 }

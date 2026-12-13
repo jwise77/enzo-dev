@@ -274,37 +274,80 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
     const Eint gs1 = GridStartIndex[1];
     const Eint gs2 = GridStartIndex[2];
 
-    for (const LivingLWStar &st : lw_stars) {
-      for (dim = 0; dim < GridRank; dim++)
-        for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
-          FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - st.pos[dim]);
-          dr = enzo::min(dr, DomainWidth[dim] - dr);
-          ddr2[dim][i] = dr * dr;
-        }
-
-      const double kdr2_d = static_cast<double>(st.kdiss_r2);
-      const FLOAT *ddr2_x = ddr2[0];
-      const FLOAT *ddr2_y = ddr2[1];
-      const FLOAT *ddr2_z = ddr2[2];
-
+    const bool can_overwrite_first =
+        (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
+         EnabledActiveParticlesCount == 0 && kdissH2IDirty == FALSE);
+    if (lw_stars.empty()) {
+      if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_k) schedule(static)
 #endif
-      for (Eint kk = 0; kk < nz_act; kk++) {
-        const double z2 = static_cast<double>(ddr2_z[kk]);
-        for (Eint jj = 0; jj < ny_act; jj++) {
-          const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
-          const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
+        for (Eint kk = 0; kk < nz_act; kk++) {
+          for (Eint jj = 0; jj < ny_act; jj++) {
+            const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
+            for (Eint ii = 0; ii < nx_act; ii++)
+              kdiss_field[base + ii] = Real(0.0);
+          }
+        }
+        kdissH2IActiveNonZero = FALSE;
+      }
+    } else {
+      for (std::size_t si = 0; si < lw_stars.size(); si++) {
+        const LivingLWStar &st = lw_stars[si];
+        for (dim = 0; dim < GridRank; dim++)
+          for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
+            FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - st.pos[dim]);
+            dr = enzo::min(dr, DomainWidth[dim] - dr);
+            ddr2[dim][i] = dr * dr;
+          }
+
+        const double kdr2_d = static_cast<double>(st.kdiss_r2);
+        const FLOAT *ddr2_x = ddr2[0];
+        const FLOAT *ddr2_y = ddr2[1];
+        const FLOAT *ddr2_z = ddr2[2];
+        const bool overwrite_pass = (can_overwrite_first && si == 0);
+
+        if (overwrite_pass) {
+#ifdef _OPENMP
+#pragma omp parallel for if (par_k) schedule(static)
+#endif
+          for (Eint kk = 0; kk < nz_act; kk++) {
+            const double z2 = static_cast<double>(ddr2_z[kk]);
+            for (Eint jj = 0; jj < ny_act; jj++) {
+              const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
+              const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-          for (Eint ii = 0; ii < nx_act; ii++) {
-            const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
-            const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
-            kdiss_field[base + ii] += static_cast<Real>(kdr2_d / r2_clamped);
+              for (Eint ii = 0; ii < nx_act; ii++) {
+                const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
+                const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
+                kdiss_field[base + ii] = static_cast<Real>(kdr2_d / r2_clamped);
+              }
+            }
+          }
+        } else {
+#ifdef _OPENMP
+#pragma omp parallel for if (par_k) schedule(static)
+#endif
+          for (Eint kk = 0; kk < nz_act; kk++) {
+            const double z2 = static_cast<double>(ddr2_z[kk]);
+            for (Eint jj = 0; jj < ny_act; jj++) {
+              const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
+              const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+              for (Eint ii = 0; ii < nx_act; ii++) {
+                const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
+                const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
+                kdiss_field[base + ii] += static_cast<Real>(kdr2_d / r2_clamped);
+              }
+            }
           }
         }
       }
+      kdissH2IActiveNonZero = TRUE;
     }
   }  // ENDELSE AllStars
   /* The APs should be hooked into the Global Radiation Sources. */

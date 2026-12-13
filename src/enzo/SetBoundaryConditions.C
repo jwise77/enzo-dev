@@ -115,7 +115,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
               Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
             }
           }
-        } else {
+        } else if (NumberOfProcessors > 1) {
           for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
             CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
             Grids[grid1]->GridData->InterpolateBoundaryFromParent(
@@ -178,8 +178,10 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 	   then match them to the methods which generate the receive
 	   handle. */
 
-        if (CommunicationReceiveHandler() == FAIL)
-          ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+        if (NumberOfProcessors > 1) {
+          if (CommunicationReceiveHandler() == FAIL)
+            ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+        }
 
       }  // ENDFOR grid batches
 
@@ -190,114 +192,131 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
     {
       enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SBC_SIB, level);
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-      EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+        EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
-      /* -------------- FIRST PASS ----------------- */
-      /* b) Copy any overlapping zones for sibling grids.  */
+        /* -------------- FIRST PASS ----------------- */
+        /* b) Copy any overlapping zones for sibling grids.  */
 
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      CommunicationReceiveIndex = 0;
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
 
+        if (NumberOfProcessors > 1) {
 #ifdef FAST_SIB
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-          Grids[grid1]->GridData->CheckForOverlap(
-              SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+              Grids[grid1]->GridData->CheckForOverlap(
+                  SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #else
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-          Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+            for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+              Grids[grid1]->GridData->CheckForOverlap(
+                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
 #endif
+        }
 
-      /* -------------- SECOND PASS ----------------- */
-      /* b) Copy any overlapping zones for sibling grids.  */
+        /* -------------- SECOND PASS ----------------- */
+        /* b) Copy any overlapping zones for sibling grids.  */
 
-      CommunicationDirection = COMMUNICATION_SEND;
+        CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
-      if (NumberOfProcessors > 1) {
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-            grid *sib = SiblingList[grid1].GridList[grid2];
-            const Eint p2 = sib->ReturnProcessorNumber();
-            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
-              Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                      MetaData->RightFaceBoundaryCondition,
-                                                      &grid::CopyZonesFromGrid);
+        if (NumberOfProcessors > 1) {
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+              grid *sib = SiblingList[grid1].GridList[grid2];
+              const Eint p2 = sib->ReturnProcessorNumber();
+              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                        MetaData->RightFaceBoundaryCondition,
+                                                        &grid::CopyZonesFromGrid);
+              }
             }
           }
         }
-      }
-      Eint total_local_sib_pairs = 0;
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-          total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
+        Eint total_local_sib_pairs = 0;
+        std::vector<Eint> local_sib_grids;
+        local_sib_grids.reserve(EndGrid - StartGrid);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+              SiblingList[grid1].NumberOfSiblings > 0) {
+            total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
+            local_sib_grids.push_back(grid1);
+          }
         }
-      }
+        const Eint nloc_sib = static_cast<Eint>(local_sib_grids.size());
+        if (nloc_sib > 1) {
+          std::sort(local_sib_grids.begin(), local_sib_grids.end(), [&](Eint a, Eint b) {
+            const std::int64_t wa = static_cast<std::int64_t>(SiblingList[a].NumberOfSiblings) *
+                                    static_cast<std::int64_t>(Grids[a]->GridData->GetActiveSize());
+            const std::int64_t wb = static_cast<std::int64_t>(SiblingList[b].NumberOfSiblings) *
+                                    static_cast<std::int64_t>(Grids[b]->GridData->GetActiveSize());
+            return wa > wb;
+          });
+        }
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc_sib > 1 && total_local_sib_pairs >= 6) \
+    schedule(dynamic, 1) private(grid2)
+#endif
+        for (Eint idx = 0; idx < nloc_sib; idx++) {
+          const Eint g1 = local_sib_grids[idx];
+          for (grid2 = 0; grid2 < SiblingList[g1].NumberOfSiblings; grid2++) {
+            grid *sib = SiblingList[g1].GridList[grid2];
+            if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+              Grids[g1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                   MetaData->RightFaceBoundaryCondition,
+                                                   &grid::CopyZonesFromGrid);
+            }
+          }
+        }
+#else
+        if (NumberOfProcessors > 1) {
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+            for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
+              const Eint p2 = Grids[grid2]->GridData->ReturnProcessorNumber();
+              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                Grids[grid1]->GridData->CheckForOverlap(
+                    Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                    MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+              }
+            }
+          }
+        }
+        Eint total_local_sib_pairs = 0;
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
+          }
+        }
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && total_local_sib_pairs >= 6) \
     schedule(dynamic, 1) private(grid2)
 #endif
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-          continue;
-        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-          grid *sib = SiblingList[grid1].GridList[grid2];
-          if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-            Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                    MetaData->RightFaceBoundaryCondition,
-                                                    &grid::CopyZonesFromGrid);
-          }
-        }
-      }
-#else
-      if (NumberOfProcessors > 1) {
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+            continue;
           for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-            const Eint p2 = Grids[grid2]->GridData->ReturnProcessorNumber();
-            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+            if (Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
               Grids[grid1]->GridData->CheckForOverlap(
                   Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
                   MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
             }
           }
         }
-      }
-      Eint total_local_sib_pairs = 0;
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-          total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
-        }
-      }
-#ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1 && total_local_sib_pairs >= 6) \
-    schedule(dynamic, 1) private(grid2)
-#endif
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-          continue;
-        for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-          if (Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-            Grids[grid1]->GridData->CheckForOverlap(
-                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-                MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
-          }
-        }
-      }
 #endif
 
-      /* -------------- THIRD PASS ----------------- */
+        /* -------------- THIRD PASS ----------------- */
 
-      if (CommunicationReceiveHandler() == FAIL)
-        ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+        if (NumberOfProcessors > 1) {
+          if (CommunicationReceiveHandler() == FAIL)
+            ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+        }
 
-      LCAPERF_STOP("SetBC_Siblings");
+        LCAPERF_STOP("SetBC_Siblings");
 
-    }  // end loop over batchs of grids
+      }  // end loop over batchs of grids
     }
 
     // ENDFOR loop (for ShearingBox)

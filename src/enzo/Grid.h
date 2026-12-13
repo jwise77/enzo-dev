@@ -751,6 +751,7 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Wrap the grackle chemistry solver. */
 
   Eint GrackleWrapper();
+  static Eint GrackleWrapperCoupledBatch(grid *const *grids, Eint ngrids);
 
   /* Handle the selection of shock finding algorithm */
 
@@ -1047,6 +1048,8 @@ gradient force to gravitational force for one-zone collapse test. */
             (gg #7).  Return SUCCESS or FAIL. */
 
   Eint CopyZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION]);
+  Eint CopyZonesFromGridFields(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
+                               Eint FieldStart, Eint FieldEnd);
 
   Eint CopyActiveZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                                Eint SendField);

@@ -13,6 +13,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <algorithm>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,7 +33,7 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
 
   /* declarations */
 
-  Eint i, j, k, dim, index;
+  Eint j, k, dim, index;
   Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   /* if the field has not been allocated yet, do it here */
@@ -47,8 +48,7 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
     if (SubgridMarker != NULL)
       delete[] SubgridMarker;
     SubgridMarker = new grid *[size];
-    for (i = 0; i < size; i++)
-      SubgridMarker[i] = NULL;
+    std::fill_n(SubgridMarker, size, static_cast<grid *>(NULL));
     return SUCCESS;
   }
 
@@ -58,19 +58,11 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
     if (Subgrid == this) {
       // Set everything to this grid because any cells from subgrids,
       // siblings, or parents will overwrite these.
-      for (i = 0; i < size; i++)
-        SubgridMarker[i] = this;  //NULL;
-                                  //      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-                                  //	for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      //	  index = (k*GridDimension[1]+j)*GridDimension[0] + GridStartIndex[0];
-      //	  for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
-      //	    SubgridMarker[index] = this;
-      //	} // ENDFOR j
+      std::fill_n(SubgridMarker, size, this);
       return SUCCESS;
 
     } else
-      for (i = 0; i < size; i++)
-        SubgridMarker[i] = NULL;
+      std::fill_n(SubgridMarker, size, static_cast<grid *>(NULL));
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -95,11 +87,11 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
 
   /* Now that there is overlap mark this grid with the subgrid pointer. */
 
+  const Eint nx_sub = SubgridEnd[0] - SubgridStart[0] + 1;
   for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
     for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
-      index = (k * GridDimension[1] + j) * GridDimension[0];
-      for (i = SubgridStart[0]; i <= SubgridEnd[0]; i++)
-        SubgridMarker[index + i] = Subgrid;
+      index = (k * GridDimension[1] + j) * GridDimension[0] + SubgridStart[0];
+      std::fill_n(SubgridMarker + index, nx_sub, Subgrid);
     }
 
   return SUCCESS;

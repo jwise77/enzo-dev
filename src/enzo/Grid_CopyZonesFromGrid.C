@@ -44,6 +44,74 @@ extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Ei
 
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
+Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
+                                   Eint FieldStart, Eint FieldEnd) {
+  if (ProcessorNumber != MyProcessorNumber || OtherGrid->ProcessorNumber != MyProcessorNumber)
+    return SUCCESS;
+
+  if (NumberOfBaryonFields == 0)
+    return SUCCESS;
+
+  const Eint f_begin = enzo::max(FieldStart, Eint(0));
+  const Eint f_end =
+      (FieldEnd < 0 || FieldEnd > NumberOfBaryonFields) ? NumberOfBaryonFields : FieldEnd;
+  if (f_begin >= f_end)
+    return SUCCESS;
+
+  FLOAT GridLeft[MAX_DIMENSION];
+  FLOAT GridRight[MAX_DIMENSION];
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    GridLeft[dim] = CellLeftEdge[dim][0] + EdgeOffset[dim];
+    GridRight[dim] = CellLeftEdge[dim][GridDimension[dim] - 1] +
+                     CellWidth[dim][GridDimension[dim] - 1] + EdgeOffset[dim];
+  }
+  for (Eint dim = 0; dim < GridRank; dim++)
+    if (GridLeft[dim] >= OtherGrid->GridRightEdge[dim] ||
+        GridRight[dim] <= OtherGrid->GridLeftEdge[dim])
+      return SUCCESS;
+
+  FLOAT Left[MAX_DIMENSION];
+  FLOAT Right[MAX_DIMENSION];
+  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  Eint OtherDim[MAX_DIMENSION];
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    Start[dim] = 0;
+    End[dim] = 0;
+    StartOther[dim] = 0;
+    OtherDim[dim] = 1;
+    Dim[dim] = 1;
+  }
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    if (GridDimension[dim] > 1) {
+      Left[dim] = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
+      Right[dim] = enzo::min(GridRight[dim], OtherGrid->GridRightEdge[dim]);
+      Start[dim] = enzo::nint((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
+      End[dim] = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+      if (End[dim] - Start[dim] < 0)
+        return SUCCESS;
+      Dim[dim] = End[dim] - Start[dim] + 1;
+      StartOther[dim] =
+          enzo::nint((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+      OtherDim[dim] = OtherGrid->GridDimension[dim];
+    }
+  }
+
+  for (Eint field = f_begin; field < f_end; field++) {
+    FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
+                            Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
+                            GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
+                            StartOther + 2, Start, Start + 1, Start + 2);
+  }
+#ifdef TRANSFER
+  if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation)
+    this->MarkRTFieldsDirty();
+  if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero)
+    this->MarkKdissH2IDirty();
+#endif
+  return SUCCESS;
+}
+
 Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
@@ -438,6 +506,15 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (MyProcessorNumber != OtherGrid->ProcessorNumber &&
       !(CommunicationDirection == COMMUNICATION_RECEIVE && !isShearing && !UseMHDCT))
     OtherGrid->DeleteAllFields();
+
+#ifdef TRANSFER
+  if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation ||
+      ProcessorNumber != OtherGrid->ProcessorNumber)
+    this->MarkRTFieldsDirty();
+  if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero ||
+      ProcessorNumber != OtherGrid->ProcessorNumber)
+    this->MarkKdissH2IDirty();
+#endif
 
   this->DebugCheck("CopyZonesFromGrid (after)");
   //  PrintToScreenBoundaries(BaryonField[ieint], "Eint after a copy");

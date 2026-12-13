@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -67,7 +68,6 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
   LevelHierarchyEntry *Temp;
   Eint l, maxLevel, ncells_rad;
   FLOAT HydroTime;
-  Real ThisPhotonDT;
   const Real unchangedLimit = 0.1 * PhotonCourantFactor * huge_number;
   const Real lowerLimit = MaxDTDecrease * LastPhotonDT[0];
 
@@ -116,27 +116,46 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     CosmologyComputeExpansionFactor(TimeNow, &a, &dadt);
   Real afloat = Real(a);
 
+  // Collect local grids once across levels for OpenMP reductions
+  std::vector<grid *> all_local_grids;
+  all_local_grids.reserve(256);
+  for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
+    for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
+      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+        all_local_grids.push_back(Temp->GridData);
+
   if (RadiativeTransferHIIRestrictedTimestep || RadiativeTransferAdaptiveTimestep == 2) {
+    const Eint nloc = static_cast<Eint>(all_local_grids.size());
     // Calculate timestep by limiting to a max change in HII
-    if (RadiativeTransferHIIRestrictedTimestep)
-      for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
-        for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel) {
-          ThisPhotonDT = Temp->GridData->ComputePhotonTimestepHII(
-              DensityUnits, LengthUnits, VelocityUnits, afloat, MetaData->GlobalMaximumkphIfront);
-          if (ThisPhotonDT > lowerLimit)
-            dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
-        }
+    if (RadiativeTransferHIIRestrictedTimestep && nloc > 0) {
+      Real local_dt = dtPhoton;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#endif
+      for (Eint gi = 0; gi < nloc; gi++) {
+        Real gdt = all_local_grids[gi]->ComputePhotonTimestepHII(
+            DensityUnits, LengthUnits, VelocityUnits, afloat, MetaData->GlobalMaximumkphIfront);
+        if (gdt > lowerLimit && gdt < local_dt)
+          local_dt = gdt;
+      }
+      dtPhoton = enzo::min(dtPhoton, local_dt);
+    }
 
     // Calculate timestep by limiting to a max change in intensity
     // (proportional to the I-front speed)
-    if (RadiativeTransferAdaptiveTimestep == 2)
-      for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
-        for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel) {
-          ThisPhotonDT = Temp->GridData->ComputePhotonTimestepTau(DensityUnits, LengthUnits,
-                                                                  VelocityUnits, afloat);
-          if (ThisPhotonDT > lowerLimit)
-            dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
-        }
+    if (RadiativeTransferAdaptiveTimestep == 2 && nloc > 0) {
+      Real local_dt = dtPhoton;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#endif
+      for (Eint gi = 0; gi < nloc; gi++) {
+        Real gdt = all_local_grids[gi]->ComputePhotonTimestepTau(DensityUnits, LengthUnits,
+                                                                 VelocityUnits, afloat);
+        if (gdt > lowerLimit && gdt < local_dt)
+          local_dt = gdt;
+      }
+      dtPhoton = enzo::min(dtPhoton, local_dt);
+    }
 
     dtPhoton = PhotonCourantFactor * CommunicationMinValue(dtPhoton);
 
@@ -166,11 +185,21 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
   // if we didn't find any cells that restrict timestep or the option
   // isn't requested, use hydro timestep on finest level
   if (dtPhoton >= unchangedLimit) {
-    for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel) {
-      ThisPhotonDT = Temp->GridData->ComputePhotonTimestep();
-      dtPhoton = enzo::min(dtPhoton, ThisPhotonDT);
-    }  // ENDFOR grids
-    dtPhoton = CommunicationMinValue(dtPhoton);
+    std::vector<grid *> maxlev_grids;
+    for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel)
+      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+        maxlev_grids.push_back(Temp->GridData);
+    const Eint nml = static_cast<Eint>(maxlev_grids.size());
+    Real local_dt = dtPhoton;
+#ifdef _OPENMP
+#pragma omp parallel for if (nml > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#endif
+    for (Eint gi = 0; gi < nml; gi++) {
+      Real gdt = maxlev_grids[gi]->ComputePhotonTimestep();
+      if (gdt < local_dt)
+        local_dt = gdt;
+    }
+    dtPhoton = CommunicationMinValue(local_dt);
 
     // Ensure that not too many photon timesteps are taken per hydro step
     HydroTime = LevelArray[maxLevel]->GridData->ReturnTime();
