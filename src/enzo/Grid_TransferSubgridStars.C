@@ -35,6 +35,20 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
                                 Eint StartIndex, Eint EndIndex, star_data *&List, bool KeepLocal,
                                 bool ParticlesAreLocal, Eint CopyDirection, Eint IncludeGhostZones,
                                 Eint CountOnly) {
+  Eint StarCounter = 0;
+  if (CopyDirection == COPY_OUT && CountOnly == FALSE) {
+    for (Eint i = 0; i < NumberOfProcessors; i++)
+      StarCounter += NumberToMove[i];
+  }
+  return this->TransferSubgridStars(Subgrids, NumberOfSubgrids, NumberToMove, StarCounter,
+                                    StartIndex, EndIndex, List, KeepLocal, ParticlesAreLocal,
+                                    CopyDirection, IncludeGhostZones, CountOnly);
+}
+
+Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                                Eint &StarCounter, Eint StartIndex, Eint EndIndex, star_data *&List,
+                                bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
+                                Eint IncludeGhostZones, Eint CountOnly) {
   /* Declarations. */
 
   Eint i, index, dim, n1, proc;
@@ -127,33 +141,39 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
     if (TotalToMove > PreviousTotalToMove) {
       /* Move stars */
 
-      n1 = PreviousTotalToMove;
-      NumberOfStars = 0;
-      cstar = Stars;
-      Stars = NULL;
-      i = 0;
-      while (cstar != NULL) {
-        MoveStar = PopStar(cstar);  // also advances to NextStar
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+      {
+        n1 = StarCounter;
+        NumberOfStars = 0;
+        cstar = Stars;
+        Stars = NULL;
+        i = 0;
+        while (cstar != NULL) {
+          MoveStar = PopStar(cstar);  // also advances to NextStar
 
-        if (subgrid[i] >= 0) {
-          MoveStar->StarToBuffer(&List[n1].data);
-          delete MoveStar;
+          if (subgrid[i] >= 0) {
+            MoveStar->StarToBuffer(&List[n1].data);
+            delete MoveStar;
 
-          List[n1].grid = subgrid[i];
-          List[n1].proc =
-              (KeepLocal) ? MyProcessorNumber : Subgrids[subgrid[i]]->ReturnProcessorNumber();
-          n1++;
+            List[n1].grid = subgrid[i];
+            List[n1].proc =
+                (KeepLocal) ? MyProcessorNumber : Subgrids[subgrid[i]]->ReturnProcessorNumber();
+            n1++;
 
-        }  // ENDIF move to subgrid
+          }  // ENDIF move to subgrid
 
-        else {
-          InsertStarAfter(Stars, MoveStar);
-          NumberOfStars++;
-        }
+          else {
+            InsertStarAfter(Stars, MoveStar);
+            NumberOfStars++;
+          }
 
-        i++;
+          i++;
 
-      }  // ENDWHILE stars
+        }  // ENDWHILE stars
+        StarCounter = n1;
+      }
 
     }  // ENDIF stars to move
 

@@ -379,6 +379,8 @@ set(ENZO_CORE_SOURCES
     Grid_CollectParticleMassFlaggingField.C
     Grid_CollectStars.C
     Grid_CommunicationMoveGrid.C
+    Grid_CommunicationMoveGrid1.C
+    Grid_CommunicationMoveGrid2.C
     Grid_CommunicationReceiveRegion.C
     Grid_CommunicationSendActiveParticles.C
     Grid_CommunicationSendParticles.C

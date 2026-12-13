@@ -151,6 +151,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     /* Next, send data and process grids on the same processor. */
 
     CommunicationDirection = COMMUNICATION_SEND;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfProcessors == 1)
+#endif
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       DepositParticleMassField(Grids[grid1], EvaluateTime);
 
@@ -240,9 +243,15 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
     CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfProcessors == 1)
+#endif
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
 #else
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfProcessors == 1)
+#endif
     for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
       PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
 #endif
@@ -388,6 +397,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       if (iterate > 0)
         CopyPotentialFieldAverage = 2;
 
+#ifdef _OPENMP
+#pragma omp parallel for schedule(guided)
+#endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         Grids[grid1]->GridData->SolveForPotential(level, EvaluateTime);
         if (CopyGravPotential)
@@ -489,6 +501,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
        (but only if there is at least a subgrid -- it should be only
        if there is a subgrrid on reallevel, but this is ok). */
 
+#ifdef _OPENMP
+#pragma omp parallel for schedule(guided)
+#endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       if (Grids[grid1]->NextGridNextLevel != NULL) {
         Grids[grid1]->GridData->SolveForPotential(MaximumGravityRefinementLevel);

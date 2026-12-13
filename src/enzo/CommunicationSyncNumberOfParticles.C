@@ -76,3 +76,33 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 
   return SUCCESS;
 }
+
+/************************************************************************/
+
+Eint CommunicationSyncNumberOfParticles(grid *GridPointer[], Eint NumberOfGrids) {
+  Eint i, idx;
+  Eint *buffer = new Eint[2 * NumberOfGrids];
+
+  for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += 2) {
+    if (GridPointer[i]->ReturnProcessorNumber() == MyProcessorNumber) {
+      buffer[idx] = GridPointer[i]->ReturnNumberOfParticles();
+      buffer[idx + 1] = GridPointer[i]->ReturnNumberOfStars();
+    } else {
+      buffer[idx] = 0;
+      buffer[idx + 1] = 0;
+    }
+  }
+
+#ifdef USE_MPI
+  CommunicationAllReduceValues(buffer, 2 * NumberOfGrids, MPI_SUM);
+#endif
+
+  for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += 2) {
+    GridPointer[i]->SetNumberOfParticles(buffer[idx]);
+    GridPointer[i]->SetNumberOfStars(buffer[idx + 1]);
+  }
+
+  delete[] buffer;
+
+  return SUCCESS;
+}

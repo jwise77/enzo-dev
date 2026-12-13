@@ -73,6 +73,10 @@
 #include "mpi.h"
 #endif /* USE_MPI */
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -292,6 +296,14 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
   Eint *TotalStarParticleCountPrevious = new Eint[NumberOfGrids];
   RunEventHooks("EvolveLevelTop", Grids, *MetaData);
 
+  [[maybe_unused]] bool thread_grid_loop = false;
+#ifdef _OPENMP
+  if (HybridParallelRootGridSplit)
+    thread_grid_loop = true;
+  else
+    thread_grid_loop = (level > 0) && (NumberOfGrids > 1);
+#endif
+
   /* Create a SUBling list of the subgrids */
   LevelHierarchyEntry **SUBlingList;
 
@@ -339,6 +351,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
      put them into the SubgridFluxesEstimate array. */
 
   if (CheckpointRestart == TRUE) {
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       if (Grids[grid1]->GridData->FillFluxesFromStorage(&NumberOfSubgrids[grid1],
                                                         &SubgridFluxesEstimate[grid1]) != -1) {
@@ -347,6 +362,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       }
     }
   } else {
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->ClearBoundaryFluxes();
       if (level > 0)
@@ -369,6 +387,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
     if (CheckpointRestart == FALSE) {
       TIMER_START(level_name);
+
+      /* Reset performance counter for load balancer */
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        Grids[grid1]->GridData->ResetCost();
+
       SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
                        dtLevelAbove);
 
@@ -470,7 +493,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       /* ------------------------------------------------------- */
       /* Evolve all grids by timestep dtThisLevel. */
 
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        START_LOAD_TIMER;
+
         CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, TopGridTimeStep, level,
                                     LevelCycleCount);
         /* Gravity: compute acceleration field for grid and particles. */
@@ -506,13 +534,18 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
            }
            */
 #ifdef SAB
+        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
       }  // End of loop over grids
 
       //Ensure the consistency of the AccelerationField
       SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                               LevelArray[level], LevelCycleCount[level]);
 
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        START_LOAD_TIMER;
 #endif  //SAB.
         /* Copy current fields (with their boundaries) to the old fields
            in preparation for the new step. */
@@ -550,6 +583,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             }
           }  //hydro method
         }  //usehydro
+
+        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
       }  //grids
 
       if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
@@ -621,7 +656,16 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* Solve the cooling and species rate equations. */
 
+      Eint loop_status = SUCCESS;
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        if (loop_status == FAIL)
+          continue;
+
+        START_LOAD_TIMER;
+
         Grids[grid1]->GridData->MultiSpeciesHandler();
 
         /* Update particle positions (if present). */
@@ -661,7 +705,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         /* Compute and apply thermal conduction. */
         if (IsotropicConduction || AnisotropicConduction) {
           if (Grids[grid1]->GridData->ConductHeat() == FAIL) {
-            ENZO_FAIL("Error in grid->ConductHeat.\n");
+            enzo::print(stderr, "Error in grid->ConductHeat.\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            loop_status = FAIL;
           }
         }
 
@@ -670,18 +718,27 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           if (CRDiffusion == 1) {  // isotropic diffusion
             if (Grids[grid1]->GridData->ComputeCRDiffusion() == FAIL) {
               enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
-              return FAIL;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              loop_status = FAIL;
             }
           } else if (CRDiffusion == 2) {  // anisotripic diffusion
             if (Grids[grid1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
               enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
-              return FAIL;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              loop_status = FAIL;
             }
           }
           if (CRStreaming) {  // cosmic ray streaming
             if (Grids[grid1]->GridData->ComputeCRStreaming() == FAIL) {
               enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
-              return FAIL;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              loop_status = FAIL;
             }
           }
         }  // end CRModel if
@@ -709,9 +766,15 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         if (ComovingCoordinates)
           Grids[grid1]->GridData->ComovingExpansionTerms();
 
+        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
+
         if (UseMagneticSupernovaFeedback)
           Grids[grid1]->GridData->MagneticSupernovaList.clear();
       }  //end loop over grids
+
+      if (loop_status == FAIL) {
+        return FAIL;
+      }
 
       /* Finalize (accretion, feedback etc) for Active particles. */
       ActiveParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
@@ -750,6 +813,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* For each grid, delete the GravitatingMassFieldParticles. */
 
+#ifdef _OPENMP
+#pragma omp parallel for if (thread_grid_loop) schedule(static)
+#endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
 

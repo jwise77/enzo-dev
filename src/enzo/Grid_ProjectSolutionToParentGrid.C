@@ -122,6 +122,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       ParentStartIndex[dim] = 0;
       ParentDim[dim] = Dim[dim] / Refinement[dim];
       ParentEndIndex[dim] = ParentDim[dim] - 1;
+      ParentSize *= ParentDim[dim];
     }
     for (field = 0; field < NumberOfBaryonFields; field++) {
       delete[] ParentGrid.BaryonField[field];

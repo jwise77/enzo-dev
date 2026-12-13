@@ -43,7 +43,11 @@ Eint grid::RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dPLW, Eint cellin
   // Units = (1/CodeTime)*(1/LengthUnits^3)
   // BaryonField[kdissH2INum] needs to be normalised - see
   // Grid_FinalizeRadiationFields.C
-  BaryonField[kdissH2INum][cellindex] += dPLW * photonrate;
+  const Real dkdiss = dPLW * photonrate;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[kdissH2INum][cellindex] += dkdiss;
 
   return SUCCESS;
 }

@@ -50,9 +50,11 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
 
     /* Move and delete particles */
 
-    n1 = StartIndex;
-
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) private(n1, dim, j)
+#endif
     for (i = 0; i < NumberOfParticles; i++) {
+      n1 = StartIndex + i;
       for (dim = 0; dim < GridRank; dim++) {
         List[n1].pos[dim] = ParticlePosition[dim][i];
         List[n1].vel[dim] = ParticleVelocity[dim][i];
@@ -64,11 +66,9 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
         List[n1].attribute[j] = ParticleAttribute[j][i];
       List[n1].grid = GridNum;
       List[n1].proc = ProcessorNumber;
-      //ParticleMass[i] = FLOAT_UNDEFINED;
-      n1++;
     }  // ENDFOR particles
 
-    StartIndex = n1;
+    StartIndex += NumberOfParticles;
     this->DeleteParticles();
 
   }  // end: if (COPY_OUT)
@@ -117,48 +117,70 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
 
       Eint n;
 
-      for (i = 0; i < NumberOfParticles; i++) {
-        Mass[i] = ParticleMass[i];
-        Number[i] = ParticleNumber[i];
-        Type[i] = ParticleType[i];
-      }
-
-      for (dim = 0; dim < GridRank; dim++)
+#ifdef _OPENMP
+#pragma omp parallel private(dim, j)
+      {
+#pragma omp for schedule(static)
+#endif
         for (i = 0; i < NumberOfParticles; i++) {
-          Position[dim][i] = ParticlePosition[dim][i];
-          Velocity[dim][i] = ParticleVelocity[dim][i];
+          Mass[i] = ParticleMass[i];
+          Number[i] = ParticleNumber[i];
+          Type[i] = ParticleType[i];
         }
 
-      for (j = 0; j < NumberOfParticleAttributes; j++)
-        for (i = 0; i < NumberOfParticles; i++)
-          Attribute[j][i] = ParticleAttribute[j][i];
+        for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (i = 0; i < NumberOfParticles; i++) {
+            Position[dim][i] = ParticlePosition[dim][i];
+            Velocity[dim][i] = ParticleVelocity[dim][i];
+          }
+        }
 
-      /* Copy new particles */
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (i = 0; i < NumberOfParticles; i++)
+            Attribute[j][i] = ParticleAttribute[j][i];
+        }
 
-      n = NumberOfParticles;
-      for (i = StartIndex; i < EndIndex; i++) {
-        Mass[n] = List[i].mass;
-        Number[n] = List[i].id;
-        Type[n] = List[i].type;
-        n++;
-      }
+        /* Copy new particles */
 
-      for (dim = 0; dim < GridRank; dim++) {
-        n = NumberOfParticles;
+#ifdef _OPENMP
+#pragma omp for schedule(static) private(n)
+#endif
         for (i = StartIndex; i < EndIndex; i++) {
-          Position[dim][n] = List[i].pos[dim];
-          Velocity[dim][n] = List[i].vel[dim];
-          n++;
+          n = NumberOfParticles + i - StartIndex;
+          Mass[n] = List[i].mass;
+          Number[n] = List[i].id;
+          Type[n] = List[i].type;
         }
-      }
 
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        n = NumberOfParticles;
-        for (i = StartIndex; i < EndIndex; i++) {
-          Attribute[j][n] = List[i].attribute[j];
-          n++;
+        for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) private(n)
+#endif
+          for (i = StartIndex; i < EndIndex; i++) {
+            n = NumberOfParticles + i - StartIndex;
+            Position[dim][n] = List[i].pos[dim];
+            Velocity[dim][n] = List[i].vel[dim];
+          }
         }
-      }
+
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) private(n)
+#endif
+          for (i = StartIndex; i < EndIndex; i++) {
+            n = NumberOfParticles + i - StartIndex;
+            Attribute[j][n] = List[i].attribute[j];
+          }
+        }
+#ifdef _OPENMP
+      }  // END omp parallel
+#endif
 
     }  // ENDIF TotalNumberOfParticles > 0
 

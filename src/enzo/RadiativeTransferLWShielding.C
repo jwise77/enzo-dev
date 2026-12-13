@@ -137,16 +137,11 @@ Eint grid::RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP, FLOA
    * [dissrate] = cm^2*CodeLength/(CodeLength^2*CodeTime)
    * Units = 1/(CodeTime) */
 
-  BaryonField[kdissH2INum][cellindex] += geo_correction * (*PP)->Photons * dissrate;
-  if (BaryonField[kdissH2INum][cellindex] < tiny_number) {
-#if DEBUG
-    enzo::print(stdout, "Changing kdissH2I  from {:g} to {:g}\n",
-                BaryonField[kdissH2INum][cellindex], tiny_number);
-    enzo::print(stdout, "(*PP)->Photons = {:g}\t shield2 = {:g}\t dP = {}\n", (*PP)->Photons,
-                shield2, enzo::full_prec(dP));
+  const Real dkdiss = enzo::max<Real>(geo_correction * (*PP)->Photons * dissrate, tiny_number);
+#ifdef _OPENMP
+#pragma omp atomic
 #endif
-    BaryonField[kdissH2INum][cellindex] = tiny_number;
-  }
+  BaryonField[kdissH2INum][cellindex] += dkdiss;
 
   return SUCCESS;
 }

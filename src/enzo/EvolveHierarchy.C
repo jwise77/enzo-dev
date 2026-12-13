@@ -666,8 +666,9 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       evlog = fopen("Evtime", "a");
-      enzo::print(evlog, "{:8d}  {:16.9e}  {:16.9e}  {:16.9e}\n", MetaData.CycleNumber,
-                  tlev1 - tlev0, treb1 - treb0, tloop1 - tloop0);
+      enzo::print(evlog, "{:8d}  {:16.9e}  {:16.9e}  {:16.9e}  {:12d}  {:12d}\n",
+                  MetaData.CycleNumber, tlev1 - tlev0, treb1 - treb0, tloop1 - tloop0,
+                  NumberOfProcessors, NumberOfCores);
       fclose(evlog);
     }
 

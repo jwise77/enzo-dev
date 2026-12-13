@@ -84,27 +84,21 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
 
   if (MyProcessorNumber == ProcessorNumber) {
     Eint FromEnd = FromStart + FromNumber;
-
-    for (dim = 0; dim < GridRank; dim++) {
-      index = 0;
-      for (i = FromStart; i < FromEnd; i++, index++) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) private(index, dim, j)
+#endif
+    for (i = FromStart; i < FromEnd; i++) {
+      index = i - FromStart;
+      for (dim = 0; dim < GridRank; dim++) {
         buffer[index].pos[dim] = ParticlePosition[dim][i];
         buffer[index].vel[dim] = ParticleVelocity[dim][i];
       }
-    }
-
-    index = 0;
-    for (i = FromStart; i < FromEnd; i++, index++) {
       buffer[index].mass = ParticleMass[i];
       buffer[index].id = ParticleNumber[i];
       buffer[index].type = ParticleType[i];
-    }  // ENDFOR particles
-
-    for (j = 0; j < NumberOfParticleAttributes; j++) {
-      index = 0;
-      for (i = FromStart; i < FromEnd; i++, index++)
+      for (j = 0; j < NumberOfParticleAttributes; j++)
         buffer[index].attribute[j] = ParticleAttribute[j][i];
-    }
+    }  // ENDFOR particles
 
   }  // end: if (MyProcessorNumber)
 
@@ -147,19 +141,37 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
     /* If adding to end, then copy and delete old fields. */
 
     if (ToStart == -1) {
-      for (i = 0; i < ToGrid->NumberOfParticles; i++) {
-        ToGrid->ParticleNumber[i] = TempNumber[i];
-        ToGrid->ParticleMass[i] = TempMass[i];
-        ToGrid->ParticleType[i] = TempType[i];
-      }
-      for (dim = 0; dim < GridRank; dim++)
+#ifdef _OPENMP
+#pragma omp parallel private(dim, j)
+      {
+#pragma omp for schedule(static)
+#endif
         for (i = 0; i < ToGrid->NumberOfParticles; i++) {
-          ToGrid->ParticlePosition[dim][i] = TempPos[dim][i];
-          ToGrid->ParticleVelocity[dim][i] = TempVel[dim][i];
+          ToGrid->ParticleNumber[i] = TempNumber[i];
+          ToGrid->ParticleMass[i] = TempMass[i];
+          ToGrid->ParticleType[i] = TempType[i];
         }
-      for (j = 0; j < NumberOfParticleAttributes; j++)
-        for (i = 0; i < ToGrid->NumberOfParticles; i++)
-          ToGrid->ParticleAttribute[j][i] = TempAttribute[j][i];
+
+        for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (i = 0; i < ToGrid->NumberOfParticles; i++) {
+            ToGrid->ParticlePosition[dim][i] = TempPos[dim][i];
+            ToGrid->ParticleVelocity[dim][i] = TempVel[dim][i];
+          }
+        }
+
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (i = 0; i < ToGrid->NumberOfParticles; i++)
+            ToGrid->ParticleAttribute[j][i] = TempAttribute[j][i];
+        }
+#ifdef _OPENMP
+      }  // END parallel
+#endif
 
       delete[] TempNumber;
       delete[] TempMass;
@@ -250,26 +262,41 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
                                            CommunicationDirection == COMMUNICATION_RECEIVE)) {
     Eint ToEnd = ToStart + FromNumber;
 
-    index = 0;
-    for (i = ToStart; i < ToEnd; i++, index++) {
-      ToGrid->ParticleMass[i] = buffer[index].mass;
-      ToGrid->ParticleType[i] = buffer[index].type;
-      ToGrid->ParticleNumber[i] = buffer[index].id;
-    }
-
-    for (dim = 0; dim < GridRank; dim++) {
-      index = 0;
-      for (i = ToStart; i < ToEnd; i++, index++) {
-        ToGrid->ParticlePosition[dim][i] = buffer[index].pos[dim];
-        ToGrid->ParticleVelocity[dim][i] = buffer[index].vel[dim];
+#ifdef _OPENMP
+#pragma omp parallel private(dim, j)
+    {
+#pragma omp for schedule(static) private(index)
+#endif
+      for (i = ToStart; i < ToEnd; i++) {
+        index = i - ToStart;
+        ToGrid->ParticleMass[i] = buffer[index].mass;
+        ToGrid->ParticleType[i] = buffer[index].type;
+        ToGrid->ParticleNumber[i] = buffer[index].id;
       }
-    }
 
-    for (j = 0; j < NumberOfParticleAttributes; j++) {
-      index = 0;
-      for (i = ToStart; i < ToEnd; i++, index++)
-        ToGrid->ParticleAttribute[j][i] = buffer[index].attribute[j];
-    }
+      for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) private(index)
+#endif
+        for (i = ToStart; i < ToEnd; i++) {
+          index = i - ToStart;
+          ToGrid->ParticlePosition[dim][i] = buffer[index].pos[dim];
+          ToGrid->ParticleVelocity[dim][i] = buffer[index].vel[dim];
+        }
+      }
+
+      for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) private(index)
+#endif
+        for (i = ToStart; i < ToEnd; i++) {
+          index = i - ToStart;
+          ToGrid->ParticleAttribute[j][i] = buffer[index].attribute[j];
+        }
+      }
+#ifdef _OPENMP
+    }  // END parallel
+#endif
 
     /* Only delete the buffer if we're in receive mode (in send mode
        it will be deleted by CommunicationBufferedSend and if we're in

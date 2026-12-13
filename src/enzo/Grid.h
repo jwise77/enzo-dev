@@ -1627,12 +1627,23 @@ iveParticles;
   }
   void SetParentCost(grid *Parent) {
     if (MyProcessorNumber == ProcessorNumber) {
+      const Real parent_size = static_cast<Real>(Parent->GetGridSize());
+      const Real this_size = static_cast<Real>(this->GetGridSize());
       for (Eint i = 0; i < MAX_COMPUTE_TIMERS; i++) {
-        this->ParentCostPerCell[i] = Parent->ReturnCost(i) / Parent->GetGridSize();
-        this->ParentEstimatedCostPerCell[i] =
-            Parent->ReturnEstimatedCost(i) / Parent->GetGridSize();
-        this->ObservedCost[i] = this->ParentCostPerCell[i] * this->GetGridSize();
-        this->EstimatedCost[i] = this->ParentEstimatedCostPerCell[i] * this->GetGridSize();
+        if (Parent->ReturnCost(i) > 0) {
+          this->ParentCostPerCell[i] = Parent->ReturnCost(i) / parent_size;
+          this->ObservedCost[i] = this->ParentCostPerCell[i] * this_size;
+        } else {
+          this->ParentCostPerCell[i] = FLOAT_UNDEFINED;
+          this->ObservedCost[i] = FLOAT_UNDEFINED;
+        }
+        if (Parent->ReturnEstimatedCost(i) > 0) {
+          this->ParentEstimatedCostPerCell[i] = Parent->ReturnEstimatedCost(i) / parent_size;
+          this->EstimatedCost[i] = this->ParentEstimatedCostPerCell[i] * this_size;
+        } else {
+          this->ParentEstimatedCostPerCell[i] = FLOAT_UNDEFINED;
+          this->EstimatedCost[i] = FLOAT_UNDEFINED;
+        }
       }
     }
   }
@@ -1651,6 +1662,8 @@ iveParticles;
 
   Eint CommunicationMoveGrid(Eint ToProcessor, Eint MoveParticles = TRUE,
                              Eint DeleteAllFields = TRUE, Eint MoveSubgridMarker = FALSE);
+  Eint CommunicationMoveGrid1(Eint ToProcessor);
+  Eint CommunicationMoveGrid2(Eint ToProcessor, Eint MoveParticles = TRUE);
 
   /* Send particles from one grid to another. */
 
@@ -1688,14 +1701,28 @@ iveParticles;
                                 Eint StartIndex, Eint EndIndex, particle_data *&List,
                                 bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
                                 Eint IncludeGhostZones = FALSE, Eint CountOnly = FALSE);
+  Eint TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                                Eint &ParticleCounter, Eint StartIndex, Eint EndIndex,
+                                particle_data *&List, bool KeepLocal, bool ParticlesAreLocal,
+                                Eint CopyDirection, Eint IncludeGhostZones = FALSE,
+                                Eint CountOnly = FALSE);
 
   Eint TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
                             Eint StartIndex, Eint EndIndex, star_data *&List, bool KeepLocal,
                             bool ParticlesAreLocal, Eint CopyDirection,
                             Eint IncludeGhostZones = FALSE, Eint CountOnly = FALSE);
+  Eint TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                            Eint &StarCounter, Eint StartIndex, Eint EndIndex, star_data *&List,
+                            bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
+                            Eint IncludeGhostZones = FALSE, Eint CountOnly = FALSE);
 
   Eint TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
                                       Eint StartIndex, Eint EndIndex,
+                                      ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
+                                      bool ParticlesAreLocal, Eint CopyDirection,
+                                      Eint IncludeGhostZones = FALSE, Eint CountOnly = FALSE);
+  Eint TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                                      Eint &APCounter, Eint StartIndex, Eint EndIndex,
                                       ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
                                       bool ParticlesAreLocal, Eint CopyDirection,
                                       Eint IncludeGhostZones = FALSE, Eint CountOnly = FALSE);

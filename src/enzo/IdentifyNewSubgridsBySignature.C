@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <memory>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -26,11 +27,12 @@
 
 /* function prototypes */
 
-static Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2];
-
 Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfSubgrids) {
   Eint dim, i, j, NumberOfNewGrids;
   ProtoSubgrid *NewSubgrid, *Subgrid;
+  using GridEndPair = Eint[2];
+  std::unique_ptr<GridEndPair[]> GridEnds_owner(new GridEndPair[MAX_NUMBER_OF_SUBGRIDS]);
+  GridEndPair *GridEnds = GridEnds_owner.get();
 
   /* Loop over all the grids in the queue SubgridList. */
 

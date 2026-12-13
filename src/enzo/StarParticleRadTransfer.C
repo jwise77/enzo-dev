@@ -86,6 +86,10 @@ Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star
       if (QTotal < tiny_number)
         continue;
 
+      // Don't create a source if the luminosity is zero
+      if (QTotal == 0.0)
+        continue;
+
 #ifdef USE_MEAN_ENERGY
       double meanEnergy = 0;
       nbins = 1;

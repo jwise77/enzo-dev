@@ -39,11 +39,19 @@ Eint grid::RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dPIR, Eint cellin
 
   // contributions to the photoionization rate is over whole timestep
   // Units = (1/CodeTime)*(1/LengthUnits**3)
-  BaryonField[kphHMNum][cellindex] += dPIR * photonrate;
+  const Real dkph = dPIR * photonrate;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[kphHMNum][cellindex] += dkph;
   // the heating rate is just the number of photo ionizations (Units = (1/LengthUnits**3))
   // times the excess energy units here are eV/CodeTime.
   // Units = Ev per time per LengthUnits^3 [Ev/CodeTime/LengthUnits**3]
-  BaryonField[gammaNum][cellindex] += dPIR * excessrate[IR];
+  const Real dgamma = dPIR * excessrate[IR];
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[gammaNum][cellindex] += dgamma;
 
   return SUCCESS;
 }

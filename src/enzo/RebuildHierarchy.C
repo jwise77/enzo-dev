@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <vector>
 
 #include "EnzoTiming.h"
 #include "ErrorExceptions.h"
@@ -120,7 +121,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   Eint i, j, k, grids, grids2, subgrids, MoveParticles;
   Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
-  HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
+  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+  HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
 
   for (i = 0; i < MAX_DIMENSION; i++)
     ;
@@ -142,9 +144,15 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   /* For each grid on this level collect all the particles below it.
      Notice that this must be done even for static hierarchy's.  */
 
-  HierarchyEntry *GridParent[MAX_NUMBER_OF_SUBGRIDS];
-  grid *GridPointer[MAX_NUMBER_OF_SUBGRIDS];
-  grid *ContigiousGridList[MAX_NUMBER_OF_SUBGRIDS];
+  std::vector<HierarchyEntry *> GridParent_vec(MAX_NUMBER_OF_SUBGRIDS);
+  std::vector<grid *> GridPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+  std::vector<grid *> ContigiousGridList_vec(MAX_NUMBER_OF_SUBGRIDS);
+  std::vector<grid *> ToGrids_vec(MAX_NUMBER_OF_SUBGRIDS);
+
+  HierarchyEntry **GridParent = GridParent_vec.data();
+  grid **GridPointer = GridPointer_vec.data();
+  grid **ContigiousGridList = ContigiousGridList_vec.data();
+  grid **ToGrids = ToGrids_vec.data();
 
   /* Because we're storing particles in "empty" grids that are local
      to the subgrid, keep track of the number of particles stored
@@ -393,6 +401,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       tt0 = ReturnWallTime();
       TotalFlaggedCells = FlaggedGrids = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(guided) reduction(+ : TotalFlaggedCells, FlaggedGrids)
+#endif
       for (j = 0; j < grids; j++)
         FindSubgrids(GridHierarchyPointer[j], i, TotalFlaggedCells, FlaggedGrids);
       CommunicationSumValues(&TotalFlaggedCells, 1);
@@ -407,10 +418,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 	 processor) for the next step. */
 
       HierarchyEntry *Temp2;
-      HierarchyEntry *SubgridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
-      for (j = 0; j < MAX_NUMBER_OF_SUBGRIDS; j++) {
-        SubgridHierarchyPointer[j] = NULL;
-      }
+      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS, nullptr);
+      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
       subgrids = 0;
       for (j = 0; j < grids; j++) {
         Temp2 = GridHierarchyPointer[j]->NextGridNextLevel;
@@ -480,6 +489,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 	 Overlap counter, deleting the grid which it reaches zero. */
 
       tt0 = ReturnWallTime();
+#ifdef _OPENMP
+#pragma omp parallel for if (!RandomForcing) schedule(guided)
+#endif
       for (j = 0; j < subgrids; j++) {
         SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");
 
@@ -495,6 +507,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
           SubgridHierarchyPointer[j]->GridData->RemoveForcingFromBaryonFields();
           SubgridHierarchyPointer[j]->ParentGrid->GridData->RemoveForcingFromBaryonFields();
         }
+
+        SubgridHierarchyPointer[j]->GridData->SetParentCost(
+            SubgridHierarchyPointer[j]->ParentGrid->GridData);
 
         SubgridHierarchyPointer[j]->GridData->DebugCheck("Rebuild child");
       }
@@ -605,7 +620,6 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3a) Generate an array of grids on this level. */
 
-      HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
       grids = 0;
       Temp = LevelArray[i];
       while (Temp != NULL) {
@@ -615,7 +629,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3d) Create an array of the subgrids. */
 
-      HierarchyEntry *SubgridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
+      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
       subgrids = 0;
       Temp = LevelArray[i + 1];
       while (Temp != NULL) {
@@ -625,7 +640,6 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3g) loop over parent, and copy particles to new grids. */
 
-      grid *ToGrids[MAX_NUMBER_OF_SUBGRIDS];
       for (j = 0; j < grids; j++)
 
         if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {

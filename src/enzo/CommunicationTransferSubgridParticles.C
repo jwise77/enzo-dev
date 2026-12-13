@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -53,7 +54,7 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
 Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                            Eint level) {
-  Eint i, j, jstart, jend, TotalNumber, TotalStars;
+  Eint i, j, k, TotalNumber, TotalStars;
   Eint Zero = 0;
 
   HierarchyEntry **Grids;
@@ -110,88 +111,114 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
      sibling grids.  In the next step, we will allocate the memory and
      transfer them. */
 
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    /* Get a list of possible siblings from the chaining mesh */
+  Eint ParticleCounter1 = 0;
+  Eint ParticleCounter2 = 0;
+  Eint StarCounter = 0;
+  Eint APCounter = 0;
+#ifdef _OPENMP
+#pragma omp parallel
+  {
+#pragma omp for reduction(                                                           \
+        + : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
+            APNumberToMove[ : NumberOfProcessors]) private(ID, grid2, SiblingList)
+#endif
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      /* Get a list of possible siblings from the chaining mesh */
 
-    Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
-                                                           MetaData->LeftFaceBoundaryCondition,
-                                                           MetaData->RightFaceBoundaryCondition);
+      Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
+                                                             MetaData->LeftFaceBoundaryCondition,
+                                                             MetaData->RightFaceBoundaryCondition);
 
-    /* Fill out the UnderSubgrid field with the index of the grid that
-       we want to transfer the particles to (excluding self and
-       including ghost zones). */
+      /* Fill out the UnderSubgrid field with the index of the grid that
+         we want to transfer the particles to (excluding self and
+         including ghost zones). */
 
-    Grids[grid1]->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+      Grids[grid1]->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
 
-    /* Last two arguments (AllProcessors = FALSE, IncludeGhostZones =
-       TRUE) mean that each grid only marked on its host processor and
-       mark cells in the ghost zones, respectively. */
+      /* Last two arguments (AllProcessors = FALSE, IncludeGhostZones =
+         TRUE) mean that each grid only marked on its host processor and
+         mark cells in the ghost zones, respectively. */
 
-    for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++) {
-      ID = SiblingList.GridList[grid2]->GetGridID();
-      if (Grids[grid1]->GridData != SiblingList.GridList[grid2])
-        Grids[grid1]->GridData->ZeroSolutionUnderSubgrid(
-            SiblingList.GridList[grid2], ZERO_UNDER_SUBGRID_FIELD, Real(ID + 1), FALSE, TRUE);
+      for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++) {
+        ID = SiblingList.GridList[grid2]->GetGridID();
+        if (Grids[grid1]->GridData != SiblingList.GridList[grid2])
+          Grids[grid1]->GridData->ZeroSolutionUnderSubgrid(
+              SiblingList.GridList[grid2], ZERO_UNDER_SUBGRID_FIELD, Real(ID + 1), FALSE, TRUE);
+      }
+
+      /*
+         Now collect any particles that have crossed the grid boundary.
+         Re-use grid::TransferSubgridParticles(), but give it sibling
+         grids instead of subgrids. The last argument (TRUE) makes it
+         consider ghost zones.
+
+         We use the whole grid list instead of the sibling list because
+         we marked the subgrid field with grid IDs.  This is needed when
+         we move the particles back into the grids because the sharing
+         routine (below) assumes a complete grid list.  Note that this
+         doesn't slow it down because we're only using the grid list for
+         grid processor numbers.
+      */
+
+      Grids[grid1]->GridData->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove, Zero,
+                                                   Zero, StarSendList, KeepLocal, ParticlesAreLocal,
+                                                   COPY_OUT, TRUE, TRUE);
+
+      Grids[grid1]->GridData->TransferSubgridActiveParticles(
+          GridPointers, NumberOfGrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
+          ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
+
+      Grids[grid1]->GridData->TransferSubgridParticles(
+          GridPointers, NumberOfGrids, NumberToMove, ParticleCounter1, Zero, Zero, SendList,
+          KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
+
+      delete[] SiblingList.GridList;
+
+    }  // ENDFOR grid1
+
+    /* Allocate the memory for the move list and transfer the particles */
+
+#ifdef _OPENMP
+#pragma omp single
+#endif
+    {
+      TotalNumber = 0;
+      TotalStars = 0;
+      for (j = 0; j < NumberOfProcessors; j++) {
+        TotalNumber += NumberToMove[j];
+        TotalStars += StarsToMove[j];
+        NumberToMove[j] = 0;  // Zero-out to use in the next step
+        StarsToMove[j] = 0;
+        APNumberToMove[j] = 0;
+      }
+      SendList = new particle_data[TotalNumber];
+      StarSendList = new star_data[TotalStars];
+      StarCounter = 0;
+      APCounter = 0;
     }
 
-    /* 
-       Now collect any particles that have crossed the grid boundary.
-       Re-use grid::TransferSubgridParticles(), but give it sibling
-       grids instead of subgrids. The last argument (TRUE) makes it
-       consider ghost zones.
+#ifdef _OPENMP
+#pragma omp for reduction(+ : NumberToMove[ : NumberOfProcessors], \
+                              StarsToMove[ : NumberOfProcessors],  \
+                              APNumberToMove[ : NumberOfProcessors])
+#endif
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      Grids[grid1]->GridData->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove,
+                                                   StarCounter, Zero, Zero, StarSendList, KeepLocal,
+                                                   ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
 
-       We use the whole grid list instead of the sibling list because
-       we marked the subgrid field with grid IDs.  This is needed when
-       we move the particles back into the grids because the sharing
-       routine (below) assumes a complete grid list.  Note that this
-       doesn't slow it down because we're only using the grid list for
-       grid processor numbers.
-    */
+      Grids[grid1]->GridData->TransferSubgridActiveParticles(
+          GridPointers, NumberOfGrids, APNumberToMove, APCounter, Zero, Zero, APSendList, KeepLocal,
+          ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
 
-    Grids[grid1]->GridData->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove, Zero,
-                                                 Zero, StarSendList, KeepLocal, ParticlesAreLocal,
-                                                 COPY_OUT, TRUE, TRUE);
+      Grids[grid1]->GridData->TransferSubgridParticles(
+          GridPointers, NumberOfGrids, NumberToMove, ParticleCounter2, Zero, Zero, SendList,
+          KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
 
-    Grids[grid1]->GridData->TransferSubgridActiveParticles(
-        GridPointers, NumberOfGrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
-        ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
-
-    Grids[grid1]->GridData->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove,
-                                                     Zero, Zero, SendList, KeepLocal,
-                                                     ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
-
-    delete[] SiblingList.GridList;
-
-  }  // ENDFOR grid1
-
-  /* Allocate the memory for the move list and transfer the particles */
-
-  TotalNumber = 0;
-  TotalStars = 0;
-  for (j = 0; j < NumberOfProcessors; j++) {
-    TotalNumber += NumberToMove[j];
-    TotalStars += StarsToMove[j];
-    NumberToMove[j] = 0;  // Zero-out to use in the next step
-    StarsToMove[j] = 0;
-    APNumberToMove[j] = 0;
-  }
-  SendList = new particle_data[TotalNumber];
-  StarSendList = new star_data[TotalStars];
-
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    Grids[grid1]->GridData->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove, Zero,
-                                                 Zero, StarSendList, KeepLocal, ParticlesAreLocal,
-                                                 COPY_OUT, TRUE, FALSE);
-
-    Grids[grid1]->GridData->TransferSubgridActiveParticles(
-        GridPointers, NumberOfGrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
-        ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
-
-    Grids[grid1]->GridData->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove,
-                                                     Zero, Zero, SendList, KeepLocal,
-                                                     ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
-
-  }  // ENDFOR grid1
+    }  // ENDFOR grid1
+#ifdef _OPENMP
+  }  // end omp parallel section
+#endif
 
   FastSiblingLocatorFinalize(&ChainingMesh);
 
@@ -218,79 +245,94 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /****************** Copy particles back to grids. ******************/
   /*******************************************************************/
 
-  jstart = 0;
-  jend = 0;
+  std::vector<Eint> jstart(NumberOfGrids + 1, 0);
+  std::vector<Eint> jend(NumberOfGrids + 1, 0);
+  Eint ParticleIterations = 0;
 
   // Copy shared particles to grids, if any
-
-  if (NumberOfReceives > 0)
-    for (j = 0; j < NumberOfGrids && jend < NumberOfReceives; j++) {
-      while (SharedList[jend].grid <= j) {
-        jend++;
-        if (jend == NumberOfReceives)
+  if (NumberOfReceives > 0) {
+    for (j = 0; j < NumberOfGrids && jend[j] < NumberOfReceives; j++) {
+      while (SharedList[jend[j]].grid <= j) {
+        jend[j]++;
+        if (jend[j] == NumberOfReceives)
           break;
       }
+      ParticleIterations++;
+      jstart[j + 1] = jend[j];
+    }
+  }
 
-      /*
-      printf("j =%" ISYM ", jstart =%" ISYM ", jend =%" ISYM ", NumberOfGrids =%" ISYM ", " 
-             "NumberToMove[] =%d/%d, NumberOfReceives =%d\n", 
-	     j, jstart, jend, NumberOfGrids, 
-	     NumberToMove[0], NumberToMove[1], NumberOfReceives); 
-      */
-
-      GridPointers[j]->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove, jstart,
-                                                jend, SharedList, KeepLocal, ParticlesAreLocal,
-                                                COPY_IN, TRUE);
-
-      jstart = jend;
-    }  // ENDFOR grids
-
-  /*******************************************************************/
-  /******************** Copy stars back to grids. ********************/
-  /*******************************************************************/
-
-  jstart = 0;
-  jend = 0;
+  std::vector<Eint> kstart(NumberOfGrids + 1, 0);
+  std::vector<Eint> kend(NumberOfGrids + 1, 0);
+  Eint StarParticleIterations = 0;
 
   // Copy shared stars to grids, if any
-
-  if (StarNumberOfReceives > 0)
-    for (j = 0; j < NumberOfGrids && jend < StarNumberOfReceives; j++) {
-      while (StarSharedList[jend].grid <= j) {
-        jend++;
-        if (jend == StarNumberOfReceives)
+  if (StarNumberOfReceives > 0) {
+    for (k = 0; k < NumberOfGrids && kend[k] < StarNumberOfReceives; k++) {
+      while (StarSharedList[kend[k]].grid <= k) {
+        kend[k]++;
+        if (kend[k] == StarNumberOfReceives)
           break;
       }
+      StarParticleIterations++;
+      kstart[k + 1] = kend[k];
+    }
+  }
 
-      GridPointers[j]->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove, jstart, jend,
-                                            StarSharedList, KeepLocal, ParticlesAreLocal, COPY_IN,
-                                            TRUE);
-
-      jstart = jend;
+  ParticleCounter1 = 0;
+#ifdef _OPENMP
+#pragma omp parallel
+  {
+#pragma omp for reduction(+ : NumberToMove[ : NumberOfProcessors], \
+                              StarsToMove[ : NumberOfProcessors],  \
+                              APNumberToMove[ : NumberOfProcessors])
+#endif
+    for (j = 0; j < ParticleIterations; j++) {
+      GridPointers[j]->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove,
+                                                ParticleCounter1, jstart[j], jend[j], SharedList,
+                                                KeepLocal, ParticlesAreLocal, COPY_IN, TRUE);
     }  // ENDFOR grids
+
+    /*******************************************************************/
+    /******************** Copy stars back to grids. ********************/
+    /*******************************************************************/
+
+#ifdef _OPENMP
+#pragma omp for reduction(+ : NumberToMove[ : NumberOfProcessors], \
+                              StarsToMove[ : NumberOfProcessors],  \
+                              APNumberToMove[ : NumberOfProcessors])
+#endif
+    for (k = 0; k < StarParticleIterations; k++) {
+      GridPointers[k]->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove, kstart[k],
+                                            kend[k], StarSharedList, KeepLocal, ParticlesAreLocal,
+                                            COPY_IN, TRUE);
+    }  // ENDFOR grids
+#ifdef _OPENMP
+  }  // end omp parallel
+#endif
 
   /*******************************************************************/
   /************** Copy Active Particles back to grids. ***************/
   /*******************************************************************/
 
-  jstart = 0;
-  jend = 0;
+  Eint ap_start = 0;
+  Eint ap_end = 0;
 
-  // Copy shared stars to grids, if any
+  // Copy shared active particles to grids, if any
 
   if (APNumberOfReceives > 0)
-    for (j = 0; j < NumberOfGrids && jend < APNumberOfReceives; j++) {
-      while (APSharedList[jend]->ReturnGridID() <= j) {
-        jend++;
-        if (jend == APNumberOfReceives)
+    for (j = 0; j < NumberOfGrids && ap_end < APNumberOfReceives; j++) {
+      while (APSharedList[ap_end]->ReturnGridID() <= j) {
+        ap_end++;
+        if (ap_end == APNumberOfReceives)
           break;
       }
 
       GridPointers[j]->TransferSubgridActiveParticles(GridPointers, NumberOfGrids, APNumberToMove,
-                                                      jstart, jend, APSharedList, KeepLocal,
+                                                      ap_start, ap_end, APSharedList, KeepLocal,
                                                       ParticlesAreLocal, COPY_IN, TRUE);
 
-      jstart = jend;
+      ap_start = ap_end;
     }  // ENDFOR grids
 
   /************************************************************************

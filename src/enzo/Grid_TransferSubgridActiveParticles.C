@@ -33,6 +33,20 @@ Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrid
                                           bool KeepLocal, bool ParticlesAreLocal,
                                           Eint CopyDirection, Eint IncludeGhostZones,
                                           Eint CountOnly) {
+  Eint APCounter = 0;
+  if (CopyDirection == COPY_OUT && CountOnly == FALSE) {
+    for (Eint i = 0; i < NumberOfProcessors; i++)
+      APCounter += NumberToMove[i];
+  }
+  return this->TransferSubgridActiveParticles(
+      Subgrids, NumberOfSubgrids, NumberToMove, APCounter, StartIndex, EndIndex, List, KeepLocal,
+      ParticlesAreLocal, CopyDirection, IncludeGhostZones, CountOnly);
+}
+
+Eint grid::TransferSubgridActiveParticles(
+    grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove, Eint &APCounter, Eint StartIndex,
+    Eint EndIndex, ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
+    bool ParticlesAreLocal, Eint CopyDirection, Eint IncludeGhostZones, Eint CountOnly) {
   /* Declarations. */
 
   Eint i, index, dim, n1, proc;
@@ -137,27 +151,33 @@ Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrid
 
       /* Move particles from grid array to a separate list. */
 
-      n1 = PreviousTotalToMove;
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+      {
+        n1 = APCounter;
 
-      for (i = 0; i < NumberOfActiveParticles; i++) {
-        if (subgrid[i] >= 0) {
-          List.copy_and_insert(*ActiveParticles[i]);
+        for (i = 0; i < NumberOfActiveParticles; i++) {
+          if (subgrid[i] >= 0) {
+            List.copy_and_insert(*ActiveParticles[i]);
 
-          ActiveParticles.mark_for_deletion(i);
+            ActiveParticles.mark_for_deletion(i);
 
-          List[n1]->SetGridID(subgrid[i]);
-          // Increase the level if moving to a subgrid
-          if (IncludeGhostZones == FALSE) {
-            List[n1]->IncreaseLevel();
-            List[n1]->AdjustMassByFactor(MassIncrease);
-          }
-          n1++;
-        }  // ENDIF subgrid
-      }  // ENDFOR particles
+            List[n1]->SetGridID(subgrid[i]);
+            // Increase the level if moving to a subgrid
+            if (IncludeGhostZones == FALSE) {
+              List[n1]->IncreaseLevel();
+              List[n1]->AdjustMassByFactor(MassIncrease);
+            }
+            n1++;
+          }  // ENDIF subgrid
+        }  // ENDFOR particles
 
-      ActiveParticles.delete_marked_particles();
+        ActiveParticles.delete_marked_particles();
 
-      NumberOfActiveParticles = ParticlesLeft;
+        NumberOfActiveParticles = ParticlesLeft;
+        APCounter = n1;
+      }
 
     }  // ENDIF stars to move
 

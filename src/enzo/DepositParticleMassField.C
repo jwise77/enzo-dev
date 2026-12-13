@@ -10,6 +10,8 @@
 /
 ************************************************************************/
 
+#include "preincludes.h"
+
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -29,6 +31,8 @@ Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntr
                                       FLOAT Time);
 
 Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
+  START_LOAD_TIMER;
+
   /* Get the time and dt for this grid.  Compute time+1/2 dt. */
 
   if (TimeMidStep < 0)
@@ -65,6 +69,8 @@ Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
     ENZO_FAIL("Error in grid->DepositParticlePositions.\n");
   }
 
+  END_LOAD_TIMER(Grid->GridData, 0);
+
   /* Recursively deposit particles in children (at TimeMidStep). */
 
   if (Grid->NextGridNextLevel != NULL)
@@ -79,10 +85,14 @@ Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntr
                                       FLOAT DepositTime) {
   /* Deposit particles in Grid into DepositGrid at the given time. */
 
+  START_LOAD_TIMER;
+
   if (Grid->GridData->DepositParticlePositions(DepositGrid->GridData, DepositTime,
                                                GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
     ENZO_FAIL("Error in grid->DepositParticlePositions.\n");
   }
+
+  END_LOAD_TIMER(DepositGrid->GridData, 0);
 
   /* Next grid on this level. */
 

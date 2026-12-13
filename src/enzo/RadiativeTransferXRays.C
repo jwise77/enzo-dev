@@ -46,12 +46,20 @@ Eint grid::RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPXray, Eint c
   // contributions to the photoionization rate is over whole timestep
   // units are (1/LengthUnits^3)*(1/CodeTime)
   // This needs to be normalised - see Grid_FinalizeRadiationFields.C
-  BaryonField[kphNum[species]][cellindex] += dP1 * photonrate * ion2_factor[species];
+  const Real dkph = dP1 * photonrate * ion2_factor[species];
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[kphNum[species]][cellindex] += dkph;
 
   // the heating rate is just the number of photo ionizations times
   // the excess energy; units are eV/CodeTime*((1/LengthUnits^3));
   // check Grid_FinalizeRadiationFields.C
-  BaryonField[gammaNum][cellindex] += dP1 * excessrate[species] * heat_factor;
+  const Real dgamma = dP1 * excessrate[species] * heat_factor;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[gammaNum][cellindex] += dgamma;
 
   return SUCCESS;
 }
@@ -91,7 +99,11 @@ Eint grid::RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPXra
   // [excess_heating] = eV/CodeTime
   // [BaryonField[gammaNum]] = eV/CodeTime/LengthUnits^3
   // This needs to be nomalised - see Grid_FinalizeRadiationFields.C
-  BaryonField[gammaNum][cellindex] += dP1 * excess_heating;
+  const Real dcompton = dP1 * excess_heating;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[gammaNum][cellindex] += dcompton;
 
   // a photon loses only a fraction of photon energy in Compton scatering,
   // and keeps propagating; to model this with monochromatic energy,

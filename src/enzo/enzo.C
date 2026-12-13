@@ -267,6 +267,10 @@ int MAIN_NAME(int argc, char *argv[]) {
   t_init0 = MPI_Wtime();
 #endif /* USE_MPI */
 
+#ifdef _OPENMP
+  omp_set_dynamic(0);
+#endif
+
   // Create enzo timer and initialize default timers
   enzo_timer = new enzo_timing::enzo_timer();
   TIMER_REGISTER("CommunicationTranspose");

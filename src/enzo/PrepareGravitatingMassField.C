@@ -45,6 +45,8 @@ Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   Eint RefinementFactor = RefineBy;
   grid *CurrentGrid = Grid->GridData;
 
+  START_LOAD_TIMER;
+
   /* Gravity: initialize and clear the gravitating mass field. */
 
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
@@ -66,6 +68,7 @@ Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   //  if (CommunicationReceiveIndex != CommunicationReceiveIndexLast)
   //    CommunicationReceiveCurrentDependsOn = CommunicationReceiveIndex-1;
 
+  END_LOAD_TIMER(CurrentGrid, 0);
   return SUCCESS;
 }
 
@@ -84,6 +87,8 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
   Eint grid2;
   grid *CurrentGrid = Grid->GridData;
+
+  START_LOAD_TIMER;
 
   /* Baryons: deposit mass into GravitatingMassField. */
 
@@ -128,6 +133,7 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
   }  // end: if (CommunicationDirection != COMMUNICATION_SEND)
 
+  END_LOAD_TIMER(CurrentGrid, 0);
   return SUCCESS;
 }
 
@@ -137,11 +143,13 @@ Eint PrepareGravitatingMassField2b(HierarchyEntry *Grid, Eint level) {
   /* declarations */
 
   grid *CurrentGrid = Grid->GridData;
+  START_LOAD_TIMER;
 
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   if (level > 0)
 
     CurrentGrid->PreparePotentialField(Grid->ParentGrid->GridData);
 
+  END_LOAD_TIMER(CurrentGrid, 0);
   return SUCCESS;
 }

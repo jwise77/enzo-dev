@@ -174,68 +174,69 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
   /* Now we know where the grids are going, transfer them. */
 
   index2 = 0;
-  for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-    GridsMoved = 0;
-    tt0 = ReturnWallTime();
+  if (Nonzero > 1)
+    for (lvl = MIN_LEVEL; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+      GridsMoved = 0;
+      tt0 = ReturnWallTime();
 
-    /* Post receives */
+      /* Post receives */
 
-    CommunicationReceiveIndex = 0;
-    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    index = index2;
-    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-      if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
-        Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
-                                                       TRUE);
-        GridsMoved++;
-      }
+      index = index2;
+      for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+        if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+          Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
+                                                         TRUE);
+          GridsMoved++;
+        }
 
-    /* Send grids */
+      /* Send grids */
 
-    CommunicationDirection = COMMUNICATION_SEND;
+      CommunicationDirection = COMMUNICATION_SEND;
 
-    index = index2;
-    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-      if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+      index = index2;
+      for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+        if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+          if (RandomForcing)  //AK
+            Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
+          Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
+                                                         TRUE);
+        }
+
+      /* Receive grids */
+
+      if (CommunicationReceiveHandler() == FAIL)
+        ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+
+      /* Update processor numbers */
+
+      index = index2;
+      for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
+        Grids[lvl][i]->GridData->SetProcessorNumber(NewProcessorNumber[index]);
         if (RandomForcing)  //AK
-          Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
-        Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
-                                                       TRUE);
+          Grids[lvl][i]->GridData->RemoveForcingFromBaryonFields();
       }
 
-    /* Receive grids */
+      /* Post-process SubgridMarker to obtain grid pointers */
 
-    if (CommunicationReceiveHandler() == FAIL)
-      ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+      index = index2;
+      for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
+        Grids[lvl][i]->GridData->SubgridMarkerPostParallel(Grids, NumberOfGrids);
 
-    /* Update processor numbers */
+      index2 += NumberOfGrids[lvl];
+      CommunicationBarrier();
 
-    index = index2;
-    for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
-      Grids[lvl][i]->GridData->SetProcessorNumber(NewProcessorNumber[index]);
-      if (RandomForcing)  //AK
-        Grids[lvl][i]->GridData->RemoveForcingFromBaryonFields();
-    }
+      if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0) {
+        tt1 = ReturnWallTime();
+        enzo::print(
+            "PhotonLoadBalance[{}]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
+            lvl, GridsMoved, NumberOfGrids[lvl], tt1 - tt0);
+      }
 
-    /* Post-process SubgridMarker to obtain grid pointers */
-
-    index = index2;
-    for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
-      Grids[lvl][i]->GridData->SubgridMarkerPostParallel(Grids, NumberOfGrids);
-
-    index2 += NumberOfGrids[lvl];
-    CommunicationBarrier();
-
-    if (MyProcessorNumber == ROOT_PROCESSOR && GridsMoved > 0) {
-      tt1 = ReturnWallTime();
-      enzo::print(
-          "PhotonLoadBalance[{}]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
-          lvl, GridsMoved, NumberOfGrids[lvl], tt1 - tt0);
-    }
-
-  }  // ENDFOR level
+    }  // ENDFOR level
 
   /* Cleanup */
 

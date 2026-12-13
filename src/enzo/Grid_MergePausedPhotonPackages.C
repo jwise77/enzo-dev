@@ -217,8 +217,8 @@ Eint grid::MergePausedPhotonPackages() {
   delete[] TempPP;
 
   if (DEBUG)
-    enzo::print("P{}: MergePausedPhotonPackages: {} => {} photons\n", MyProcessorNumber, nphotons,
-                merges);
+    enzo::print("P{}: MergePausedPhotonPackages (Grid {}): {} => {} photons\n", MyProcessorNumber,
+                this->ID, nphotons, merges);
 
   return merges;
 }

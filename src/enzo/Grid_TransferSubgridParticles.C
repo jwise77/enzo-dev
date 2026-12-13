@@ -12,6 +12,10 @@
 /
 ************************************************************************/
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +33,20 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
                                     Eint StartIndex, Eint EndIndex, particle_data *&List,
                                     bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
                                     Eint IncludeGhostZones, Eint CountOnly) {
+  Eint ParticleCounter = 0;
+  if (CopyDirection == COPY_OUT && CountOnly == FALSE) {
+    for (Eint i = 0; i < NumberOfProcessors; i++)
+      ParticleCounter += NumberToMove[i];
+  }
+  return this->TransferSubgridParticles(Subgrids, NumberOfSubgrids, NumberToMove, ParticleCounter,
+                                        StartIndex, EndIndex, List, KeepLocal, ParticlesAreLocal,
+                                        CopyDirection, IncludeGhostZones, CountOnly);
+}
+
+Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
+                                    Eint &ParticleCounter, Eint StartIndex, Eint EndIndex,
+                                    particle_data *&List, bool KeepLocal, bool ParticlesAreLocal,
+                                    Eint CopyDirection, Eint IncludeGhostZones, Eint CountOnly) {
   /* Declarations. */
 
   Eint i, j, index, dim, n1, proc;
@@ -146,29 +164,33 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
 
       /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
 
-      n1 = PreviousTotalToMove;
-
-      for (i = 0; i < NumberOfParticles; i++) {
-        if (subgrid[i] >= 0) {
-          if (KeepLocal)
-            proc = MyProcessorNumber;
-          else
-            proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-          for (dim = 0; dim < GridRank; dim++) {
-            List[n1].pos[dim] = ParticlePosition[dim][i];
-            List[n1].vel[dim] = ParticleVelocity[dim][i];
-          }
-          List[n1].mass = ParticleMass[i] * MassIncrease;
-          List[n1].id = ParticleNumber[i];
-          List[n1].type = ParticleType[i];
-          for (j = 0; j < NumberOfParticleAttributes; j++)
-            List[n1].attribute[j] = ParticleAttribute[j][i];
-          List[n1].grid = subgrid[i];
-          List[n1].proc = proc;
-          ParticleMass[i] = FLOAT_UNDEFINED;
-          n1++;
-        }  // ENDIF move to subgrid
-      }  // ENDFOR particles
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+      {
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (subgrid[i] >= 0) {
+            if (KeepLocal)
+              proc = MyProcessorNumber;
+            else
+              proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
+            n1 = ParticleCounter;
+            for (dim = 0; dim < GridRank; dim++) {
+              List[n1].pos[dim] = ParticlePosition[dim][i];
+              List[n1].vel[dim] = ParticleVelocity[dim][i];
+            }
+            List[n1].mass = ParticleMass[i] * MassIncrease;
+            List[n1].id = ParticleNumber[i];
+            List[n1].type = ParticleType[i];
+            for (j = 0; j < NumberOfParticleAttributes; j++)
+              List[n1].attribute[j] = ParticleAttribute[j][i];
+            List[n1].grid = subgrid[i];
+            List[n1].proc = proc;
+            ParticleMass[i] = FLOAT_UNDEFINED;
+            ParticleCounter++;
+          }  // ENDIF move to subgrid
+        }  // ENDFOR particles
+      }
 
       if (TotalToMove != PreviousTotalToMove)
         this->CleanUpMovedParticles();

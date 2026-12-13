@@ -470,6 +470,9 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
       (*PP)->Photons = -1;
 
       DeleteMe = TRUE;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
       NumberOfPhotonPackages += 4;
       return return_value;
 
@@ -506,8 +509,13 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
 
     if (RadiativeTransferPhotonEscapeRadius > 0 && (*PP)->Type == iHI) {
       for (i = 0; i < 3; i++) {
-        if (radius > PhotonEscapeRadius[i] && oldr < PhotonEscapeRadius[i])
-          EscapedPhotonCount[i + 1] += (*PP)->Photons;
+        if (radius > PhotonEscapeRadius[i] && oldr < PhotonEscapeRadius[i]) {
+          const Real escaped_photons = (*PP)->Photons;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+          EscapedPhotonCount[i + 1] += escaped_photons;
+        }
       }  // ENDFOR i
     }  // ENDIF PhotonEscapeRadius > 0
 
@@ -758,14 +766,21 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
           dP1 = dPXray[i] * slice_factor2;
 
           // units are 1/s *TimeUnits
-          BaryonField[kphNum[i]][index] += dP1 * factor1;
+          const Real dkph = dP1 * factor1;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+          BaryonField[kphNum[i]][index] += dkph;
 
           // units are eV/s *TimeUnits;
           // the spectrum table returns the mean energy of the spectrum at this column density
-          BaryonField[gammaNum][index] +=
-              dP1 * factor1 *
-              (ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, 3) -
-               EnergyThresholds[i]);
+          const Real dgamma =
+              dkph * (ReturnValuesFromSpectrumTable((*PP)->ColumnDensity, dColumnDensity, 3) -
+                      EnergyThresholds[i]);
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+          BaryonField[gammaNum][index] += dgamma;
         }
 
         // update column density
@@ -791,8 +806,15 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
       if (type == iHI || type == XRAYS) {
         if ((*PP)->ColumnDensity > MinTauIfront) {
           if (BaryonField[kphNum[iHI]][index] > this->MaximumkphIfront) {
-            this->MaximumkphIfront = BaryonField[kphNum[iHI]][index];
-            this->IndexOfMaximumkph = index;
+#ifdef _OPENMP
+#pragma omp critical(moray_max_kph)
+#endif
+            {
+              if (BaryonField[kphNum[iHI]][index] > this->MaximumkphIfront) {
+                this->MaximumkphIfront = BaryonField[kphNum[iHI]][index];
+                this->IndexOfMaximumkph = index;
+              }
+            }
           }  // ENDIF max
         }  // ENDIF tau > min_tau (I-front)
       }  // ENDIF type==iHI || Xrays
@@ -801,10 +823,14 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
 
     // Remember:  dA = [~] * dP * Energy / Density * r_hat
     if (RadiationPressure && (*PP)->Radius >= (*PP)->SourcePositionDiff)
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-        BaryonField[RPresNum1 + dim][index] += RadiationPressureConversion *
-                                               RadiationPressureScale * dP * (*PP)->Energy /
-                                               density[index] * dir_vec[dim];
+      for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        const Real drpres = RadiationPressureConversion * RadiationPressureScale * dP *
+                            (*PP)->Energy / density[index] * dir_vec[dim];
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+        BaryonField[RPresNum1 + dim][index] += drpres;
+      }
 
     (*PP)->CurrentTime += cdt;
     (*PP)->Photons -= dP;
@@ -812,6 +838,9 @@ Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *P
 
     if (RadiativeTransferLoadBalance) {
       Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
       BaryonField[RaySegNum][index] += 1.0;
     }
 

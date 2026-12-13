@@ -100,9 +100,21 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
   //  fprintf(stderr, "CT(%" ISYM"): start From=%" ISYM"  To=%" ISYM"\n", MyProcessorNumber,
   //	  NumberOfFromRegions, NumberOfToRegions);
 
-  Eint NumberOfRegions = enzo::max(NumberOfFromRegions, NumberOfToRegions);
-  region *Sends = new region[NumberOfRegions];
-  region *Receives = new region[NumberOfRegions];
+  Eint local_from = 0, local_to = 0;
+  for (j = 0; j < NumberOfFromRegions; j++) {
+    if (MyProcessorNumber == FromRegion[j].Processor) {
+      local_from++;
+    }
+  }
+  for (i = 0; i < NumberOfToRegions; i++) {
+    if (MyProcessorNumber == ToRegion[i].Processor) {
+      local_to++;
+    }
+  }
+  Eint MaxSends = enzo::max<Eint>(1, local_from) * enzo::max<Eint>(1, NumberOfToRegions);
+  Eint MaxReceives = enzo::max<Eint>(1, local_to) * enzo::max<Eint>(1, NumberOfFromRegions);
+  region *Sends = new region[MaxSends];
+  region *Receives = new region[MaxReceives];
 
   //  if (NumberOfProcessors == 1) return SUCCESS;
 
@@ -315,9 +327,23 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
     Eint *jfalse = new Eint[NumberOfFromRegions];
     Eint *ifalse = new Eint[NumberOfToRegions];
 
+    Eint local_from = 0, local_to = 0;
+    for (j = 0; j < NumberOfFromRegions; j++) {
+      if (MyProcessorNumber == FromRegion[j].Processor) {
+        local_from++;
+      }
+    }
+    for (i = 0; i < NumberOfToRegions; i++) {
+      if (MyProcessorNumber == ToRegion[i].Processor) {
+        local_to++;
+      }
+    }
+    Eint MaxSends = enzo::max<Eint>(1, local_from) * enzo::max<Eint>(1, NumberOfToRegions);
+    Eint MaxReceives = enzo::max<Eint>(1, local_to) * enzo::max<Eint>(1, NumberOfFromRegions);
+
     for (n = 0; n < NumberOfProcessors; n++) {
-      cSndRcv[oSet + n].Sends = new region[NumberOfFromRegions];
-      cSndRcv[oSet + n].Receives = new region[NumberOfToRegions];
+      cSndRcv[oSet + n].Sends = new region[MaxSends];
+      cSndRcv[oSet + n].Receives = new region[MaxReceives];
 
       // Initialization may be unnecessary
 
@@ -718,15 +744,8 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
               NumberOfToRegions);
 #endif
 
-  Eint NumberOfRegions = enzo::max(NumberOfFromRegions, NumberOfToRegions);
   commSndRcv commNB[PROCS_PER_LOOP];
   region *Sends, *Receives;
-
-  for (i = 0; i < PROCS_PER_LOOP; i++) {
-    commNB[i].Sends = new region[NumberOfRegions];
-    commNB[i].Receives = new region[NumberOfRegions];
-    //MPI_Request_free(RequestHandle+i);
-  }
 
   //  if (NumberOfProcessors == 1) return SUCCESS;
 
@@ -748,6 +767,14 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
       itrue[ict++] = i;
     else
       ifalse[icf++] = i;
+
+  Eint MaxSends = enzo::max<Eint>(1, jct) * enzo::max<Eint>(1, NumberOfToRegions);
+  Eint MaxReceives = enzo::max<Eint>(1, ict) * enzo::max<Eint>(1, NumberOfFromRegions);
+  for (i = 0; i < PROCS_PER_LOOP; i++) {
+    commNB[i].Sends = new region[MaxSends];
+    commNB[i].Receives = new region[MaxReceives];
+    //MPI_Request_free(RequestHandle+i);
+  }
 
   /* Loop over processor jumps (number of processors ahead to send). */
 

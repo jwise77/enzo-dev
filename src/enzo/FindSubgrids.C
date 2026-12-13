@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -27,8 +28,6 @@
 /* function prototypes */
 
 Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfSubgrids);
-
-static ProtoSubgrid *SubgridList[MAX_NUMBER_OF_SUBGRIDS];
 
 Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Eint &FlaggedGrids) {
   /* declarations */
@@ -98,6 +97,7 @@ Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Ein
   if (NumberOfFlaggedCells != 0) {
     /* Create the base ProtoSubgrid which contains the whole grid. */
 
+    std::vector<ProtoSubgrid *> SubgridList(MAX_NUMBER_OF_SUBGRIDS);
     Eint NumberOfSubgrids = 1;
     SubgridList[0] = new ProtoSubgrid;
 
@@ -112,7 +112,7 @@ Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Ein
     /* Recursively break up this ProtoSubgrid and add new ones based on the
        flagged cells. */
 
-    if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
+    if (IdentifyNewSubgridsBySignature(SubgridList.data(), NumberOfSubgrids) == FAIL) {
       ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
     }
 

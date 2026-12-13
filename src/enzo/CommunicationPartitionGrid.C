@@ -37,6 +37,7 @@
 
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&NewProcessorNumber);
+Eint CommunicationSyncNumberOfParticles(grid *GridPointer[], Eint NumberOfGrids);
 
 #define USE_OLD_CPU_DISTRIBUTION
 
@@ -52,7 +53,7 @@ bool FirstTimeCalled = true;
 #endif
 
 Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
-  if (NumberOfProcessors * NumberOfRootGridTilesPerDimensionPerProcessor == 1)
+  if (NumberOfCores * NumberOfRootGridTilesPerDimensionPerProcessor == 1)
     return SUCCESS;
 
   // Declarations
@@ -83,24 +84,11 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
   for (dim = 0; dim < Rank; dim++)
     Dims[dim] -= 2 * NumberOfGhostZones;
 
-  Real Edge =
-      enzo::pow(Real(Dims[0] * Dims[1] * Dims[2]) / Real(NumberOfProcessors), 1 / Real(Rank));
+  Real Edge = enzo::pow(Real(Dims[0] * Dims[1] * Dims[2]) / Real(NumberOfCores), 1 / Real(Rank));
 
-  /* If using MPI, use their routine to calculate layout. */
-
-#ifdef USE_MPI
+  /* Calculate grid layout across cores. */
 
   Eint LayoutTemp[] = {0, 0, 0};
-
-  /*
-  MPI_Arg Nnodes = NumberOfProcessors;
-  MPI_Arg Ndims = Rank;
-  MPI_Arg LayoutDims[] = {0, 0, 0};
- 
-  if (MPI_Dims_create(Nnodes, Ndims, LayoutDims) != MPI_SUCCESS) {
-    ENZO_FAIL("Error in MPI_Dims_create.");
-  }
-*/
 
   /* If defined, use user defined Processor Topology. */
   if (UserDefinedRootGridLayout[0] != INT_UNDEFINED &&
@@ -110,7 +98,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
       Layout[dim] = UserDefinedRootGridLayout[dim];
     }
   } else {
-    Eint Nnodes = NumberOfProcessors;
+    Eint Nnodes = NumberOfCores;
     Eint Ndims = Rank;
     Eint LayoutDims[] = {0, 0, 0};
 
@@ -131,8 +119,6 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(stderr, "ENZO_layout {} x {} x {}\n", Layout[0], Layout[1], Layout[2]);
   }
-
-#endif /* USE_MPI */
 
   /* Generate arrays of grid dimensions and start positions. */
 
@@ -468,10 +454,15 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
 
   /* Move Particles (while still on same processor). */
 
-  if (!ParallelRootGridIO)
+  /* Move Particles (while still on same processor) and sync number of
+     particles. */
+
+  if (!ParallelRootGridIO) {
     if (OldGrid->MoveSubgridParticlesFast(gridcounter, SubGrids, TRUE) == FAIL) {
       ENZO_FAIL("Error in grid->MoveSubgridParticlesFast.");
     }
+    CommunicationSyncNumberOfParticles(SubGrids, gridcounter);
+  }
 
   Eint *PartitionProcessorNumbers = NULL;
   if (LoadBalancing == 4)
@@ -493,21 +484,6 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
     for (j = 0; j < Layout[1]; j++)
       for (i = 0; i < Layout[0]; i++) {
         grid *NewGrid = ThisGrid->GridData;
-
-        /* Broadcast the number of particles to the other processors
-	   (OldGrid is assumed to be on the root processor). */
-
-        if (NumberOfProcessors > 1) {
-          Eint IntTemp = NewGrid->ReturnNumberOfParticles();
-
-          //          printf("NewGrid->ReturnNumberOfParticles: %" ISYM"\n", IntTemp);
-
-          CommunicationBroadcastValue(&IntTemp, ROOT_PROCESSOR);
-
-          NewGrid->SetNumberOfParticles(IntTemp);
-
-          //          printf("NG particle number set to %" ISYM"\n", IntTemp);
-        }
 
         /* Transfer from Old to New (which is still also on root processor) */
 

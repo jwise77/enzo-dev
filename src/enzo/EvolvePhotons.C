@@ -198,6 +198,12 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
   }  // ENDFOR RS
 
+  /* Clear ray tracing timers */
+
+  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+    for (i = 0; i < nGrids[lvl]; i++)
+      Grids[lvl][i]->GridData->ResetCost(2);
+
   /**********************************************************************
                        MAIN RADIATION TRANSPORT LOOP
    **********************************************************************/
@@ -272,21 +278,44 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     /* Initialize radiation fields */
 
     START_PERF();
-    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-        if (Temp->GridData->InitializeRadiativeTransferFields() == FAIL) {
-          ENZO_FAIL("Error in InitializeRadiativeTransferFields.\n");
+    Eint rt_status = SUCCESS;
+    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+      for (i = 0; i < nGrids[lvl]; i++)
+        if (Grids[lvl][i]->GridData->InitializeRadiativeTransferFields() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          rt_status = FAIL;
         }
+    }
+    if (rt_status == FAIL) {
+      ENZO_FAIL("Error in InitializeRadiativeTransferFields.\n");
+    }
     END_PERF(0);
 
     /* create temperature fields for Compton heating */
 
-    if (RadiationXRayComptonHeating)
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->InitializeTemperatureFieldForComptonHeating() == FAIL) {
-            ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
+    if (RadiationXRayComptonHeating) {
+      rt_status = SUCCESS;
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (i = 0; i < nGrids[lvl]; i++)
+          if (Grids[lvl][i]->GridData->InitializeTemperatureFieldForComptonHeating() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            rt_status = FAIL;
           }
+      }
+      if (rt_status == FAIL) {
+        ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
+      }
+    }
     /* Initialize Temperature Field for H2 shielding approximation */
     if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
       for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
@@ -568,10 +597,14 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     // Divide the photo-ionization and photo-heating rates by the
     // number of particles (rho * dx^3)
     START_PERF();
-    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-        if (Temp->GridData->RadiationPresent() == TRUE)
-          Temp->GridData->FinalizeRadiationFields();
+    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+      for (i = 0; i < nGrids[lvl]; i++)
+        if (Grids[lvl][i]->GridData->RadiationPresent() == TRUE)
+          Grids[lvl][i]->GridData->FinalizeRadiationFields();
+    }
     END_PERF(8);
 
     /* Set the optically-thin H2 dissociation rates */
@@ -608,12 +641,24 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     /* Clean up temperature field */
 
-    if (RadiationXRayComptonHeating)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->FinalizeTemperatureFieldForComptonHeating() == FAIL) {
-            ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
+    if (RadiationXRayComptonHeating) {
+      rt_status = SUCCESS;
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (i = 0; i < nGrids[lvl]; i++)
+          if (Grids[lvl][i]->GridData->FinalizeTemperatureFieldForComptonHeating() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            rt_status = FAIL;
           }
+      }
+      if (rt_status == FAIL) {
+        ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
+      }
+    }
     if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50)
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)

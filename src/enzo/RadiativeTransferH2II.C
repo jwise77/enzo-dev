@@ -42,10 +42,11 @@ Eint grid::RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex, Real t
   // Units = (1/CodeTime)*(1/LengthUnits^3)
   // BaryonField[kdissH2IINum] needs to be normalised - see
   // Grid_FinalizeRadiationFields.C
-  BaryonField[kdissH2IINum][cellindex] += dPH2II * photonrate;
-  if (BaryonField[kdissH2IINum][cellindex] < tiny_number) {
-    BaryonField[kdissH2IINum][cellindex] = tiny_number;
-  }
+  const Real dkdiss = enzo::max<Real>(dPH2II * photonrate, tiny_number);
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[kdissH2IINum][cellindex] += dkdiss;
 
   return SUCCESS;
 }

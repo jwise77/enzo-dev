@@ -185,8 +185,8 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
           ParentStartIndex[dim] + ParentTempDim[dim] > ParentGrid->GridDimension[dim]) {
         ENZO_VFAIL(
             "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
-            "ParentTempDim = {}\n",
-            dim, ParentStartIndex[dim], ParentTempDim[dim])
+            "ParentTempDim = {}\nGridDimension[{}] = {}",
+            dim, ParentStartIndex[dim], ParentTempDim[dim], dim, ParentGrid->GridDimension[dim])
       }
 
       /* Compute the dimensions of the current grid temporary field. */

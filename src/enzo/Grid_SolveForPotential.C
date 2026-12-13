@@ -12,6 +12,8 @@
 /
 ************************************************************************/
 
+#include "preincludes.h"
+
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
@@ -45,6 +47,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
     return SUCCESS;
 
   LCAPERF_START("grid_SolveForPotential");
+  START_GRID_TIMER;
 
   /* declarations */
 
@@ -159,5 +162,6 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 #endif
 
   LCAPERF_STOP("grid_SolveForPotential");
+  END_GRID_TIMER(0);
   return SUCCESS;
 }

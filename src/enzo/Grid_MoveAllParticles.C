@@ -92,19 +92,35 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 
   /* Copy this grid's particles to the new space. */
 
-  for (i = 0; i < NumberOfParticles; i++) {
-    Mass[i] = ParticleMass[i];
-    Number[i] = ParticleNumber[i];
-    Type[i] = ParticleType[i];
-  }
-  for (dim = 0; dim < GridRank; dim++)
+#ifdef _OPENMP
+#pragma omp parallel private(dim, j)
+  {
+#pragma omp for schedule(static)
+#endif
     for (i = 0; i < NumberOfParticles; i++) {
-      Position[dim][i] = ParticlePosition[dim][i];
-      Velocity[dim][i] = ParticleVelocity[dim][i];
+      Mass[i] = ParticleMass[i];
+      Number[i] = ParticleNumber[i];
+      Type[i] = ParticleType[i];
     }
-  for (j = 0; j < NumberOfParticleAttributes; j++)
-    for (i = 0; i < NumberOfParticles; i++)
-      Attribute[j][i] = ParticleAttribute[j][i];
+    for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+      for (i = 0; i < NumberOfParticles; i++) {
+        Position[dim][i] = ParticlePosition[dim][i];
+        Velocity[dim][i] = ParticleVelocity[dim][i];
+      }
+    }
+    for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+      for (i = 0; i < NumberOfParticles; i++)
+        Attribute[j][i] = ParticleAttribute[j][i];
+    }
+#ifdef _OPENMP
+  }  // END omp parallel
+#endif
 
   /* Delete this grid's particles (now copied). */
 
@@ -118,21 +134,37 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 
   Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
-    for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-      Mass[Index + i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
-      Number[Index + i] = FromGrid[grid]->ParticleNumber[i];
-      Type[Index + i] = FromGrid[grid]->ParticleType[i];
-    }
-
-    for (dim = 0; dim < GridRank; dim++)
+#ifdef _OPENMP
+#pragma omp parallel private(dim, j)
+    {
+#pragma omp for schedule(static)
+#endif
       for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-        Position[dim][Index + i] = FromGrid[grid]->ParticlePosition[dim][i];
-        Velocity[dim][Index + i] = FromGrid[grid]->ParticleVelocity[dim][i];
+        Mass[Index + i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
+        Number[Index + i] = FromGrid[grid]->ParticleNumber[i];
+        Type[Index + i] = FromGrid[grid]->ParticleType[i];
       }
 
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
-        Attribute[j][Index + i] = FromGrid[grid]->ParticleAttribute[j][i];
+      for (dim = 0; dim < GridRank; dim++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
+          Position[dim][Index + i] = FromGrid[grid]->ParticlePosition[dim][i];
+          Velocity[dim][Index + i] = FromGrid[grid]->ParticleVelocity[dim][i];
+        }
+      }
+
+      for (j = 0; j < NumberOfParticleAttributes; j++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
+          Attribute[j][Index + i] = FromGrid[grid]->ParticleAttribute[j][i];
+      }
+#ifdef _OPENMP
+    }  // END omp parallel
+#endif
 
     Index += FromGrid[grid]->NumberOfParticles;
 
@@ -144,6 +176,9 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 
   /* Delete FromGrid's particles (and set number of particles to zero). */
 
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
   for (grid = 0; grid < NumberOfGrids; grid++) {
     FromGrid[grid]->NumberOfParticles = 0;
     FromGrid[grid]->DeleteParticles();

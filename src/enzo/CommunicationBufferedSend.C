@@ -35,7 +35,7 @@ static Eint CallCount = 0;
 
 /* The MPI Handle and buffer storage area. */
 
-#define MAX_NUMBER_OF_MPI_BUFFERS 40000
+#define MAX_NUMBER_OF_MPI_BUFFERS 200000
 
 static MPI_Request RequestHandle[MAX_NUMBER_OF_MPI_BUFFERS];
 static char *RequestBuffer[MAX_NUMBER_OF_MPI_BUFFERS];
@@ -186,6 +186,19 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
   RequestBuffer[index] = (char *)buffer_send;
   LastActiveIndex = enzo::max(LastActiveIndex, index);
 
+  return SUCCESS;
+}
+
+#else
+
+#include "macros_and_parameters.h"
+#include "typedefs.h"
+
+Eint CommunicationBufferPurge(void) {
+  return SUCCESS;
+}
+
+Eint CommunicationBufferedSendCancel(Eint Tag) {
   return SUCCESS;
 }
 

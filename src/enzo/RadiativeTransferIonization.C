@@ -50,14 +50,22 @@ Eint grid::RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint
   // Units = 1/(LengthUnits^3)*1/CodeTime
   // BaryonField[kphNum[species]] needs to be normalised
   // see Grid_FinalizeRadiationField.C
-  BaryonField[kphNum[species]][cellindex] += dP1 * photonrate;
+  const Real dkph = dP1 * photonrate;
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[kphNum[species]][cellindex] += dkph;
 
   // the heating rate is just the number of photo ionizations (1/(LengthUnits^3))
   // times the excess energy units here are eV/CodeTime.
   // Units = Ev per time [Ev/TimeUnits/(LengthUnits^3)]
   // BaryonField[gammaNum] needs to be normalised
   // see Grid_FinalizeRadiationField.C
-  BaryonField[gammaNum][cellindex] += dP1 * excessrate[species];
+  const Real dgamma = dP1 * excessrate[species];
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  BaryonField[gammaNum][cellindex] += dgamma;
 #if !DEVCODE
   /* 
    * Check to make sure we are not just dealing with very small numbers 

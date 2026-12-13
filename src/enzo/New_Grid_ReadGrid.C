@@ -63,7 +63,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
   Eint ActiveDim[MAX_DIMENSION];
 
-  hid_t group_id = -1, dset_id = -1, old_fields = -1;
+  hid_t group_id = -1, dset_id = -1, old_fields = -1, attr_id = -1;
 
   hsize_t OutDims[MAX_DIMENSION];
   hsize_t FullOutDims[MAX_DIMENSION];
@@ -291,6 +291,21 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
       readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "OldTime", &this->OldTime, TRUE);
       readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "dtFixed", &dtFixedCopy, TRUE);
       this->dtFixed = dtFixedCopy;
+    }
+
+    /* Read observed cost */
+
+    H5E_BEGIN_TRY {
+      attr_id = H5Aopen_name(group_id, "ObservedCost");
+    }
+    H5E_END_TRY
+    if (attr_id != h5_error) {
+      H5Aclose(attr_id);
+      readAttribute(group_id, enzo::hdf5_mem_type<Real>(), "ObservedCost", this->ObservedCost,
+                    TRUE);
+    } else {
+      for (i = 0; i < MAX_COMPUTE_TIMERS; i++)
+        this->ObservedCost[i] = FLOAT_UNDEFINED;
     }
 
     /* loop over fields, reading each one */

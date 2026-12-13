@@ -135,7 +135,7 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
   region *OutRegion = NULL;
   Eint NumberOfOutRegions, DomainDim[MAX_DIMENSION];
-  Eint i, j, n, grid1, grid2, dim, TransposeOnCompletion;
+  Eint i, j, grid1, grid2, dim, TransposeOnCompletion;
 
   /* Allocate space for grid info. */
 
@@ -261,7 +261,11 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
       /* In periodic case, the Greens function is purely real. */
 
       if (MetaData->GravityBoundary == TopGridPeriodic) {
-        for (n = 0, j = 0; j < size; j += 2, n++) {
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (j = 0; j < size; j += 2) {
+          Eint n = j / 2;
           OutRegion[i].Data[j] *= coef * GreensRegion[i].Data[n];
           OutRegion[i].Data[j + 1] *= coef * GreensRegion[i].Data[n];
         }
@@ -273,6 +277,9 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
       if (MetaData->GravityBoundary == TopGridIsolated) {
         Real real_part, imag_part;
+#ifdef _OPENMP
+#pragma omp parallel for private(real_part, imag_part)
+#endif
         for (j = 0; j < size; j += 2) {
           real_part = OutRegion[i].Data[j] * GreensRegion[i].Data[j] -
                       OutRegion[i].Data[j + 1] * GreensRegion[i].Data[j + 1];

@@ -83,7 +83,7 @@ Eint DetermineNumberOfNodes(void) {
   CoresPerNode = NumberOfProcessors / NumberOfNodes;
 
   if (debug)
-    enzo::print("DetermineNumberOfNodes: {} nodes, {} cores per node\n", NumberOfNodes,
+    enzo::print("DetermineNumberOfNodes: {} nodes, {} MPI processes per node\n", NumberOfNodes,
                 CoresPerNode);
 
   return NumberOfNodes;

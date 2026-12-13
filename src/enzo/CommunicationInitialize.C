@@ -14,9 +14,16 @@
 #include "mpi.h"
 #include <stdlib.h>
 #endif /* USE_MPI */
+#ifdef _OPENMP
+#include <omp.h>
+#ifndef __APPLE__
+#include <sched.h>
+#endif
+#endif /* _OPENMP */
 
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -47,8 +54,22 @@ Eint CommunicationInitialize(int *argc, char **argv[]) {
   int mpi_size;
   MPI_Comm comm = MPI_COMM_WORLD;
 
+#ifdef _OPENMP
+  int desired = MPI_THREAD_FUNNELED;
+  int provided = 0;
+  MPI_Init_thread(argc, argv, desired, &provided);
+  MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+  if (desired != provided && mpi_rank == ROOT_PROCESSOR && omp_get_thread_num() == 0) {
+    enzo::print(stderr, "desired = {}, provided = {}\n", desired, provided);
+    enzo::print(stderr,
+                "WARNING: Cannot get proper OpenMP/MPI setting MPI_THREAD_FUNNELED!\n"
+                "--> Hybrid MPI/OpenMP mode may fail.\n"
+                "--> Set environment variable MPICH_MAX_THREAD_SAFETY to funneled.\n");
+  }
+#else
   MPI_Init(argc, argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+#endif
   MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
   MPI_Comm_create_errhandler(CommunicationErrorHandlerFn, &CommunicationErrorHandler);
   MPI_Comm_set_errhandler(comm, CommunicationErrorHandler);
@@ -65,6 +86,31 @@ Eint CommunicationInitialize(int *argc, char **argv[]) {
   NumberOfProcessors = 1;
 
 #endif /* USE_MPI */
+
+#ifdef _OPENMP
+  Eint CoresPerProcessor = 1;
+#pragma omp parallel default(shared)
+  {
+#pragma omp single
+    {
+      CoresPerProcessor = omp_get_num_threads();
+      NumberOfCores = CoresPerProcessor * NumberOfProcessors;
+      if (MyProcessorNumber == ROOT_PROCESSOR)
+        enzo::print("MPI_Init: NumberOfCores = {}\n", NumberOfCores);
+    }
+#ifndef __APPLE__
+    if (debug) {
+      int tid = omp_get_thread_num();
+      int cid = sched_getcpu();
+#pragma omp critical
+      enzo::print("Hello from rank: {}, thread: {}, affinity: (core = {})\n", MyProcessorNumber,
+                  tid, cid);
+    }
+#endif
+  }
+#else
+  NumberOfCores = NumberOfProcessors;
+#endif
 
   CommunicationTime = 0;
 

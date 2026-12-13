@@ -1029,6 +1029,8 @@ Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData 
 
     CurrentGrid = CurrentGrid->NextGridNextLevel;
 
+    CommunicationBarrier();
+
   }  // end loop over initial grid levels
 
   // Create tracer particles (on top grid)

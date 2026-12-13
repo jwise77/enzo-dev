@@ -21,10 +21,15 @@
 #include "mpi.h"
 #endif /* USE_MPI */
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -68,8 +73,10 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   /* Create pointer arrays and count grids */
 
   Eint NumberOfGrids = 0, NumberOfSubgrids = 0;
-  HierarchyEntry *SubgridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
-  HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
+  std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+  HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
+  HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
   HierarchyEntry *Subgrid;
   LevelHierarchyEntry *Temp;
 
@@ -162,6 +169,11 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
 
     /* Count number of particles to move first to allocate memory */
 
+#ifdef _OPENMP
+#pragma omp parallel for default(shared) private(Subgrid, ThisID)                          \
+    reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
+                  APNumberToMove[ : NumberOfProcessors])
+#endif
     for (j = 0; j < NumberOfGrids; j++)
       if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
         if (GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles() == 0 &&
@@ -212,6 +224,14 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     SendList = new particle_data[TotalNumber];
     StarSendList = new star_data[TotalStars];
 
+    Eint ParticleCounter = 0;
+    Eint StarCounter = 0;
+    Eint APCounter = 0;
+#ifdef _OPENMP
+#pragma omp parallel for default(shared)                                                   \
+    reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
+                  APNumberToMove[ : NumberOfProcessors])
+#endif
     for (j = 0; j < NumberOfGrids; j++)
       if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
         if (GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles() == 0 &&
@@ -220,16 +240,16 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
           continue;
 
         GridHierarchyPointer[j]->GridData->TransferSubgridStars(
-            SubgridPointers, NumberOfSubgrids, StarsToMove, Zero, Zero, StarSendList, KeepLocal,
-            ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+            SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
 
         GridHierarchyPointer[j]->GridData->TransferSubgridActiveParticles(
-            SubgridPointers, NumberOfSubgrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
-            ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+            SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
 
         GridHierarchyPointer[j]->GridData->TransferSubgridParticles(
-            SubgridPointers, NumberOfSubgrids, NumberToMove, Zero, Zero, SendList, KeepLocal,
-            ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+            SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
 
       }  // ENDIF subgrids exist
 

@@ -163,6 +163,10 @@ Eint grid::GrackleWrapper() {
   */
   if (MetalPointer != NULL) {
     for (i = 0; i < size; i++) {
+      if (MetalPointer[i] > BaryonField[DensNum][i]) {
+        ENZO_VFAIL("Metal density ({:e}) exceeds total density ({:e}) at cell {}!\n",
+                   MetalPointer[i], BaryonField[DensNum][i], i)
+      }
       MetalPointer[i] = enzo::min(MetalPointer[i], 0.9 * BaryonField[DensNum][i]);
     }
   }
@@ -301,6 +305,13 @@ Eint grid::GrackleWrapper() {
   buf_DII.copy_back();
   buf_HDI.copy_back();
   buf_metal.copy_back();
+
+  /* Check for NaN in fields returned by Grackle */
+  for (i = 0; i < size; i++) {
+    if (std::isnan(BaryonField[DensNum][i]) || std::isnan(thermal_energy[i])) {
+      ENZO_FAIL("NaN detected in baryon fields (density or energy) after Grackle solve_chemistry!");
+    }
+  }
 
   if (HydroMethod != Zeus_Hydro) {
     for (i = 0; i < size; i++) {
