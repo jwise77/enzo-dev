@@ -280,15 +280,16 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 
     /* Do the interpolation for the density field. */
 
+    interpolation_type DensInterpolationMethod = InterpolationMethod;
     if (HydroMethod == Zeus_Hydro)
-      InterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
+      DensInterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
 
     //    fprintf(stdout, "grid:: InterpolateBoundaryFromParent[3]\n");
 
     FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
                               ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim,
-                              ZeroVector, Work, &InterpolationMethod, &SecondOrderBFlag[densfield],
-                              &interp_error);
+                              ZeroVector, Work, &DensInterpolationMethod,
+                              &SecondOrderBFlag[densfield], &interp_error);
     if (interp_error) {
       enzo::print(
           "P{}: Error interpolating density.\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} "
@@ -309,13 +310,12 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
        is done for the entire current grid, not just it's boundaries.
        (skip density since we did it already) */
 
-      if (HydroMethod == Zeus_Hydro) {
-        InterpolationMethod = (SecondOrderBFlag[field] == 0) ? SecondOrderA : SecondOrderC;
-      }
-
       // Set FieldInterpolationMethod to be FirstOrderA for
       // fields that shouldn't be interpolated.'
       FieldInterpolationMethod = InterpolationMethod;
+      if (HydroMethod == Zeus_Hydro) {
+        FieldInterpolationMethod = (SecondOrderBFlag[field] == 0) ? SecondOrderA : SecondOrderC;
+      }
       if (FieldTypeNoInterpolate(FieldType[field]) == TRUE)
         FieldInterpolationMethod = FirstOrderA;
 

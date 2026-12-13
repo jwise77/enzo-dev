@@ -73,10 +73,10 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   /* Create pointer arrays and count grids */
 
   Eint NumberOfGrids = 0, NumberOfSubgrids = 0;
-  std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
-  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
-  HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
-  HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
+  std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec;
+  std::vector<HierarchyEntry *> GridHierarchyPointer_vec;
+  GridHierarchyPointer_vec.reserve(64);
+  SubgridHierarchyPointer_vec.reserve(64);
   HierarchyEntry *Subgrid;
   LevelHierarchyEntry *Temp;
 
@@ -84,7 +84,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   while (Temp != NULL) {
     if (level == 0)
       Temp->GridHierarchyEntry->GridData->SetGridID(NumberOfGrids);
-    GridHierarchyPointer[NumberOfGrids++] = Temp->GridHierarchyEntry;
+    GridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
+    NumberOfGrids++;
     Temp = Temp->NextGridThisLevel;
   }
 
@@ -92,10 +93,13 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     Temp = LevelArray[level + 1];
     while (Temp != NULL) {
       Temp->GridData->SetGridID(NumberOfSubgrids);
-      SubgridHierarchyPointer[NumberOfSubgrids++] = Temp->GridHierarchyEntry;
+      SubgridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
+      NumberOfSubgrids++;
       Temp = Temp->NextGridThisLevel;
     }
   }
+  HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
+  HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
 
   /* 
      TWO MODES: 
@@ -260,11 +264,28 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     if (KeepLocal) {
       /* particles first */
 
-      SharedList = SendList;
       NumberOfReceives = NumberToMove[MyProcessorNumber];
-      //particle_data_size = sizeof(particle_data);
-      //qsort(SharedList, NumberOfReceives, particle_data_size, compare_grid);
-      std::sort(SharedList, SharedList + NumberOfReceives, cmp_grid());
+      if (NumberOfReceives >= 1024 && NumberOfSubgrids > 1) {
+        /* O(N) counting sort by destination subgrid ID */
+        std::vector<Eint> counts(NumberOfSubgrids, 0);
+        for (i = 0; i < NumberOfReceives; i++) {
+          counts[SendList[i].grid]++;
+        }
+        std::vector<Eint> offsets(NumberOfSubgrids, 0);
+        Eint running = 0;
+        for (j = 0; j < NumberOfSubgrids; j++) {
+          offsets[j] = running;
+          running += counts[j];
+        }
+        SharedList = new particle_data[NumberOfReceives];
+        for (i = 0; i < NumberOfReceives; i++) {
+          Eint g = SendList[i].grid;
+          SharedList[offsets[g]++] = SendList[i];
+        }
+      } else {
+        SharedList = SendList;
+        std::sort(SharedList, SharedList + NumberOfReceives, cmp_grid());
+      }
 
       /* stars second */
 
@@ -302,20 +323,30 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
 
     // Copy shared particles to grids, if any
 
-    if (NumberOfReceives > 0)
+    if (NumberOfReceives > 0) {
+      std::vector<Eint> p_jstart(NumberOfSubgrids, 0);
+      std::vector<Eint> p_jend(NumberOfSubgrids, 0);
       for (j = 0; j < NumberOfSubgrids && jend < NumberOfReceives; j++) {
         while (SharedList[jend].grid <= j) {
           jend++;
           if (jend == NumberOfReceives)
             break;
         }
-
-        SubgridPointers[j]->TransferSubgridParticles(SubgridPointers, NumberOfSubgrids,
-                                                     NumberToMove, jstart, jend, SharedList,
-                                                     KeepLocal, ParticlesAreLocal, COPY_IN);
-
+        p_jstart[j] = jstart;
+        p_jend[j] = jend;
         jstart = jend;
-      }  // ENDFOR grids
+      }
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfSubgrids > 1) schedule(dynamic, 1)
+#endif
+      for (Eint sj = 0; sj < NumberOfSubgrids; sj++) {
+        if (p_jend[sj] > p_jstart[sj]) {
+          SubgridPointers[sj]->TransferSubgridParticles(
+              SubgridPointers, NumberOfSubgrids, NumberToMove, p_jstart[sj], p_jend[sj], SharedList,
+              KeepLocal, ParticlesAreLocal, COPY_IN);
+        }
+      }
+    }
 
     /*******************************************************************/
     /******************** Copy stars back to grids. ********************/

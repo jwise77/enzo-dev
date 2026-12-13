@@ -19,6 +19,7 @@
 //
 //-----------------------------------------------------------------------
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -47,8 +48,14 @@ Eint grid::inteuler(Eint idim, Real *dslice, Real *pslice, Eint gravity, Real *g
   const std::size_t NC = NN * static_cast<std::size_t>(enzo::max<Eint>(ncolors, 1));
   const Real ft = Real(4.0) / Real(3.0);
 
-  // Single contiguous zero-initialized workspace per slice (71 1D arrays + 4 color arrays)
-  std::vector<Real> workspace(71 * NN + 4 * NC, Real(0.0));
+  // Single contiguous zero-initialized thread-local workspace per slice
+  // (71 1D arrays + 4 color arrays), reused across slices to avoid heap contention.
+  const std::size_t ws_size = 71 * NN + 4 * NC;
+  thread_local std::vector<Real> workspace;
+  if (workspace.size() < ws_size) {
+    workspace.resize(ws_size);
+  }
+  std::fill_n(workspace.data(), ws_size, Real(0.0));
   Real *wp = workspace.data();
   auto alloc1d = [&]() -> Real * {
     Real *p = wp;
@@ -136,8 +143,9 @@ Eint grid::inteuler(Eint idim, Real *dslice, Real *pslice, Eint gravity, Real *g
   Real *colra = alloc_col();
   Real *coll0 = alloc_col();
   Real *colr0 = alloc_col();
-  if (static_cast<std::size_t>(wp - workspace.data()) != workspace.size()) {
-    ENZO_FAIL("Internal workspace size mismatch in grid::inteuler.\n");
+  if (static_cast<std::size_t>(wp - workspace.data()) != ws_size) {
+    enzo::print(stderr, "Internal workspace size mismatch in grid::inteuler.\n");
+    return FAIL;
   }
 
   Eint i, j, ic, index, cindex, scindex;

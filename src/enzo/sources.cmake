@@ -195,6 +195,7 @@ set(ENZO_CORE_SOURCES
     FastFourierTransform.C
     FastFourierTransformPrepareComplex.C
     FastFourierTransformSGIMATH.C
+    EnzoOpenMP.C
     EvolveLevel.C
     FastSiblingLocatorFinalize.C
     FastSiblingLocatorInitialize.C

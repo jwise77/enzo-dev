@@ -26,10 +26,13 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <algorithm>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -92,35 +95,74 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
         CommunicationReceiveIndex = 0;
 
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          /* a) Interpolate boundaries from the parent grid or set external
-	   boundary conditions. */
-
-          CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-
-          if (level == 0) {
-            Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+        if (level == 0) {
+          bool safe_parallel_ext = (ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
+                                    ProblemType != 9 && ProblemType != 31 && ProblemType != 201);
+#ifdef OOC_BOUNDARY
+          safe_parallel_ext = false;
+#endif
+          if (safe_parallel_ext) {
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
+#endif
+            for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+              Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+            }
           } else {
+            for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+              CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+              Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+            }
+          }
+        } else {
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
             Grids[grid1]->GridData->InterpolateBoundaryFromParent(
                 Grids[grid1]->ParentGrid->GridData);
           }
-
-        }  // ENDFOR grids
+        }
 
         /* -------------- SECOND PASS ----------------- */
         /* Now we generate all the sends, and do all the computation
 	   for grids which are on the same processor as well. */
 
         CommunicationDirection = COMMUNICATION_SEND;
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          /* a) Interpolate boundaries from the parent grid or set
-	   external boundary conditions. */
-
-          if (level > 0)
-            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
-                Grids[grid1]->ParentGrid->GridData);
+        if (level > 0) {
+          std::vector<Eint> local_parent_grids;
+          local_parent_grids.reserve(EndGrid - StartGrid);
+          double max_w = 0.0;
+          double tot_w = 0.0;
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            const Eint child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+            const Eint parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
+              local_parent_grids.push_back(grid1);
+              double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
+              tot_w += w;
+              if (w > max_w)
+                max_w = w;
+            } else if (child_proc == MyProcessorNumber || parent_proc == MyProcessorNumber) {
+              Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                  Grids[grid1]->ParentGrid->GridData);
+            }
+          }
+          const Eint nlocal = static_cast<Eint>(local_parent_grids.size());
+          if (nlocal > 1) {
+            std::sort(local_parent_grids.begin(), local_parent_grids.end(), [&](Eint a, Eint b) {
+              return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
+            });
+          }
+          Eint sbc_outer = 1, sbc_inner = 1;
+          enzo_omp::choose_grid_threads(nlocal, max_w, tot_w, 1.0e18, sbc_outer, sbc_inner);
+          enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, sbc_inner);
+#ifdef _OPENMP
+#pragma omp parallel for if (sbc_outer > 1) num_threads(sbc_outer) schedule(dynamic, 1)
+#endif
+          for (Eint idx = 0; idx < nlocal; idx++) {
+            Eint g1 = local_parent_grids[idx];
+            Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+          }
         }
-        // ENDFOR grids
 
         //Grids[StartGrid]->GridData->PrintToScreenBoundaries(0);
 
@@ -166,17 +208,63 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 
       CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-          Grids[grid1]->GridData->CheckForOverlap(
-              SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+      if (NumberOfProcessors > 1) {
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+            grid *sib = SiblingList[grid1].GridList[grid2];
+            const Eint p2 = sib->ReturnProcessorNumber();
+            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+              Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                      MetaData->RightFaceBoundaryCondition,
+                                                      &grid::CopyZonesFromGrid);
+            }
+          }
+        }
+      }
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#endif
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+          continue;
+        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+          grid *sib = SiblingList[grid1].GridList[grid2];
+          if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+            Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                    MetaData->RightFaceBoundaryCondition,
+                                                    &grid::CopyZonesFromGrid);
+          }
+        }
+      }
 #else
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-          Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+      if (NumberOfProcessors > 1) {
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+          for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
+            const Eint p2 = Grids[grid2]->GridData->ReturnProcessorNumber();
+            if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+              Grids[grid1]->GridData->CheckForOverlap(
+                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+            }
+          }
+        }
+      }
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#endif
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+          continue;
+        for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
+          if (Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            Grids[grid1]->GridData->CheckForOverlap(
+                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          }
+        }
+      }
 #endif
 
       /* -------------- THIRD PASS ----------------- */
@@ -192,6 +280,9 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 
     /* c) Apply external reflecting boundary conditions, if needed.  */
 
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1) schedule(static)
+#endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,
                                                           MetaData->RightFaceBoundaryCondition);

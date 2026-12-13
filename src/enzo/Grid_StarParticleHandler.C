@@ -456,31 +456,93 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
   zred = 1.0 * (1.0 + InitialRedshift) / a - 1.0;
 
+  /* Fast path for standard Cen & Ostriker creation/feedback: skip expensive
+     temperature, cooling time, dark-matter copy, and temporary particle grid
+     allocations when no unrefined cell meets the overdensity threshold. */
+  bool run_creation = (StarParticleCreation > 0);
+  bool need_temp_and_dm = true;
+  bool normal_star_only =
+      (StarParticleCreation == (1 << NORMAL_STAR)) &&
+      (StarParticleFeedback == 0 || StarParticleFeedback == (1 << NORMAL_STAR)) &&
+      (StarMakerTypeIaSNe == 0) && (StarMakerPlanetaryNebulae == 0) && (HydroMethod != MHD_RK);
+#ifdef EMISSIVITY
+  if (StarMakerEmissivityField > 0)
+    normal_star_only = false;
+#endif
+  if (normal_star_only) {
+    bool has_candidate_cell = false;
+    if (this->MakeStars || !StarFormationOncePerRootGridTimeStep) {
+      const Real *dens = BaryonField[DensNum];
+      const Real *refine_flag = BaryonField[NumberOfBaryonFields];
+      for (k = GridStartIndex[2]; k <= GridEndIndex[2] && !has_candidate_cell; k++) {
+        for (j = GridStartIndex[1]; j <= GridEndIndex[1] && !has_candidate_cell; j++) {
+          index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+            if (refine_flag[index] == 0.0 && dens[index] >= StarMakerOverDensityThreshold) {
+              has_candidate_cell = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!has_candidate_cell) {
+      run_creation = false;
+      need_temp_and_dm = false;
+      if (StarFormationOncePerRootGridTimeStep)
+        this->MakeStars = 0;
+
+      bool has_active_feedback_star = false;
+      if (STARFEED_METHOD(NORMAL_STAR) && NumberOfParticles > 0) {
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (ParticleType[i] == PARTICLE_TYPE_STAR && ParticleMass[i] > 0.0 &&
+              ParticleAttribute[0][i] > 0.0 &&
+              (Time - ParticleAttribute[0][i]) <= 12.0 * ParticleAttribute[1][i]) {
+            has_active_feedback_star = true;
+            break;
+          }
+        }
+      }
+      if (!has_active_feedback_star) {
+        delete[] BaryonField[NumberOfBaryonFields];
+        BaryonField[NumberOfBaryonFields] = NULL;
+        LCAPERF_STOP("grid_StarParticleHandler");
+        return SUCCESS;
+      }
+    }
+  }
+
   /* Compute the temperature field. */
 
-  Real *temperature = new Real[size];
-  this->ComputeTemperatureField(temperature);
+  Real *temperature = NULL;
+  if (need_temp_and_dm) {
+    temperature = new Real[size];
+    this->ComputeTemperatureField(temperature);
+  }
 
   /* Get the dark matter field in a usable size for star_maker
      (if level > MaximumGravityRefinementLevel then the dark matter
       field is not valid, so just make it zero - by this time, the
       evolution will be dominated by baryonic matter anyway). */
 
-  Real *dmfield = new Real[size];
-  Eint StartIndex[MAX_DIMENSION], Zero[] = {0, 0, 0};
-  if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      StartIndex[dim] =
-          enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim]) /
-                     GravitatingMassFieldParticlesCellSize);
-    FORTRAN_NAME(copy3d)(
-        GravitatingMassFieldParticles, dmfield, GravitatingMassFieldParticlesDimension,
-        GravitatingMassFieldParticlesDimension + 1, GravitatingMassFieldParticlesDimension + 2,
-        GridDimension, GridDimension + 1, GridDimension + 2, Zero, Zero + 1, Zero + 2, StartIndex,
-        StartIndex + 1, StartIndex + 2);
-  } else
-    for (i = 0; i < size; i++)
-      dmfield[i] = 0;
+  Real *dmfield = NULL;
+  if (need_temp_and_dm) {
+    dmfield = new Real[size];
+    Eint StartIndex[MAX_DIMENSION], Zero[] = {0, 0, 0};
+    if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
+      for (dim = 0; dim < MAX_DIMENSION; dim++)
+        StartIndex[dim] =
+            enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim]) /
+                       GravitatingMassFieldParticlesCellSize);
+      FORTRAN_NAME(copy3d)(
+          GravitatingMassFieldParticles, dmfield, GravitatingMassFieldParticlesDimension,
+          GravitatingMassFieldParticlesDimension + 1, GravitatingMassFieldParticlesDimension + 2,
+          GridDimension, GridDimension + 1, GridDimension + 2, Zero, Zero + 1, Zero + 2, StartIndex,
+          StartIndex + 1, StartIndex + 2);
+    } else
+      for (i = 0; i < size; i++)
+        dmfield[i] = 0;
+  }
 
   /* Convert the species densities into fractional densities (i.e. divide
      by total baryonic density).  At the end we will multiply by the new
@@ -566,12 +628,13 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   Real CellWidthTemp = Real(CellWidth[0][0]);
   Real PopIIIMass = (PopIIIInitialMassFunction == TRUE) ? PopIIILowerMassCutoff : PopIIIStarMass;
+  Real justburn = 0.0;
 
   /* ------------------------------------------------------------------- */
   /* 1) StarParticle creation. */
 
   //  if (StarParticleCreation > 0 && level == MaximumRefinementLevel) {
-  if (StarParticleCreation > 0) {
+  if (run_creation) {
     /* Generate a fake grid to keep the particles in. */
 
     grid *tg = new grid;
@@ -738,7 +801,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
        tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
        tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
        tg->ParticleAttribute[0], tg->ParticleAttribute[2], tg->ParticleType, &SingleStarType,
-       &RadiationData.IntegratedStarFormation, &RadiativeTransfer);
+       &justburn, &RadiativeTransfer);
     }
 
     if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
@@ -783,8 +846,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
        tg->ParticlePosition[2], tg->ParticleVelocity[0], tg->ParticleVelocity[1],
        tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
        tg->ParticleAttribute[0], tg->ParticleAttribute[2], tg->ParticleType, &StarClusterType,
-       &RadiationData.IntegratedStarFormation, &RadiativeTransfer, &StarMakerTypeIaSNe,
-       BaryonField[MetalIaNum], tg->ParticleAttribute[3]);
+       &justburn, &RadiativeTransfer, &StarMakerTypeIaSNe, BaryonField[MetalIaNum],
+       tg->ParticleAttribute[3]);
     }
 
     if (STARMAKE_METHOD(MBH_PARTICLE)) {
@@ -858,8 +921,9 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
       // change the unit for StarMakerOverDensity for cosmological run
+      Real instant_odthresh = StarMakerOverDensityThreshold;
       if (ComovingCoordinates)
-        StarMakerOverDensityThreshold *= mh / DensityUnits;
+        instant_odthresh *= mh / DensityUnits;
 
       FORTRAN_NAME(star_maker7)(
           GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
@@ -868,7 +932,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           &Time, &zred, &MyProcessorNumber, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
           &MaximumNumberOfNewParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2],
           &GhostZones, &MetallicityField, &HydroMethod, &StarMakerMinimumDynamicalTime,
-          &StarMakerOverDensityThreshold, &StarMakerMassEfficiency, &StarMakerMinimumMass, &level,
+          &instant_odthresh, &StarMakerMassEfficiency, &StarMakerMinimumMass, &level,
           &NumberOfNewParticles, &NumberOfParticles, tg->ParticlePosition[0],
           tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
           tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
@@ -876,10 +940,6 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleType,
           &MBHParticleType, &MBHTurnOffStarFormation, &StarMakerTypeIaSNe, BaryonField[MetalIaNum],
           tg->ParticleAttribute[3]);
-
-      // make it back to original
-      if (ComovingCoordinates)
-        StarMakerOverDensityThreshold /= mh / DensityUnits;
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -942,6 +1002,9 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       else
         TimeStep = dtFixed;
 
+#ifdef _OPENMP
+#pragma omp critical(star_maker_h2reg_rng)
+#endif
       FORTRAN_NAME(star_maker_h2reg)(
           GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum],
           BaryonField[HINum], temperature, BaryonField[Vel1Num], BaryonField[Vel2Num],
@@ -1101,8 +1164,12 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       /* Delete any merged particles (Mass == FLOAT_UNDEFINED) */
 
       for (Eint n = 0; n < NumberOfParticles; n++)
-        if (ParticleType[n] == SinkParticleType && ParticleMass[n] == FLOAT_UNDEFINED)
+        if (ParticleType[n] == SinkParticleType && ParticleMass[n] == FLOAT_UNDEFINED) {
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
           NumberOfStarParticles--;
+        }
 
       this->CleanUpMovedParticles();
 
@@ -1172,8 +1239,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
               &NumberOfParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones,
               ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0],
               ParticleVelocity[1], ParticleVelocity[2], ParticleMass, ParticleAttribute[1],
-              ParticleAttribute[0], ParticleAttribute[2], &RadiationData.IntegratedStarFormation,
-              BaryonField[EtaNum], dtLevelAbove);
+              ParticleAttribute[0], ParticleAttribute[2], &justburn, BaryonField[EtaNum],
+              dtLevelAbove);
   }
 #endif
 
@@ -1212,8 +1279,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &RadiationData.IntegratedStarFormation, &CRModel, &CRFeedback,
-        (CRModel ? BaryonField[CRNum] : NULL));
+        ParticleType, &justburn, &CRModel, &CRFeedback, (CRModel ? BaryonField[CRNum] : NULL));
 
   }  // end: if NORMAL_STAR
 
@@ -1266,8 +1332,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &RadiationData.IntegratedStarFormation, &StarFeedbackKineticFraction,
-        &StarMakerExplosionDelayTime);
+        ParticleType, &justburn, &StarFeedbackKineticFraction, &StarMakerExplosionDelayTime);
 
     delete[] mu_field;
 
@@ -1288,8 +1353,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &RadiationData.IntegratedStarFormation, &CRModel, &CRFeedback,
-        (CRModel ? BaryonField[CRNum] : NULL));
+        ParticleType, &justburn, &CRModel, &CRFeedback, (CRModel ? BaryonField[CRNum] : NULL));
 
   }  // end: if UNIGRID_STAR
 
@@ -1357,105 +1421,104 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         if ((Time - ParticleAttribute[0][i]) < 3.7e7 * year / TimeUnits) {
           soonestExplosion[i] = -1.0;
 
-          // Seed the RNG for this particle.  This allows us to
-          // reproduceably calculate the SN properties of each
-          // particle each timestep.
-          mt_init(ParticleNumber[i]);
+        // Seed the RNG for this particle.  This allows us to
+        // reproduceably calculate the SN properties of each
+        // particle each timestep.
+#ifdef _OPENMP
+#pragma omp critical(star_feedback_ssn_rng)
+#endif
+          {
+            mt_init(ParticleNumber[i]);
 
-          explosionFlag[i] = -1;
-          willExplode[i] = 0;
+            explosionFlag[i] = -1;
+            willExplode[i] = 0;
 
-          // figure out how many explosions this particle
-          // undergoes.  This is the number of Supernovae expected
-          // from a 10^6 Msun cluster, as predicted from
-          // Starburst99.
-          Real expected_sn_s99 = 10616.955572;
+            // figure out how many explosions this particle
+            // undergoes.  This is the number of Supernovae expected
+            // from a 10^6 Msun cluster, as predicted from
+            // Starburst99.
+            Real expected_sn_s99 = 10616.955572;
 
-          // lambda is the expected number of SN for a stellar
-          // population with mass StarMakerMinimumMass
-          Real lambda = expected_sn_s99 * 1.0e-6 * StarMakerMinimumMass;
+            // lambda is the expected number of SN for a stellar
+            // population with mass StarMakerMinimumMass
+            Real lambda = expected_sn_s99 * 1.0e-6 * StarMakerMinimumMass;
 
-          // This is the Knuth algorithm for drawing from a Poisson Distribution.
-          // See: http://goo.gl/sgLPcj
-          Real L = exp(-lambda);
-          Eint k = 0;
-          Real p = 1.0;
-          while (p > L) {
-            ++k;
-            rand_int = mt_random();
-            Real u = Real(rand_int % 32768) / 32768.0;
-            p *= u;
-          }
-
-          // Now k-1 ~ Pois(lambda)
-          Eint number_of_sn = k - 1;
-
-          // If there are no SN in this particle, go on to the
-          // next one.
-          if (number_of_sn == 0) {
-            explosionFlag[i] = 0;
-            continue;
-          }
-
-          // If there are any explosions, we need to know the
-          // ionizing luminosity of each progenitor and whether or
-          // not that progenitor will explode soon or in this
-          // timestep.
-
-          // Loop over expected SN.
-          for (Eint kk = 0; kk < number_of_sn; ++kk) {
-            // Draw the delay time for this SN event.
-            rand_int = mt_random();
-            Real x = Real(rand_int % 32768) / 32768.0;
-            Real delayTime = p_delay[0] + p_delay[1] * x + p_delay[2] * x * x +
-                             p_delay[3] * x * x * x + p_delay[4] * x * x * x * x +
-                             p_delay[5] * x * x * x * x * x;  // in years.
-
-            // Convert the delay time to a progenitor mass.
-            Real td7 = delayTime * 1e7;
-            Real progenitor_mass = p_mass[0] + p_mass[1] * td7 + p_mass[2] * td7 * td7 +
-                                   p_mass[3] * td7 * td7 * td7 + p_mass[4] * td7 * td7 * td7 * td7 +
-                                   p_mass[5] * td7 * td7 * td7 * td7 * td7 +
-                                   p_mass[6] * td7 * td7 * td7 * td7 * td7 * td7 +
-                                   p_mass[7] * td7 * td7 * td7 * td7 * td7 * td7 * td7 +
-                                   p_mass[8] * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7 +
-                                   p_mass[9] * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7;
-            progenitor_mass = enzo::pow(10, progenitor_mass);  // in solar masses
-
-            delayTime *= year / TimeUnits;  // convert years -> seconds -> code units.
-            Real relativeTime = Time - ParticleAttribute[0][i];  // in simulation units.
-            if (delayTime > relativeTime && delayTime < relativeTime + dtFixed) {
-              if (explosionFlag[i] == -1) {
-                explosionFlag[i] = 1;
-              } else if (explosionFlag[i] == 0) {
-                ENZO_FAIL(
-                    "I thought there were no explosions but it turns out there's one right now");
-              } else if (explosionFlag[i] > 0) {
-                explosionFlag[i] +=
-                    1;  // other behaviors possible here, e.g. ignore this new SN, and/or print a warning.
-              } else {
-                ENZO_FAIL("Weird value of explosionFlag");
-              }
+            // This is the Knuth algorithm for drawing from a Poisson Distribution.
+            // See: http://goo.gl/sgLPcj
+            Real L = exp(-lambda);
+            Eint k = 0;
+            Real p = 1.0;
+            while (p > L) {
+              ++k;
+              rand_int = mt_random();
+              Real u = Real(rand_int % 32768) / 32768.0;
+              p *= u;
             }
-            if (relativeTime < delayTime) {
-              // SN hasn't gone off yet, so get ionizing luminosity
-              // and add it to the total for this particle
-              s49_tot[i] += s49Lookup(progenitor_mass);  // in 10^49 photons s^-1
 
-              willExplode[i] = 1;
-              if (soonestExplosion[i] < 0 || delayTime < soonestExplosion[i]) {
-                soonestExplosion[i] = delayTime;
-              }
-            }
-            if (relativeTime < delayTime + 0.1 * Myr_s / TimeUnits) {
-              // refine!
-              ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
+            // Now k-1 ~ Pois(lambda)
+            Eint number_of_sn = k - 1;
+
+            // If there are no SN in this particle, go on to the
+            // next one.
+            if (number_of_sn == 0) {
+              explosionFlag[i] = 0;
             } else {
-              ParticleType[i] = PARTICLE_TYPE_STAR;
+              // If there are any explosions, we need to know the
+              // ionizing luminosity of each progenitor and whether or
+              // not that progenitor will explode soon or in this
+              // timestep.
+
+              // Loop over expected SN.
+              for (Eint kk = 0; kk < number_of_sn; ++kk) {
+                // Draw the delay time for this SN event.
+                rand_int = mt_random();
+                Real x = Real(rand_int % 32768) / 32768.0;
+                Real delayTime = p_delay[0] + p_delay[1] * x + p_delay[2] * x * x +
+                                 p_delay[3] * x * x * x + p_delay[4] * x * x * x * x +
+                                 p_delay[5] * x * x * x * x * x;  // in years.
+
+                // Convert the delay time to a progenitor mass.
+                Real td7 = delayTime * 1e7;
+                Real progenitor_mass =
+                    p_mass[0] + p_mass[1] * td7 + p_mass[2] * td7 * td7 +
+                    p_mass[3] * td7 * td7 * td7 + p_mass[4] * td7 * td7 * td7 * td7 +
+                    p_mass[5] * td7 * td7 * td7 * td7 * td7 +
+                    p_mass[6] * td7 * td7 * td7 * td7 * td7 * td7 +
+                    p_mass[7] * td7 * td7 * td7 * td7 * td7 * td7 * td7 +
+                    p_mass[8] * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7 +
+                    p_mass[9] * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7 * td7;
+                progenitor_mass = enzo::pow(10, progenitor_mass);  // in solar masses
+
+                delayTime *= year / TimeUnits;  // convert years -> seconds -> code units.
+                Real relativeTime = Time - ParticleAttribute[0][i];  // in simulation units.
+                if (delayTime > relativeTime && delayTime < relativeTime + dtFixed) {
+                  if (explosionFlag[i] == -1) {
+                    explosionFlag[i] = 1;
+                  } else if (explosionFlag[i] > 0) {
+                    explosionFlag[i] += 1;
+                  }
+                }
+                if (relativeTime < delayTime) {
+                  // SN hasn't gone off yet, so get ionizing luminosity
+                  // and add it to the total for this particle
+                  s49_tot[i] += s49Lookup(progenitor_mass);  // in 10^49 photons s^-1
+
+                  willExplode[i] = 1;
+                  if (soonestExplosion[i] < 0 || delayTime < soonestExplosion[i]) {
+                    soonestExplosion[i] = delayTime;
+                  }
+                }
+                if (relativeTime < delayTime + 0.1 * Myr_s / TimeUnits) {
+                  // refine!
+                  ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
+                } else {
+                  ParticleType[i] = PARTICLE_TYPE_STAR;
+                }
+              }
+              if (explosionFlag[i] == -1)
+                explosionFlag[i] = 0;
             }
           }
-          if (explosionFlag[i] == -1)
-            explosionFlag[i] = 0;
         }
     }
 
@@ -1517,8 +1580,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, &level, ParticlePosition[0],
         ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1],
         ParticleVelocity[2], ParticleMass, ParticleAttribute[1], ParticleAttribute[0],
-        ParticleAttribute[2], ParticleType, &RadiationData.IntegratedStarFormation,
-        &MBHParticleType, &mbhradius);
+        ParticleAttribute[2], ParticleType, &justburn, &MBHParticleType, &mbhradius);
   }
 
   if (STARFEED_METHOD(SPRINGEL_HERNQUIST_STAR)) {
@@ -1551,7 +1613,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &RadiationData.IntegratedStarFormation);
+        ParticleType, &justburn);
   }
 
   if (StarMakerTypeIaSNe == 1 || StarMakerPlanetaryNebulae == 1) {
@@ -1566,8 +1628,15 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &RadiationData.IntegratedStarFormation, &StarMakerPlanetaryNebulae,
-        &StarMakerTypeIaSNe, BaryonField[MetalIaNum]);
+        ParticleType, &justburn, &StarMakerPlanetaryNebulae, &StarMakerTypeIaSNe,
+        BaryonField[MetalIaNum]);
+  }
+
+  if (justburn != 0.0) {
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+    RadiationData.IntegratedStarFormation += justburn;
   }
 
   /* Convert the species back from fractional densities to real densities. */

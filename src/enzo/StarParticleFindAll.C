@@ -66,18 +66,35 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
     NumberOfStarsInGrids = new Eint[NumberOfGrids];
 
+    Eint star_err = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
+#endif
     for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
       // First update any existing star particles (e.g. position,
       // velocity)
       if (Grids[GridNum]->GridData->UpdateStarParticles(level) == FAIL) {
-        ENZO_FAIL("Error in grid::UpdateStarParticles.");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        star_err = 1;
       }
 
       // Then find any newly created star particles
       if (Grids[GridNum]->GridData->FindNewStarParticles(level) == FAIL) {
-        ENZO_FAIL("Error in grid::FindNewStarParticles.");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        star_err = 2;
       }
+    }
+    if (star_err == 1) {
+      ENZO_FAIL("Error in grid::UpdateStarParticles.");
+    } else if (star_err == 2) {
+      ENZO_FAIL("Error in grid::FindNewStarParticles.");
+    }
 
+    for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
       // Now copy any stars into the local linked list
       NumberOfStarsInGrids[GridNum] = 0;
       GridStars = Grids[GridNum]->GridData->ReturnStarPointer();

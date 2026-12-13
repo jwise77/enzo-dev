@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -51,25 +52,35 @@ Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   // Copy from field to slice
 
-  Real *dslice, *eslice, *uslice, *vslice, *wslice, *grslice = NULL, *geslice = NULL,
-                                                    *colslice = NULL, *pslice;
+  // Single contiguous thread-local slice workspace (reused across slices to avoid
+  // per-slice heap allocation and allocator lock contention under OpenMP).
+  const std::size_t usize =
+      static_cast<std::size_t>(GridDimension[0]) * static_cast<std::size_t>(GridDimension[1]);
+  const std::size_t col_size =
+      static_cast<std::size_t>(enzo::max<Eint>(NumberOfColours, 0)) * usize;
+  const std::size_t ws_size =
+      (29 + (GravityOn ? 1 : 0) + (DualEnergyFormalism ? 1 : 0)) * usize + 4 * col_size;
+  thread_local std::vector<Real> slice_ws;
+  if (slice_ws.size() < ws_size) {
+    slice_ws.resize(ws_size);
+  }
+  Real *ws = slice_ws.data();
+  auto next_buf = [&](std::size_t n_elems) -> Real * {
+    Real *p = ws;
+    ws += n_elems;
+    return p;
+  };
 
   Eint size = GridDimension[0] * GridDimension[1];
-  dslice = new Real[size];
-  eslice = new Real[size];
-  uslice = new Real[size];
-  vslice = new Real[size];
-  wslice = new Real[size];
-  pslice = new Real[size];
-  if (GravityOn) {
-    grslice = new Real[size];
-  }
-  if (DualEnergyFormalism) {
-    geslice = new Real[size];
-  }
-  if (NumberOfColours > 0) {
-    colslice = new Real[NumberOfColours * size];
-  }
+  Real *dslice = next_buf(usize);
+  Real *eslice = next_buf(usize);
+  Real *uslice = next_buf(usize);
+  Real *vslice = next_buf(usize);
+  Real *wslice = next_buf(usize);
+  Real *pslice = next_buf(usize);
+  Real *grslice = GravityOn ? next_buf(usize) : NULL;
+  Real *geslice = DualEnergyFormalism ? next_buf(usize) : NULL;
+  Real *colslice = (NumberOfColours > 0) ? next_buf(col_size) : NULL;
 
   Eint i, j, n, ncolour, index2, index3;
 
@@ -126,37 +137,34 @@ Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     }  // ENDFOR colours
   }  // ENDFOR j
 
-  /* Allocate memory for fluxes */
+  /* Slice pointers for fluxes from thread-local workspace */
 
-  Real *dls, *drs, *flatten, *pbar, *pls, *prs, *ubar, *uls, *urs, *vls, *vrs, *gels, *gers, *wls,
-      *wrs, *diffcoef, *df, *ef, *uf, *vf, *wf, *gef, *ges, *colf, *colls, *colrs;
-
-  dls = new Real[size];
-  drs = new Real[size];
-  flatten = new Real[size];
-  pbar = new Real[size];
-  pls = new Real[size];
-  prs = new Real[size];
-  ubar = new Real[size];
-  uls = new Real[size];
-  urs = new Real[size];
-  vls = new Real[size];
-  vrs = new Real[size];
-  gels = new Real[size];
-  gers = new Real[size];
-  wls = new Real[size];
-  wrs = new Real[size];
-  diffcoef = new Real[size];
-  df = new Real[size];
-  ef = new Real[size];
-  uf = new Real[size];
-  vf = new Real[size];
-  wf = new Real[size];
-  gef = new Real[size];
-  ges = new Real[size];
-  colf = new Real[NumberOfColours * size];
-  colls = new Real[NumberOfColours * size];
-  colrs = new Real[NumberOfColours * size];
+  Real *dls = next_buf(usize);
+  Real *drs = next_buf(usize);
+  Real *flatten = next_buf(usize);
+  Real *pbar = next_buf(usize);
+  Real *pls = next_buf(usize);
+  Real *prs = next_buf(usize);
+  Real *ubar = next_buf(usize);
+  Real *uls = next_buf(usize);
+  Real *urs = next_buf(usize);
+  Real *vls = next_buf(usize);
+  Real *vrs = next_buf(usize);
+  Real *gels = next_buf(usize);
+  Real *gers = next_buf(usize);
+  Real *wls = next_buf(usize);
+  Real *wrs = next_buf(usize);
+  Real *diffcoef = next_buf(usize);
+  Real *df = next_buf(usize);
+  Real *ef = next_buf(usize);
+  Real *uf = next_buf(usize);
+  Real *vf = next_buf(usize);
+  Real *wf = next_buf(usize);
+  Real *gef = next_buf(usize);
+  Real *ges = next_buf(usize);
+  Real *colf = (NumberOfColours > 0) ? next_buf(col_size) : NULL;
+  Real *colls = (NumberOfColours > 0) ? next_buf(col_size) : NULL;
+  Real *colrs = (NumberOfColours > 0) ? next_buf(col_size) : NULL;
 
   /* Convert start and end indexes into 1-based for FORTRAN */
 
@@ -373,48 +381,6 @@ Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
       }
     }  // ENDFOR colours
   }  // ENDFOR j
-
-  /* Delete all temporary slices */
-
-  delete[] dslice;
-  delete[] eslice;
-  delete[] uslice;
-  delete[] vslice;
-  delete[] wslice;
-  delete[] pslice;
-  if (GravityOn)
-    delete[] grslice;
-  if (DualEnergyFormalism)
-    delete[] geslice;
-  if (NumberOfColours > 0)
-    delete[] colslice;
-
-  delete[] dls;
-  delete[] drs;
-  delete[] flatten;
-  delete[] pbar;
-  delete[] pls;
-  delete[] prs;
-  delete[] ubar;
-  delete[] uls;
-  delete[] urs;
-  delete[] vls;
-  delete[] vrs;
-  delete[] gels;
-  delete[] gers;
-  delete[] wls;
-  delete[] wrs;
-  delete[] diffcoef;
-  delete[] df;
-  delete[] ef;
-  delete[] uf;
-  delete[] vf;
-  delete[] wf;
-  delete[] gef;
-  delete[] ges;
-  delete[] colf;
-  delete[] colls;
-  delete[] colrs;
 
   return SUCCESS;
 }

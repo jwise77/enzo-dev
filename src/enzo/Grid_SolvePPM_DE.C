@@ -21,6 +21,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -67,108 +68,120 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   }
 #endif
 
-  Eint i, j, k, n;
-  for (n = ixyz; n < ixyz + GridRank; n++) {
-    // Update in x-direction
-    if ((n % GridRank == 0) && nxz > 1) {
-      if (UseCUDA == 0) {
-        Eint failed_k = -1;
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  [[maybe_unused]] const Eint max_sweep_dim =
+      enzo::max(GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));
+  if (UseCUDA == 0) {
+    Eint failed_dir = -1;
+    Eint failed_slice = -1;
 #ifdef _OPENMP
-#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
-                                    GravityOn, NumberOfColours, colnum, Pressure,                \
-                                    failed_k) default(none) schedule(static)
+#pragma omp parallel if (inner_nt > 1 && max_sweep_dim >= 4) num_threads(inner_nt) shared(    \
+        ixyz, nxz, nyz, nzz, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
+            GravityOn, NumberOfColours, colnum, Pressure, failed_dir, failed_slice) default(none)
 #endif
-        for (k = 0; k < GridDimension[2]; k++) {
-          if (this->xEulerSweep(k, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
-                                GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
+    {
+      for (Eint n = ixyz; n < ixyz + GridRank; n++) {
+        // Update in x-direction
+        if ((n % GridRank == 0) && nxz > 1) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (Eint k = 0; k < GridDimension[2]; k++) {
+            if (this->xEulerSweep(k, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
+                                  CellWidthTemp, GravityOn, NumberOfColours, colnum,
+                                  Pressure) == FAIL) {
 #ifdef _OPENMP
 #pragma omp critical
 #endif
-            {
-              if (failed_k < 0 || k < failed_k)
-                failed_k = k;
+              {
+                if (failed_dir < 0 || (failed_dir == 0 && k < failed_slice)) {
+                  failed_dir = 0;
+                  failed_slice = k;
+                }
+              }
             }
-          }
-        }  // ENDFOR k
-        if (failed_k >= 0) {
-          ENZO_VFAIL("Error in xEulerSweep.  k = {}\n", failed_k)
-        }
-      } else {
+          }  // ENDFOR k
+          if (failed_dir >= 0)
+            break;
+        }  // ENDIF x-direction
+
+        // Update in y-direction
+        if ((n % GridRank == 1) && nyz > 1) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (Eint i = 0; i < GridDimension[0]; i++) {
+            if (this->yEulerSweep(i, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
+                                  CellWidthTemp, GravityOn, NumberOfColours, colnum,
+                                  Pressure) == FAIL) {
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+              {
+                if (failed_dir < 0 || (failed_dir == 1 && i < failed_slice)) {
+                  failed_dir = 1;
+                  failed_slice = i;
+                }
+              }
+            }
+          }  // ENDFOR i
+          if (failed_dir >= 0)
+            break;
+        }  // ENDIF y-direction
+
+        // Update in z-direction
+        if ((n % GridRank == 2) && nzz > 1) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+          for (Eint j = 0; j < GridDimension[1]; j++) {
+            if (this->zEulerSweep(j, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
+                                  CellWidthTemp, GravityOn, NumberOfColours, colnum,
+                                  Pressure) == FAIL) {
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+              {
+                if (failed_dir < 0 || (failed_dir == 2 && j < failed_slice)) {
+                  failed_dir = 2;
+                  failed_slice = j;
+                }
+              }
+            }
+          }  // ENDFOR j
+          if (failed_dir >= 0)
+            break;
+        }  // ENDIF z-direction
+      }  // ENDFOR n
+    }
+    if (failed_dir == 0) {
+      ENZO_VFAIL("Error in xEulerSweep.  k = {}\n", failed_slice)
+    } else if (failed_dir == 1) {
+      ENZO_VFAIL("Error in yEulerSweep.  i = {}\n", failed_slice)
+    } else if (failed_dir == 2) {
+      ENZO_VFAIL("Error in zEulerSweep.  j = {}\n", failed_slice)
+    }
+  } else {
 #ifdef ECUDA
+    for (Eint n = ixyz; n < ixyz + GridRank; n++) {
+      if ((n % GridRank == 0) && nxz > 1) {
         cuPPMSweep(PPMData, PPMPara, dtFixed, 0);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,
                                0);
-#endif
       }
-    }  // ENDIF x-direction
-
-    // Update in y-direction
-    if ((n % GridRank == 1) && nyz > 1) {
-      if (UseCUDA == 0) {
-        Eint failed_i = -1;
-#ifdef _OPENMP
-#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
-                                    GravityOn, NumberOfColours, colnum, Pressure,                \
-                                    failed_i) default(none) schedule(static)
-#endif
-        for (i = 0; i < GridDimension[0]; i++) {
-          if (this->yEulerSweep(i, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
-                                GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
-#ifdef _OPENMP
-#pragma omp critical
-#endif
-            {
-              if (failed_i < 0 || i < failed_i)
-                failed_i = i;
-            }
-          }
-        }  // ENDFOR i
-        if (failed_i >= 0) {
-          ENZO_VFAIL("Error in yEulerSweep.  i = {}\n", failed_i)
-        }
-      } else {
-#ifdef ECUDA
+      if ((n % GridRank == 1) && nyz > 1) {
         cuPPMSweep(PPMData, PPMPara, dtFixed, 1);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,
                                1);
-#endif
       }
-    }  // ENDIF y-direction
-
-    // Update in z-direction
-    if ((n % GridRank == 2) && nzz > 1) {
-      if (UseCUDA == 0) {
-        Eint failed_j = -1;
-#ifdef _OPENMP
-#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
-                                    GravityOn, NumberOfColours, colnum, Pressure,                \
-                                    failed_j) default(none) schedule(static)
-#endif
-        for (j = 0; j < GridDimension[1]; j++) {
-          if (this->zEulerSweep(j, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
-                                GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
-#ifdef _OPENMP
-#pragma omp critical
-#endif
-            {
-              if (failed_j < 0 || j < failed_j)
-                failed_j = j;
-            }
-          }
-        }  // ENDFOR j
-        if (failed_j >= 0) {
-          ENZO_VFAIL("Error in zEulerSweep.  j = {}\n", failed_j)
-        }
-      } else {
-#ifdef ECUDA
+      if ((n % GridRank == 2) && nzz > 1) {
         cuPPMSweep(PPMData, PPMPara, dtFixed, 2);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,
                                2);
-#endif
       }
-    }  // ENDIF z-direction
-
-  }  // ENDFOR n
+    }
+#endif
+  }
 
 #ifdef ECUDA
   if (UseCUDA != 0) {

@@ -40,7 +40,17 @@ c
 c  locals
 c
         INTG_PREC i, j, k, ipass, istart, jstart, kstart
+        INTG_PREC nthreads
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC    h1, h2, h3, coef1, coef2, coef3
+
+        nthreads = 1_IKIND
+#if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768_IKIND) then
+!$        nthreads = enzo_omp_inner_threads()
+        endif
+#endif
 
 #if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -285,81 +295,105 @@ c
 c     c) 3D
 c
         if (ndim .eq. 3) then
-          kstart = 1
+          if (nthreads .gt. 1_IKIND .and.
+     &        dim1*dim2*dim3 .ge. 32768_IKIND) then
+!$omp parallel num_threads(nthreads) default(shared)
+!$omp& private(ipass, k, j, i, istart)
+            do ipass=1, 2
+!$omp do schedule(static)
+              do k=2, dim3-1
+                do j=2, dim2-1
+                  istart = 1_IKIND + mod(k + j + ipass - 1_IKIND,
+     &                                   2_IKIND)
+                  do i=istart+1, dim1-1, 2
+                    solution(i,j,k) = coef3*(
+     &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
+     &                 solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
+     &                 solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
+     &                 h3*rhs(i,j,k))
+                  enddo
+                enddo
+              enddo
+!$omp end do
+            enddo
+!$omp end parallel
+          else
+            kstart = 1
 #define CACHE_AWARE
 #ifdef CACHE_AWARE
 ! Cache aware Gauss-Seidel method: Data is passed through cache only once.
-          ! Red cells (even-even, odd-odd) on the first slab
-          jstart = kstart
-          istart = jstart
-          do j = 2, dim2-1
-            do i = istart+1, dim1-1, 2
-              solution(i,j,2) = coef3*(
-     &             solution(i-1,j  ,2) + solution(i+1,j  ,2) +
-     &             solution(i  ,j-1,2) + solution(i  ,j+1,2) +
-     &             solution(i  ,j  ,1) + solution(i  ,j  ,3) -
-     &             h3*rhs(i,j,2))
-            enddo
-            istart = 3-istart
-          enddo
-          jstart = 3-jstart
-
-          ! Fused loop with red/black cells
-          do k = 3, dim3-1
+            ! Red cells (even-even, odd-odd) on the first slab
+            jstart = kstart
             istart = jstart
             do j = 2, dim2-1
               do i = istart+1, dim1-1, 2
-                ! Red on this slab
-                solution(i,j,k) = coef3*(
-     &               solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
-     &               solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
-     &               solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
-     &               h3*rhs(i,j,k))
-                ! Black on previous slab
-                solution(i,j,k-1) = coef3*(
-     &               solution(i-1,j,k-1) + solution(i+1,j,k-1) +
-     &               solution(i,j-1,k-1) + solution(i,j+1,k-1) +
-     &               solution(i,j  ,k-2) + solution(i,j  ,k) -
-     &               h3*rhs(i,j,k-1))
+                solution(i,j,2) = coef3*(
+     &               solution(i-1,j  ,2) + solution(i+1,j  ,2) +
+     &               solution(i  ,j-1,2) + solution(i  ,j+1,2) +
+     &               solution(i  ,j  ,1) + solution(i  ,j  ,3) -
+     &               h3*rhs(i,j,2))
               enddo
               istart = 3-istart
             enddo
             jstart = 3-jstart
-          enddo
 
-          ! Black cells (even-odd, odd-even) on the last slab
-          istart = jstart
-          do j = 2, dim2-1
-            do i = istart+1, dim1-1, 2
-              solution(i,j,dim3-1) = coef3*(
-     &           solution(i-1,j,dim3-1) + solution(i+1,j,dim3-1)+
-     &           solution(i,j-1,dim3-1) + solution(i,j+1,dim3-1)+
-     &           solution(i,j  ,dim3-2) + solution(i,j  ,dim3) -
-     &           h3*rhs(i,j,dim3-1))
-            enddo
-            istart = 3-istart
-          enddo
-#else
-! Usual method: data is passed through cache twice
-          do ipass=1, 2
-            jstart = kstart
-            do k=2, dim3-1
+            ! Fused loop with red/black cells
+            do k = 3, dim3-1
               istart = jstart
-              do j=2, dim2-1
-                do i=istart+1, dim1-1, 2
+              do j = 2, dim2-1
+                do i = istart+1, dim1-1, 2
+                  ! Red on this slab
                   solution(i,j,k) = coef3*(
-     &               solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
-     &               solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
-     &               solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
-     &               h3*rhs(i,j,k))
+     &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
+     &                 solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
+     &                 solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
+     &                 h3*rhs(i,j,k))
+                  ! Black on previous slab
+                  solution(i,j,k-1) = coef3*(
+     &                 solution(i-1,j,k-1) + solution(i+1,j,k-1) +
+     &                 solution(i,j-1,k-1) + solution(i,j+1,k-1) +
+     &                 solution(i,j  ,k-2) + solution(i,j  ,k) -
+     &                 h3*rhs(i,j,k-1))
                 enddo
                 istart = 3-istart
               enddo
               jstart = 3-jstart
             enddo
-            kstart = 3-kstart
-          enddo
+
+            ! Black cells (even-odd, odd-even) on the last slab
+            istart = jstart
+            do j = 2, dim2-1
+              do i = istart+1, dim1-1, 2
+                solution(i,j,dim3-1) = coef3*(
+     &             solution(i-1,j,dim3-1) + solution(i+1,j,dim3-1)+
+     &             solution(i,j-1,dim3-1) + solution(i,j+1,dim3-1)+
+     &             solution(i,j  ,dim3-2) + solution(i,j  ,dim3) -
+     &             h3*rhs(i,j,dim3-1))
+              enddo
+              istart = 3-istart
+            enddo
+#else
+! Usual method: data is passed through cache twice
+            do ipass=1, 2
+              jstart = kstart
+              do k=2, dim3-1
+                istart = jstart
+                do j=2, dim2-1
+                  do i=istart+1, dim1-1, 2
+                    solution(i,j,k) = coef3*(
+     &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
+     &                 solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
+     &                 solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
+     &                 h3*rhs(i,j,k))
+                  enddo
+                  istart = 3-istart
+                enddo
+                jstart = 3-jstart
+              enddo
+              kstart = 3-kstart
+            enddo
 #endif /* CACHE_AWARE */
+          endif
         endif
 #endif
 c

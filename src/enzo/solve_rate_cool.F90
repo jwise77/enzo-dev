@@ -201,7 +201,8 @@
 
 !  Locals
 
-    INTG_PREC :: i, j, k, iter
+    INTG_PREC :: i, j, k, iter, nthreads
+!$  INTG_PREC, external :: enzo_omp_inner_threads
     INTG_PREC :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
     R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, dx_cgs
     real*8 :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
@@ -243,8 +244,60 @@
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
-! Allocations
-!=======================================================================
+
+!     Set error indicator
+
+    ierr = 0
+
+!     Set units
+
+    dom = urho*(aye**3)/mass_h
+    tbase1 = utim
+    xbase1 = uxyz/(aye*uaye)    ! uxyz is [x]*a      = [x]*[a]*a'        '
+    dx_cgs = dx*xbase1
+    dbase1 = urho*(aye*uaye)**3 ! urho is [dens]/a^3 = [dens]/([a]*a')^3 '
+    coolunit = (uaye**5*xbase1**2*mass_h**2)/(tbase1**3*dbase1)
+    uvel = uxyz/utim
+!      chunit = (7.17775e-12_RKIND)/(2._RKIND*uvel*uvel*mh)   ! 4.5 eV per H2 formed
+    chunit = (ev2erg)/(2._RKIND*uvel*uvel*mass_h)   ! 1 eV per H2 formed
+
+    dlogtem = (log(temend) - log(temstart))/real(nratec - 1, RKIND)
+
+!  Convert densities from comoving to proper
+
+    call scale_fields(d, de, HI, HII, HeI, HeII, HeIII, &
+                      HM, H2I, H2II, DI, DII, HDI, metal, &
+                      is, ie, js, je, ks, ke, &
+                      in, jn, kn, ispecies, imetal, aye**(-3))
+
+    call ceiling_species(d, de, HI, HII, HeI, HeII, HeIII, &
+                         HM, H2I, H2II, DI, DII, HDI, metal, &
+                         is, ie, js, je, ks, ke, &
+                         in, jn, kn, ispecies, imetal)
+
+    nthreads = 1_IKIND
+    if ((ke - ks + 1_IKIND) .ge. 4_IKIND .and. &
+        (imcool .ne. 2_IKIND .or. imetalregen .eq. 0_IKIND)) then
+!$    nthreads = enzo_omp_inner_threads()
+    end if
+
+!  Loop over zones, and do an entire i-column in one go
+
+!$omp parallel if (nthreads .gt. 1_IKIND) num_threads(nthreads) &
+!$omp& default(shared) &
+!$omp& private(i, j, k, iter, ttmin, energy, comp1, comp2, olddtit, &
+!$omp& heq1, heq2, eqk221, eqk222, eqk131, eqk132, eqt1, eqt2, eqtdef, &
+!$omp& dheq, heq, &
+!$omp& indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
+!$omp& HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
+!$omp& dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, &
+!$omp& k24shield, k25shield, k26shield, k31shield, &
+!$omp& k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, &
+!$omp& k15, k16, k17, k18, k19, k22, k50, k51, k52, k53, k54, k55, k56, &
+!$omp& k13dd, ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, &
+!$omp& reHII, reHeII1, reHeII2, reHeIII, brem, edot, &
+!$omp& hyd01k, h2k01, vibh, roth, rotl, gpldl, cieco, gphdl, hdlte, &
+!$omp& hdlow, itmask, tdust, metallicity, rhoH, h2dust, ncrn, ncrd1, ncrd2)
     allocate (indixe(imax))
     allocate (t1(imax))
     allocate (t2(imax))
@@ -334,42 +387,8 @@
     allocate (ncrn(imax))
     allocate (ncrd1(imax))
     allocate (ncrd2(imax))
-!
-!\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
-!=======================================================================
 
-!     Set error indicator
-
-    ierr = 0
-
-!     Set units
-
-    dom = urho*(aye**3)/mass_h
-    tbase1 = utim
-    xbase1 = uxyz/(aye*uaye)    ! uxyz is [x]*a      = [x]*[a]*a'        '
-    dx_cgs = dx*xbase1
-    dbase1 = urho*(aye*uaye)**3 ! urho is [dens]/a^3 = [dens]/([a]*a')^3 '
-    coolunit = (uaye**5*xbase1**2*mass_h**2)/(tbase1**3*dbase1)
-    uvel = uxyz/utim
-!      chunit = (7.17775e-12_RKIND)/(2._RKIND*uvel*uvel*mh)   ! 4.5 eV per H2 formed
-    chunit = (ev2erg)/(2._RKIND*uvel*uvel*mass_h)   ! 1 eV per H2 formed
-
-    dlogtem = (log(temend) - log(temstart))/real(nratec - 1, RKIND)
-
-!  Convert densities from comoving to proper
-
-    call scale_fields(d, de, HI, HII, HeI, HeII, HeIII, &
-                      HM, H2I, H2II, DI, DII, HDI, metal, &
-                      is, ie, js, je, ks, ke, &
-                      in, jn, kn, ispecies, imetal, aye**(-3))
-
-    call ceiling_species(d, de, HI, HII, HeI, HeII, HeIII, &
-                         HM, H2I, H2II, DI, DII, HDI, metal, &
-                         is, ie, js, je, ks, ke, &
-                         in, jn, kn, ispecies, imetal)
-
-!  Loop over zones, and do an entire i-column in one go
-
+!$omp do schedule(dynamic, 1)
     do k = ks + 1, ke + 1
     do j = js + 1, je + 1
 
@@ -782,26 +801,7 @@
 !
     end do
     end do
-
-!     Convert densities back to comoving from proper
-
-    call scale_fields(d, de, HI, HII, HeI, HeII, HeIII, &
-                      HM, H2I, H2II, DI, DII, HDI, metal, &
-                      is, ie, js, je, ks, ke, &
-                      in, jn, kn, ispecies, imetal, aye**3)
-
-!     Correct the species to ensure consistency (i.e. type conservation)
-
-    call make_consistent(de, HI, HII, HeI, HeII, HeIII, &
-                         HM, H2I, H2II, DI, DII, HDI, metal, &
-                         d, is, ie, js, je, ks, ke, &
-                         in, jn, kn, imax, ispecies, imetal, fh, dtoh)
-
-!
-!\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
-!=======================================================================
-! Deallocations
-!=======================================================================
+!$omp end do
 
     deallocate (indixe)
     deallocate (t1)
@@ -892,6 +892,21 @@
     deallocate (ncrn)
     deallocate (ncrd1)
     deallocate (ncrd2)
+!$omp end parallel
+
+!     Convert densities back to comoving from proper
+
+    call scale_fields(d, de, HI, HII, HeI, HeII, HeIII, &
+                      HM, H2I, H2II, DI, DII, HDI, metal, &
+                      is, ie, js, je, ks, ke, &
+                      in, jn, kn, ispecies, imetal, aye**3)
+
+!     Correct the species to ensure consistency (i.e. type conservation)
+
+    call make_consistent(de, HI, HII, HeI, HeII, HeIII, &
+                         HM, H2I, H2II, DI, DII, HDI, metal, &
+                         d, is, ie, js, je, ks, ke, &
+                         in, jn, kn, imax, ispecies, imetal, fh, dtoh)
 
     return
   end subroutine solve_rate_cool

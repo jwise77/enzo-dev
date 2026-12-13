@@ -27,7 +27,8 @@
 
 /* function prototypes */
 
-Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfSubgrids);
+Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
+                                    Eint &NumberOfSubgrids);
 
 Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Eint &FlaggedGrids) {
   /* declarations */
@@ -97,9 +98,10 @@ Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Ein
   if (NumberOfFlaggedCells != 0) {
     /* Create the base ProtoSubgrid which contains the whole grid. */
 
-    std::vector<ProtoSubgrid *> SubgridList(MAX_NUMBER_OF_SUBGRIDS);
+    std::vector<ProtoSubgrid *> SubgridList;
+    SubgridList.reserve(64);
     Eint NumberOfSubgrids = 1;
-    SubgridList[0] = new ProtoSubgrid;
+    SubgridList.push_back(new ProtoSubgrid);
 
     SubgridList[0]->SetLevel(level + 1);
 
@@ -112,7 +114,7 @@ Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Ein
     /* Recursively break up this ProtoSubgrid and add new ones based on the
        flagged cells. */
 
-    if (IdentifyNewSubgridsBySignature(SubgridList.data(), NumberOfSubgrids) == FAIL) {
+    if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
       ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
     }
 

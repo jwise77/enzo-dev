@@ -418,15 +418,402 @@ c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
         INTG_PREC i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
-        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
+        INTG_PREC nthreads, gimin, gimax, gjmin, gjmax, gkmin, gkmax
+        INTG_PREC timin, timax, tjmin, tjmax, tkmin, tkmax
+        INTG_PREC bimin, bimax, bjmin, bjmax, bkmin, bkmax
+        INTG_PREC nactive, bcells, ncomp, iz, icr
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
+        R_PREC mform, energy, sn_param, msolar_e51,
      &       m_eject, yield, minitial, xv1, xv2, dratio,
-     &       distmass
+     &       distmass, e1, e2, e_th, e_cr, z_add, d0, dnew,
+     &       px_add, py_add, pz_add
+        R_PREC, allocatable :: delta(:,:,:,:), ldelta(:,:,:,:)
         parameter (msolar_e51 = 1800._RKIND)
 c
 c-----------------------------------------------------------------------
 c
-c     Loop over particles
+c     Fast active-star pre-scan to skip empty grids and tighten the
+c     conserved-delta bounding box to only cells touched by active stars.
 c
+        nactive = 0_IKIND
+        bimin = nx + 1
+        bimax = 0
+        bjmin = ny + 1
+        bjmax = 0
+        bkmin = nz + 1
+        bkmax = 0
+        do n = 1, npart
+          if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
+     &        type(n) .eq. 2) then
+            xv1 = (t - tcp(n))/tdp(n)
+            if (xv1 .gt. 12._RKIND) cycle
+            i = int((xp(n) - xstart)/dx,IKIND) + 1
+            j = int((yp(n) - ystart)/dx,IKIND) + 1
+            k = int((zp(n) - zstart)/dx,IKIND) + 1
+            if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
+     &          j .gt. ny .or. k .lt. 1 .or. k .gt. nz) cycle
+            nactive = nactive + 1_IKIND
+            if (distrad .gt. 0) then
+              i = max((1 + ibuff + distrad),
+     &             min((nx - ibuff - distrad), i))
+              j = max((1 + ibuff + distrad),
+     &             min((ny - ibuff - distrad), j))
+              k = max((1 + ibuff + distrad),
+     &             min((nz - ibuff - distrad), k))
+            endif
+            if (i - distrad .lt. bimin) bimin = i - distrad
+            if (i + distrad .gt. bimax) bimax = i + distrad
+            if (j - distrad .lt. bjmin) bjmin = j - distrad
+            if (j + distrad .gt. bjmax) bjmax = j + distrad
+            if (k - distrad .lt. bkmin) bkmin = k - distrad
+            if (k + distrad .gt. bkmax) bkmax = k + distrad
+          endif
+        enddo
+
+        if (nactive .eq. 0_IKIND) return
+
+        bimin = max(1_IKIND, bimin)
+        bimax = min(nx, bimax)
+        bjmin = max(1_IKIND, bjmin)
+        bjmax = min(ny, bjmax)
+        bkmin = max(1_IKIND, bkmin)
+        bkmax = min(nz, bkmax)
+        bcells = (bimax - bimin + 1_IKIND) *
+     &           (bjmax - bjmin + 1_IKIND) *
+     &           (bkmax - bkmin + 1_IKIND)
+
+        nthreads = 1_IKIND
+        if (nactive .ge. 256_IKIND .and.
+     &      bcells .le. 131072_IKIND) then
+!$        nthreads = enzo_omp_inner_threads()
+        endif
+
+        if (nactive .ge. 256_IKIND .and.
+     &      bcells .le. 131072_IKIND .and.
+     &      ((nthreads .gt. 1_IKIND .and.
+     &        nactive * 8_IKIND .ge. nthreads * bcells) .or.
+     &       (nthreads .eq. 1_IKIND .and.
+     &        nactive * 4_IKIND .ge. bcells))) then
+          ncomp = 5_IKIND
+          iz = 0_IKIND
+          icr = 0_IKIND
+          if (imetal .eq. 1) then
+            ncomp = ncomp + 1_IKIND
+            iz = ncomp
+          endif
+          if (crmodel .gt. 0) then
+            ncomp = ncomp + 1_IKIND
+            icr = ncomp
+          endif
+          allocate(delta(ncomp, bimin:bimax, bjmin:bjmax, bkmin:bkmax))
+          delta = 0._RKIND
+          gimin = bimax + 1
+          gimax = bimin - 1
+          gjmin = bjmax + 1
+          gjmax = bjmin - 1
+          gkmin = bkmax + 1
+          gkmax = bkmin - 1
+
+          if (nthreads .gt. 1_IKIND .and.
+     &        nactive * 8_IKIND .ge. nthreads * bcells) then
+!$omp parallel num_threads(nthreads) default(shared)
+!$omp& private(n, xv1, xv2, e1, e2, minitial, mform, i, j, k,
+!$omp& distmass, energy, e_th, e_cr, z_add, px_add, py_add, pz_add,
+!$omp& kc, jc, ic, stepk, stepj, cellstep,
+!$omp& timin, timax, tjmin, tjmax, tkmin, tkmax, ldelta)
+!$omp& reduction(+:justburn)
+            allocate(ldelta(ncomp, bimin:bimax, bjmin:bjmax,
+     &                      bkmin:bkmax))
+            ldelta = 0._RKIND
+            timin = bimax + 1
+            timax = bimin - 1
+            tjmin = bjmax + 1
+            tjmax = bjmin - 1
+            tkmin = bkmax + 1
+            tkmax = bkmin - 1
+
+!$omp do schedule(guided)
+            do n = 1, npart
+              if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
+     &            type(n) .eq. 2) then
+                xv1 = (t - tcp(n))/tdp(n)
+                if (xv1 .gt. 12._RKIND) cycle
+                xv2 = (t + dt - tcp(n))/tdp(n)
+                e1 = exp(-xv1)
+                e2 = exp(-xv2)
+                minitial = mp(n) /
+     &               (1._RKIND - m_eject*(1._RKIND -
+     &               (1._RKIND + xv1)*e1))
+                mform = minitial * ((1._RKIND + xv1)*e1 -
+     &                              (1._RKIND + xv2)*e2)
+                mform = max(min(mform, mp(n)), 0._RKIND)
+
+                i = int((xp(n) - xstart)/dx,IKIND) + 1
+                j = int((yp(n) - ystart)/dx,IKIND) + 1
+                k = int((zp(n) - zstart)/dx,IKIND) + 1
+                if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
+     &              j .gt. ny .or. k .lt. 1 .or. k .gt. nz) then
+                  write(6,*) 'warning: star particle out of grid',i,j,k
+                  cycle
+                endif
+                if (mform/d(i,j,k) .lt. 1.e-10_RKIND) cycle
+
+                distmass = (mform * m_eject) / distcells
+                if (distrad .gt. 0) then
+                  i = max((1 + ibuff + distrad),
+     &                 min((nx - ibuff - distrad), i))
+                  j = max((1 + ibuff + distrad),
+     &                 min((ny - ibuff - distrad), j))
+                  k = max((1 + ibuff + distrad),
+     &                 min((nz - ibuff - distrad), k))
+                endif
+
+                mp(n) = mp(n) - mform * m_eject
+                justburn = justburn + mform * dt * dx**3
+
+                energy = sn_param * mform * (c_light/v1)**2/distcells
+#ifdef SHARE_ENERGY
+                energy = energy*mform*m_eject/
+     &               (mform*m_eject + minitial*e2*(1._RKIND + xv2))
+#endif
+                if (crmodel .gt. 0) then
+                  e_th = energy * (1._RKIND - crfeedback)
+                  e_cr = energy * crfeedback
+                else
+                  e_th = energy
+                  e_cr = 0._RKIND
+                endif
+                if (imetal .eq. 1) then
+                  z_add = (mform / distcells) *
+     &                 (yield * (1._RKIND - metalf(n)) +
+     &                 m_eject * metalf(n))
+                else
+                  z_add = 0._RKIND
+                endif
+                px_add = distmass * up(n)
+                py_add = distmass * vp(n)
+                pz_add = distmass * wp(n)
+
+                if (i - distrad .lt. timin) timin = i - distrad
+                if (i + distrad .gt. timax) timax = i + distrad
+                if (j - distrad .lt. tjmin) tjmin = j - distrad
+                if (j + distrad .gt. tjmax) tjmax = j + distrad
+                if (k - distrad .lt. tkmin) tkmin = k - distrad
+                if (k + distrad .gt. tkmax) tkmax = k + distrad
+
+                do kc = k-distrad, k+distrad
+                  stepk = abs(kc-k)
+                  do jc = j-distrad, j+distrad
+                    stepj = stepk + abs(jc-j)
+                    do ic = i-distrad, i+distrad
+                      cellstep = stepj + abs(ic-i)
+                      if (cellstep .le. diststep) then
+                        ldelta(1,ic,jc,kc) = ldelta(1,ic,jc,kc)
+     &                       + distmass
+                        ldelta(2,ic,jc,kc) = ldelta(2,ic,jc,kc) + e_th
+                        ldelta(3,ic,jc,kc) = ldelta(3,ic,jc,kc) + px_add
+                        ldelta(4,ic,jc,kc) = ldelta(4,ic,jc,kc) + py_add
+                        ldelta(5,ic,jc,kc) = ldelta(5,ic,jc,kc) + pz_add
+                        if (imetal .eq. 1) then
+                          ldelta(iz,ic,jc,kc) = ldelta(iz,ic,jc,kc)
+     &                         + z_add
+                        endif
+                        if (crmodel .gt. 0) then
+                          ldelta(icr,ic,jc,kc) = ldelta(icr,ic,jc,kc)
+     &                         + e_cr
+                        endif
+                      endif
+                    enddo
+                  enddo
+                enddo
+              endif
+            enddo
+!$omp end do
+
+            if (timin .le. timax) then
+!$omp critical(star_fb2_reduce)
+              if (timin .lt. gimin) gimin = timin
+              if (timax .gt. gimax) gimax = timax
+              if (tjmin .lt. gjmin) gjmin = tjmin
+              if (tjmax .gt. gjmax) gjmax = tjmax
+              if (tkmin .lt. gkmin) gkmin = tkmin
+              if (tkmax .gt. gkmax) gkmax = tkmax
+              do kc = tkmin, tkmax
+                do jc = tjmin, tjmax
+                  do ic = timin, timax
+                    if (ldelta(1,ic,jc,kc) .gt. 0._RKIND) then
+                      delta(1,ic,jc,kc) = delta(1,ic,jc,kc)
+     &                     + ldelta(1,ic,jc,kc)
+                      delta(2,ic,jc,kc) = delta(2,ic,jc,kc)
+     &                     + ldelta(2,ic,jc,kc)
+                      delta(3,ic,jc,kc) = delta(3,ic,jc,kc)
+     &                     + ldelta(3,ic,jc,kc)
+                      delta(4,ic,jc,kc) = delta(4,ic,jc,kc)
+     &                     + ldelta(4,ic,jc,kc)
+                      delta(5,ic,jc,kc) = delta(5,ic,jc,kc)
+     &                     + ldelta(5,ic,jc,kc)
+                      if (imetal .eq. 1) then
+                        delta(iz,ic,jc,kc) = delta(iz,ic,jc,kc)
+     &                       + ldelta(iz,ic,jc,kc)
+                      endif
+                      if (crmodel .gt. 0) then
+                        delta(icr,ic,jc,kc) = delta(icr,ic,jc,kc)
+     &                       + ldelta(icr,ic,jc,kc)
+                      endif
+                    endif
+                  enddo
+                enddo
+              enddo
+!$omp end critical(star_fb2_reduce)
+            endif
+            deallocate(ldelta)
+!$omp end parallel
+          else
+            do n = 1, npart
+              if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
+     &            type(n) .eq. 2) then
+                xv1 = (t - tcp(n))/tdp(n)
+                if (xv1 .gt. 12._RKIND) cycle
+                xv2 = (t + dt - tcp(n))/tdp(n)
+                e1 = exp(-xv1)
+                e2 = exp(-xv2)
+                minitial = mp(n) /
+     &               (1._RKIND - m_eject*(1._RKIND -
+     &               (1._RKIND + xv1)*e1))
+                mform = minitial * ((1._RKIND + xv1)*e1 -
+     &                              (1._RKIND + xv2)*e2)
+                mform = max(min(mform, mp(n)), 0._RKIND)
+
+                i = int((xp(n) - xstart)/dx,IKIND) + 1
+                j = int((yp(n) - ystart)/dx,IKIND) + 1
+                k = int((zp(n) - zstart)/dx,IKIND) + 1
+                if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
+     &              j .gt. ny .or. k .lt. 1 .or. k .gt. nz) then
+                  write(6,*) 'warning: star particle out of grid',i,j,k
+                  cycle
+                endif
+                if (mform/d(i,j,k) .lt. 1.e-10_RKIND) cycle
+
+                distmass = (mform * m_eject) / distcells
+                if (distrad .gt. 0) then
+                  i = max((1 + ibuff + distrad),
+     &                 min((nx - ibuff - distrad), i))
+                  j = max((1 + ibuff + distrad),
+     &                 min((ny - ibuff - distrad), j))
+                  k = max((1 + ibuff + distrad),
+     &                 min((nz - ibuff - distrad), k))
+                endif
+
+                mp(n) = mp(n) - mform * m_eject
+                justburn = justburn + mform * dt * dx**3
+
+                energy = sn_param * mform * (c_light/v1)**2/distcells
+#ifdef SHARE_ENERGY
+                energy = energy*mform*m_eject/
+     &               (mform*m_eject + minitial*e2*(1._RKIND + xv2))
+#endif
+                if (crmodel .gt. 0) then
+                  e_th = energy * (1._RKIND - crfeedback)
+                  e_cr = energy * crfeedback
+                else
+                  e_th = energy
+                  e_cr = 0._RKIND
+                endif
+                if (imetal .eq. 1) then
+                  z_add = (mform / distcells) *
+     &                 (yield * (1._RKIND - metalf(n)) +
+     &                 m_eject * metalf(n))
+                else
+                  z_add = 0._RKIND
+                endif
+                px_add = distmass * up(n)
+                py_add = distmass * vp(n)
+                pz_add = distmass * wp(n)
+
+                if (i - distrad .lt. gimin) gimin = i - distrad
+                if (i + distrad .gt. gimax) gimax = i + distrad
+                if (j - distrad .lt. gjmin) gjmin = j - distrad
+                if (j + distrad .gt. gjmax) gjmax = j + distrad
+                if (k - distrad .lt. gkmin) gkmin = k - distrad
+                if (k + distrad .gt. gkmax) gkmax = k + distrad
+
+                do kc = k-distrad, k+distrad
+                  stepk = abs(kc-k)
+                  do jc = j-distrad, j+distrad
+                    stepj = stepk + abs(jc-j)
+                    do ic = i-distrad, i+distrad
+                      cellstep = stepj + abs(ic-i)
+                      if (cellstep .le. diststep) then
+                        delta(1,ic,jc,kc) = delta(1,ic,jc,kc) + distmass
+                        delta(2,ic,jc,kc) = delta(2,ic,jc,kc) + e_th
+                        delta(3,ic,jc,kc) = delta(3,ic,jc,kc) + px_add
+                        delta(4,ic,jc,kc) = delta(4,ic,jc,kc) + py_add
+                        delta(5,ic,jc,kc) = delta(5,ic,jc,kc) + pz_add
+                        if (imetal .eq. 1) then
+                          delta(iz,ic,jc,kc) = delta(iz,ic,jc,kc)
+     &                         + z_add
+                        endif
+                        if (crmodel .gt. 0) then
+                          delta(icr,ic,jc,kc) = delta(icr,ic,jc,kc)
+     &                         + e_cr
+                        endif
+                      endif
+                    enddo
+                  enddo
+                enddo
+              endif
+            enddo
+          endif
+
+          if (gimin .le. gimax) then
+!$omp parallel do if (nthreads .gt. 1_IKIND .and.
+!$omp& (gkmax - gkmin + 1_IKIND) .ge. 4_IKIND .and.
+!$omp& bcells .ge. 4096_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(kc, jc, ic, d0, dnew, dratio)
+!$omp& schedule(static)
+            do kc = gkmin, gkmax
+              do jc = gjmin, gjmax
+                do ic = gimin, gimax
+                  if (delta(1,ic,jc,kc) .gt. 0._RKIND) then
+                    d0 = d(ic,jc,kc)
+                    dnew = d0 + delta(1,ic,jc,kc)
+                    dratio = 1._RKIND / dnew
+                    te(ic,jc,kc) = (te(ic,jc,kc)*d0 +
+     &                   delta(2,ic,jc,kc)) * dratio
+                    if (idual .eq. 1) then
+                      ge(ic,jc,kc) = (ge(ic,jc,kc)*d0 +
+     &                     delta(2,ic,jc,kc)) * dratio
+                    endif
+                    if (crmodel .gt. 0) then
+                      cr(ic,jc,kc) = cr(ic,jc,kc) + delta(icr,ic,jc,kc)
+                    endif
+                    if (imetal .eq. 1) then
+                      metal(ic,jc,kc) = (metal(ic,jc,kc)*d0 +
+     &                     delta(iz,ic,jc,kc)) * dratio
+                    endif
+                    u(ic,jc,kc) = (u(ic,jc,kc)*d0 +
+     &                   delta(3,ic,jc,kc)) * dratio
+                    v(ic,jc,kc) = (v(ic,jc,kc)*d0 +
+     &                   delta(4,ic,jc,kc)) * dratio
+                    w(ic,jc,kc) = (w(ic,jc,kc)*d0 +
+     &                   delta(5,ic,jc,kc)) * dratio
+                    d(ic,jc,kc) = dnew
+                    if (imethod .ne. 2 .and. idual .eq. 1) then
+                      te(ic,jc,kc) = 0.5_RKIND*(u(ic,jc,kc)**2 +
+     &                     v(ic,jc,kc)**2 + w(ic,jc,kc)**2) +
+     &                     ge(ic,jc,kc)
+                    endif
+                  endif
+                enddo
+              enddo
+            enddo
+!$omp end parallel do
+          endif
+          deallocate(delta)
+          return
+        endif
+
 c      write(6,*) 'star_feedback2: start'
         do n=1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
@@ -448,18 +835,20 @@ c          form of the Cen & Ostriker formula.
             xv1 = (t      - tcp(n))/tdp(n)
             if (xv1 .gt. 12._RKIND) goto 10     ! t-tcp >> tdp so ignore
             xv2 = (t + dt - tcp(n))/tdp(n)
+            e1 = exp(-xv1)
+            e2 = exp(-xv2)
 
 c        First calculate the initial mass of the star particle
 c          in question.
             minitial = mp(n) /
      &           (1._RKIND - m_eject*(1._RKIND - (1._RKIND + xv1)
-     &           *exp(-xv1)))
+     &           *e1))
 c
 c       Then, calculate the amount of mass that would have formed in
 c         this timestep.
 c
-            mform = minitial * ((1._RKIND + xv1)*exp(-xv1) -
-     &                          (1._RKIND + xv2)*exp(-xv2))
+            mform = minitial * ((1._RKIND + xv1)*e1 -
+     &                          (1._RKIND + xv2)*e2)
             mform = max(min(mform, mp(n)), 0._RKIND)
 c
 c         Compute index of the cell that the star particle
@@ -567,16 +956,13 @@ c
 c
 c           Mass and momentum feedback
 c
-                    u(ic,jc,kc) = u(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * up(n)
-                    v(ic,jc,kc) = v(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * vp(n)
-                    w(ic,jc,kc) = w(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * wp(n)
+                    u(ic,jc,kc) = (u(ic,jc,kc)*d(ic,jc,kc) +
+     &                   distmass * up(n)) * dratio
+                    v(ic,jc,kc) = (v(ic,jc,kc)*d(ic,jc,kc) +
+     &                   distmass * vp(n)) * dratio
+                    w(ic,jc,kc) = (w(ic,jc,kc)*d(ic,jc,kc) +
+     &                   distmass * wp(n)) * dratio
                     d(ic,jc,kc) = d(ic,jc,kc) + distmass
-                    u(ic,jc,kc) = u(ic,jc,kc)/d(ic,jc,kc)
-                    v(ic,jc,kc) = v(ic,jc,kc)/d(ic,jc,kc)
-                    w(ic,jc,kc) = w(ic,jc,kc)/d(ic,jc,kc)
 c
 c           If te is really total energy (and it is unless imethod=2),
 c             then just set this value

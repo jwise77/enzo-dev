@@ -43,8 +43,17 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k
+        INTG_PREC i, j, k, nthreads
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC    h1, h2, h3
+
+        nthreads = 1_IKIND
+#if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768_IKIND) then
+!$        nthreads = enzo_omp_inner_threads()
+        endif
+#endif
 
 #if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -349,42 +358,75 @@ c
 c     c) 3D
 c
         if (ndim .eq. 3) then
-          do k=2, dim3-1
-            do j=2, dim2-1
-              do i=2, dim1-1
-                defect(i,j,k) = h3*(
-     &               solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
-     &               solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
-     &               solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
-     &               6._RKIND*solution(i,j,k)) + rhs(i,j,k)
+          sum = 0._RKIND
+          if (nthreads .gt. 1_IKIND .and.
+     &        dim1*dim2*dim3 .ge. 32768_IKIND) then
+!$omp parallel do num_threads(nthreads) default(shared)
+!$omp& private(k, j, i) reduction(+:sum) schedule(static)
+            do k=2, dim3-1
+              do j=2, dim2-1
+                do i=2, dim1-1
+                  defect(i,j,k) = h3*(
+     &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
+     &                 solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
+     &                 solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
+     &                 6._RKIND*solution(i,j,k)) + rhs(i,j,k)
+                enddo
+                do i=2, dim1-1
+                  sum = sum + defect(i,j,k)**2
+                enddo
+                defect(1,j,k) = 0._RKIND
+                defect(dim1,j,k) = 0._RKIND
               enddo
-              defect(1,j,k) = 0._RKIND
-              defect(dim1,j,k) = 0._RKIND
+              do i=1, dim1
+                defect(i,1,k) = 0._RKIND
+                defect(i,dim2,k) = 0._RKIND
+              enddo
             enddo
-            do i=1, dim1
-              defect(i,1,k) = 0._RKIND
-              defect(i,dim2,k) = 0._RKIND
+!$omp end parallel do
+          else
+            do k=2, dim3-1
+              do j=2, dim2-1
+                do i=2, dim1-1
+                  defect(i,j,k) = h3*(
+     &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +
+     &                 solution(i  ,j-1,k  ) + solution(i  ,j+1,k  ) +
+     &                 solution(i  ,j  ,k-1) + solution(i  ,j  ,k+1) -
+     &                 6._RKIND*solution(i,j,k)) + rhs(i,j,k)
+                enddo
+                do i=2, dim1-1
+                  sum = sum + defect(i,j,k)**2
+                enddo
+                defect(1,j,k) = 0._RKIND
+                defect(dim1,j,k) = 0._RKIND
+              enddo
+              do i=1, dim1
+                defect(i,1,k) = 0._RKIND
+                defect(i,dim2,k) = 0._RKIND
+              enddo
             enddo
-          enddo
+          endif
           do j=1, dim2
             do i=1, dim1
               defect(i,j,1) = 0._RKIND
               defect(i,j,dim3) = 0._RKIND
             enddo
           enddo
-        endif
+          norm = sqrt(sum)/(dim1*dim2*dim3)
+        else
 c
 c     Compute norm
 c
-        sum = 0._RKIND
-        do k=1, dim3
-          do j=1, dim2
-            do i=1, dim1
-              sum = sum + defect(i,j,k)**2
+          sum = 0._RKIND
+          do k=1, dim3
+            do j=1, dim2
+              do i=1, dim1
+                sum = sum + defect(i,j,k)**2
+              enddo
             enddo
           enddo
-        enddo
-        norm = sqrt(sum)/(dim1*dim2*dim3)
+          norm = sqrt(sum)/(dim1*dim2*dim3)
+        endif
 c
 
 #endif

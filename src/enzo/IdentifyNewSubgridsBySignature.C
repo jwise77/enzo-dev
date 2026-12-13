@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <memory>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -27,11 +28,13 @@
 
 /* function prototypes */
 
-Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfSubgrids) {
+Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
+                                    Eint &NumberOfSubgrids) {
   Eint dim, i, j, NumberOfNewGrids;
   ProtoSubgrid *NewSubgrid, *Subgrid;
   using GridEndPair = Eint[2];
-  std::unique_ptr<GridEndPair[]> GridEnds_owner(new GridEndPair[MAX_NUMBER_OF_SUBGRIDS]);
+  const Eint MaxGridEnds = enzo::min<Eint>(MAX_NUMBER_OF_SUBGRIDS, 4096);
+  std::unique_ptr<GridEndPair[]> GridEnds_owner(new GridEndPair[MaxGridEnds]);
   GridEndPair *GridEnds = GridEnds_owner.get();
 
   /* Loop over all the grids in the queue SubgridList. */
@@ -75,25 +78,23 @@ Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfS
 
         /* Error check. */
 
-        if (NumberOfNewGrids > MAX_NUMBER_OF_SUBGRIDS) {
-          ENZO_FAIL("Increase MAX_NUMBER_OF_SUBGRIDS in IdentifyNewSubgridsBySignature.");
+        if (NumberOfNewGrids > MaxGridEnds) {
+          ENZO_FAIL("Increase MaxGridEnds in IdentifyNewSubgridsBySignature.");
         }
 
         /* If there are any new grids created this way, then make them and
 	   break out of the loop (note: 1 new grid means no change). */
 
         if (NumberOfNewGrids > 1) {
-          /*	  if (debug)
-	    printf("Breaking by simple zero. new grids[%" ISYM"]=%" ISYM" break=%" ISYM"\n",
-		   dim, NumberOfNewGrids, GridEnds[j][1]); */
-
           for (j = 0; j < NumberOfNewGrids; j++) {
             NewSubgrid = new ProtoSubgrid;
             Subgrid->CopyToNewSubgrid(dim, GridEnds[j][0], GridEnds[j][1], NewSubgrid);
-            if (j == 0)
+            if (j == 0) {
               SubgridList[index] = NewSubgrid;
-            else
-              SubgridList[NumberOfSubgrids++] = NewSubgrid;
+            } else {
+              SubgridList.push_back(NewSubgrid);
+              NumberOfSubgrids++;
+            }
           }
 
           break;  // break out of the loop over dimensions
@@ -152,7 +153,8 @@ Eint IdentifyNewSubgridsBySignature(ProtoSubgrid *SubgridList[], Eint &NumberOfS
         /* Create new subgrids (two). */
 
         SubgridList[index] = new ProtoSubgrid;
-        SubgridList[NumberOfSubgrids++] = new ProtoSubgrid;
+        SubgridList.push_back(new ProtoSubgrid);
+        NumberOfSubgrids++;
         Subgrid->CopyToNewSubgrid(StrongestDim, GridEnds[StrongestDim * 2][0],
                                   GridEnds[StrongestDim * 2][1], SubgridList[index]);
         Subgrid->CopyToNewSubgrid(StrongestDim, GridEnds[StrongestDim * 2 + 1][0],

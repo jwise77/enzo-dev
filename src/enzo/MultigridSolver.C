@@ -14,8 +14,10 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 
 /* function prototypes */
 
@@ -45,6 +47,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
   Eint i, dim, MinDim, bottom, cycle, smooth, Dims[MAX_DIMENSION][MAX_DEPTH], Size[MAX_DEPTH];
   Real *Solution[MAX_DEPTH], *RHS[MAX_DEPTH], *defect[MAX_DEPTH];
   double lmean = 0.0;
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
   for (Size[0] = 1, dim = 0; dim < Rank; dim++)
     Size[0] *= (Dims[dim][0] = TopDims[dim]);
@@ -108,6 +111,27 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
   //  if (start_depth == bottom)
   //    defect[bottom] = new float[Size[bottom]];
 
+  /* Pre-allocate V-cycle buffers from a single reusable thread-local workspace
+     to eliminate repeated per-solve heap allocations and lock contention. */
+  std::size_t total_ws = 0;
+  for (depth = 0; depth < bottom; depth++) {
+    total_ws +=
+        static_cast<std::size_t>(Size[depth]) + 2 * static_cast<std::size_t>(Size[depth + 1]);
+  }
+  thread_local std::vector<Real> mg_workspace;
+  if (mg_workspace.size() < total_ws) {
+    mg_workspace.resize(total_ws);
+  }
+  Real *ws_ptr = mg_workspace.data();
+  for (depth = 0; depth < bottom; depth++) {
+    defect[depth] = ws_ptr;
+    ws_ptr += Size[depth];
+    RHS[depth + 1] = ws_ptr;
+    ws_ptr += Size[depth + 1];
+    Solution[depth + 1] = ws_ptr;
+    ws_ptr += Size[depth + 1];
+  }
+
   /* Iterate to convergence */
 
   Eint iter = 0;
@@ -120,14 +144,6 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       /* Down first half of V-cycle. */
 
       for (depth = 0; depth < bottom; depth++) {
-        /* Allocate memory. */
-
-        if (cycle == 0 && iter == 0) {
-          defect[depth] = new Real[Size[depth]];
-          RHS[depth + 1] = new Real[Size[depth + 1]];
-          Solution[depth + 1] = new Real[Size[depth + 1]];
-        }
-
         /* Pre-smoothing. */
 
         for (smooth = 0; smooth < PRE_SMOOTH; smooth++)
@@ -173,6 +189,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
         /* Add solution correction to the one on this level. */
 
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && Size[depth] >= 16384) num_threads(inner_nt) \
+    schedule(static)
+#endif
         for (i = 0; i < Size[depth]; i++)
           Solution[depth][i] += defect[depth][i];
 
@@ -194,6 +214,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
     /* Calculate mean. */
 
     lmean = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && Size[0] >= 16384) num_threads(inner_nt) \
+    reduction(+ : lmean) schedule(static)
+#endif
     for (i = 0; i < Size[0]; i++)
       lmean += fabs(Solution[0][i]);
     lmean /= Real(Size[0]);
@@ -225,14 +249,6 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
   if (tol_check > tolerance) {
     ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
-  }
-
-  /* Free allocated memory. */
-
-  for (depth = 1; depth <= bottom; depth++) {
-    delete[] Solution[depth];
-    delete[] RHS[depth];
-    delete[] defect[depth - 1];
   }
 
   return SUCCESS;

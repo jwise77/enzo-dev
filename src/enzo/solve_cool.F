@@ -61,7 +61,9 @@ c
 
 c  Locals
 c
-        INTG_PREC i, j, k, iter
+        INTG_PREC i, j, k, iter, nthreads, iter_err
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC energy, dt2, ttmin
 c
 c  Slice locals
@@ -76,6 +78,15 @@ c=======================================================================
 c
 c     Loop over slices (in the k-direction)
 c
+        nthreads = 1_IKIND
+!$      nthreads = enzo_omp_inner_threads()
+        iter_err = 0_IKIND
+
+!$omp parallel do if (nthreads .gt. 1_IKIND .and.
+!$omp& (ke - ks + 1_IKIND) .ge. 4_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(k, j, i, iter, energy, dt2, ttmin,
+!$omp& indixe, t1, t2, logtem, tdef, p2d, dtit, ttot, tgas, tgasold,
+!$omp& cool, edot) reduction(max:iter_err) schedule(dynamic, 1)
         do k = ks+1, ke+1
           do j = js+1, je+1
 c
@@ -181,7 +192,7 @@ c       Print warning if iteration count exceeds maximum
 c
             if (iter .gt. itmax) then
               write(6,*) 'SOLVE_COOL iter exceeds ',itmax,' at j,k =',j,k
-              ERROR_MESSAGE
+              iter_err = 1_IKIND
             endif
             if (iter .gt. itmax/2) write(6,*) 'COOL iter,j,k =',iter,j,k
 c
@@ -195,6 +206,11 @@ c     Next j,k row
 c
           enddo
         enddo
+!$omp end parallel do
+c
+        if (iter_err .ne. 0_IKIND) then
+          ERROR_MESSAGE
+        endif
 c
         return
       end

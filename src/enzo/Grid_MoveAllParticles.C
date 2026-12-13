@@ -93,7 +93,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   /* Copy this grid's particles to the new space. */
 
 #ifdef _OPENMP
-#pragma omp parallel private(dim, j)
+#pragma omp parallel if (NumberOfParticles >= 4096) private(dim, j)
   {
 #pragma omp for schedule(static)
 #endif
@@ -135,7 +135,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   Eint Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
 #ifdef _OPENMP
-#pragma omp parallel private(dim, j)
+#pragma omp parallel if (FromGrid[grid]->NumberOfParticles >= 4096) private(dim, j)
     {
 #pragma omp for schedule(static)
 #endif
@@ -177,7 +177,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   /* Delete FromGrid's particles (and set number of particles to zero). */
 
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (NumberOfGrids >= 8) schedule(static)
 #endif
   for (grid = 0; grid < NumberOfGrids; grid++) {
     FromGrid[grid]->NumberOfParticles = 0;

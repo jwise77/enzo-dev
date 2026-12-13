@@ -162,35 +162,42 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       for (dim = 0; dim < GridRank; dim++)
         MassIncrease *= RefinementFactors[dim];
 
-      /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
+      /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED).
+         Reserve this grid's contiguous output range atomically so the copy loop
+         executes lock-free across OpenMP threads. */
 
+      const Eint GridMovedCount = TotalToMove - PreviousTotalToMove;
+      Eint OutStart = 0;
 #ifdef _OPENMP
-#pragma omp critical
+#pragma omp atomic capture
 #endif
       {
-        for (i = 0; i < NumberOfParticles; i++) {
-          if (subgrid[i] >= 0) {
-            if (KeepLocal)
-              proc = MyProcessorNumber;
-            else
-              proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-            n1 = ParticleCounter;
-            for (dim = 0; dim < GridRank; dim++) {
-              List[n1].pos[dim] = ParticlePosition[dim][i];
-              List[n1].vel[dim] = ParticleVelocity[dim][i];
-            }
-            List[n1].mass = ParticleMass[i] * MassIncrease;
-            List[n1].id = ParticleNumber[i];
-            List[n1].type = ParticleType[i];
-            for (j = 0; j < NumberOfParticleAttributes; j++)
-              List[n1].attribute[j] = ParticleAttribute[j][i];
-            List[n1].grid = subgrid[i];
-            List[n1].proc = proc;
-            ParticleMass[i] = FLOAT_UNDEFINED;
-            ParticleCounter++;
-          }  // ENDIF move to subgrid
-        }  // ENDFOR particles
+        OutStart = ParticleCounter;
+        ParticleCounter += GridMovedCount;
       }
+
+      n1 = OutStart;
+      for (i = 0; i < NumberOfParticles; i++) {
+        if (subgrid[i] >= 0) {
+          if (KeepLocal)
+            proc = MyProcessorNumber;
+          else
+            proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
+          for (dim = 0; dim < GridRank; dim++) {
+            List[n1].pos[dim] = ParticlePosition[dim][i];
+            List[n1].vel[dim] = ParticleVelocity[dim][i];
+          }
+          List[n1].mass = ParticleMass[i] * MassIncrease;
+          List[n1].id = ParticleNumber[i];
+          List[n1].type = ParticleType[i];
+          for (j = 0; j < NumberOfParticleAttributes; j++)
+            List[n1].attribute[j] = ParticleAttribute[j][i];
+          List[n1].grid = subgrid[i];
+          List[n1].proc = proc;
+          ParticleMass[i] = FLOAT_UNDEFINED;
+          n1++;
+        }  // ENDIF move to subgrid
+      }  // ENDFOR particles
 
       if (TotalToMove != PreviousTotalToMove)
         this->CleanUpMovedParticles();

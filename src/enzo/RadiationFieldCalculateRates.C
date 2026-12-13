@@ -23,6 +23,10 @@
 /
 ************************************************************************/
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -41,7 +45,38 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Rea
               Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldLymanWernerTable(Real Redshift, Real *J21);
 
+static Eint RadiationFieldCalculateRatesImpl(FLOAT Time);
+
 Eint RadiationFieldCalculateRates(FLOAT Time) {
+  if (RadiationFieldType == 0)
+    return SUCCESS;
+
+#ifdef _OPENMP
+  static FLOAT LastRadiationFieldTime = FLOAT_UNDEFINED;
+  if (omp_in_parallel()) {
+    Eint status = SUCCESS;
+#pragma omp critical(radfield_rates)
+    {
+      if (Time != LastRadiationFieldTime) {
+        status = RadiationFieldCalculateRatesImpl(Time);
+        if (status == SUCCESS) {
+          LastRadiationFieldTime = Time;
+        }
+      }
+    }
+    return status;
+  }
+  Eint status = RadiationFieldCalculateRatesImpl(Time);
+  if (status == SUCCESS) {
+    LastRadiationFieldTime = Time;
+  }
+  return status;
+#else
+  return RadiationFieldCalculateRatesImpl(Time);
+#endif
+}
+
+static Eint RadiationFieldCalculateRatesImpl(FLOAT Time) {
   /* Return if there is no radiation (rates should be all zero). */
 
   if (RadiationFieldType == 0)

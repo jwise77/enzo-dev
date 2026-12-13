@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -34,7 +35,8 @@ Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGr
   Eint index, n, i1, j1, k1, i, j, k, dim, istart[] = {0, 0, 0}, iend[] = {0, 0, 0};
   FLOAT Left, Right;
   ChainingMeshLink *current_link;
-  static grid *TempList[MAX_NUMBER_OF_SUBGRIDS];
+  std::vector<grid *> TempList;
+  TempList.reserve(64);
 
   /* Initialize gravitating mass field parameters. */
 
@@ -124,7 +126,8 @@ Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGr
                 if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
                   ENZO_VFAIL("DC2 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
                 }
-                TempList[list->NumberOfSiblings++] = current_link->GridData;
+                TempList.push_back(current_link->GridData);
+                list->NumberOfSiblings++;
               }
             }
 

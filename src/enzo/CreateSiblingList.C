@@ -102,12 +102,23 @@ Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridLi
 
     /* For each grid, get a list of possible siblings from the chaining mesh. */
 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+    Eint sib_failed = FALSE;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
+#endif
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
               &ChainingMesh, &SiblingList[grid1], MetaData->LeftFaceBoundaryCondition,
               MetaData->RightFaceBoundaryCondition) == FAIL) {
-        ENZO_FAIL("Error in grid->FastSiblingLocatorFindSiblings.\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        sib_failed = TRUE;
       }
+    }
+    if (sib_failed) {
+      ENZO_FAIL("Error in grid->FastSiblingLocatorFindSiblings.\n");
+    }
 
     /* Clean up the chaining mesh. */
 

@@ -19,6 +19,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -90,19 +91,30 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
   LevelHierarchyEntry *Temp;
 
   if (NumberOfProcessors == 1 || AllLocal) {
-    Eint Zero = 0;
-
     CommunicationDirection = COMMUNICATION_SEND;
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-
-      // Still have to check for the correct processor because this
-      // isn't done in the routine because the particles aren't local
-      // most of the time.
+    std::vector<grid *> local_grids;
+    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
       if (MyProcessorNumber == Temp->GridData->ReturnProcessorNumber())
-        if (Temp->GridData->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
-                                                         MustRefineMethod) == FAIL) {
-          ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(send).\n");
-        }
+        local_grids.push_back(Temp->GridData);
+    }
+    const Eint nloc = static_cast<Eint>(local_grids.size());
+    Eint failed = FALSE;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
+#endif
+    for (Eint gi = 0; gi < nloc; gi++) {
+      Eint Zero = 0;
+      if (local_grids[gi]->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
+                                                        MustRefineMethod) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        failed = TRUE;
+      }
+    }
+    if (failed) {
+      ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(send).\n");
+    }
 
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 

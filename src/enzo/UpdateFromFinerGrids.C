@@ -26,6 +26,7 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
@@ -137,59 +138,93 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
     CommunicationDirection = COMMUNICATION_SEND;
 
-    for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-      /* Loop over subgrids for this grid. */
-
-      NextGrid = Grids[grid1]->NextGridNextLevel;
-      subgrid = 0;
-      while (NextGrid != NULL && FluxCorrection) {
-        /* Project subgrid's refined fluxes to the level of this grid. */
-
-        NextGrid->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
-                                                       SubgridFluxesRefined);
-
-        /* Correct this grid for the refined fluxes (step #19)
-	   (this also deletes the fields in SubgridFluxesRefined). 
-	   (only call it if the grid and sub-grid are on the same
-	   processor, otherwise handled in CommunicationReceiveHandler.) */
-
-        if (NextGrid->GridData->ReturnProcessorNumber() ==
-            Grids[grid1]->GridData->ReturnProcessorNumber())
-          Grids[grid1]->GridData->CorrectForRefinedFluxes(
-              SubgridFluxesEstimate[grid1][subgrid], &SubgridFluxesRefined,
-              SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1], FALSE, MetaData);
-
-        NextGrid = NextGrid->NextGridThisLevel;
-        subgrid++;
-
-      }  // ENDWHILE subgrids
-
-      /* Loop over SUBlings for this grid. */
-
-      NextEntry = SUBlingList[grid1];
-      while (NextEntry != NULL && FluxCorrection) {
-        /* make sure this isn't a "proper" subgrid */
-
-        if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[grid1]) {
-          /* Project subgrid's refined fluxes to the level of this grid. */
-
-          NextEntry->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
-                                                          SubgridFluxesRefined);
-
-          /* Correct this grid for the refined fluxes (step #19)
-	     (this also deletes the fields in SubgridFluxesRefined). */
-
-          if (NextEntry->GridData->ReturnProcessorNumber() ==
-              Grids[grid1]->GridData->ReturnProcessorNumber())
-            Grids[grid1]->GridData->CorrectForRefinedFluxes(
-                SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1], &SubgridFluxesRefined,
-                SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1], TRUE, MetaData);
+    if (FluxCorrection) {
+      std::vector<Eint> local_flux_grids;
+      local_flux_grids.reserve(EndGrid - StartGrid);
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        const Eint parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+        bool all_local = (parent_proc == MyProcessorNumber);
+        if (all_local) {
+          for (NextGrid = Grids[grid1]->NextGridNextLevel; NextGrid != NULL;
+               NextGrid = NextGrid->NextGridThisLevel) {
+            if (NextGrid->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              all_local = false;
+              break;
+            }
+          }
         }
+        if (all_local) {
+          for (NextEntry = SUBlingList[grid1]; NextEntry != NULL;
+               NextEntry = NextEntry->NextGridThisLevel) {
+            if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[grid1] &&
+                NextEntry->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              all_local = false;
+              break;
+            }
+          }
+        }
+        if (all_local) {
+          local_flux_grids.push_back(grid1);
+        } else {
+          NextGrid = Grids[grid1]->NextGridNextLevel;
+          subgrid = 0;
+          while (NextGrid != NULL) {
+            NextGrid->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
+                                                           SubgridFluxesRefined);
+            if (NextGrid->GridData->ReturnProcessorNumber() == parent_proc)
+              Grids[grid1]->GridData->CorrectForRefinedFluxes(
+                  SubgridFluxesEstimate[grid1][subgrid], &SubgridFluxesRefined,
+                  SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1], FALSE, MetaData);
+            NextGrid = NextGrid->NextGridThisLevel;
+            subgrid++;
+          }
+          NextEntry = SUBlingList[grid1];
+          while (NextEntry != NULL) {
+            if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[grid1]) {
+              NextEntry->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
+                                                              SubgridFluxesRefined);
+              if (NextEntry->GridData->ReturnProcessorNumber() == parent_proc)
+                Grids[grid1]->GridData->CorrectForRefinedFluxes(
+                    SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1],
+                    &SubgridFluxesRefined,
+                    SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1], TRUE, MetaData);
+            }
+            NextEntry = NextEntry->NextGridThisLevel;
+          }
+        }
+      }
 
-        NextEntry = NextEntry->NextGridThisLevel;
-      }  // ENDWHILE SUBlings
-
-    }  // ENDFOR grids
+      const Eint nloc_flux = static_cast<Eint>(local_flux_grids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc_flux > 1) schedule(dynamic, 1)
+#endif
+      for (Eint idx = 0; idx < nloc_flux; idx++) {
+        Eint g1 = local_flux_grids[idx];
+        fluxes LocalFluxRefined;
+        InitializeFluxes(&LocalFluxRefined);
+        HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
+        Eint loc_sub = 0;
+        while (LocNextGrid != NULL) {
+          LocNextGrid->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData, LocalFluxRefined);
+          Grids[g1]->GridData->CorrectForRefinedFluxes(
+              SubgridFluxesEstimate[g1][loc_sub], &LocalFluxRefined,
+              SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], FALSE, MetaData);
+          LocNextGrid = LocNextGrid->NextGridThisLevel;
+          loc_sub++;
+        }
+        LevelHierarchyEntry *LocNextEntry = SUBlingList[g1];
+        while (LocNextEntry != NULL) {
+          if (LocNextEntry->GridHierarchyEntry->ParentGrid != Grids[g1]) {
+            LocNextEntry->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
+                                                               LocalFluxRefined);
+            Grids[g1]->GridData->CorrectForRefinedFluxes(
+                SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], &LocalFluxRefined,
+                SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], TRUE, MetaData);
+          }
+          LocNextEntry = LocNextEntry->NextGridThisLevel;
+        }
+      }
+    }
 
     /* -------------- THIRD PASS ----------------- */
 
@@ -228,18 +263,46 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
     /* -------------- SECOND PASS ----------------- */
 
     CommunicationDirection = COMMUNICATION_SEND;
-    for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-      /* Loop over subgrids for this grid: replace solution. */
-
-      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-      NextGrid = Grids[grid1]->NextGridNextLevel;
-      while (NextGrid != NULL) {
-        /* Project the subgrid solution into this grid. */
-
-        NextGrid->GridData->ProjectSolutionToParentGrid(*Grids[grid1]->GridData);
-        NextGrid = NextGrid->NextGridThisLevel;
-      }  // ENDWHILE subgrids
-    }  // ENDFOR grids
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+    {
+      std::vector<Eint> local_proj_grids;
+      local_proj_grids.reserve(EndGrid - StartGrid);
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        if (Grids[grid1]->NextGridNextLevel == NULL)
+          continue;
+        bool all_local = (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+        if (all_local) {
+          for (NextGrid = Grids[grid1]->NextGridNextLevel; NextGrid != NULL;
+               NextGrid = NextGrid->NextGridThisLevel) {
+            if (NextGrid->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              all_local = false;
+              break;
+            }
+          }
+        }
+        if (all_local) {
+          local_proj_grids.push_back(grid1);
+        } else {
+          NextGrid = Grids[grid1]->NextGridNextLevel;
+          while (NextGrid != NULL) {
+            NextGrid->GridData->ProjectSolutionToParentGrid(*Grids[grid1]->GridData);
+            NextGrid = NextGrid->NextGridThisLevel;
+          }
+        }
+      }
+      const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc_proj > 1) schedule(dynamic, 1)
+#endif
+      for (Eint idx = 0; idx < nloc_proj; idx++) {
+        Eint g1 = local_proj_grids[idx];
+        HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
+        while (LocNextGrid != NULL) {
+          LocNextGrid->GridData->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+          LocNextGrid = LocNextGrid->NextGridThisLevel;
+        }
+      }
+    }
 
     /* -------------- THIRD PASS ----------------- */
 

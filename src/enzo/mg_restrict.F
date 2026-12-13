@@ -39,9 +39,16 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k, i1, j1, k1
+        INTG_PREC i, j, k, i1, j1, k1, nthreads
+!$      INTG_PREC enzo_omp_inner_threads
+!$      external enzo_omp_inner_threads
         R_PREC  fact1, fact2, fact3, x, y, z, dxm, dym, dzm, dx0, dy0,
      &          dz0, dxp, dyp, dzp, coef1, coef3
+
+        nthreads = 1_IKIND
+        if (ndim .eq. 3 .and. ddim1*ddim2*ddim3 .ge. 16384_IKIND) then
+!$        nthreads = enzo_omp_inner_threads()
+        endif
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================
@@ -115,6 +122,11 @@ c
 c     c) 3D
 c
         if (ndim .eq. 3) then
+!$omp parallel do if (nthreads .gt. 1_IKIND .and.
+!$omp& ddim1*ddim2*ddim3 .ge. 16384_IKIND) num_threads(nthreads)
+!$omp& default(shared) private(k, j, i, k1, j1, i1, x, y, z,
+!$omp& dxm, dx0, dxp, dym, dy0, dyp, dzm, dz0, dzp)
+!$omp& schedule(static)
           do k=2, ddim3-1
             z = REAL(k-1,RKIND)*fact3 + 0.5_RKIND
             k1 = int(z,IKIND) + 1
@@ -174,6 +186,7 @@ c
               dest(i,ddim2,k) = source(i1,sdim2,k1)
             enddo
           enddo
+!$omp end parallel do
           do j=1, ddim2
             j1 = min(max(int(REAL(j-1,RKIND)*fact2 + 0.5_RKIND,IKIND)+1,
      &           1), sdim2)

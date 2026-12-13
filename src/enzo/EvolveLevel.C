@@ -81,11 +81,14 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <math.h>
+#include <algorithm>
+#include <vector>
 
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -181,6 +184,7 @@ Eint CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Ein
 Eint FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
                     Eint NumberOfSubgrids[]);
 Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData);
+Eint RadiationFieldCalculateRates(FLOAT Time);
 
 Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
                            ExternalBoundary *Exterior, Eint OutputNow
@@ -297,11 +301,41 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
   RunEventHooks("EvolveLevelTop", Grids, *MetaData);
 
   [[maybe_unused]] bool thread_grid_loop = false;
+  Eint local_grids = 0;
+  double hydro_max_work = 0.0;
+  double hydro_total_work = 0.0;
+  std::vector<Eint> HydroGridOrder(NumberOfGrids);
+  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+    HydroGridOrder[grid1] = grid1;
+    if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      local_grids++;
+      double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
+      hydro_total_work += w;
+      if (w > hydro_max_work)
+        hydro_max_work = w;
+    }
+  }
+  if (local_grids > 1) {
+    std::sort(HydroGridOrder.begin(), HydroGridOrder.end(), [&](Eint a, Eint b) {
+      const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+      const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+      if (la != lb)
+        return la;
+      if (!la)
+        return a < b;
+      return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
+    });
+  }
+  Eint grav_outer_threads = 1;
+  Eint grav_inner_threads = 1;
+  Eint hydro_outer_threads = 1;
+  Eint hydro_inner_threads = 1;
+  enzo_omp::choose_grid_threads(local_grids, hydro_max_work, hydro_total_work, 32768.0,
+                                grav_outer_threads, grav_inner_threads);
+  enzo_omp::choose_grid_threads(local_grids, hydro_max_work, hydro_total_work, 4096.0,
+                                hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
-  if (HybridParallelRootGridSplit)
-    thread_grid_loop = true;
-  else
-    thread_grid_loop = (level > 0) && (NumberOfGrids > 1);
+  thread_grid_loop = (local_grids > 1);
 #endif
 
   /* Create a SUBling list of the subgrids */
@@ -493,40 +527,44 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       /* ------------------------------------------------------- */
       /* Evolve all grids by timestep dtThisLevel. */
 
+      {
+        enzo_omp::ScopedNestedGuard grav_omp_guard(grav_outer_threads, grav_inner_threads);
 #ifdef _OPENMP
-#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#pragma omp parallel for if (grav_outer_threads > 1) num_threads(grav_outer_threads) \
+    schedule(dynamic, 1)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        START_LOAD_TIMER;
+        for (Eint idx = 0; idx < NumberOfGrids; idx++) {
+          Eint g1 = HydroGridOrder[idx];
+          START_LOAD_TIMER;
 
-        CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, TopGridTimeStep, level,
-                                    LevelCycleCount);
-        /* Gravity: compute acceleration field for grid and particles. */
-        if (SelfGravity) {
-          if (level <= MaximumGravityRefinementLevel) {
-            /* Compute the potential. */
+          CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
+                                      LevelCycleCount);
+          /* Gravity: compute acceleration field for grid and particles. */
+          if (SelfGravity) {
+            if (level <= MaximumGravityRefinementLevel) {
+              /* Compute the potential. */
 
-            if (level > 0)
-              Grids[grid1]->GridData->SolveForPotential(level);
-            Grids[grid1]->GridData->ComputeAccelerations(level);
-            Grids[grid1]->GridData->CopyPotentialToBaryonField();
-          }
-          /* otherwise, interpolate potential from coarser grid, which is
+              if (level > 0)
+                Grids[g1]->GridData->SolveForPotential(level);
+              Grids[g1]->GridData->ComputeAccelerations(level);
+              Grids[g1]->GridData->CopyPotentialToBaryonField();
+            }
+            /* otherwise, interpolate potential from coarser grid, which is
                now done in PrepareDensity. */
 
-        }  // end: if (SelfGravity)
+          }  // end: if (SelfGravity)
 
-        /* Gravity: compute field due to preset sources. */
+          /* Gravity: compute field due to preset sources. */
 
-        Grids[grid1]->GridData->ComputeAccelerationFieldExternal();
+          Grids[g1]->GridData->ComputeAccelerationFieldExternal();
 
-        /* Radiation Pressure: add to acceleration field */
+          /* Radiation Pressure: add to acceleration field */
 #ifdef TRANSFER
-        Grids[grid1]->GridData->AddRadiationPressureAcceleration();
+          Grids[g1]->GridData->AddRadiationPressureAcceleration();
 #endif /* TRANSFER */
 
-        /* Check for energy conservation. */
-        /*
+          /* Check for energy conservation. */
+          /*
            if (ComputePotential)
            if (CheckEnergyConservation(Grids, grid, NumberOfGrids, level,
            dtThisLevel) == FAIL) {
@@ -534,58 +572,63 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
            }
            */
 #ifdef SAB
-        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
-      }  // End of loop over grids
+          END_LOAD_TIMER(Grids[g1]->GridData, 0);
+        }  // End of loop over grids
+      }
 
       //Ensure the consistency of the AccelerationField
       SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                               LevelArray[level], LevelCycleCount[level]);
 
+      {
+        enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
-#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#pragma omp parallel for if (hydro_outer_threads > 1) num_threads(hydro_outer_threads) \
+    schedule(dynamic, 1)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        START_LOAD_TIMER;
+        for (Eint idx = 0; idx < NumberOfGrids; idx++) {
+          Eint g1 = HydroGridOrder[idx];
+          START_LOAD_TIMER;
 #endif  //SAB.
-        /* Copy current fields (with their boundaries) to the old fields
+          /* Copy current fields (with their boundaries) to the old fields
            in preparation for the new step. */
 
-        Grids[grid1]->GridData->CopyBaryonFieldToOldBaryonField();
+          Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
 
-        /* Call Schrodinger solver. */
+          /* Call Schrodinger solver. */
 
-        if (QuantumPressure == 1)
-          Grids[grid1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
+          if (QuantumPressure == 1)
+            Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
 
-        // Find recently-supernova stars to add them the MagneticSupernovaList
-        if ((UseMagneticSupernovaFeedback) && (level == MaximumRefinementLevel))
-          Grids[grid1]->GridData->AddMagneticSupernovaeToList();
+          // Find recently-supernova stars to add them the MagneticSupernovaList
+          if ((UseMagneticSupernovaFeedback) && (level == MaximumRefinementLevel))
+            Grids[g1]->GridData->AddMagneticSupernovaeToList();
 
-        /* Call hydro solver and save fluxes around subgrids. 
+          /* Call hydro solver and save fluxes around subgrids.
          * HD_RK and MHD_RK are the 2nd order Runge-Kutta integrations, which 
          * require two steps (*_1stStep and *_2ndStep) 
          * and additional boundary condition calls.
          * All others (PPM, Zeus, MHD_Li/CT) are called from SolveHydroEquations
          */
 
-        if (UseHydro) {
-          if (HydroMethod != HD_RK && HydroMethod != MHD_RK) {
-            Grids[grid1]->GridData->SolveHydroEquations(LevelCycleCount[level],
-                                                        NumberOfSubgrids[grid1],
-                                                        SubgridFluxesEstimate[grid1], level);
-          } else {
-            if (HydroMethod == HD_RK)
-              Grids[grid1]->GridData->RungeKutta2_1stStep(SubgridFluxesEstimate[grid1],
-                                                          NumberOfSubgrids[grid1], level, Exterior);
-            else if (HydroMethod == MHD_RK) {
-              Grids[grid1]->GridData->MHDRK2_1stStep(SubgridFluxesEstimate[grid1],
-                                                     NumberOfSubgrids[grid1], level, Exterior);
-            }
-          }  //hydro method
-        }  //usehydro
+          if (UseHydro) {
+            if (HydroMethod != HD_RK && HydroMethod != MHD_RK) {
+              Grids[g1]->GridData->SolveHydroEquations(LevelCycleCount[level], NumberOfSubgrids[g1],
+                                                       SubgridFluxesEstimate[g1], level);
+            } else {
+              if (HydroMethod == HD_RK)
+                Grids[g1]->GridData->RungeKutta2_1stStep(SubgridFluxesEstimate[g1],
+                                                         NumberOfSubgrids[g1], level, Exterior);
+              else if (HydroMethod == MHD_RK) {
+                Grids[g1]->GridData->MHDRK2_1stStep(SubgridFluxesEstimate[g1], NumberOfSubgrids[g1],
+                                                    level, Exterior);
+              }
+            }  //hydro method
+          }  //usehydro
 
-        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
-      }  //grids
+          END_LOAD_TIMER(Grids[g1]->GridData, 0);
+        }  //grids
+      }
 
       if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
 #ifdef FAST_SIB
@@ -654,123 +697,156 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         }  //grid
       }  //RK hydro
 
+      /* Precompute external radiation rates once on this level before the
+         parallel cooling/star-formation loop to avoid concurrent updates to
+         global RateData/CoolData tables. */
+      if (RadiativeCooling && !GadgetEquilibriumCooling && RadiationFieldType != 0 &&
+          NumberOfGrids > 0) {
+        if (RadiationFieldCalculateRates(Grids[0]->GridData->ReturnTime() +
+                                         0.5 * dtThisLevel[level]) == FAIL) {
+          ENZO_FAIL("Error in RadiationFieldCalculateRates.");
+        }
+      }
+
+      /* Order grids by descending work (cells + weighted particles) so star-rich
+         grids start first and dominant-grid levels switch to inner-loop threads. */
+      std::vector<Eint> PhysicsGridOrder(NumberOfGrids);
+      double phys_max_work = 0.0;
+      double phys_total_work = 0.0;
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        PhysicsGridOrder[grid1] = grid1;
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize()) +
+                     16.0 * static_cast<double>(Grids[grid1]->GridData->ReturnNumberOfParticles());
+          phys_total_work += w;
+          if (w > phys_max_work)
+            phys_max_work = w;
+        }
+      }
+      if (local_grids > 1) {
+        std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](Eint a, Eint b) {
+          const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+          const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+          if (la != lb)
+            return la;
+          if (!la)
+            return a < b;
+          double wa = static_cast<double>(Grids[a]->GridData->GetActiveSize()) +
+                      16.0 * static_cast<double>(Grids[a]->GridData->ReturnNumberOfParticles());
+          double wb = static_cast<double>(Grids[b]->GridData->GetActiveSize()) +
+                      16.0 * static_cast<double>(Grids[b]->GridData->ReturnNumberOfParticles());
+          return wa > wb;
+        });
+      }
+      Eint phys_outer_threads = 1;
+      Eint phys_inner_threads = 1;
+      enzo_omp::choose_grid_threads(local_grids, phys_max_work, phys_total_work, 16384.0,
+                                    phys_outer_threads, phys_inner_threads, false);
+
       /* Solve the cooling and species rate equations. */
 
       Eint loop_status = SUCCESS;
+      {
+        enzo_omp::ScopedNestedGuard phys_omp_guard(phys_outer_threads, phys_inner_threads);
 #ifdef _OPENMP
-#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#pragma omp parallel for if (phys_outer_threads > 1) num_threads(phys_outer_threads) \
+    schedule(dynamic, 1)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        if (loop_status == FAIL)
-          continue;
+        for (Eint idx = 0; idx < NumberOfGrids; idx++) {
+          Eint g1 = PhysicsGridOrder[idx];
+          if (loop_status == FAIL)
+            continue;
 
-        START_LOAD_TIMER;
+          START_LOAD_TIMER;
 
-        Grids[grid1]->GridData->MultiSpeciesHandler();
+          Grids[g1]->GridData->MultiSpeciesHandler();
 
-        /* Update particle positions (if present). */
+          /* Update particle positions (if present). */
 
-        UpdateParticlePositions(Grids[grid1]->GridData);
+          UpdateParticlePositions(Grids[g1]->GridData);
 
-        /*Trying after solving for radiative transfer */
-#ifdef EMISSIVITY
-        /*                                                                                                           
-        clear the Emissivity of the level below, after the level below                                            
-        updated the current level (it's parent) and before the next
-        timestep at the current level.                                                                            
-    */
-        /*    if (StarMakerEmissivityField > 0) {
-    LevelHierarchyEntry *Temp;
-    Temp = LevelArray[level];
-    while (Temp != NULL) {
-      Temp->GridData->ClearEmissivity();
-      Temp = Temp->NextGridThisLevel;
-      }
-      }*/
-#endif
+          /* Include 'star' particle creation and feedback. */
 
-        /* Include 'star' particle creation and feedback. */
+          Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
+                                                   dtLevelAbove, TopGridTimeStep);
 
-        Grids[grid1]->GridData->StarParticleHandler(Grids[grid1]->NextGridNextLevel, level,
-                                                    dtLevelAbove, TopGridTimeStep);
+          Grids[g1]->GridData->ActiveParticleHandler(Grids[g1]->NextGridNextLevel, level,
+                                                     dtLevelAbove, NumberOfNewActiveParticles[g1]);
 
-        Grids[grid1]->GridData->ActiveParticleHandler(Grids[grid1]->NextGridNextLevel, level,
-                                                      dtLevelAbove,
-                                                      NumberOfNewActiveParticles[grid1]);
+          /* Include shock-finding */
 
-        /* Include shock-finding */
+          Grids[g1]->GridData->ShocksHandler();
 
-        Grids[grid1]->GridData->ShocksHandler();
-
-        /* Compute and apply thermal conduction. */
-        if (IsotropicConduction || AnisotropicConduction) {
-          if (Grids[grid1]->GridData->ConductHeat() == FAIL) {
-            enzo::print(stderr, "Error in grid->ConductHeat.\n");
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-            loop_status = FAIL;
-          }
-        }
-
-        /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
-        if (CRModel) {
-          if (CRDiffusion == 1) {  // isotropic diffusion
-            if (Grids[grid1]->GridData->ComputeCRDiffusion() == FAIL) {
-              enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-              loop_status = FAIL;
-            }
-          } else if (CRDiffusion == 2) {  // anisotripic diffusion
-            if (Grids[grid1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
-              enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
+          /* Compute and apply thermal conduction. */
+          if (IsotropicConduction || AnisotropicConduction) {
+            if (Grids[g1]->GridData->ConductHeat() == FAIL) {
+              enzo::print(stderr, "Error in grid->ConductHeat.\n");
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
               loop_status = FAIL;
             }
           }
-          if (CRStreaming) {  // cosmic ray streaming
-            if (Grids[grid1]->GridData->ComputeCRStreaming() == FAIL) {
-              enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
+
+          /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
+          if (CRModel) {
+            if (CRDiffusion == 1) {  // isotropic diffusion
+              if (Grids[g1]->GridData->ComputeCRDiffusion() == FAIL) {
+                enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-              loop_status = FAIL;
+                loop_status = FAIL;
+              }
+            } else if (CRDiffusion == 2) {  // anisotripic diffusion
+              if (Grids[g1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
+                enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                loop_status = FAIL;
+              }
             }
-          }
-        }  // end CRModel if
+            if (CRStreaming) {  // cosmic ray streaming
+              if (Grids[g1]->GridData->ComputeCRStreaming() == FAIL) {
+                enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                loop_status = FAIL;
+              }
+            }
+          }  // end CRModel if
 
-        /* Gravity: clean up AccelerationField. */
+          /* Gravity: clean up AccelerationField. */
 
 #ifndef SAB
-        if ((level != MaximumGravityRefinementLevel ||
-             MaximumGravityRefinementLevel == MaximumRefinementLevel) &&
-            !PressureFree)
-          Grids[grid1]->GridData->DeleteAccelerationField();
+          if ((level != MaximumGravityRefinementLevel ||
+               MaximumGravityRefinementLevel == MaximumRefinementLevel) &&
+              !PressureFree)
+            Grids[g1]->GridData->DeleteAccelerationField();
 #endif  //!SAB
 
-        Grids[grid1]->GridData->DeleteParticleAcceleration();
+          Grids[g1]->GridData->DeleteParticleAcceleration();
 
-        if (UseFloor)
-          Grids[grid1]->GridData->SetFloor();
+          if (UseFloor)
+            Grids[g1]->GridData->SetFloor();
 
-        /* Update current problem time of this subgrid. */
+          /* Update current problem time of this subgrid. */
 
-        Grids[grid1]->GridData->SetTimeNextTimestep();
+          Grids[g1]->GridData->SetTimeNextTimestep();
 
-        /* If using comoving co-ordinates, do the expansion terms now. */
+          /* If using comoving co-ordinates, do the expansion terms now. */
 
-        if (ComovingCoordinates)
-          Grids[grid1]->GridData->ComovingExpansionTerms();
+          if (ComovingCoordinates)
+            Grids[g1]->GridData->ComovingExpansionTerms();
 
-        END_LOAD_TIMER(Grids[grid1]->GridData, 0);
+          END_LOAD_TIMER(Grids[g1]->GridData, 0);
 
-        if (UseMagneticSupernovaFeedback)
-          Grids[grid1]->GridData->MagneticSupernovaList.clear();
-      }  //end loop over grids
+          if (UseMagneticSupernovaFeedback)
+            Grids[g1]->GridData->MagneticSupernovaList.clear();
+        }  //end loop over grids
+      }
 
       if (loop_status == FAIL) {
         return FAIL;

@@ -36,6 +36,7 @@
 #endif
 
 #include <stdio.h>
+#include <vector>
 
 #include "EnzoTiming.h"
 #include "performance.h"
@@ -360,10 +361,19 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
     // Start skipping
     if (CheckpointRestart == FALSE) {
+      std::vector<grid *> level0_grids;
       while (Temp != NULL) {
-        Real dtProcTemp = Temp->GridData->ComputeTimeStep();
-        dtProc = enzo::min(dtProc, dtProcTemp);
+        level0_grids.push_back(Temp->GridData);
         Temp = Temp->NextGridThisLevel;
+      }
+      const Eint n0 = static_cast<Eint>(level0_grids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (n0 > 1) schedule(dynamic, 1) reduction(min : dtProc)
+#endif
+      for (Eint g0 = 0; g0 < n0; g0++) {
+        Real dtProcTemp = level0_grids[g0]->ComputeTimeStep();
+        if (dtProcTemp < dtProc)
+          dtProc = dtProcTemp;
       }
 
       dt = RootGridCourantSafetyNumber * CommunicationMinValue(dtProc);

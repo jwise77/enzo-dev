@@ -121,7 +121,15 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   Eint i, j, k, grids, grids2, subgrids, MoveParticles;
   Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
-  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
+  Eint max_level_grids = 1;
+  for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+    Eint cnt = 0;
+    for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel)
+      cnt++;
+    if (cnt > max_level_grids)
+      max_level_grids = cnt;
+  }
+  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(max_level_grids);
   HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
 
   for (i = 0; i < MAX_DIMENSION; i++)
@@ -144,10 +152,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   /* For each grid on this level collect all the particles below it.
      Notice that this must be done even for static hierarchy's.  */
 
-  std::vector<HierarchyEntry *> GridParent_vec(MAX_NUMBER_OF_SUBGRIDS);
-  std::vector<grid *> GridPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
-  std::vector<grid *> ContigiousGridList_vec(MAX_NUMBER_OF_SUBGRIDS);
-  std::vector<grid *> ToGrids_vec(MAX_NUMBER_OF_SUBGRIDS);
+  std::vector<HierarchyEntry *> GridParent_vec(max_level_grids);
+  std::vector<grid *> GridPointer_vec(max_level_grids);
+  std::vector<grid *> ContigiousGridList_vec(max_level_grids);
+  std::vector<grid *> ToGrids_vec(max_level_grids);
 
   HierarchyEntry **GridParent = GridParent_vec.data();
   grid **GridPointer = GridPointer_vec.data();
@@ -364,6 +372,16 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       grids = 0;
       Temp = LevelArray[i];
       while (Temp != NULL) {
+        grids++;
+        Temp = Temp->NextGridThisLevel;
+      }
+      if (static_cast<Eint>(GridHierarchyPointer_vec.size()) < grids) {
+        GridHierarchyPointer_vec.resize(grids);
+        GridHierarchyPointer = GridHierarchyPointer_vec.data();
+      }
+      grids = 0;
+      Temp = LevelArray[i];
+      while (Temp != NULL) {
         GridHierarchyPointer[grids++] = Temp->GridHierarchyEntry;
         Temp = Temp->NextGridThisLevel;
       }
@@ -418,13 +436,14 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 	 processor) for the next step. */
 
       HierarchyEntry *Temp2;
-      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS, nullptr);
-      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
+      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec;
+      SubgridHierarchyPointer_vec.reserve(64);
       subgrids = 0;
       for (j = 0; j < grids; j++) {
         Temp2 = GridHierarchyPointer[j]->NextGridNextLevel;
         while (Temp2 != NULL) {
-          SubgridHierarchyPointer[subgrids++] = Temp2;
+          SubgridHierarchyPointer_vec.push_back(Temp2);
+          subgrids++;
           Temp2 = Temp2->NextGridThisLevel;
         }
       }
@@ -464,12 +483,15 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3d) Create an array of the new subgrids. */
 
+      SubgridHierarchyPointer_vec.clear();
       subgrids = 0;
       Temp = LevelArray[i + 1];
       while (Temp != NULL) {
-        SubgridHierarchyPointer[subgrids++] = Temp->GridHierarchyEntry;
+        SubgridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
+        subgrids++;
         Temp = Temp->NextGridThisLevel;
       }
+      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
 
       //Old fine grids are necessary during the interpolation for ensuring DivB = 0 with MHDCT
       //Note that this is a loop the size of N_{new sub grids} * N_{old sub grids}.  Fast Sib locator
@@ -623,19 +645,34 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       grids = 0;
       Temp = LevelArray[i];
       while (Temp != NULL) {
+        grids++;
+        Temp = Temp->NextGridThisLevel;
+      }
+      if (static_cast<Eint>(GridHierarchyPointer_vec.size()) < grids) {
+        GridHierarchyPointer_vec.resize(grids);
+        GridHierarchyPointer = GridHierarchyPointer_vec.data();
+      }
+      grids = 0;
+      Temp = LevelArray[i];
+      while (Temp != NULL) {
         GridHierarchyPointer[grids++] = Temp->GridHierarchyEntry;
         Temp = Temp->NextGridThisLevel;
       }
 
       /* 3d) Create an array of the subgrids. */
 
-      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec(MAX_NUMBER_OF_SUBGRIDS);
-      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
+      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec;
       subgrids = 0;
       Temp = LevelArray[i + 1];
       while (Temp != NULL) {
-        SubgridHierarchyPointer[subgrids++] = Temp->GridHierarchyEntry;
+        SubgridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
+        subgrids++;
         Temp = Temp->NextGridThisLevel;
+      }
+      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
+      if (static_cast<Eint>(ToGrids_vec.size()) < subgrids) {
+        ToGrids_vec.resize(subgrids);
+        ToGrids = ToGrids_vec.data();
       }
 
       /* 3g) loop over parent, and copy particles to new grids. */

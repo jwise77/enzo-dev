@@ -53,14 +53,19 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
       IsotropicConduction = AnisotropicConduction = FALSE;
     }
 
-    /* Compute the mininum timestep for all grids. */
+    /* Compute the minimum timestep for all grids. */
 
-    *dtThisLevel = huge_number;
+    Real dtMin = huge_number;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1) \
+    reduction(min : dtMin) private(dtGrid)
+#endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       dtGrid = Grids[grid1]->GridData->ComputeTimeStep();
-      *dtThisLevel = enzo::min(*dtThisLevel, dtGrid);
+      if (dtGrid < dtMin)
+        dtMin = dtGrid;
     }
-    *dtThisLevel = CommunicationMinValue(*dtThisLevel);
+    *dtThisLevel = CommunicationMinValue(dtMin);
 
     /* Compute conduction timestep and use to set the number 
        of iterations without rebuiding the hierarchy. */
