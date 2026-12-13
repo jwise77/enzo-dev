@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -57,8 +58,8 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   /* Declarations. */
 
   Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
-      Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim, i, j,
-      k, gravityindex, size = 1;
+      Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim,
+      size = 1;
 
   /* Compute refinement factors. */
 
@@ -156,17 +157,50 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
   if (ParentGMF == NULL)
     ENZO_FAIL("NO GMF in PARENT");
-  Eint iparent, jparent, kparent, parentindex;
-  for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
-    kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
-    for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-      jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
-      parentindex = (kparent * ParentDim[1] + jparent) * ParentDim[0];
-      gravityindex = (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0];
-      for (i = 0; i < GravitatingMassFieldDimension[0]; i++, gravityindex++) {
-        iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
 
-        GravitatingMassField[gravityindex] = ParentGMF[parentindex + iparent];
+  /* Fused nearest-neighbor boundary fill, comoving +1.0 offset, and interior zeroing. */
+  const Eint gdim0 = GravitatingMassFieldDimension[0];
+  const Eint gdim1 = GravitatingMassFieldDimension[1];
+  const Eint gdim2 = GravitatingMassFieldDimension[2];
+  const Eint pdim0 = ParentDim[0];
+  const Eint pdim1 = ParentDim[1];
+  const Eint ex0 = SubGridExtra[0];
+  const Eint ex1 = SubGridExtra[1];
+  const Eint ex2 = SubGridExtra[2];
+  const Eint ex0_hi = gdim0 - ex0;
+  const Eint ex1_hi = gdim1 - ex1;
+  const Eint ex2_hi = gdim2 - ex2;
+  const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
+    schedule(static)
+#endif
+  for (Eint k = 0; k < gdim2; k++) {
+    for (Eint j = 0; j < gdim1; j++) {
+      const Eint kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
+      const Eint jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
+      const Eint parentindex = (kparent * pdim1 + jparent) * pdim0;
+      const Eint gbase = (k * gdim1 + j) * gdim0;
+      const bool interior_kj = (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi);
+      if (!interior_kj) {
+        for (Eint i = 0; i < gdim0; i++) {
+          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+        }
+      } else {
+        for (Eint i = 0; i < ex0; i++) {
+          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+        }
+        for (Eint i = ex0; i < ex0_hi; i++) {
+          GravitatingMassField[gbase + i] = Real(0.0);
+        }
+        for (Eint i = ex0_hi; i < gdim0; i++) {
+          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+        }
       }
     }
   }
@@ -182,28 +216,21 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
     ParentGrid->GravitatingMassField = NULL;
   }
 
-  /* Add one to field to account for one subtracted in ComovingSourceTerm. */
-
+#ifdef INTERPOLATE_LINEAR
   if (ComovingCoordinates)
-    for (i = 0; i < size; i++)
+    for (Eint i = 0; i < size; i++)
       GravitatingMassField[i] += 1.0;
 
-  /* Clear the region of GMF that will overlap with real grid points
-     (i.e. clear the region that we shouldn't have set in the above loop). */
-
-  for (k = SubGridExtra[2]; k < GravitatingMassFieldDimension[2] - SubGridExtra[2]; k++)
-    for (j = SubGridExtra[1]; j < GravitatingMassFieldDimension[1] - SubGridExtra[1]; j++) {
-      gravityindex = (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0] +
-                     SubGridExtra[0];
-      //      if (j == GravitatingMassFieldDimension[1]/2 &&
-      //	  k == GravitatingMassFieldDimension[2]/2)
-      //	for (i = 0; i < GravitatingMassFieldDimension[0]; i++)
-      //	  printf("%" ISYM" %" GSYM"\n", i,
-      //		 GravitatingMassField[gravityindex-SubGridExtra[0]+i]);
-      for (i = SubGridExtra[0]; i < GravitatingMassFieldDimension[0] - SubGridExtra[0];
+  for (Eint k = SubGridExtra[2]; k < GravitatingMassFieldDimension[2] - SubGridExtra[2]; k++)
+    for (Eint j = SubGridExtra[1]; j < GravitatingMassFieldDimension[1] - SubGridExtra[1]; j++) {
+      Eint gravityindex =
+          (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0] +
+          SubGridExtra[0];
+      for (Eint i = SubGridExtra[0]; i < GravitatingMassFieldDimension[0] - SubGridExtra[0];
            i++, gravityindex++)
         GravitatingMassField[gravityindex] = 0;
     }
+#endif
 
   return SUCCESS;
 }

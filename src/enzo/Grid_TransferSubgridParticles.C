@@ -18,9 +18,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -49,8 +51,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
                                     Eint CopyDirection, Eint IncludeGhostZones, Eint CountOnly) {
   /* Declarations. */
 
-  Eint i, j, index, dim, n1, proc;
-  Eint i0 = 0, j0 = 0, k0 = 0;
+  Eint i, j, dim, proc;
 
   /* ----------------------------------------------------------------- */
   /* Copy particle out of grid. */
@@ -95,45 +96,110 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
         EndIndex[dim] = GridEndIndex[dim];
       }
 
-    /* Count particles to move */
+    /* Count particles to move (thread-local workspace + inner OpenMP when inner_nt > 1). */
 
-    Eint *subgrid = NULL;
-    subgrid = new Eint[NumberOfParticles];
+    thread_local std::vector<Eint> subgrid_vec;
+    if (static_cast<Eint>(subgrid_vec.size()) < NumberOfParticles)
+      subgrid_vec.resize(NumberOfParticles);
+    Eint *subgrid = subgrid_vec.data();
 
-    for (i = 0; i < NumberOfParticles; i++) {
-      /* Compute index of particle position. */
+    const int inner_nt = enzo_omp::inner_threads();
+    const bool par_particles = (inner_nt > 1 && NumberOfParticles >= 4096);
+    Eint bad_subgrid = -2;
+    const Real *subgrid_field = BaryonField[NumberOfBaryonFields];
+    const FLOAT cle0 = CellLeftEdge[0][0];
+    const FLOAT cle1 = (GridRank > 1) ? CellLeftEdge[1][0] : FLOAT(0);
+    const FLOAT cle2 = (GridRank > 2) ? CellLeftEdge[2][0] : FLOAT(0);
+    const FLOAT inv_cw0 = FLOAT(1.0) / CellWidth[0][0];
+    const FLOAT inv_cw1 = (GridRank > 1) ? (FLOAT(1.0) / CellWidth[1][0]) : FLOAT(0);
+    const FLOAT inv_cw2 = (GridRank > 2) ? (FLOAT(1.0) / CellWidth[2][0]) : FLOAT(0);
+    const Eint gd0 = GridDimension[0];
+    const Eint gd1 = GridDimension[1];
 
-      i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-      if (GridRank > 0)
-        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
-      if (GridRank > 1)
-        k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+    if (!par_particles) {
+      for (i = 0; i < NumberOfParticles; i++) {
+        Eint i0 = Eint((ParticlePosition[0][i] - cle0) * inv_cw0);
+        Eint j0 = (GridRank > 1) ? Eint((ParticlePosition[1][i] - cle1) * inv_cw1) : 0;
+        Eint k0 = (GridRank > 2) ? Eint((ParticlePosition[2][i] - cle2) * inv_cw2) : 0;
 
-      i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
-      j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
-      k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
+        i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
+        j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
+        k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
 
-      index = (k0 * GridDimension[1] + j0) * GridDimension[0] + i0;
-
-      /* Find and store subgrid number of this particle, and add to
-	 count. */
-
-      subgrid[i] = enzo::nint(BaryonField[NumberOfBaryonFields][index]) - 1;
-      if (subgrid[i] >= 0) {
-        if (KeepLocal)
-          proc = MyProcessorNumber;
-        else
-          proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-        NumberToMove[proc]++;
+        const Eint index = (k0 * gd1 + j0) * gd0 + i0;
+        const Eint sg = enzo::nint(subgrid_field[index]) - 1;
+        subgrid[i] = sg;
+        if (sg < -1 || sg > NumberOfSubgrids - 1) {
+          bad_subgrid = sg;
+          break;
+        }
+        if (sg >= 0) {
+          proc = KeepLocal ? MyProcessorNumber : Subgrids[sg]->ReturnProcessorNumber();
+          NumberToMove[proc]++;
+        }
       }
-      if (subgrid[i] < -1 || subgrid[i] > NumberOfSubgrids - 1) {
-        ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", subgrid[i], NumberOfSubgrids)
-      }
+    } else {
+      std::vector<Eint> thread_counts(static_cast<std::size_t>(inner_nt) * NumberOfProcessors, 0);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(inner_nt)
+#endif
+      {
+#ifdef _OPENMP
+        const int tid = omp_get_thread_num();
+        const int nt = omp_get_num_threads();
+#else
+        const int tid = 0;
+        const int nt = 1;
+#endif
+        const Eint istart = (NumberOfParticles * tid) / nt;
+        const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+        Eint *my_counts = thread_counts.data() + static_cast<std::size_t>(tid) * NumberOfProcessors;
+        Eint local_bad = -2;
+        for (Eint pi = istart; pi < iend; pi++) {
+          Eint i0 = Eint((ParticlePosition[0][pi] - cle0) * inv_cw0);
+          Eint j0 = (GridRank > 1) ? Eint((ParticlePosition[1][pi] - cle1) * inv_cw1) : 0;
+          Eint k0 = (GridRank > 2) ? Eint((ParticlePosition[2][pi] - cle2) * inv_cw2) : 0;
 
-    }  // ENDFOR particles
+          i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
+          j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
+          k0 = enzo::max(enzo::min(EndIndex[2], k0), StartIndex[2]);
+
+          const Eint index = (k0 * gd1 + j0) * gd0 + i0;
+          const Eint sg = enzo::nint(subgrid_field[index]) - 1;
+          subgrid[pi] = sg;
+          if (sg < -1 || sg > NumberOfSubgrids - 1) {
+            local_bad = sg;
+            break;
+          }
+          if (sg >= 0) {
+            const Eint p = KeepLocal ? MyProcessorNumber : Subgrids[sg]->ReturnProcessorNumber();
+            my_counts[p]++;
+          }
+        }
+        if (local_bad != -2) {
+#ifdef _OPENMP
+#pragma omp critical(tsp_bad_subgrid)
+#endif
+          {
+            if (bad_subgrid == -2)
+              bad_subgrid = local_bad;
+          }
+        }
+      }
+      if (bad_subgrid == -2) {
+        for (int t = 0; t < inner_nt; t++) {
+          const Eint *tc = thread_counts.data() + static_cast<std::size_t>(t) * NumberOfProcessors;
+          for (Eint p = 0; p < NumberOfProcessors; p++)
+            NumberToMove[p] += tc[p];
+        }
+      }
+    }
+
+    if (bad_subgrid != -2) {
+      ENZO_VFAIL("particle subgrid ({}/{}) out of range\n", bad_subgrid, NumberOfSubgrids)
+    }
 
     if (CountOnly == TRUE) {
-      delete[] subgrid;
       return SUCCESS;
     }
 
@@ -142,19 +208,6 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       TotalToMove += NumberToMove[proc];
 
     if (TotalToMove > PreviousTotalToMove) {
-      // Increase the size of the list to include the particles from
-      // this grid
-
-      //      particle_data *NewList = new particle_data[TotalToMove];
-      //      memcpy(NewList, List, PreviousTotalToMove * sizeof(particle_data));
-      //      delete [] List;
-      //      List = NewList;
-      //      particle_data *TempList = List;
-      //      List = new particle_data[TotalToMove];
-      //      for (i = 0; i < PreviousTotalToMove; i++)
-      //	List[i] = TempList[i];
-      //      delete [] TempList;
-
       /* Compute the increase in mass for particles moving to the subgrid. */
 
       Real RefinementFactors[MAX_DIMENSION], MassIncrease = 1.0;
@@ -176,35 +229,86 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
         ParticleCounter += GridMovedCount;
       }
 
-      n1 = OutStart;
-      for (i = 0; i < NumberOfParticles; i++) {
-        if (subgrid[i] >= 0) {
-          if (KeepLocal)
-            proc = MyProcessorNumber;
-          else
-            proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
-          for (dim = 0; dim < GridRank; dim++) {
-            List[n1].pos[dim] = ParticlePosition[dim][i];
-            List[n1].vel[dim] = ParticleVelocity[dim][i];
+      if (!par_particles) {
+        Eint n1 = OutStart;
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (subgrid[i] >= 0) {
+            if (KeepLocal)
+              proc = MyProcessorNumber;
+            else
+              proc = Subgrids[subgrid[i]]->ReturnProcessorNumber();
+            for (dim = 0; dim < GridRank; dim++) {
+              List[n1].pos[dim] = ParticlePosition[dim][i];
+              List[n1].vel[dim] = ParticleVelocity[dim][i];
+            }
+            List[n1].mass = ParticleMass[i] * MassIncrease;
+            List[n1].id = ParticleNumber[i];
+            List[n1].type = ParticleType[i];
+            for (j = 0; j < NumberOfParticleAttributes; j++)
+              List[n1].attribute[j] = ParticleAttribute[j][i];
+            List[n1].grid = subgrid[i];
+            List[n1].proc = proc;
+            ParticleMass[i] = FLOAT_UNDEFINED;
+            n1++;
           }
-          List[n1].mass = ParticleMass[i] * MassIncrease;
-          List[n1].id = ParticleNumber[i];
-          List[n1].type = ParticleType[i];
-          for (j = 0; j < NumberOfParticleAttributes; j++)
-            List[n1].attribute[j] = ParticleAttribute[j][i];
-          List[n1].grid = subgrid[i];
-          List[n1].proc = proc;
-          ParticleMass[i] = FLOAT_UNDEFINED;
-          n1++;
-        }  // ENDIF move to subgrid
-      }  // ENDFOR particles
+        }
+      } else {
+        std::vector<Eint> chunk_off(static_cast<std::size_t>(inner_nt) + 1, 0);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(inner_nt)
+#endif
+        {
+#ifdef _OPENMP
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+#else
+          const int tid = 0;
+          const int nt = 1;
+#endif
+          const Eint istart = (NumberOfParticles * tid) / nt;
+          const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+          Eint cnt = 0;
+          for (Eint pi = istart; pi < iend; pi++)
+            if (subgrid[pi] >= 0)
+              cnt++;
+          chunk_off[tid + 1] = cnt;
+#ifdef _OPENMP
+#pragma omp barrier
+#pragma omp single
+#endif
+          {
+            chunk_off[0] = OutStart;
+            for (int t = 0; t < nt; t++)
+              chunk_off[t + 1] += chunk_off[t];
+          }
+          Eint n1 = chunk_off[tid];
+          for (Eint pi = istart; pi < iend; pi++) {
+            const Eint sg = subgrid[pi];
+            if (sg >= 0) {
+              const Eint p = KeepLocal ? MyProcessorNumber : Subgrids[sg]->ReturnProcessorNumber();
+              for (Eint d = 0; d < GridRank; d++) {
+                List[n1].pos[d] = ParticlePosition[d][pi];
+                List[n1].vel[d] = ParticleVelocity[d][pi];
+              }
+              List[n1].mass = ParticleMass[pi] * MassIncrease;
+              List[n1].id = ParticleNumber[pi];
+              List[n1].type = ParticleType[pi];
+              for (Eint a = 0; a < NumberOfParticleAttributes; a++)
+                List[n1].attribute[a] = ParticleAttribute[a][pi];
+              List[n1].grid = sg;
+              List[n1].proc = p;
+              ParticleMass[pi] = FLOAT_UNDEFINED;
+              n1++;
+            }
+          }
+        }
+      }
 
       if (TotalToMove != PreviousTotalToMove)
         this->CleanUpMovedParticles();
 
     }  // ENDIF particles to move
 
-    delete[] subgrid;
     delete[] BaryonField[NumberOfBaryonFields];
     BaryonField[NumberOfBaryonFields] = NULL;
 
@@ -251,49 +355,58 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
         ENZO_FAIL("Error in Grid_TransferSubgridParticles.C");
       }
 
-      /* Copy this grid's particles to the new space. */
+      /* Copy this grid's particles and new particles to the new space. */
 
-      for (i = 0; i < NumberOfParticles; i++) {
-        Mass[i] = ParticleMass[i];
-        Number[i] = ParticleNumber[i];
-        Type[i] = ParticleType[i];
-      }
-
-      for (dim = 0; dim < GridRank; dim++)
-        for (i = 0; i < NumberOfParticles; i++) {
-          Position[dim][i] = ParticlePosition[dim][i];
-          Velocity[dim][i] = ParticleVelocity[dim][i];
+      [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+      const bool par_in = (inner_nt > 1 && TotalNumberOfParticles >= 4096);
+#ifdef _OPENMP
+#pragma omp parallel if (par_in) num_threads(inner_nt)
+#endif
+      {
+        if (NumberOfParticles > 0) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+          for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+            Mass[pi] = ParticleMass[pi];
+            Number[pi] = ParticleNumber[pi];
+            Type[pi] = ParticleType[pi];
+          }
+          for (Eint d = 0; d < GridRank; d++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+            for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+              Position[d][pi] = ParticlePosition[d][pi];
+              Velocity[d][pi] = ParticleVelocity[d][pi];
+            }
+          }
+          for (Eint a = 0; a < NumberOfParticleAttributes; a++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+            for (Eint pi = 0; pi < NumberOfParticles; pi++)
+              Attribute[a][pi] = ParticleAttribute[a][pi];
+          }
         }
 
-      for (j = 0; j < NumberOfParticleAttributes; j++)
-        for (i = 0; i < NumberOfParticles; i++)
-          Attribute[j][i] = ParticleAttribute[j][i];
-
-      /* Copy new particles */
-
-      Eint n = NumberOfParticles;
-
-      for (i = StartIndex; i < EndIndex; i++) {
-        Mass[n] = List[i].mass;
-        Number[n] = List[i].id;
-        Type[n] = List[i].type;
-        n++;
-      }
-
-      for (dim = 0; dim < GridRank; dim++) {
-        n = NumberOfParticles;
-        for (i = StartIndex; i < EndIndex; i++) {
-          Position[dim][n] = List[i].pos[dim];
-          Velocity[dim][n] = List[i].vel[dim];
-          n++;
-        }
-      }
-
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        n = NumberOfParticles;
-        for (i = StartIndex; i < EndIndex; i++) {
-          Attribute[j][n] = List[i].attribute[j];
-          n++;
+        if (NumberOfNewParticles > 0) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+          for (Eint k = 0; k < NumberOfNewParticles; k++) {
+            const Eint src = StartIndex + k;
+            const Eint dst = NumberOfParticles + k;
+            Mass[dst] = List[src].mass;
+            Number[dst] = List[src].id;
+            Type[dst] = List[src].type;
+            for (Eint d = 0; d < GridRank; d++) {
+              Position[d][dst] = List[src].pos[d];
+              Velocity[d][dst] = List[src].vel[d];
+            }
+            for (Eint a = 0; a < NumberOfParticleAttributes; a++)
+              Attribute[a][dst] = List[src].attribute[a];
+          }
         }
       }
 

@@ -597,7 +597,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           const Eint lg_outer = (nlg < grav_max_t) ? nlg : grav_max_t;
           enzo_omp::ScopedNestedGuard light_grav_guard(lg_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (lg_outer > 1) num_threads(lg_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (lg_outer > 1) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlg; idx++)
             run_grav_grid(LightGravGrids[idx]);
@@ -810,8 +810,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         } else {
           enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
-#pragma omp parallel for if (hydro_outer_threads > 1) num_threads(hydro_outer_threads) \
-    schedule(dynamic, 1)
+#pragma omp parallel for if (hydro_outer_threads > 1) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < NumberOfGrids; idx++) {
             Eint g1 = HydroGridOrder[idx];
@@ -1099,7 +1098,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           const Eint light_outer = (nlight < phys_max_t) ? nlight : phys_max_t;
           enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (light_outer > 1) num_threads(light_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlight; idx++) {
             run_phys_grid(LightPhysGrids[idx]);

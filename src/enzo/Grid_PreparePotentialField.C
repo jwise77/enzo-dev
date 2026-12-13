@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -71,9 +72,8 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
   // grids are on the same processor.
   if (MyProcessorNumber == ProcessorNumber &&
       CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-    if (PotentialField != NULL)
-      delete[] PotentialField;
-    PotentialField = new Real[size];
+    if (PotentialField == NULL)
+      PotentialField = new Real[size];
   }
 
   /* Declarations. */
@@ -174,11 +174,83 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
 #else /* SPLINE */
 
-  FORTRAN_NAME(prolong)(ParentPot, PotentialField, &GridRank, ParentDim, ParentDim + 1,
-                        ParentDim + 2, GravitatingMassFieldDimension,
-                        GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
-                        ParentOffset, ParentOffset + 1, ParentOffset + 2, Refinement,
-                        Refinement + 1, Refinement + 2);
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  if (GridRank == 3) {
+    const Eint ddim1 = GravitatingMassFieldDimension[0];
+    const Eint ddim2 = GravitatingMassFieldDimension[1];
+    const Eint ddim3 = GravitatingMassFieldDimension[2];
+    const Eint sdim1 = ParentDim[0];
+    const Eint sdim2 = ParentDim[1];
+    const Eint sdim3 = ParentDim[2];
+    const Eint start1 = ParentOffset[0];
+    const Eint start2 = ParentOffset[1];
+    const Eint start3 = ParentOffset[2];
+    const Real fact1 = Real(1.0) / Real(Refinement[0]);
+    const Real fact2 = Real(1.0) / Real(Refinement[1]);
+    const Real fact3 = Real(1.0) / Real(Refinement[2]);
+    const Real half = Real(0.5001);
+    const Real edge1 = Real(sdim1) - half;
+    const Real edge2 = Real(sdim2) - half;
+    const Real edge3 = Real(sdim3) - half;
+    const Eint sstride = sdim1 * sdim2;
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
+    schedule(static)
+#endif
+    for (Eint k = 1; k <= ddim3; k++) {
+      for (Eint j = 1; j <= ddim2; j++) {
+        Real z = (Real(k + start3) - Real(0.5)) * fact3;
+        if (z < half)
+          z = half;
+        if (z > edge3)
+          z = edge3;
+        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+        const Real dz = Real(k1 + 1) + Real(0.5) - z;
+        const Real om_dz = Real(1.0) - dz;
+
+        Real y = (Real(j + start2) - Real(0.5)) * fact2;
+        if (y < half)
+          y = half;
+        if (y > edge2)
+          y = edge2;
+        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+        const Real dy = Real(j1 + 1) + Real(0.5) - y;
+        const Real om_dy = Real(1.0) - dy;
+
+        const Real w00 = dy * dz;
+        const Real w01 = om_dy * dz;
+        const Real w10 = dy * om_dz;
+        const Real w11 = om_dy * om_dz;
+
+        const Real *s00 = ParentPot + k1 * sstride + j1 * sdim1;
+        const Real *s01 = s00 + sdim1;
+        const Real *s10 = s00 + sstride;
+        const Real *s11 = s10 + sdim1;
+        Real *dst = PotentialField + ((k - 1) * ddim2 + (j - 1)) * ddim1;
+
+        for (Eint i = 1; i <= ddim1; i++) {
+          Real x = (Real(i + start1) - Real(0.5)) * fact1;
+          if (x < half)
+            x = half;
+          if (x > edge1)
+            x = edge1;
+          const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+          const Real dx = Real(i1 + 1) + Real(0.5) - x;
+          const Real om_dx = Real(1.0) - dx;
+          dst[i - 1] = (s00[i1] * dx + s00[i1 + 1] * om_dx) * w00 +
+                       (s01[i1] * dx + s01[i1 + 1] * om_dx) * w01 +
+                       (s10[i1] * dx + s10[i1 + 1] * om_dx) * w10 +
+                       (s11[i1] * dx + s11[i1 + 1] * om_dx) * w11;
+        }
+      }
+    }
+  } else {
+    FORTRAN_NAME(prolong)(ParentPot, PotentialField, &GridRank, ParentDim, ParentDim + 1,
+                          ParentDim + 2, GravitatingMassFieldDimension,
+                          GravitatingMassFieldDimension + 1, GravitatingMassFieldDimension + 2,
+                          ParentOffset, ParentOffset + 1, ParentOffset + 2, Refinement,
+                          Refinement + 1, Refinement + 2);
+  }
 
 #endif /* SPLINE */
 

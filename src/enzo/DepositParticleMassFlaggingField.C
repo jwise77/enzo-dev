@@ -23,6 +23,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -98,18 +99,49 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
         local_grids.push_back(Temp->GridData);
     }
     const Eint nloc = static_cast<Eint>(local_grids.size());
-    Eint failed = FALSE;
-#ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
-#endif
+    const Eint max_t = static_cast<Eint>(enzo_omp::max_threads());
+    Eint total_p = 0;
+    for (Eint gi = 0; gi < nloc; gi++)
+      total_p += local_grids[gi]->ReturnNumberOfParticles();
+    std::vector<grid *> heavy_grids;
+    std::vector<grid *> light_grids;
+    heavy_grids.reserve(nloc);
+    light_grids.reserve(nloc);
     for (Eint gi = 0; gi < nloc; gi++) {
-      Eint Zero = 0;
-      if (local_grids[gi]->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
-                                                        MustRefineMethod) == FAIL) {
+      const Eint np = local_grids[gi]->ReturnNumberOfParticles();
+      if (max_t > 1 && (nloc == 1 || (np >= 4096 && np * 2 >= total_p))) {
+        heavy_grids.push_back(local_grids[gi]);
+      } else {
+        light_grids.push_back(local_grids[gi]);
+      }
+    }
+    Eint failed = FALSE;
+    if (!heavy_grids.empty()) {
+      enzo_omp::ScopedNestedGuard heavy_guard(1, max_t);
+      for (grid *g : heavy_grids) {
+        Eint Zero = 0;
+        if (g->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
+                                            MustRefineMethod) == FAIL) {
+          failed = TRUE;
+        }
+      }
+    }
+    if (!light_grids.empty() && !failed) {
+      const Eint nlight = static_cast<Eint>(light_grids.size());
+      const Eint light_outer = (nlight < max_t) ? nlight : max_t;
+      enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
+#endif
+      for (Eint gi = 0; gi < nlight; gi++) {
+        Eint Zero = 0;
+        if (light_grids[gi]->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
+                                                          MustRefineMethod) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        failed = TRUE;
+          failed = TRUE;
+        }
       }
     }
     if (failed) {

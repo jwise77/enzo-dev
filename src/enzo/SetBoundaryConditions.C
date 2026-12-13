@@ -153,11 +153,17 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
               return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
             });
           }
+          const Eint sbc_max_t = static_cast<Eint>(enzo_omp::max_threads());
           Eint sbc_outer = 1, sbc_inner = 1;
-          enzo_omp::choose_grid_threads(nlocal, max_w, tot_w, 1.0e18, sbc_outer, sbc_inner);
+          if (sbc_max_t > 1 && nlocal == 1) {
+            sbc_outer = 1;
+            sbc_inner = sbc_max_t;
+          } else {
+            enzo_omp::choose_grid_threads(nlocal, max_w, tot_w, 32768.0, sbc_outer, sbc_inner);
+          }
           enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, sbc_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (sbc_outer > 1) num_threads(sbc_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlocal; idx++) {
             Eint g1 = local_parent_grids[idx];
@@ -225,8 +231,15 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
           }
         }
       }
+      Eint total_local_sib_pairs = 0;
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
+        }
+      }
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && total_local_sib_pairs >= 6) \
+    schedule(dynamic, 1) private(grid2)
 #endif
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
         if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
@@ -254,8 +267,15 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
           }
         }
       }
+      Eint total_local_sib_pairs = 0;
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+        if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
+        }
+      }
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && total_local_sib_pairs >= 6) \
+    schedule(dynamic, 1) private(grid2)
 #endif
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
         if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
@@ -284,12 +304,22 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 
     /* c) Apply external reflecting boundary conditions, if needed.  */
 
+    bool has_reflecting_bc = false;
+    for (Eint dim = 0; dim < MetaData->TopGridRank; dim++) {
+      if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
+          MetaData->RightFaceBoundaryCondition[dim] == reflecting) {
+        has_reflecting_bc = true;
+        break;
+      }
+    }
+    if (has_reflecting_bc) {
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids > 1) schedule(static)
 #endif
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,
-                                                          MetaData->RightFaceBoundaryCondition);
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,
+                                                            MetaData->RightFaceBoundaryCondition);
+    }
 
 #ifdef FORCE_MSG_PROGRESS
     CommunicationBarrier();

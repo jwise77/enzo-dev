@@ -33,6 +33,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -77,7 +78,6 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   std::vector<HierarchyEntry *> GridHierarchyPointer_vec;
   GridHierarchyPointer_vec.reserve(64);
   SubgridHierarchyPointer_vec.reserve(64);
-  HierarchyEntry *Subgrid;
   LevelHierarchyEntry *Temp;
 
   Temp = LevelArray[level];
@@ -122,7 +122,7 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   Eint *StarsToMove = new Eint[NumberOfProcessors];
   Eint *APNumberToMove = new Eint[NumberOfProcessors];
 
-  Eint i, j, jstart, jend, ThisID;
+  Eint i, j, jstart, jend;
   Eint Zero = 0;
 
   /*********************************************************************/
@@ -171,48 +171,81 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
 
     Eint ZeroOnAllProcs = (ParticlesAreLocal) ? FALSE : TRUE;
 
+    /* Partition active parent grids into heavy (dominant particle counts or
+       single active parent -> run with all inner threads) and light (run concurrently
+       across outer threads). */
+
+    const Eint ccp_max_t = static_cast<Eint>(enzo_omp::max_threads());
+    std::vector<Eint> active_parents;
+    active_parents.reserve(NumberOfGrids);
+    Eint tot_parent_p = 0;
+    for (j = 0; j < NumberOfGrids; j++) {
+      if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
+        const Eint np = GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles();
+        const Eint ns = GridHierarchyPointer[j]->GridData->ReturnNumberOfStars();
+        const Eint nap = GridHierarchyPointer[j]->GridData->ReturnNumberOfActiveParticles();
+        if (np > 0 || ns > 0 || nap > 0) {
+          active_parents.push_back(j);
+          tot_parent_p += np;
+        }
+      }
+    }
+    std::vector<Eint> heavy_parents;
+    std::vector<Eint> light_parents;
+    heavy_parents.reserve(active_parents.size());
+    light_parents.reserve(active_parents.size());
+    const Eint nact = static_cast<Eint>(active_parents.size());
+    for (Eint idx = 0; idx < nact; idx++) {
+      const Eint g = active_parents[idx];
+      const Eint np = GridHierarchyPointer[g]->GridData->ReturnNumberOfParticles();
+      if (ccp_max_t > 1 && (nact == 1 || (np >= 4096 && np * 2 >= tot_parent_p))) {
+        heavy_parents.push_back(g);
+      } else {
+        light_parents.push_back(g);
+      }
+    }
+
+    auto count_one_parent = [&](Eint gj, Eint *ntm, Eint *stm, Eint *aptm) {
+      GridHierarchyPointer[gj]->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD,
+                                                                   1.0, ZeroOnAllProcs);
+      for (HierarchyEntry *sg = GridHierarchyPointer[gj]->NextGridNextLevel; sg;
+           sg = sg->NextGridThisLevel) {
+        Eint tid_id = sg->GridData->GetGridID();
+        GridHierarchyPointer[gj]->GridData->ZeroSolutionUnderSubgrid(
+            sg->GridData, ZERO_UNDER_SUBGRID_FIELD, Real(tid_id + 1), ZeroOnAllProcs);
+      }
+      if (MoveStars)
+        GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
+            SubgridPointers, NumberOfSubgrids, stm, Zero, Zero, StarSendList, KeepLocal,
+            ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+      GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
+          SubgridPointers, NumberOfSubgrids, aptm, Zero, Zero, APSendList, KeepLocal,
+          ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+      GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+          SubgridPointers, NumberOfSubgrids, ntm, Zero, Zero, SendList, KeepLocal,
+          ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+    };
+
     /* Count number of particles to move first to allocate memory */
 
+    if (!heavy_parents.empty()) {
+      enzo_omp::ScopedNestedGuard heavy_guard(1, ccp_max_t);
+      for (Eint gj : heavy_parents)
+        count_one_parent(gj, NumberToMove, StarsToMove, APNumberToMove);
+    }
+    if (!light_parents.empty()) {
+      const Eint nlight = static_cast<Eint>(light_parents.size());
+      const Eint light_outer = (nlight < ccp_max_t) ? nlight : ccp_max_t;
+      enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for default(shared) private(Subgrid, ThisID)                          \
+#pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1) default(shared)         \
     reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
                   APNumberToMove[ : NumberOfProcessors])
 #endif
-    for (j = 0; j < NumberOfGrids; j++)
-      if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
-        if (GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles() == 0 &&
-            GridHierarchyPointer[j]->GridData->ReturnNumberOfStars() == 0 &&
-            GridHierarchyPointer[j]->GridData->ReturnNumberOfActiveParticles() == 0)
-          continue;
-
-        GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD,
-                                                                    1.0, ZeroOnAllProcs);
-
-        for (Subgrid = GridHierarchyPointer[j]->NextGridNextLevel; Subgrid;
-             Subgrid = Subgrid->NextGridThisLevel) {
-          ThisID = Subgrid->GridData->GetGridID();
-          GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(
-              Subgrid->GridData, ZERO_UNDER_SUBGRID_FIELD, Real(ThisID + 1), ZeroOnAllProcs);
-        }
-
-        if (MoveStars)
-          GridHierarchyPointer[j]->GridData->TransferSubgridStars(
-              SubgridPointers, NumberOfSubgrids, StarsToMove, Zero, Zero, StarSendList, KeepLocal,
-              ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-
-        GridHierarchyPointer[j]->GridData->TransferSubgridActiveParticles(
-            SubgridPointers, NumberOfSubgrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
-            ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-
-        // SendList is NULL at this point, but this is ok because it will not be
-        // manipulated in this function since CountOnly (the last argument) is
-        // unconditionally TRUE
-
-        GridHierarchyPointer[j]->GridData->TransferSubgridParticles(
-            SubgridPointers, NumberOfSubgrids, NumberToMove, Zero, Zero, SendList, KeepLocal,
-            ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-
-      }  // ENDIF subgrids exist
+      for (Eint idx = 0; idx < nlight; idx++) {
+        count_one_parent(light_parents[idx], NumberToMove, StarsToMove, APNumberToMove);
+      }
+    }
 
     /* Now allocate the memory once and store the particles to move */
 
@@ -231,31 +264,42 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     Eint ParticleCounter = 0;
     Eint StarCounter = 0;
     Eint APCounter = 0;
+    if (!heavy_parents.empty()) {
+      enzo_omp::ScopedNestedGuard heavy_guard(1, ccp_max_t);
+      for (Eint gj : heavy_parents) {
+        GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
+            SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
+            SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+            SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+      }
+    }
+    if (!light_parents.empty()) {
+      const Eint nlight = static_cast<Eint>(light_parents.size());
+      const Eint light_outer = (nlight < ccp_max_t) ? nlight : ccp_max_t;
+      enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for default(shared)                                                   \
+#pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1) default(shared)         \
     reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
                   APNumberToMove[ : NumberOfProcessors])
 #endif
-    for (j = 0; j < NumberOfGrids; j++)
-      if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
-        if (GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles() == 0 &&
-            GridHierarchyPointer[j]->GridData->ReturnNumberOfStars() == 0 &&
-            GridHierarchyPointer[j]->GridData->ReturnNumberOfActiveParticles() == 0)
-          continue;
-
-        GridHierarchyPointer[j]->GridData->TransferSubgridStars(
+      for (Eint idx = 0; idx < nlight; idx++) {
+        const Eint gj = light_parents[idx];
+        GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
             SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-
-        GridHierarchyPointer[j]->GridData->TransferSubgridActiveParticles(
+        GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-
-        GridHierarchyPointer[j]->GridData->TransferSubgridParticles(
+        GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
             SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-
-      }  // ENDIF subgrids exist
+      }
+    }
 
     /* Now we have a list of particles to move to subgrids.  If
        specified, we communicate them with all processors.  If not,
@@ -266,21 +310,62 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
 
       NumberOfReceives = NumberToMove[MyProcessorNumber];
       if (NumberOfReceives >= 1024 && NumberOfSubgrids > 1) {
-        /* O(N) counting sort by destination subgrid ID */
-        std::vector<Eint> counts(NumberOfSubgrids, 0);
-        for (i = 0; i < NumberOfReceives; i++) {
-          counts[SendList[i].grid]++;
-        }
-        std::vector<Eint> offsets(NumberOfSubgrids, 0);
-        Eint running = 0;
-        for (j = 0; j < NumberOfSubgrids; j++) {
-          offsets[j] = running;
-          running += counts[j];
-        }
+        /* Parallel O(N) counting sort by destination subgrid ID */
         SharedList = new particle_data[NumberOfReceives];
-        for (i = 0; i < NumberOfReceives; i++) {
-          Eint g = SendList[i].grid;
-          SharedList[offsets[g]++] = SendList[i];
+        if (ccp_max_t > 1 && NumberOfReceives >= 4096) {
+          std::vector<Eint> t_hist(static_cast<std::size_t>(ccp_max_t) * NumberOfSubgrids, 0);
+          std::vector<Eint> t_off(static_cast<std::size_t>(ccp_max_t) * NumberOfSubgrids, 0);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(ccp_max_t)
+#endif
+          {
+#ifdef _OPENMP
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+#else
+            const int tid = 0;
+            const int nt = 1;
+#endif
+            const Eint istart = (NumberOfReceives * tid) / nt;
+            const Eint iend = (NumberOfReceives * (tid + 1)) / nt;
+            Eint *my_h = t_hist.data() + static_cast<std::size_t>(tid) * NumberOfSubgrids;
+            for (Eint pi = istart; pi < iend; pi++) {
+              my_h[SendList[pi].grid]++;
+            }
+#ifdef _OPENMP
+#pragma omp barrier
+#pragma omp single
+#endif
+            {
+              Eint running = 0;
+              for (Eint g = 0; g < NumberOfSubgrids; g++) {
+                for (int t = 0; t < nt; t++) {
+                  t_off[static_cast<std::size_t>(t) * NumberOfSubgrids + g] = running;
+                  running += t_hist[static_cast<std::size_t>(t) * NumberOfSubgrids + g];
+                }
+              }
+            }
+            Eint *my_o = t_off.data() + static_cast<std::size_t>(tid) * NumberOfSubgrids;
+            for (Eint pi = istart; pi < iend; pi++) {
+              const Eint g = SendList[pi].grid;
+              SharedList[my_o[g]++] = SendList[pi];
+            }
+          }
+        } else {
+          std::vector<Eint> counts(NumberOfSubgrids, 0);
+          for (i = 0; i < NumberOfReceives; i++) {
+            counts[SendList[i].grid]++;
+          }
+          std::vector<Eint> offsets(NumberOfSubgrids, 0);
+          Eint running = 0;
+          for (j = 0; j < NumberOfSubgrids; j++) {
+            offsets[j] = running;
+            running += counts[j];
+          }
+          for (i = 0; i < NumberOfReceives; i++) {
+            Eint g = SendList[i].grid;
+            SharedList[offsets[g]++] = SendList[i];
+          }
         }
       } else {
         SharedList = SendList;
@@ -326,6 +411,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     if (NumberOfReceives > 0) {
       std::vector<Eint> p_jstart(NumberOfSubgrids, 0);
       std::vector<Eint> p_jend(NumberOfSubgrids, 0);
+      std::vector<Eint> active_subs;
+      active_subs.reserve(NumberOfSubgrids);
       for (j = 0; j < NumberOfSubgrids && jend < NumberOfReceives; j++) {
         while (SharedList[jend].grid <= j) {
           jend++;
@@ -334,13 +421,39 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         }
         p_jstart[j] = jstart;
         p_jend[j] = jend;
+        if (jend > jstart)
+          active_subs.push_back(j);
         jstart = jend;
       }
+      std::vector<Eint> heavy_subs;
+      std::vector<Eint> light_subs;
+      const Eint nas = static_cast<Eint>(active_subs.size());
+      for (Eint idx = 0; idx < nas; idx++) {
+        const Eint sj = active_subs[idx];
+        const Eint nnew = p_jend[sj] - p_jstart[sj];
+        if (ccp_max_t > 1 && (nas == 1 || (nnew >= 4096 && nnew * 2 >= NumberOfReceives))) {
+          heavy_subs.push_back(sj);
+        } else {
+          light_subs.push_back(sj);
+        }
+      }
+      if (!heavy_subs.empty()) {
+        enzo_omp::ScopedNestedGuard heavy_in_guard(1, ccp_max_t);
+        for (Eint sj : heavy_subs) {
+          SubgridPointers[sj]->TransferSubgridParticles(
+              SubgridPointers, NumberOfSubgrids, NumberToMove, p_jstart[sj], p_jend[sj], SharedList,
+              KeepLocal, ParticlesAreLocal, COPY_IN);
+        }
+      }
+      if (!light_subs.empty()) {
+        const Eint nls = static_cast<Eint>(light_subs.size());
+        const Eint ls_outer = (nls < ccp_max_t) ? nls : ccp_max_t;
+        enzo_omp::ScopedNestedGuard light_in_guard(ls_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfSubgrids > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (ls_outer > 1) schedule(dynamic, 1)
 #endif
-      for (Eint sj = 0; sj < NumberOfSubgrids; sj++) {
-        if (p_jend[sj] > p_jstart[sj]) {
+        for (Eint idx = 0; idx < nls; idx++) {
+          const Eint sj = light_subs[idx];
           SubgridPointers[sj]->TransferSubgridParticles(
               SubgridPointers, NumberOfSubgrids, NumberToMove, p_jstart[sj], p_jend[sj], SharedList,
               KeepLocal, ParticlesAreLocal, COPY_IN);

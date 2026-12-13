@@ -26,6 +26,7 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <utility>
 #include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -260,6 +261,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
     {
       /* Step A (master thread): issue cross-rank MPI parent projections immediately. */
       std::vector<Eint> local_proj_grids;
+      std::vector<std::pair<Eint, grid *>> local_proj_pairs;
       local_proj_grids.reserve(EndGrid - StartGrid);
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
         if (Grids[grid1]->NextGridNextLevel == NULL)
@@ -267,6 +269,15 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
         const Eint parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
         if (parent_proc == MyProcessorNumber) {
           local_proj_grids.push_back(grid1);
+          if (!UseMHDCT) {
+            NextGrid = Grids[grid1]->NextGridNextLevel;
+            while (NextGrid != NULL) {
+              if (NextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+                local_proj_pairs.emplace_back(grid1, NextGrid->GridData);
+              }
+              NextGrid = NextGrid->NextGridThisLevel;
+            }
+          }
         }
         if (NumberOfProcessors > 1) {
           NextGrid = Grids[grid1]->NextGridNextLevel;
@@ -279,20 +290,33 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           }
         }
       }
-      /* Step B (OpenMP parallel across local parent grids): project all local
-         subgrids onto their local parents concurrently while MPI sends are in flight. */
-      const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
+      /* Step B (OpenMP parallel): proper subgrids project onto strictly disjoint parent
+         cell boxes when !UseMHDCT, so flatten all (parent, subgrid) pairs to saturate
+         threads even on few-parent levels (e.g., Level_00 and Level_04). */
+      if (!UseMHDCT) {
+        const Eint npairs = static_cast<Eint>(local_proj_pairs.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (npairs > 1) schedule(dynamic, 1)
+#endif
+        for (Eint idx = 0; idx < npairs; idx++) {
+          const Eint g1 = local_proj_pairs[idx].first;
+          grid *sub = local_proj_pairs[idx].second;
+          sub->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+        }
+      } else {
+        const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_proj > 1) schedule(dynamic, 1)
 #endif
-      for (Eint idx = 0; idx < nloc_proj; idx++) {
-        Eint g1 = local_proj_grids[idx];
-        HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
-        while (LocNextGrid != NULL) {
-          if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-            LocNextGrid->GridData->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+        for (Eint idx = 0; idx < nloc_proj; idx++) {
+          Eint g1 = local_proj_grids[idx];
+          HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
+          while (LocNextGrid != NULL) {
+            if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              LocNextGrid->GridData->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+            }
+            LocNextGrid = LocNextGrid->NextGridThisLevel;
           }
-          LocNextGrid = LocNextGrid->NextGridThisLevel;
         }
       }
     }

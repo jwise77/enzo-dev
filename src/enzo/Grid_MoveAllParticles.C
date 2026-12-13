@@ -19,8 +19,10 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -90,85 +92,122 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
     MassDecrease *= RefinementFactors[dim];
   MassDecrease = 1.0 / MassDecrease;
 
-  /* Copy this grid's particles to the new space. */
+  /* Copy this grid's particles and all FromGrids' particles in one OpenMP region
+     (using prefix-sum offsets to eliminate repeated per-subgrid forks). */
 
-#ifdef _OPENMP
-#pragma omp parallel if (NumberOfParticles >= 4096) private(dim, j)
-  {
-#pragma omp for schedule(static)
-#endif
-    for (i = 0; i < NumberOfParticles; i++) {
-      Mass[i] = ParticleMass[i];
-      Number[i] = ParticleNumber[i];
-      Type[i] = ParticleType[i];
-    }
-    for (dim = 0; dim < GridRank; dim++) {
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-      for (i = 0; i < NumberOfParticles; i++) {
-        Position[dim][i] = ParticlePosition[dim][i];
-        Velocity[dim][i] = ParticleVelocity[dim][i];
-      }
-    }
-    for (j = 0; j < NumberOfParticleAttributes; j++) {
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-      for (i = 0; i < NumberOfParticles; i++)
-        Attribute[j][i] = ParticleAttribute[j][i];
-    }
-#ifdef _OPENMP
-  }  // END omp parallel
-#endif
-
-  /* Delete this grid's particles (now copied). */
-
-  this->DeleteParticles();
-
-  /* Copy new pointers into their correct position. */
-
-  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
-
-  /* Copy FromGrids' particles to new space on local "fake" grid. */
-
-  Eint Index = NumberOfParticles;
+  std::vector<Eint> from_offsets(NumberOfGrids + 1, NumberOfParticles);
   for (grid = 0; grid < NumberOfGrids; grid++) {
-#ifdef _OPENMP
-#pragma omp parallel if (FromGrid[grid]->NumberOfParticles >= 4096) private(dim, j)
-    {
-#pragma omp for schedule(static)
-#endif
-      for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-        Mass[Index + i] = FromGrid[grid]->ParticleMass[i] * MassDecrease;
-        Number[Index + i] = FromGrid[grid]->ParticleNumber[i];
-        Type[Index + i] = FromGrid[grid]->ParticleType[i];
-      }
+    from_offsets[grid + 1] = from_offsets[grid] + FromGrid[grid]->NumberOfParticles;
+  }
 
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  const bool par_move = (inner_nt > 1 && TotalNumberOfParticles >= 4096);
+#ifdef _OPENMP
+#pragma omp parallel if (par_move) num_threads(inner_nt) private(dim, j)
+#endif
+  {
+    if (NumberOfParticles > 0) {
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+        Mass[pi] = ParticleMass[pi];
+        Number[pi] = ParticleNumber[pi];
+        Type[pi] = ParticleType[pi];
+      }
       for (dim = 0; dim < GridRank; dim++) {
 #ifdef _OPENMP
-#pragma omp for schedule(static)
+#pragma omp for schedule(static) nowait
 #endif
-        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++) {
-          Position[dim][Index + i] = FromGrid[grid]->ParticlePosition[dim][i];
-          Velocity[dim][Index + i] = FromGrid[grid]->ParticleVelocity[dim][i];
+        for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+          Position[dim][pi] = ParticlePosition[dim][pi];
+          Velocity[dim][pi] = ParticleVelocity[dim][pi];
         }
       }
-
       for (j = 0; j < NumberOfParticleAttributes; j++) {
 #ifdef _OPENMP
-#pragma omp for schedule(static)
+#pragma omp for schedule(static) nowait
 #endif
-        for (i = 0; i < FromGrid[grid]->NumberOfParticles; i++)
-          Attribute[j][Index + i] = FromGrid[grid]->ParticleAttribute[j][i];
+        for (Eint pi = 0; pi < NumberOfParticles; pi++)
+          Attribute[j][pi] = ParticleAttribute[j][pi];
       }
+    }
+
+    if (NumberOfGrids > 1 && NumberOfSubgridParticles >= 4096) {
 #ifdef _OPENMP
-    }  // END omp parallel
+#pragma omp for schedule(dynamic, 1) nowait
 #endif
+      for (Eint g = 0; g < NumberOfGrids; g++) {
+        const Eint nfp = FromGrid[g]->NumberOfParticles;
+        if (nfp == 0)
+          continue;
+        const Eint off = from_offsets[g];
+        Real *src_m = FromGrid[g]->ParticleMass;
+        PINT *src_n = FromGrid[g]->ParticleNumber;
+        Eint *src_t = FromGrid[g]->ParticleType;
+        for (Eint pi = 0; pi < nfp; pi++) {
+          Mass[off + pi] = src_m[pi] * MassDecrease;
+          Number[off + pi] = src_n[pi];
+          Type[off + pi] = src_t[pi];
+        }
+        for (dim = 0; dim < GridRank; dim++) {
+          FLOAT *src_p = FromGrid[g]->ParticlePosition[dim];
+          Real *src_v = FromGrid[g]->ParticleVelocity[dim];
+          for (Eint pi = 0; pi < nfp; pi++) {
+            Position[dim][off + pi] = src_p[pi];
+            Velocity[dim][off + pi] = src_v[pi];
+          }
+        }
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+          Real *src_a = FromGrid[g]->ParticleAttribute[j];
+          for (Eint pi = 0; pi < nfp; pi++)
+            Attribute[j][off + pi] = src_a[pi];
+        }
+      }
+    } else {
+      for (Eint g = 0; g < NumberOfGrids; g++) {
+        const Eint nfp = FromGrid[g]->NumberOfParticles;
+        if (nfp == 0)
+          continue;
+        const Eint off = from_offsets[g];
+        Real *src_m = FromGrid[g]->ParticleMass;
+        PINT *src_n = FromGrid[g]->ParticleNumber;
+        Eint *src_t = FromGrid[g]->ParticleType;
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+        for (Eint pi = 0; pi < nfp; pi++) {
+          Mass[off + pi] = src_m[pi] * MassDecrease;
+          Number[off + pi] = src_n[pi];
+          Type[off + pi] = src_t[pi];
+        }
+        for (dim = 0; dim < GridRank; dim++) {
+          FLOAT *src_p = FromGrid[g]->ParticlePosition[dim];
+          Real *src_v = FromGrid[g]->ParticleVelocity[dim];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+          for (Eint pi = 0; pi < nfp; pi++) {
+            Position[dim][off + pi] = src_p[pi];
+            Velocity[dim][off + pi] = src_v[pi];
+          }
+        }
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+          Real *src_a = FromGrid[g]->ParticleAttribute[j];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+          for (Eint pi = 0; pi < nfp; pi++)
+            Attribute[j][off + pi] = src_a[pi];
+        }
+      }
+    }
+  }  // END omp parallel
 
-    Index += FromGrid[grid]->NumberOfParticles;
+  /* Delete this grid's old particles and install the merged arrays. */
 
-  }  // ENDFOR grids
+  this->DeleteParticles();
+  this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
 
   /* Set new number of particles in this grid. */
 

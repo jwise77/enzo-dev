@@ -19,8 +19,11 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <algorithm>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -88,9 +91,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
   Eint ParentDim[MAX_DIMENSION];
   Eint ParentTempSize, WorkSize, TempSize, GridSize, One = 1, Zero = 0;
   Eint dim, field, interp_error;
-  Real *TemporaryField, *TemporaryDensityField, *Work, *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS],
-      *FieldPointer;
-  interpolation_type FieldInterpolationMethod;
+  Real *TemporaryField, *TemporaryDensityField, *Work, *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS];
 
   if (NumberOfBaryonFields > 0) {
     interp_error = FALSE;
@@ -230,66 +231,145 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     if (ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
-    /* Allocate temporary space. */
+    /* Reusable thread-local scratch space (avoiding per-call heap allocations). */
 
-    TemporaryField = new Real[TempSize];
-    TemporaryDensityField = new Real[TempSize];
-    Work = new Real[WorkSize];
-    for (field = 0; field < NumberOfBaryonFields; field++)
-      ParentTemp[field] = new Real[ParentTempSize];
-
-    /* Copy just the required section from the parent fields to the temp
-       space. */
-
-    //    if (HydroMethod != Zeus_Hydro)
-    for (field = 0; field < NumberOfBaryonFields; field++)
-      FORTRAN_NAME(copy3d)(ParentGrid->BaryonField[field], ParentTemp[field], ParentDim,
-                           ParentDim + 1, ParentDim + 2, ParentTempDim, ParentTempDim + 1,
-                           ParentTempDim + 2, &Zero, &Zero, &Zero, ParentStartIndex,
-                           ParentStartIndex + 1, ParentStartIndex + 2);
-
-    /*
-    if (HydroMethod == Zeus_Hydro)
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-	float FloatOne = 1.0, FloatZero = 0.0;
-	int VelocityShiftFlag = 0;
-	if (FieldType[field] >= Velocity1 && FieldType[field] <= Velocity3)
-	  VelocityShiftFlag = FieldType[field] - Velocity1 + 1;
-	FORTRAN_NAME(combine3d)(ParentGrid->BaryonField[field], &FloatOne,
-			       ParentGrid->BaryonField[field], &FloatZero,
-			       ParentTemp[field],
-			       ParentDim, ParentDim+1, ParentDim+2,
-			       ParentTempDim, ParentTempDim+1, ParentTempDim+2,
-			       &Zero, &Zero, &Zero,
-			       ParentStartIndex, ParentStartIndex+1,
-			       ParentStartIndex+2,
-			       &VelocityShiftFlag, Refinement);
+    thread_local std::vector<Real> ifv_temp_field;
+    thread_local std::vector<Real> ifv_temp_dens;
+    thread_local std::vector<Real> ifv_work;
+    thread_local std::vector<Real> ifv_parent_temp;
+    const std::size_t u_temp = static_cast<std::size_t>(TempSize);
+    const std::size_t u_work = static_cast<std::size_t>(WorkSize);
+    const std::size_t u_ptemp = static_cast<std::size_t>(ParentTempSize);
+    const std::size_t u_all_ptemp = u_ptemp * static_cast<std::size_t>(NumberOfBaryonFields);
+    if (ifv_temp_field.size() < u_temp)
+      ifv_temp_field.resize(u_temp);
+    if (ifv_temp_dens.size() < u_temp)
+      ifv_temp_dens.resize(u_temp);
+    if (ifv_work.size() < u_work)
+      ifv_work.resize(u_work);
+    if (ifv_parent_temp.size() < u_all_ptemp)
+      ifv_parent_temp.resize(u_all_ptemp);
+    TemporaryField = ifv_temp_field.data();
+    TemporaryDensityField = ifv_temp_dens.data();
+    Work = ifv_work.data();
+    for (field = 0; field < NumberOfBaryonFields; field++) {
+      ParentTemp[field] = ifv_parent_temp.data() + static_cast<std::size_t>(field) * u_ptemp;
+      if (BaryonField[field] == NULL)
+        BaryonField[field] = new Real[GridSize];
+      if (BaryonField[field] == NULL) {
+        ENZO_FAIL("malloc error (out of memory?)\n");
       }
-*/
-    /* Multiply ParentTemp fields by their own density to get conserved
-       quantities. */
+    }
 
-    if (ConservativeInterpolation)
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        if (MakeFieldConservative(FieldType[field])) {
-          FORTRAN_NAME(mult3d)(ParentTemp[densfield], ParentTemp[field], &ParentTempSize, &One,
-                               &One, &ParentTempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero,
-                               &Zero);
-        }
-      }
-
-    /* Do the interpolation for the density field. */
-
+    const int inner_nt = enzo_omp::inner_threads();
+    const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
+    Eint failed_field = -1;
     interpolation_type DensInterpolationMethod = InterpolationMethod;
     if (HydroMethod == Zeus_Hydro)
       DensInterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
 
-    //    fprintf(stdout, "grid:: InterpolateBoundaryFromParent[3]\n");
+#ifdef _OPENMP
+#pragma omp parallel if (parallel_fields) num_threads(inner_nt)
+#endif
+    {
+      /* Step 1: Copy required section from parent fields to temp space. */
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+      for (Eint f = 0; f < NumberOfBaryonFields; f++)
+        FORTRAN_NAME(copy3d)(ParentGrid->BaryonField[f], ParentTemp[f], ParentDim, ParentDim + 1,
+                             ParentDim + 2, ParentTempDim, ParentTempDim + 1, ParentTempDim + 2,
+                             &Zero, &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1,
+                             ParentStartIndex + 2);
 
-    FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
-                              ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim,
-                              ZeroVector, Work, &DensInterpolationMethod,
-                              &SecondOrderBFlag[densfield], &interp_error);
+      /* Step 2: Multiply ParentTemp fields by density for conservative interpolation. */
+      if (ConservativeInterpolation) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (Eint f = 0; f < NumberOfBaryonFields; f++) {
+          if (MakeFieldConservative(FieldType[f])) {
+            FORTRAN_NAME(mult3d)(ParentTemp[densfield], ParentTemp[f], &ParentTempSize, &One, &One,
+                                 &ParentTempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero,
+                                 &Zero);
+          }
+        }
+      }
+
+      /* Step 3: Interpolate density field first (needed by div3d for other fields). */
+#ifdef _OPENMP
+#pragma omp single
+#endif
+      {
+        FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[densfield], ParentTempDim,
+                                  ParentTempStartIndex, ParentTempEndIndex, Refinement,
+                                  TemporaryDensityField, TempDim, ZeroVector, Work,
+                                  &DensInterpolationMethod, &SecondOrderBFlag[densfield],
+                                  &interp_error);
+      }
+
+      /* Step 4: Interpolate remaining fields, convert back from conserved, and copy to grid. */
+      if (!interp_error) {
+        thread_local std::vector<Real> loc_temp_vec;
+        thread_local std::vector<Real> loc_work_vec;
+        Real *LocalTempField = TemporaryField;
+        Real *LocalWork = Work;
+        if (parallel_fields) {
+          if (loc_temp_vec.size() < u_temp)
+            loc_temp_vec.resize(u_temp);
+          if (loc_work_vec.size() < u_work)
+            loc_work_vec.resize(u_work);
+          LocalTempField = loc_temp_vec.data();
+          LocalWork = loc_work_vec.data();
+        }
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+        for (Eint f = 0; f < NumberOfBaryonFields; f++) {
+          interpolation_type LocalInterpMethod = InterpolationMethod;
+          if (HydroMethod == Zeus_Hydro) {
+            LocalInterpMethod = (SecondOrderBFlag[f] == 0) ? SecondOrderA : SecondOrderC;
+          }
+          if (FieldTypeNoInterpolate(FieldType[f]) == TRUE)
+            LocalInterpMethod = FirstOrderA;
+
+          Eint local_err = FALSE;
+          if (FieldType[f] == DebugField) {
+            std::fill_n(LocalTempField, u_temp, Real(0));
+          } else if (FieldType[f] != Density) {
+            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim,
+                                      ParentTempStartIndex, ParentTempEndIndex, Refinement,
+                                      LocalTempField, TempDim, ZeroVector, LocalWork,
+                                      &LocalInterpMethod, &SecondOrderBFlag[f], &local_err);
+            if (local_err) {
+#ifdef _OPENMP
+#pragma omp critical(ifv_interp_err)
+#endif
+              {
+                if (failed_field < 0 || f < failed_field)
+                  failed_field = f;
+              }
+              continue;
+            }
+          }
+
+          if (ConservativeInterpolation)
+            if (MakeFieldConservative(FieldType[f])) {
+              FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
+                                  &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
+                                  &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
+            }
+
+          Real *LocalFieldPtr = (FieldType[f] == Density) ? TemporaryDensityField : LocalTempField;
+
+          FORTRAN_NAME(copy3d)(LocalFieldPtr, BaryonField[f], TempDim, TempDim + 1, TempDim + 2,
+                               GridDimension, GridDimension + 1, GridDimension + 2, &Zero, &Zero,
+                               &Zero, Offset, Offset + 1, Offset + 2);
+        }
+      }
+    }
+
     if (interp_error) {
       enzo::print(
           "P{}: Error interpolating density.\nParentGrid ID = {}\n\t LeftEdge  = {:f} {:f} "
@@ -303,75 +383,18 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
       ENZO_FAIL("interpolation error");
     }
 
-    /* Loop over all the fields. */
-
-    for (field = 0; field < NumberOfBaryonFields; field++) {
-      /* Interpolating from the ParentTemp field to a Temporary field.  This
-       is done for the entire current grid, not just it's boundaries.
-       (skip density since we did it already) */
-
-      // Set FieldInterpolationMethod to be FirstOrderA for
-      // fields that shouldn't be interpolated.'
-      FieldInterpolationMethod = InterpolationMethod;
-      if (HydroMethod == Zeus_Hydro) {
-        FieldInterpolationMethod = (SecondOrderBFlag[field] == 0) ? SecondOrderA : SecondOrderC;
-      }
-      if (FieldTypeNoInterpolate(FieldType[field]) == TRUE)
-        FieldInterpolationMethod = FirstOrderA;
-
-      //      fprintf(stdout, "grid:: InterpolateBoundaryFromParent[4], field = %" ISYM "\n", field);
-
-      if (FieldType[field] != Density && FieldType[field] != DebugField) {
-        //      if (FieldType[field] != Density) {
-        FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[field], ParentTempDim, ParentTempStartIndex,
-                                  ParentTempEndIndex, Refinement, TemporaryField, TempDim,
-                                  ZeroVector, Work, &FieldInterpolationMethod,
-                                  &SecondOrderBFlag[field], &interp_error);
-        if (interp_error) {
-          enzo::print(
-              "P{}: Error interpolating field {} ({}).\nParentGrid ID = {}\n\t LeftEdge  = {:f} "
-              "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} "
-              "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n",
-              MyProcessorNumber, field, DataLabel[field], ParentGrid->ID,
-              ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2],
-              ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1],
-              ParentGrid->GridRightEdge[2], this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1],
-              this->GridLeftEdge[2], this->GridRightEdge[0], this->GridRightEdge[1],
-              this->GridRightEdge[2]);
-          ENZO_FAIL("interpolation error");
-        }
-      }
-
-      /* Divide by density field to convert from conserved to physical
-         variables (skipping density). */
-
-      if (ConservativeInterpolation)
-        if (MakeFieldConservative(FieldType[field])) {
-          FORTRAN_NAME(div3d)(TemporaryDensityField, TemporaryField, &TempSize, &One, &One,
-                              &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
-                              &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
-        }
-
-      /* Set FieldPointer to either the correct field (density or the one we
-	 just interpolated to). */
-
-      if (FieldType[field] == Density)
-        FieldPointer = TemporaryDensityField;
-      else
-        FieldPointer = TemporaryField;
-
-      /* Copy needed portion of temp field to current grid. */
-
-      if (BaryonField[field] == NULL)
-        BaryonField[field] = new Real[GridSize];
-      if (BaryonField[field] == NULL) {
-        ENZO_FAIL("malloc error (out of memory?)\n");
-      }
-      FORTRAN_NAME(copy3d)(FieldPointer, BaryonField[field], TempDim, TempDim + 1, TempDim + 2,
-                           GridDimension, GridDimension + 1, GridDimension + 2, &Zero, &Zero, &Zero,
-                           Offset, Offset + 1, Offset + 2);
-
-    }  // end loop over fields
+    if (failed_field >= 0) {
+      enzo::print(
+          "P{}: Error interpolating field {} ({}).\nParentGrid ID = {}\n\t LeftEdge  = {:f} "
+          "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} "
+          "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n",
+          MyProcessorNumber, failed_field, DataLabel[failed_field], ParentGrid->ID,
+          ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2],
+          ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2],
+          this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2],
+          this->GridRightEdge[0], this->GridRightEdge[1], this->GridRightEdge[2]);
+      ENZO_FAIL("interpolation error");
+    }
 
     if (UseMHDCT) {
       Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3];
@@ -524,11 +547,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 
     }  // UseMHDCT
 
-    delete[] Work;
-    delete[] TemporaryField;
-    delete[] TemporaryDensityField;
-    for (field = 0; field < NumberOfBaryonFields; field++)
-      delete[] ParentTemp[field];
+    /* Temporary scratch buffers are thread_local and reused across calls. */
 
     /* If using the dual energy formalism, then modify the total energy field
        to maintain consistency between the total and internal energy fields.

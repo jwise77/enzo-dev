@@ -119,7 +119,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   bool ParticlesAreLocal, SyncNumberOfParticles = true;
   bool MoveStars = true;
   std::int64_t ncells;
-  Eint i, j, k, grids, grids2, subgrids, MoveParticles;
+  Eint i, j, k, grids, subgrids, MoveParticles;
   Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
   Eint max_level_grids = 1;
@@ -155,12 +155,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
   std::vector<HierarchyEntry *> GridParent_vec(max_level_grids);
   std::vector<grid *> GridPointer_vec(max_level_grids);
-  std::vector<grid *> ContigiousGridList_vec(max_level_grids);
   std::vector<grid *> ToGrids_vec(max_level_grids);
 
   HierarchyEntry **GridParent = GridParent_vec.data();
   grid **GridPointer = GridPointer_vec.data();
-  grid **ContigiousGridList = ContigiousGridList_vec.data();
   grid **ToGrids = ToGrids_vec.data();
 
   /* Because we're storing particles in "empty" grids that are local
@@ -222,24 +220,50 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     /* Collect all the grids with the same parent and pass them all to
        MoveAllParticles (marking which ones have already been passed). */
 
+    struct MoveGroup {
+      HierarchyEntry *parent;
+      std::vector<grid *> children;
+    };
+    std::vector<MoveGroup> move_groups;
     for (j = 0; j < grids; j++)
       if (GridPointer[j] != NULL) {
-        grids2 = 0;
+        MoveGroup grp;
+        grp.parent = GridParent[j];
         for (k = j; k < grids; k++)
           if (GridParent[k] == GridParent[j]) {
-            ContigiousGridList[grids2++] = GridPointer[k];
+            grp.children.push_back(GridPointer[k]);
             GridPointer[k] = NULL;
           }
+        move_groups.push_back(std::move(grp));
+      }
 
-        GridParent[j]->GridData->MoveAllStars(grids2, ContigiousGridList, MetaData->TopGridDims[0]);
-        GridParent[j]->GridData->MoveAllParticles(grids2, ContigiousGridList);
-
+    const Eint ngroups = static_cast<Eint>(move_groups.size());
+    const Eint move_max_t = static_cast<Eint>(enzo_omp::max_threads());
+    if (ngroups == 1) {
+      enzo_omp::ScopedNestedGuard move_guard(1, move_max_t);
+      Eint nc = static_cast<Eint>(move_groups[0].children.size());
+      grid **clist = move_groups[0].children.data();
+      move_groups[0].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+      move_groups[0].parent->GridData->MoveAllParticles(nc, clist);
 #ifdef TRANSFER
-        /* Rescue all PhotonPackages before the subgrids are deleted. */
-        GridParent[j]->GridData->MoveAllPhotonPackages(grids2, ContigiousGridList);
-#endif  // TRANSFER
-
-      }  // end: if grid pointer valid
+      move_groups[0].parent->GridData->MoveAllPhotonPackages(nc, clist);
+#endif
+    } else if (ngroups > 1) {
+      const Eint move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
+      enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (move_outer > 1) schedule(dynamic, 1)
+#endif
+      for (Eint gi = 0; gi < ngroups; gi++) {
+        Eint nc = static_cast<Eint>(move_groups[gi].children.size());
+        grid **clist = move_groups[gi].children.data();
+        move_groups[gi].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+        move_groups[gi].parent->GridData->MoveAllParticles(nc, clist);
+#ifdef TRANSFER
+        move_groups[gi].parent->GridData->MoveAllPhotonPackages(nc, clist);
+#endif
+      }
+    }
 
   }  // end: loop over levels
   }
@@ -530,8 +554,25 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
+        Eint nloc_interp = 0;
+        for (j = 0; j < subgrids; j++) {
+          if (SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+            nloc_interp++;
+        }
+        const Eint interp_max_t = static_cast<Eint>(enzo_omp::max_threads());
+        Eint interp_outer = 1, interp_inner = 1;
+        if (!RandomForcing && interp_max_t > 1 && nloc_interp > 0) {
+          if (nloc_interp == 1) {
+            interp_outer = 1;
+            interp_inner = interp_max_t;
+          } else {
+            interp_outer = (nloc_interp < interp_max_t) ? nloc_interp : interp_max_t;
+            interp_inner = 1;
+          }
+        }
+        enzo_omp::ScopedNestedGuard interp_guard(interp_outer, interp_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (!RandomForcing) schedule(guided)
+#pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
         for (j = 0; j < subgrids; j++) {
           SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");

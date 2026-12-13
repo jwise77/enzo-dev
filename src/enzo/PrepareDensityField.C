@@ -247,8 +247,16 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-    for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      DepositParticleMassField(Grids[grid1], EvaluateTime);
+    if (NumberOfProcessors == 1) {
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid >= 6) schedule(dynamic, 1)
+#endif
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+        DepositParticleMassField(Grids[grid1], EvaluateTime);
+    } else {
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+        DepositParticleMassField(Grids[grid1], EvaluateTime);
+    }
 
 #ifdef FORCE_MSG_PROGRESS
     CommunicationBarrier();
@@ -261,11 +269,61 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
     CommunicationDirection = COMMUNICATION_SEND;
     if (NumberOfProcessors == 1) {
+      const Eint dep_max_t = static_cast<Eint>(enzo_omp::max_threads());
+      const Eint ng_dep = EndGrid - StartGrid;
+      if (dep_max_t > 1 && ng_dep > 0) {
+        std::vector<Eint> dep_heavy;
+        std::vector<Eint> dep_light;
+        dep_heavy.reserve(ng_dep);
+        dep_light.reserve(ng_dep);
+        auto count_subtree_particles = [](HierarchyEntry *root) -> Eint {
+          Eint total = root->GridData->ReturnNumberOfParticles();
+          std::vector<HierarchyEntry *> stack;
+          if (root->NextGridNextLevel != NULL)
+            stack.push_back(root->NextGridNextLevel);
+          while (!stack.empty()) {
+            HierarchyEntry *cur = stack.back();
+            stack.pop_back();
+            total += cur->GridData->ReturnNumberOfParticles();
+            if (cur->NextGridThisLevel != NULL)
+              stack.push_back(cur->NextGridThisLevel);
+            if (cur->NextGridNextLevel != NULL)
+              stack.push_back(cur->NextGridNextLevel);
+          }
+          return total;
+        };
+        std::vector<Eint> pcounts(ng_dep, 0);
+        Eint tot_p = 0;
+        for (Eint gi = 0; gi < ng_dep; gi++) {
+          pcounts[gi] = count_subtree_particles(Grids[StartGrid + gi]);
+          tot_p += pcounts[gi];
+        }
+        for (Eint gi = 0; gi < ng_dep; gi++) {
+          if (ng_dep == 1 || (pcounts[gi] >= 8192 && pcounts[gi] * 2 >= tot_p)) {
+            dep_heavy.push_back(StartGrid + gi);
+          } else {
+            dep_light.push_back(StartGrid + gi);
+          }
+        }
+        if (!dep_heavy.empty()) {
+          enzo_omp::ScopedNestedGuard dep_hguard(1, dep_max_t);
+          for (Eint g1 : dep_heavy)
+            DepositParticleMassField(Grids[g1], EvaluateTime);
+        }
+        if (!dep_light.empty()) {
+          const Eint nld = static_cast<Eint>(dep_light.size());
+          const Eint ld_outer = (nld < dep_max_t) ? nld : dep_max_t;
+          enzo_omp::ScopedNestedGuard dep_lguard(ld_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (ld_outer > 1) schedule(dynamic, 1)
 #endif
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        DepositParticleMassField(Grids[grid1], EvaluateTime);
+          for (Eint idx = 0; idx < nld; idx++)
+            DepositParticleMassField(Grids[dep_light[idx]], EvaluateTime);
+        }
+      } else {
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+          DepositParticleMassField(Grids[grid1], EvaluateTime);
+      }
     } else {
       /* Step A (master thread): send cross-rank descendant particle deposits over MPI. */
       std::vector<Eint> local_dep_grids;
@@ -359,8 +417,16 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-      PrepareGravitatingMassField1(Grids[grid1]);
+    if (NumberOfProcessors == 1) {
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid >= 6) schedule(dynamic, 1)
+#endif
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+        PrepareGravitatingMassField1(Grids[grid1]);
+    } else {
+      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+        PrepareGravitatingMassField1(Grids[grid1]);
+    }
 
     /* Next, send data and process grids on the same processor. */
 
@@ -380,8 +446,12 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         }
       }
       const Eint nloc = static_cast<Eint>(local_pgmf1.size());
+      const Eint pg1_max_t = static_cast<Eint>(enzo_omp::max_threads());
+      const Eint pg1_outer = (nloc == 1) ? 1 : ((nloc < pg1_max_t) ? nloc : pg1_max_t);
+      const Eint pg1_inner = (nloc == 1 && pg1_max_t > 1) ? pg1_max_t : 1;
+      enzo_omp::ScopedNestedGuard pg1_guard(pg1_outer, pg1_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (pg1_outer > 1) schedule(dynamic, 1)
 #endif
       for (Eint idx = 0; idx < nloc; idx++)
         PrepareGravitatingMassField1(Grids[local_pgmf1[idx]]);
@@ -580,8 +650,12 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         }
       }
       const Eint nloc = static_cast<Eint>(local_pgmf2b.size());
+      const Eint pg2b_max_t = static_cast<Eint>(enzo_omp::max_threads());
+      const Eint pg2b_outer = (nloc == 1) ? 1 : ((nloc < pg2b_max_t) ? nloc : pg2b_max_t);
+      const Eint pg2b_inner = (nloc == 1 && pg2b_max_t > 1) ? pg2b_max_t : 1;
+      enzo_omp::ScopedNestedGuard pg2b_guard(pg2b_outer, pg2b_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (pg2b_outer > 1) schedule(dynamic, 1)
 #endif
       for (Eint idx = 0; idx < nloc; idx++)
         PrepareGravitatingMassField2b(Grids[local_pgmf2b[idx]], level);
@@ -776,7 +850,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       if (nlight_pot > 0) {
         enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (light_pot_outer > 1) num_threads(light_pot_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (light_pot_outer > 1) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nlight_pot; idx++) {
           Eint g1 = light_pot_grids[idx];
