@@ -1916,10 +1916,12 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
 #ifdef _OPENMP
-  if (ConservativeReconstruction == TRUE)
-    ENZO_FAIL("ConservativeReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
-  if (PositiveReconstruction == TRUE)
-    ENZO_FAIL("PositiveReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
+  if (HydroMethod != PPM_DirectEuler) {
+    if (ConservativeReconstruction == TRUE)
+      ENZO_FAIL("ConservativeReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
+    if (PositiveReconstruction == TRUE)
+      ENZO_FAIL("PositiveReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
+  }
 #endif
 
   /* Turn off resetting LB if we're running serially */

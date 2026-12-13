@@ -212,10 +212,15 @@ Real grid::ComputePhotonTimestep() {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.\n");
     }
 
-    for (i = 0; i < size; i++)
-      for (dim = 0; dim < GridRank; dim++) {
-        dtTemp = sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1 + dim][i]) + tiny_number));
-        dtRadPressure = enzo::min(dtRadPressure, dtTemp);
+    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        Eint idx = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, idx++)
+          for (dim = 0; dim < GridRank; dim++) {
+            dtTemp =
+                sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1 + dim][idx]) + tiny_number));
+            dtRadPressure = enzo::min(dtRadPressure, dtTemp);
+          }
       }
 
     if (dtRadPressure < huge_number)

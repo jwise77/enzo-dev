@@ -129,6 +129,12 @@ enum ProfSection {
   PROF_EL_SIB,
   PROF_EL_STARIF,
   PROF_EL_FLUX,
+  PROF_RT_RESTART,
+  PROF_RT_TOTAL,
+  PROF_RT_TRANSPORT,
+  PROF_RT_LW,
+  PROF_RT_COUPLED,
+  PROF_GRACKLE,
   PROF_COUNT
 };
 
@@ -139,7 +145,8 @@ void profile_report();
 
 class ScopedProfile {
  public:
-  ScopedProfile(ProfSection sec, Eint level) : sec_(sec), level_(level), active_(profile_enabled()) {
+  ScopedProfile(ProfSection sec, Eint level)
+      : sec_(sec), level_(level), active_(profile_enabled()) {
     if (active_) {
       t0_ = profile_wtime();
     }

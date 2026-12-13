@@ -169,6 +169,20 @@ Eint RadiativeTransferReadParameters(FILE *fptr) {
 
   /* Error check */
 
+  if (RadiativeTransfer && RadiativeTransferPropagationSpeedFraction <= 0.0) {
+    if (MyProcessorNumber == ROOT_PROCESSOR)
+      enzo::print(stderr,
+                  "Warning: RadiativeTransferPropagationSpeedFraction = {:g} <= 0; "
+                  "resetting to 1.0.\n",
+                  RadiativeTransferPropagationSpeedFraction);
+    RadiativeTransferPropagationSpeedFraction = 1.0;
+  }
+
+  if (RadiativeTransferTraceSpectrumTable != NULL &&
+      strcmp(RadiativeTransferTraceSpectrumTable, "(null)") == 0) {
+    RadiativeTransferTraceSpectrumTable = (char *)"spectrum_table.dat";
+  }
+
   /* Check if H2 cooling is turned on for Lyman-Werner radiation. */
 
   if (RadiativeTransferOpticallyThinH2 && MultiSpecies < 2) {

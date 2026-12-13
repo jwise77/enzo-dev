@@ -24,11 +24,14 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <algorithm>
+#include <vector>
 #include "preincludes.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -36,6 +39,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "RadiationSource.h"
+#include "PhotonPackage.h"
 #include "ListOfPhotonsToMove.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -77,6 +81,8 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
 void PrintMemoryUsage(const char *str);
 void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
+void EnzoSetGrackleRTIntermediateStep(Eint step);
+void MergePhotonMoveLists(ListOfPhotonsToMove *&Node1, ListOfPhotonsToMove *&Node2);
 
 #ifdef USE_MPI
 Eint InitializePhotonReceive(Eint max_size, bool local_transport, MPI_Datatype MPI_PhotonType);
@@ -134,6 +140,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
   LCAPERF_START("EvolvePhotons");
   TIMER_START("EvolvePhotons");
+  enzo_omp::ScopedProfile prof_rt_total(enzo_omp::PROF_RT_TOTAL, level);
 
   /* Declarations */
 
@@ -150,7 +157,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
   RadiationFieldCalculateRates(PhotonTime + 0.5 * dtPhoton);
 
-  grid *Helper;
   Eint i, lvl, GridNum;
   LevelHierarchyEntry *Temp;
   RadiationSourceEntry *RS;
@@ -275,21 +281,46 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
       CommunicationLoadBalancePhotonGrids(Grids, nGrids, MetaData->FirstTimestepAfterRestart);
     }
 
+    /* Build flat list of local grids sorted by descending active size (LPT)
+       to avoid per-level OpenMP barriers and straggler imbalance. */
+    std::vector<grid *> AllLocalGrids;
+    std::vector<grid *> AllLocalGridsNotTop;
+    {
+      Eint tot_n = 0;
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+        tot_n += nGrids[lvl];
+      AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
+      AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+        for (i = 0; i < nGrids[lvl]; i++) {
+          grid *g = Grids[lvl][i]->GridData;
+          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+            AllLocalGrids.push_back(g);
+            if (lvl < MAX_DEPTH_OF_HIERARCHY - 1)
+              AllLocalGridsNotTop.push_back(g);
+          }
+        }
+      }
+      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
+      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
+      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    }
+
     /* Initialize radiation fields */
 
     START_PERF();
     Eint rt_status = SUCCESS;
-    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+    const Eint n_all_loc = static_cast<Eint>(AllLocalGrids.size());
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-      for (i = 0; i < nGrids[lvl]; i++)
-        if (Grids[lvl][i]->GridData->InitializeRadiativeTransferFields() == FAIL) {
+    for (Eint gi = 0; gi < n_all_loc; gi++) {
+      if (AllLocalGrids[gi]->InitializeRadiativeTransferFields() == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          rt_status = FAIL;
-        }
+        rt_status = FAIL;
+      }
     }
     if (rt_status == FAIL) {
       ENZO_FAIL("Error in InitializeRadiativeTransferFields.\n");
@@ -428,29 +459,112 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 #endif /* !NONBLOCKING_RT */
 
         TIMER_START("RayTracing");
-        if (local_keep_transporting)
-          for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-            //NumberOfGrids = GenerateGridArray(LevelArray, lvl, &Grids);
-            for (Temp = LevelArray[lvl], GridNum = 0; Temp;
-                 Temp = Temp->NextGridThisLevel, GridNum++) {
-              //for (GridNum = 0; GridNum < NumberOfGrids; GridNum++) {
+        {
+          enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
+          if (local_keep_transporting) {
+            const int rt_max_t = enzo_omp::max_threads();
+            struct ActiveRTGrid {
+              grid *g;
+              grid *parent;
+              Eint gnum;
+              Eint npkg;
+            };
+            std::vector<ActiveRTGrid> act_grids;
+            for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+              if (nGrids[lvl] == 0)
+                continue;
+              act_grids.clear();
+              Eint total_lvl_pkgs = 0;
+              for (Eint gnum = 0; gnum < nGrids[lvl]; gnum++) {
+                grid *g = Grids[lvl][gnum]->GridData;
+                if (g->ReturnProcessorNumber() != MyProcessorNumber)
+                  continue;
+                PhotonPackageEntry *head = g->ReturnPhotonPackagePointer();
+                if (head == NULL || head->NextPackage == NULL)
+                  continue;
+                const Eint npkg = g->ReturnNumberOfPhotonPackages();
+                grid *pgrid = (Grids[lvl][gnum]->ParentGrid != NULL)
+                                  ? Grids[lvl][gnum]->ParentGrid->GridData
+                                  : NULL;
+                act_grids.push_back({g, pgrid, gnum, npkg});
+                total_lvl_pkgs += npkg;
+              }
+              const Eint n_act = static_cast<Eint>(act_grids.size());
+              if (n_act == 0)
+                continue;
+              if (n_act > 1) {
+                std::sort(
+                    act_grids.begin(), act_grids.end(),
+                    [](const ActiveRTGrid &a, const ActiveRTGrid &b) { return a.npkg > b.npkg; });
+              }
 
-              if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-                Helper = Temp->GridHierarchyEntry->ParentGrid->GridData;
-              else
-                Helper = NULL;
+              std::vector<ActiveRTGrid> heavy_rt;
+              std::vector<ActiveRTGrid> light_rt;
+              for (const ActiveRTGrid &ag : act_grids) {
+                if (rt_max_t > 1 &&
+                    (n_act == 1 || (ag.npkg >= 48 && ag.npkg * 2 > total_lvl_pkgs))) {
+                  heavy_rt.push_back(ag);
+                } else {
+                  light_rt.push_back(ag);
+                }
+              }
 
+              if (!heavy_rt.empty()) {
+                enzo_omp::ScopedNestedGuard heavy_rt_guard(1, rt_max_t);
+                for (const ActiveRTGrid &ag : heavy_rt) {
 #ifdef BITWISE_IDENTICALITY
-              Temp->GridData->PhotonSortLinkedLists();
+                  ag.g->PhotonSortLinkedLists();
 #endif
-              Temp->GridData->TransportPhotonPackages(lvl, level, &PhotonsToMove, GridNum, Grids0,
-                                                      nGrids0, Helper, Temp->GridData);
+                  ag.g->TransportPhotonPackages(lvl, level, &PhotonsToMove, ag.gnum, Grids0,
+                                                nGrids0, ag.parent, ag.g);
+                }
+              }
 
-            }  // ENDFOR grids
-
-            //delete [] Grids;
-
-          }  // loop over levels
+              const Eint n_light = static_cast<Eint>(light_rt.size());
+              if (n_light == 1) {
+                enzo_omp::ScopedNestedGuard single_rt_guard(1, rt_max_t);
+                const ActiveRTGrid &ag = light_rt[0];
+#ifdef BITWISE_IDENTICALITY
+                ag.g->PhotonSortLinkedLists();
+#endif
+                ag.g->TransportPhotonPackages(lvl, level, &PhotonsToMove, ag.gnum, Grids0, nGrids0,
+                                              ag.parent, ag.g);
+              } else if (n_light > 1) {
+                enzo_omp::ScopedNestedGuard light_rt_guard(rt_max_t, 1);
+#ifdef _OPENMP
+#pragma omp parallel if (rt_max_t > 1)
+#endif
+                {
+                  ListOfPhotonsToMove ThrMoveHead;
+                  ThrMoveHead.NextPackageToMove = NULL;
+                  ThrMoveHead.PhotonPackage = NULL;
+                  ThrMoveHead.FromGrid = NULL;
+                  ThrMoveHead.ToGrid = NULL;
+                  ListOfPhotonsToMove *ThrMovePtr = &ThrMoveHead;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                  for (Eint li = 0; li < n_light; li++) {
+                    const ActiveRTGrid &ag = light_rt[li];
+#ifdef BITWISE_IDENTICALITY
+                    ag.g->PhotonSortLinkedLists();
+#endif
+                    ag.g->TransportPhotonPackages(lvl, level, &ThrMovePtr, ag.gnum, Grids0, nGrids0,
+                                                  ag.parent, ag.g);
+                  }
+                  if (ThrMoveHead.NextPackageToMove != NULL) {
+#ifdef _OPENMP
+#pragma omp critical(ep_move_merge)
+#endif
+                    {
+                      MergePhotonMoveLists(PhotonsToMove, ThrMoveHead.NextPackageToMove);
+                    }
+                  }
+                }
+              }
+            }  // loop over levels
+          }
+        }
         TIMER_STOP("RayTracing");
         END_PERF(4);
 
@@ -520,14 +634,19 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
        any photons to the next timestep. */
 
     START_PERF();
-    if (RadiativeTransferAdaptiveTimestep)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          Temp->GridData->DeletePhotonPackages();
-    else
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          Temp->GridData->MoveFinishedPhotonsBack();
+    if (RadiativeTransferAdaptiveTimestep) {
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (Eint gi = 0; gi < n_all_loc; gi++)
+        AllLocalGrids[gi]->DeletePhotonPackages();
+    } else {
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (Eint gi = 0; gi < n_all_loc; gi++)
+        AllLocalGrids[gi]->MoveFinishedPhotonsBack();
+    }
     END_PERF(7);
     PrintMemoryUsage("EvolvePhotons -- deleted photons");
 
@@ -596,47 +715,102 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     // Divide the photo-ionization and photo-heating rates by the
     // number of particles (rho * dx^3)
+    const Eint n_nottop = static_cast<Eint>(AllLocalGridsNotTop.size());
     START_PERF();
-    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++) {
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
-      for (i = 0; i < nGrids[lvl]; i++)
-        if (Grids[lvl][i]->GridData->RadiationPresent() == TRUE)
-          Grids[lvl][i]->GridData->FinalizeRadiationFields();
-    }
+    for (Eint gi = 0; gi < n_nottop; gi++)
+      if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE)
+        AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
     END_PERF(8);
 
     /* Set the optically-thin H2 dissociation rates */
 
     START_PERF();
-    if (RadiativeTransferOpticallyThinH2)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+    if (RadiativeTransferOpticallyThinH2) {
+      enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
+#ifdef _OPENMP
+#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
+#endif
+      for (Eint gi = 0; gi < n_nottop; gi++)
+        AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+    }
     END_PERF(10);
 
     START_PERF();
-    if (RadiativeTransferCoupledRateSolver)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->RadiationPresent() == TRUE) {
-            Eint RTCoupledSolverIntermediateStep = TRUE;
-
+    if (RadiativeTransferCoupledRateSolver) {
+      enzo_omp::ScopedProfile prof_rt_cpl(enzo_omp::PROF_RT_COUPLED, level);
+      std::vector<grid *> rad_grids;
+      rad_grids.reserve(static_cast<std::size_t>(n_nottop));
+      double total_rad_active = 0.0;
+      for (Eint gi = 0; gi < n_nottop; gi++) {
+        if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE) {
+          rad_grids.push_back(AllLocalGridsNotTop[gi]);
+          total_rad_active += static_cast<double>(AllLocalGridsNotTop[gi]->GetActiveSize());
+        }
+      }
+      const Eint nrad = static_cast<Eint>(rad_grids.size());
+      const int cpl_max_t = enzo_omp::max_threads();
+      std::vector<grid *> heavy_rad;
+      std::vector<grid *> light_rad;
+      heavy_rad.reserve(static_cast<std::size_t>(nrad));
+      light_rad.reserve(static_cast<std::size_t>(nrad));
+      for (grid *g : rad_grids) {
+        const double asz = static_cast<double>(g->GetActiveSize());
+        if (cpl_max_t > 1 && asz >= 16384.0 &&
+            (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
+          heavy_rad.push_back(g);
+        } else {
+          light_rad.push_back(g);
+        }
+      }
+      Eint cpl_status = SUCCESS;
+      auto run_coupled = [&](grid *g) {
+        if (cpl_status == FAIL)
+          return;
+        Eint RTCoupledSolverIntermediateStep = TRUE;
 #ifdef USE_GRACKLE
-            if (grackle_data->use_grackle == TRUE) {
-              grackle_data->radiative_transfer_intermediate_step =
-                  (std::int32_t)RTCoupledSolverIntermediateStep;
-              if (Temp->GridData->GrackleWrapper() == FAIL) {
-                ENZO_FAIL("Error in GrackleWrapper.\n");
-              }
-            } else
+        if (grackle_data->use_grackle == TRUE) {
+          EnzoSetGrackleRTIntermediateStep(RTCoupledSolverIntermediateStep);
+          if (g->GrackleWrapper() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            cpl_status = FAIL;
+          }
+        } else
 #endif  // USE_GRACKLE
-            {
-              Temp->GridData->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
-            }
-
-          } /* ENDIF radiation */
+        {
+          if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            cpl_status = FAIL;
+          }
+        }
+      };
+      if (!heavy_rad.empty()) {
+        enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
+        for (grid *g : heavy_rad)
+          run_coupled(g);
+      }
+      const Eint n_lrad = static_cast<Eint>(light_rad.size());
+      if (n_lrad == 1) {
+        enzo_omp::ScopedNestedGuard single_cpl_guard(1, cpl_max_t);
+        run_coupled(light_rad[0]);
+      } else if (n_lrad > 1) {
+        enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (cpl_max_t > 1) schedule(dynamic, 1)
+#endif
+        for (Eint gi = 0; gi < n_lrad; gi++)
+          run_coupled(light_rad[gi]);
+      }
+      if (cpl_status == FAIL) {
+        ENZO_FAIL("Error in coupled rate/chemistry solver.\n");
+      }
+    }
     END_PERF(9);
 
     /* Clean up temperature field */

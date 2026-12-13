@@ -18,8 +18,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -233,7 +235,11 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   }  // ENDIF ProblemType == 50
 
   else if (AllStars != NULL) {
-    double LWLuminosity = 0.0;
+    struct LivingLWStar {
+      FLOAT pos[MAX_DIMENSION];
+      Real kdiss_r2;
+    };
+    std::vector<LivingLWStar> lw_stars;
     for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
       // Skip if not 'living'
       if (!(cstar->FeedbackFlag == NO_FEEDBACK || cstar->FeedbackFlag == CONT_SUPERNOVA))
@@ -244,40 +250,62 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
       if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Luminosity) == FAIL) {
         ENZO_FAIL("Error in ComputePhotonRates.\n");
       }
-      LWLuminosity = Luminosity[3];
+      const Real kdr2 = static_cast<Real>(Luminosity[3] * H2ISigma / (4.0 * pi));
+      if (kdr2 > Real(0.0)) {
+        LivingLWStar st;
+        for (dim = 0; dim < GridRank; dim++)
+          st.pos[dim] = cstar->pos[dim];
+        st.kdiss_r2 = kdr2;
+        lw_stars.push_back(st);
+      }
+    }
 
-      /* Pre-calculate distances from cells to source */
+    const int lw_inner_nt = enzo_omp::inner_threads();
+    const Eint active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
+    const bool par_k = (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
+    Real *kdiss_field = BaryonField[kdissH2INum];
+    const double dil_r2_d = static_cast<double>(dilRadius2);
+    const Eint nx_act = ActiveDims[0];
+    const Eint ny_act = ActiveDims[1];
+    const Eint nz_act = ActiveDims[2];
+    const Eint gdim0 = GridDimension[0];
+    const Eint gdim1 = GridDimension[1];
+    const Eint gs0 = GridStartIndex[0];
+    const Eint gs1 = GridStartIndex[1];
+    const Eint gs2 = GridStartIndex[2];
 
+    for (const LivingLWStar &st : lw_stars) {
       for (dim = 0; dim < GridRank; dim++)
         for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
-          // Calculate dr_i first, then square it
-          ddr2[dim][i] = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - cstar->pos[dim]);
-          ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim] - ddr2[dim][i]);
-          ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
+          FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - st.pos[dim]);
+          dr = enzo::min(dr, DomainWidth[dim] - dr);
+          ddr2[dim][i] = dr * dr;
         }
 
-      /* Loop over cells */
+      const double kdr2_d = static_cast<double>(st.kdiss_r2);
+      const FLOAT *ddr2_x = ddr2[0];
+      const FLOAT *ddr2_y = ddr2[1];
+      const FLOAT *ddr2_z = ddr2[2];
 
-      double radius2, radius2_yz;
-
-      kdiss_r2 = (Real)(LWLuminosity * H2ISigma / (4.0 * pi));
-
-      for (k = 0; k < ActiveDims[2]; k++) {
-        for (j = 0; j < ActiveDims[1]; j++) {
-          radius2_yz = ddr2[1][j] + ddr2[2][k];
-          index = GRIDINDEX(0, j, k);
-          for (i = 0; i < ActiveDims[0]; i++, index++) {
-            radius2 = radius2_yz + ddr2[0][i];
-            if (radius2 < dilRadius2)
-              BaryonField[kdissH2INum][index] += kdiss_r2 / dilRadius2;
-            else
-              BaryonField[kdissH2INum][index] += kdiss_r2 / radius2;
-            //} // ENDIF
-          }  // END: i-direction
-        }  // END: j-direction
-      }  // END: k-direction
-    }  // ENDFOR stars
-
+#ifdef _OPENMP
+#pragma omp parallel for if (par_k) schedule(static)
+#endif
+      for (Eint kk = 0; kk < nz_act; kk++) {
+        const double z2 = static_cast<double>(ddr2_z[kk]);
+        for (Eint jj = 0; jj < ny_act; jj++) {
+          const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
+          const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+          for (Eint ii = 0; ii < nx_act; ii++) {
+            const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
+            const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
+            kdiss_field[base + ii] += static_cast<Real>(kdr2_d / r2_clamped);
+          }
+        }
+      }
+    }
   }  // ENDELSE AllStars
   /* The APs should be hooked into the Global Radiation Sources. */
   else if (EnabledActiveParticlesCount > 0) {

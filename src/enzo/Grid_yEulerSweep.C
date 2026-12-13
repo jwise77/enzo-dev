@@ -206,7 +206,21 @@ Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   /* Compute Eulerian left and right states at zone edges via interpolation */
 
   if (ReconstructionMethod == PPM) {
-#ifndef _OPENMP
+#ifdef _OPENMP
+    if (ConservativeReconstruction == TRUE || PositiveReconstruction == TRUE) {
+      FORTRAN_NAME(inteuler)(
+          dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice, CellWidthTemp[1],
+          flatten, &GridDimension[1], &GridDimension[2], &is, &ie, &js, &je, &DualEnergyFormalism,
+          &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &PPMSteepeningParameter,
+          &PPMFlatteningParameter, &ConservativeReconstruction, &PositiveReconstruction, &dtFixed,
+          &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs, wls, wrs,
+          &NumberOfColours, colslice, colls, colrs);
+    } else {
+      this->inteuler(dim, dslice, pslice, GravityOn, grslice, geslice, uslice, vslice, wslice,
+                     CellWidthTemp[1], flatten, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs,
+                     wls, wrs, NumberOfColours, colslice, colls, colrs);
+    }
+#else
     FORTRAN_NAME(inteuler)(
         dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice, CellWidthTemp[1],
         flatten, &GridDimension[1], &GridDimension[2], &is, &ie, &js, &je, &DualEnergyFormalism,
@@ -214,10 +228,6 @@ Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
         &PPMFlatteningParameter, &ConservativeReconstruction, &PositiveReconstruction, &dtFixed,
         &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs, wls, wrs,
         &NumberOfColours, colslice, colls, colrs);
-#else
-    this->inteuler(dim, dslice, pslice, GravityOn, grslice, geslice, uslice, vslice, wslice,
-                   CellWidthTemp[1], flatten, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs,
-                   wls, wrs, NumberOfColours, colslice, colls, colrs);
 #endif
   }
 

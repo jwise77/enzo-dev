@@ -49,11 +49,23 @@ PhotonPackageEntry::PhotonPackageEntry(void) {
 
 #ifdef MEMORY_POOL
 void *PhotonPackageEntry::operator new(size_t object_size) {
-  return PhotonMemoryPool->GetMemory(object_size);
+  void *ptr = NULL;
+#ifdef _OPENMP
+#pragma omp critical(photon_mempool)
+#endif
+  {
+    ptr = PhotonMemoryPool->GetMemory(object_size);
+  }
+  return ptr;
 }
 
 void PhotonPackageEntry::operator delete(void *object) {
-  PhotonMemoryPool->FreeMemory(object);
+#ifdef _OPENMP
+#pragma omp critical(photon_mempool)
+#endif
+  {
+    PhotonMemoryPool->FreeMemory(object);
+  }
 }
 #endif
 

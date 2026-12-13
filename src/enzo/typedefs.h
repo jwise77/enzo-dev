@@ -106,7 +106,8 @@ enum field_type {Density, TotalEnergy, InternalEnergy, Pressure,
 
 #define FieldTypeIsDensity(A)                                                                \
   ((((A) >= TotalEnergy && (A) <= Velocity3) || ((A) >= kphHI && (A) <= kdissH2I) ||         \
-    ((A) == kdissH2II) || ((A) == kphHM) || ((A) >= RadiationFreq0 && (A) <= RaySegments) || \
+    ((A) >= GravPotential && (A) <= RadPressure2) || ((A) == kdissH2II) || ((A) == kphHM) || \
+    ((A) >= RadiationFreq0 && (A) <= RaySegments) ||                                         \
     ((A) >= Bfield1 && (A) <= AccelerationField3))                                           \
        ? FALSE                                                                               \
        : TRUE)
@@ -115,9 +116,10 @@ enum field_type {Density, TotalEnergy, InternalEnergy, Pressure,
     ((A) >= RadiationFreq0 && (A) <= RadiationFreq9))                            \
        ? TRUE                                                                    \
        : FALSE)
-#define FieldTypeNoInterpolate(A)                                                                  \
-  (((((A) >= Mach) && ((A) <= PreShockDensity)) || ((A) == GravPotential) || ((A) == RaySegments)) \
-       ? TRUE                                                                                      \
+#define FieldTypeNoInterpolate(A)                                              \
+  (((((A) >= Mach) && ((A) <= PreShockDensity)) || ((A) == GravPotential) ||   \
+    (((A) >= Acceleration0) && ((A) <= RadPressure2)) || ((A) == RaySegments)) \
+       ? TRUE                                                                  \
        : FALSE)
 
 /* Different stochastic forcing types */

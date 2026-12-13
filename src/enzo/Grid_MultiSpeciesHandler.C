@@ -23,6 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+void EnzoSetGrackleRTIntermediateStep(Eint step);
+
 Eint grid::MultiSpeciesHandler() {
   if ((!MultiSpecies) && (!RadiativeCooling))
     return SUCCESS;
@@ -33,7 +35,7 @@ Eint grid::MultiSpeciesHandler() {
 
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
-    grackle_data->radiative_transfer_intermediate_step = FALSE;
+    EnzoSetGrackleRTIntermediateStep(FALSE);
     if (this->GrackleWrapper() == FAIL) {
       ENZO_FAIL("Error in GrackleWrapper.\n");
     }

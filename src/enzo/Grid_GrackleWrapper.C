@@ -16,6 +16,7 @@
 #include "preincludes.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -32,6 +33,16 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Rea
               Real *VelocityUnits, FLOAT Time);
 Eint FindField(Eint field, Eint farray[], Eint numfields);
 
+#ifdef USE_GRACKLE
+static thread_local Eint g_grackle_rt_intermediate_step = FALSE;
+#endif
+
+void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] Eint step) {
+#ifdef USE_GRACKLE
+  g_grackle_rt_intermediate_step = step;
+#endif
+}
+
 Eint grid::GrackleWrapper() {
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == FALSE)
@@ -41,13 +52,15 @@ Eint grid::GrackleWrapper() {
     return SUCCESS;
 
   LCAPERF_START("grid_GrackleWrapper");
+  enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 
   Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
+  const Eint rt_intermediate = g_grackle_rt_intermediate_step;
   double dt_cool = dtFixed;
 #ifdef TRANSFER
-  dt_cool = (grackle_data->radiative_transfer_intermediate_step == TRUE) ? dtPhoton : dtFixed;
+  dt_cool = (rt_intermediate == TRUE) ? dtPhoton : dtFixed;
 #endif
 
   /* Compute the size of the fields. */
@@ -143,10 +156,18 @@ Eint grid::GrackleWrapper() {
   Real *MetalPointer = NULL;
   Real *TotalMetals = NULL;
 
+  const int inner_nt = enzo_omp::inner_threads();
+  const bool par_inner = (inner_nt > 1 && size >= 8192);
+
   if (MetalNum != -1 && SNColourNum != -1) {
     TotalMetals = new Real[size];
-    for (i = 0; i < size; i++)
-      TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
+    Real *m1 = BaryonField[MetalNum];
+    Real *m2 = BaryonField[SNColourNum];
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+    for (Eint idx = 0; idx < size; idx++)
+      TotalMetals[idx] = m1[idx] + m2[idx];
     MetalPointer = TotalMetals;
   }  // ENDIF both metal types
   else {
@@ -162,12 +183,27 @@ Eint grid::GrackleWrapper() {
     Grackle PR #121 (https://github.com/grackle-project/grackle/pull/121)
   */
   if (MetalPointer != NULL) {
-    for (i = 0; i < size; i++) {
-      if (MetalPointer[i] > BaryonField[DensNum][i]) {
-        ENZO_VFAIL("Metal density ({:e}) exceeds total density ({:e}) at cell {}!\n",
-                   MetalPointer[i], BaryonField[DensNum][i], i)
+    Eint bad_metal_cell = -1;
+    Real *dens_ptr = BaryonField[DensNum];
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+    for (Eint idx = 0; idx < size; idx++) {
+      if (MetalPointer[idx] > dens_ptr[idx]) {
+#ifdef _OPENMP
+#pragma omp critical(grackle_metal_err)
+#endif
+        {
+          if (bad_metal_cell < 0 || idx < bad_metal_cell)
+            bad_metal_cell = idx;
+        }
+      } else {
+        MetalPointer[idx] = enzo::min(MetalPointer[idx], Real(0.9) * dens_ptr[idx]);
       }
-      MetalPointer[i] = enzo::min(MetalPointer[i], 0.9 * BaryonField[DensNum][i]);
+    }
+    if (bad_metal_cell >= 0) {
+      ENZO_VFAIL("Metal density ({:e}) exceeds total density ({:e}) at cell {}!\n",
+                 MetalPointer[bad_metal_cell], dens_ptr[bad_metal_cell], bad_metal_cell)
     }
   }
 
@@ -273,16 +309,66 @@ Eint grid::GrackleWrapper() {
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[kdissH2INum], size);
 
     /* need to convert to CGS units */
-    for (i = 0; i < size; i++)
-      BaryonField[gammaNum][i] *= rtunits;
+    Real *gamma_ptr = BaryonField[gammaNum];
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+    for (Eint idx = 0; idx < size; idx++)
+      gamma_ptr[idx] *= rtunits;
 
     my_fields.RT_heating_rate = buf_rt_heat.prepare(BaryonField[gammaNum], size);
   }
 #endif  // TRANSFER
 
-  /* Call the chemistry solver. */
+  /* Call the chemistry solver using thread-safe local_solve_chemistry (with
+     z-slab OpenMP decomposition on large grids when outer threads are idle). */
 
-  if (solve_chemistry(&grackle_units, &my_fields, (double)dt_cool) == FAIL) {
+  chemistry_data my_chem = *grackle_data;
+#ifdef TRANSFER
+  my_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(rt_intermediate);
+#endif
+
+  const Eint active_k = (GridRank == 3) ? (GridEndIndex[2] - GridStartIndex[2] + 1) : 1;
+  Eint grackle_rc = SUCCESS;
+  if (par_inner && GridRank == 3 && active_k >= 2 * inner_nt) {
+#ifdef _OPENMP
+#pragma omp parallel num_threads(inner_nt)
+#endif
+    {
+      int tid = 0;
+      int nthr = 1;
+#ifdef _OPENMP
+      tid = omp_get_thread_num();
+      nthr = omp_get_num_threads();
+#endif
+      const Eint ks = GridStartIndex[2] + (active_k * tid) / nthr;
+      const Eint ke = GridStartIndex[2] + (active_k * (tid + 1)) / nthr - 1;
+      if (ks <= ke) {
+        std::int32_t sub_start[3] = {g_grid_start[0], g_grid_start[1],
+                                     static_cast<std::int32_t>(ks)};
+        std::int32_t sub_end[3] = {g_grid_end[0], g_grid_end[1], static_cast<std::int32_t>(ke)};
+        grackle_field_data sub_fields = my_fields;
+        sub_fields.grid_start = sub_start;
+        sub_fields.grid_end = sub_end;
+        chemistry_data thr_chem = my_chem;
+        code_units thr_units = grackle_units;
+        if (local_solve_chemistry(&thr_chem, &grackle_rates, &thr_units, &sub_fields,
+                                  (double)dt_cool) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          grackle_rc = FAIL;
+        }
+      }
+    }
+  } else {
+    if (local_solve_chemistry(&my_chem, &grackle_rates, &grackle_units, &my_fields,
+                              (double)dt_cool) == FAIL) {
+      grackle_rc = FAIL;
+    }
+  }
+
+  if (grackle_rc == FAIL) {
     enzo::print(stderr, "Error in Grackle solve_chemistry.\n");
     return FAIL;
   }
@@ -307,29 +393,45 @@ Eint grid::GrackleWrapper() {
   buf_metal.copy_back();
 
   /* Check for NaN in fields returned by Grackle */
-  for (i = 0; i < size; i++) {
-    if (std::isnan(BaryonField[DensNum][i]) || std::isnan(thermal_energy[i])) {
-      ENZO_FAIL("NaN detected in baryon fields (density or energy) after Grackle solve_chemistry!");
+  Eint nan_found = FALSE;
+  Real *dens_chk = BaryonField[DensNum];
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static) reduction(| : nan_found)
+#endif
+  for (Eint idx = 0; idx < size; idx++) {
+    if (std::isnan(dens_chk[idx]) || std::isnan(thermal_energy[idx])) {
+      nan_found = TRUE;
     }
+  }
+  if (nan_found) {
+    ENZO_FAIL("NaN detected in baryon fields (density or energy) after Grackle solve_chemistry!");
   }
 
   if (HydroMethod != Zeus_Hydro) {
-    for (i = 0; i < size; i++) {
-      BaryonField[TENum][i] = thermal_energy[i] + 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
-      if (GridRank > 1)
-        BaryonField[TENum][i] += 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
-      if (GridRank > 2)
-        BaryonField[TENum][i] += 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
-
+    Real *te_ptr = BaryonField[TENum];
+    Real *v1_ptr = BaryonField[Vel1Num];
+    Real *v2_ptr = (GridRank > 1) ? BaryonField[Vel2Num] : NULL;
+    Real *v3_ptr = (GridRank > 2) ? BaryonField[Vel3Num] : NULL;
+    Real *bx_ptr = UseMHD ? BaryonField[iBx] : NULL;
+    Real *by_ptr = UseMHD ? BaryonField[iBy] : NULL;
+    Real *bz_ptr = UseMHD ? BaryonField[iBz] : NULL;
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+    for (Eint idx = 0; idx < size; idx++) {
+      Real v2 = v1_ptr[idx] * v1_ptr[idx];
+      if (v2_ptr != NULL)
+        v2 += v2_ptr[idx] * v2_ptr[idx];
+      if (v3_ptr != NULL)
+        v2 += v3_ptr[idx] * v3_ptr[idx];
+      Real te = thermal_energy[idx] + Real(0.5) * v2;
       if (UseMHD) {
-        BaryonField[TENum][i] +=
-            0.5 *
-            (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
-             enzo::pow(BaryonField[iBz][i], 2.0)) /
-            BaryonField[DensNum][i];
+        te += Real(0.5) *
+              (bx_ptr[idx] * bx_ptr[idx] + by_ptr[idx] * by_ptr[idx] + bz_ptr[idx] * bz_ptr[idx]) /
+              dens_chk[idx];
       }
-
-    }  // for (int i = 0; i < size; i++)
+      te_ptr[idx] = te;
+    }
   }  // if (HydroMethod != Zeus_Hydro)
 
   if (temp_thermal == TRUE) {
@@ -339,8 +441,13 @@ Eint grid::GrackleWrapper() {
 #ifdef TRANSFER
   if (RadiativeTransfer) {
     /* convert the RT units back to Enzo */
-    for (i = 0; i < size; i++)
-      BaryonField[gammaNum][i] /= rtunits;
+    const Real inv_rtunits = Real(1.0) / rtunits;
+    Real *gamma_ptr = BaryonField[gammaNum];
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static)
+#endif
+    for (Eint idx = 0; idx < size; idx++)
+      gamma_ptr[idx] *= inv_rtunits;
   }
 #endif /* TRANSFER */
 

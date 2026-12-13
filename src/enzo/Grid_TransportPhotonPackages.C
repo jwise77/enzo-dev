@@ -26,9 +26,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "ExternalBoundary.h"
@@ -103,7 +105,7 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
   // if (DEBUG) fprintf(stdout,"TransportPhotonPackage: %" ISYM" %" ISYM" .\n",
   // 		     GridStartIndex[0], GridEndIndex[0]);
 
-  PhotonPackageEntry *PP, *FPP, *SavedPP, *PausedPP;
+  PhotonPackageEntry *PP, *SavedPP;
   PP = PhotonPackages;
 
   if (DEBUG) {
@@ -161,112 +163,32 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
 
   Eint invalid_proc = 0;
   Eint bad_to_processor = 0;
+  const Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
+                                 (clight * RadiativeTransferPropagationSpeedFraction);
+  const FLOAT EndTime = RadiativeTransferAdaptiveTimestep
+                            ? (PhotonTime + LightCrossingTime)
+                            : (PhotonTime + dtPhoton - enzo::coord_epsilon);
+  if (MYPROC && DEBUG) {
+    enzo::print(
+        "RadiativeTransferRayMaximumLength = {:g}\t  RadiativeTransferPropagationSpeedFraction= "
+        "{:g}\n",
+        RadiativeTransferRayMaximumLength, RadiativeTransferPropagationSpeedFraction);
+    enzo::print("LightCrossingTime = {:f}\n", LightCrossingTime);
+  }
 
-#ifdef _OPENMP
-#pragma omp parallel if (count >= omp_get_max_threads()) private(PP, FPP, PausedPP, SavedPP)
-#endif
-  {
+  const int inner_nt = enzo_omp::inner_threads();
+  const bool use_inner_omp = (inner_nt > 1 && count >= 16);
+
+  if (!use_inner_omp) {
+    /* Fast serial path (also used when called from outer-grid OpenMP in EvolvePhotons) */
     grid *MoveToGrid = NULL;
-    ListOfPhotonsToMove *ThreadedMoveList = new ListOfPhotonsToMove;
-    ThreadedMoveList->NextPackageToMove = NULL;
-    ThreadedMoveList->PhotonPackage = NULL;
-    ThreadedMoveList->FromGrid = NULL;
-    ThreadedMoveList->ToGrid = NULL;
-
-    Eint ii, pstart, pend, photons_per_thread;
-    Eint NumThreads = 1;
-    Eint ThreadNum = 0;
-#ifdef _OPENMP
-    NumThreads = omp_get_num_threads();
-    ThreadNum = omp_get_thread_num();
-#endif
-    bool SingleThread = (NumThreads == 1 || count < NumThreads);
-
-    /* Manually split linked list of photons into separate links for
-       each thread */
-
-    PhotonPackageEntry *HeadPointer = new PhotonPackageEntry;
-    PP = PhotonPackages->NextPackage;
-
-    if (SingleThread) {
-      FPP = this->FinishedPhotonPackages;
-      PausedPP = this->PausedPhotonPackages;
-      if (ThreadNum > 0) {
-        PP = NULL;
-      } else {
-        if (PP != NULL) {
-          HeadPointer->NextPackage = PP;
-          PP->PreviousPackage = HeadPointer;
-        }
-        this->PhotonPackages->NextPackage = NULL;
-        PP = HeadPointer->NextPackage;
-      }
-#ifdef _OPENMP
-#pragma omp barrier
-#endif
-    } else {
-      PhotonPackageEntry *TempPP;
-      FPP = new PhotonPackageEntry;
-      PausedPP = new PhotonPackageEntry;
-      photons_per_thread = count / NumThreads;
-      pstart = photons_per_thread * ThreadNum;
-      pend = (ThreadNum == NumThreads - 1) ? count : pstart + photons_per_thread;
-      if (DEBUG)
-        enzo::print("PP threading: thread {}, {}/{} photons, {} -> {}\n", ThreadNum,
-                    photons_per_thread, count, pstart, pend);
-
-      for (ii = 0; ii < pstart && PP != NULL; ii++)
-        PP = PP->NextPackage;
-
-      TempPP = PP;
-      for (ii = pstart; ii < pend - 1 && TempPP != NULL; ii++)
-        TempPP = TempPP->NextPackage;
-
-      // Barrier ensures every thread locates its [PP .. TempPP] slice before
-      // any thread modifies NextPackage / PreviousPackage pointers.
-#ifdef _OPENMP
-#pragma omp barrier
-#endif
-      if (PP != NULL) {
-        if (TempPP != NULL)
-          TempPP->NextPackage = NULL;
-        HeadPointer->NextPackage = PP;
-        PP->PreviousPackage = HeadPointer;
-      }
-
-      PP = HeadPointer->NextPackage;
-
-      /* Detach linked list from the grid pointer. Only one thread
-         needs to do this because the grid data are shared. */
-#ifdef _OPENMP
-#pragma omp single
-#endif
-      {
-        this->PhotonPackages->NextPackage = NULL;
-      }
-    }
-
-    Eint dcount = 0;
-    Eint tcount = 0;
-    Eint pcount = 0;
-    Eint trcount = 0;
-    Eint AdvancePhotonPointer;
-    Eint DeleteMe, DeltaLevel, PauseMe;
+    ListOfPhotonsToMove *MoveHead = *PhotonsToMove;
+    PhotonPackageEntry *FPP_loc = this->FinishedPhotonPackages;
+    PhotonPackageEntry *PausedPP_loc = this->PausedPhotonPackages;
+    PP = this->PhotonPackages->NextPackage;
+    Eint dcount = 0, tcount = 0, pcount = 0, trcount = 0;
+    Eint AdvancePhotonPointer, DeleteMe, DeltaLevel, PauseMe;
     Eint prev_type = -1;
-    Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
-                             (clight * RadiativeTransferPropagationSpeedFraction);
-    FLOAT EndTime;
-    if (MYPROC && DEBUG) {
-      enzo::print(
-          "RadiativeTransferRayMaximumLength = {:g}\t  RadiativeTransferPropagationSpeedFraction= "
-          "{:g}\n",
-          RadiativeTransferRayMaximumLength, RadiativeTransferPropagationSpeedFraction);
-      enzo::print("LightCrossingTime = {:f}\n", LightCrossingTime);
-    }
-    if (RadiativeTransferAdaptiveTimestep)
-      EndTime = PhotonTime + LightCrossingTime;
-    else
-      EndTime = PhotonTime + dtPhoton - enzo::coord_epsilon;
 
     while (PP != NULL) {
       if (PP->PreviousPackage == NULL)
@@ -287,133 +209,206 @@ Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
                           MinimumPhotonFlux);
         tcount++;
       } else {
-        /* If all work is finished, store in FinishedPhotonPackages and
-           don't check for work until next timestep */
-
         SavedPP = PopPhoton(PP);
         PP = PP->NextPackage;
-        InsertPhotonAfter(FPP, SavedPP);
+        InsertPhotonAfter(FPP_loc, SavedPP);
         AdvancePhotonPointer = FALSE;
       }
 
-      if (DEBUG > 1)
-        enzo::print(stdout, "photon #{} {:p} {:p} {:p}\n", tcount, static_cast<const void *>(PP),
-                    static_cast<const void *>(PhotonPackages),
-                    static_cast<const void *>(MoveToGrid));
-
       if (PauseMe == TRUE) {
-        if (DEBUG > 1)
-          enzo::print(stdout, "paused photon {:p}\n", static_cast<const void *>(PP));
         this->RegridPausedPhotonPackage(&PP, ParentGrid, &MoveToGrid, DeltaLevel, DeleteMe,
                                         DomainWidth, LightSpeed);
-
-        // Insert in paused photon list if it belongs in this grid.
         if (MoveToGrid == NULL && DeleteMe == FALSE) {
           SavedPP = PopPhoton(PP);
           PP = PP->NextPackage;
-          InsertPhotonAfter(PausedPP, SavedPP);
+          InsertPhotonAfter(PausedPP_loc, SavedPP);
           AdvancePhotonPointer = FALSE;
         }
         pcount++;
       }
 
       if (DeleteMe == TRUE) {
-        if (DEBUG > 1)
-          enzo::print(stdout, "delete photon {:p}\n", static_cast<const void *>(PP));
         dcount++;
         PP = DeletePhotonPackage(PP);
         MoveToGrid = NULL;
       }
 
       if (MoveToGrid != NULL) {
-        if (DEBUG > 1) {
-          enzo::print(stdout, "moving photon from {:p} to {:p}\n",
-                      static_cast<const void *>(CurrentGrid),
-                      static_cast<const void *>(MoveToGrid));
-          enzo::print(stdout, "moving photon {:p} {:p} {:p} {:p}\n", static_cast<const void *>(PP),
-                      static_cast<const void *>(PP->PreviousPackage),
-                      static_cast<const void *>(PP->NextPackage),
-                      static_cast<const void *>(PhotonPackages));
-        }
         ListOfPhotonsToMove *NewEntry = new ListOfPhotonsToMove;
-        NewEntry->NextPackageToMove = ThreadedMoveList->NextPackageToMove;
-        ThreadedMoveList->NextPackageToMove = NewEntry;
+        NewEntry->NextPackageToMove = MoveHead->NextPackageToMove;
+        MoveHead->NextPackageToMove = NewEntry;
         NewEntry->PhotonPackage = PP;
         NewEntry->FromGrid = CurrentGrid;
         NewEntry->ToGrid = MoveToGrid;
         NewEntry->ToGridNum = MoveToGrid->GetGridID();
         NewEntry->ToLevel = level + DeltaLevel;
         NewEntry->ToProcessor = MoveToGrid->ReturnProcessorNumber();
-        if (PauseMe)
-          NewEntry->PausedPhoton = TRUE;
-        else
-          NewEntry->PausedPhoton = FALSE;
+        NewEntry->PausedPhoton = PauseMe ? TRUE : FALSE;
         if (NewEntry->ToProcessor >= NumberOfProcessors || NewEntry->ToProcessor < 0) {
-#ifdef _OPENMP
-#pragma omp critical
-#endif
-          {
-            PP->PrintInfo();
-            invalid_proc = 1;
-            bad_to_processor = NewEntry->ToProcessor;
-          }
+          PP->PrintInfo();
+          invalid_proc = 1;
+          bad_to_processor = NewEntry->ToProcessor;
           break;
         }
-
         if (PP->PreviousPackage != NULL)
           PP->PreviousPackage->NextPackage = PP->NextPackage;
         if (PP->NextPackage != NULL)
           PP->NextPackage->PreviousPackage = PP->PreviousPackage;
         trcount++;
-      }  // ENDIF MoveToGrid
+      }
 
       if (AdvancePhotonPointer == TRUE)
         PP = PP->NextPackage;
-
-    }  // ENDWHILE photons
-
+    }
+    this->NumberOfPhotonPackages -= dcount;
     if (DEBUG)
       enzo::print(
           stdout,
           "grid::TransportPhotonPackage[{}]: transported {} deleted {} paused {} moved {}\n",
           this->ID, tcount, dcount, pcount, trcount);
-
-    /* All of the work is finished. Now we merge the linked lists,
-       including the photon move list, on each thread together again.
-       This section is critical because we'll be modifying the grid
-       pointers. */
-
-    ListOfPhotonsToMove *PM = ThreadedMoveList->NextPackageToMove;
+  } else {
+    /* Dynamic work-stealing intra-grid OpenMP across initial photon packages
+       (each thread drains a package and any 4-way split child rays it spawns). */
+    std::vector<PhotonPackageEntry *> pkg_vec;
+    pkg_vec.reserve(static_cast<std::size_t>(count));
+    PP = this->PhotonPackages->NextPackage;
+    while (PP != NULL) {
+      pkg_vec.push_back(PP);
+      PP = PP->NextPackage;
+    }
+    this->PhotonPackages->NextPackage = NULL;
+    const Eint npkg = static_cast<Eint>(pkg_vec.size());
 
 #ifdef _OPENMP
-#pragma omp critical
+#pragma omp parallel num_threads(inner_nt)
 #endif
     {
-      if (HeadPointer->NextPackage != NULL)
-        MergePhotonLists(this->PhotonPackages, HeadPointer->NextPackage);
+      grid *MoveToGrid = NULL;
+      ListOfPhotonsToMove ThrMoveHead;
+      ThrMoveHead.NextPackageToMove = NULL;
+      ThrMoveHead.PhotonPackage = NULL;
+      ThrMoveHead.FromGrid = NULL;
+      ThrMoveHead.ToGrid = NULL;
 
-      if (!SingleThread) {
-        if (FPP->NextPackage != NULL)
-          MergePhotonLists(this->FinishedPhotonPackages, FPP->NextPackage);
-        if (PausedPP->NextPackage != NULL)
-          MergePhotonLists(this->PausedPhotonPackages, PausedPP->NextPackage);
+      PhotonPackageEntry ThrRemHead;
+      PhotonPackageEntry ThrFPPHead;
+      PhotonPackageEntry ThrPausedHead;
+      PhotonPackageEntry *RemPtr = &ThrRemHead;
+      PhotonPackageEntry *FPP_loc = &ThrFPPHead;
+      PhotonPackageEntry *PausedPP_loc = &ThrPausedHead;
+
+      Eint dcount = 0, tcount = 0, pcount = 0, trcount = 0;
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 4)
+#endif
+      for (Eint idx = 0; idx < npkg; idx++) {
+        PhotonPackageEntry MiniHead;
+        PhotonPackageEntry *cur = pkg_vec[idx];
+        MiniHead.NextPackage = cur;
+        cur->PreviousPackage = &MiniHead;
+        cur->NextPackage = NULL;
+
+        PhotonPackageEntry *PPloc = MiniHead.NextPackage;
+        PhotonPackageEntry *SavedLoc = NULL;
+        while (PPloc != NULL) {
+          Eint DeleteMe = FALSE;
+          Eint PauseMe = FALSE;
+          Eint DeltaLevel = 0;
+          Eint AdvancePhotonPointer = TRUE;
+          MoveToGrid = NULL;
+
+          if ((PPloc->CurrentTime) < EndTime) {
+            WalkPhotonPackage(&PPloc, &MoveToGrid, ParentGrid, CurrentGrid, Grids0, nGrids0,
+                              DeleteMe, PauseMe, DeltaLevel, LightCrossingTime, LightSpeed, level,
+                              MinimumPhotonFlux);
+            tcount++;
+          } else {
+            SavedLoc = PopPhoton(PPloc);
+            PPloc = PPloc->NextPackage;
+            InsertPhotonAfter(FPP_loc, SavedLoc);
+            AdvancePhotonPointer = FALSE;
+          }
+
+          if (PauseMe == TRUE) {
+            this->RegridPausedPhotonPackage(&PPloc, ParentGrid, &MoveToGrid, DeltaLevel, DeleteMe,
+                                            DomainWidth, LightSpeed);
+            if (MoveToGrid == NULL && DeleteMe == FALSE) {
+              SavedLoc = PopPhoton(PPloc);
+              PPloc = PPloc->NextPackage;
+              InsertPhotonAfter(PausedPP_loc, SavedLoc);
+              AdvancePhotonPointer = FALSE;
+            }
+            pcount++;
+          }
+
+          if (DeleteMe == TRUE) {
+            dcount++;
+            PPloc = DeletePhotonPackage(PPloc);
+            MoveToGrid = NULL;
+          }
+
+          if (MoveToGrid != NULL) {
+            ListOfPhotonsToMove *NewEntry = new ListOfPhotonsToMove;
+            NewEntry->NextPackageToMove = ThrMoveHead.NextPackageToMove;
+            ThrMoveHead.NextPackageToMove = NewEntry;
+            NewEntry->PhotonPackage = PPloc;
+            NewEntry->FromGrid = CurrentGrid;
+            NewEntry->ToGrid = MoveToGrid;
+            NewEntry->ToGridNum = MoveToGrid->GetGridID();
+            NewEntry->ToLevel = level + DeltaLevel;
+            NewEntry->ToProcessor = MoveToGrid->ReturnProcessorNumber();
+            NewEntry->PausedPhoton = PauseMe ? TRUE : FALSE;
+            if (NewEntry->ToProcessor >= NumberOfProcessors || NewEntry->ToProcessor < 0) {
+#ifdef _OPENMP
+#pragma omp critical(transport_invalid_proc)
+#endif
+              {
+                PPloc->PrintInfo();
+                invalid_proc = 1;
+                bad_to_processor = NewEntry->ToProcessor;
+              }
+              break;
+            }
+            if (PPloc->PreviousPackage != NULL)
+              PPloc->PreviousPackage->NextPackage = PPloc->NextPackage;
+            if (PPloc->NextPackage != NULL)
+              PPloc->NextPackage->PreviousPackage = PPloc->PreviousPackage;
+            trcount++;
+          }
+
+          if (AdvancePhotonPointer == TRUE)
+            PPloc = PPloc->NextPackage;
+        }
+
+        if (MiniHead.NextPackage != NULL) {
+          MergePhotonLists(RemPtr, MiniHead.NextPackage);
+        }
       }
 
-      if (PM != NULL)
-        MergePhotonMoveLists(*PhotonsToMove, PM);
+      if (DEBUG)
+        enzo::print(
+            stdout,
+            "grid::TransportPhotonPackage[{}]: transported {} deleted {} paused {} moved {}\n",
+            this->ID, tcount, dcount, pcount, trcount);
 
-      this->NumberOfPhotonPackages -= dcount;
-    }  // END critical
-
-    /* Cleanup */
-
-    delete ThreadedMoveList;
-    delete HeadPointer;
-    if (!SingleThread) {
-      delete FPP;
-      delete PausedPP;
-    }
-  }  // END parallel
+      ListOfPhotonsToMove *PM = ThrMoveHead.NextPackageToMove;
+#ifdef _OPENMP
+#pragma omp critical(transport_merge)
+#endif
+      {
+        if (ThrRemHead.NextPackage != NULL)
+          MergePhotonLists(this->PhotonPackages, ThrRemHead.NextPackage);
+        if (ThrFPPHead.NextPackage != NULL)
+          MergePhotonLists(this->FinishedPhotonPackages, ThrFPPHead.NextPackage);
+        if (ThrPausedHead.NextPackage != NULL)
+          MergePhotonLists(this->PausedPhotonPackages, ThrPausedHead.NextPackage);
+        if (PM != NULL)
+          MergePhotonMoveLists(*PhotonsToMove, PM);
+        this->NumberOfPhotonPackages -= dcount;
+      }
+    }  // END parallel
+  }
 
   if (invalid_proc) {
     ENZO_VFAIL("Grid {}, Invalid ToProcessor P{}", GridNum, bad_to_processor)

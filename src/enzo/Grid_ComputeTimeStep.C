@@ -511,10 +511,15 @@ Real grid::ComputeTimeStep() {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.");
     }
 
-    for (i = 0; i < size; i++)
-      for (dim = 0; dim < GridRank; dim++) {
-        dtTemp = sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1 + dim][i]) + tiny_number));
-        dtRadPressure = enzo::min(dtRadPressure, dtTemp);
+    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
+          for (dim = 0; dim < GridRank; dim++) {
+            dtTemp =
+                sqrt(CellWidth[dim][0] / (fabs(BaryonField[RPresNum1 + dim][index]) + tiny_number));
+            dtRadPressure = enzo::min(dtRadPressure, dtTemp);
+          }
       }
 
     if (dtRadPressure < huge_number)
@@ -565,6 +570,10 @@ Real grid::ComputeTimeStep() {
       enzo::print("Drag = {:e} ", (dtGasDrag));
     if (QuantumPressure)
       enzo::print("Quantum = {:e} ", (dtQuantum));  //FDM
+#ifdef TRANSFER
+    if (dtRadPressure != huge_number)
+      enzo::print("RadPres = {:e} ", dtRadPressure);
+#endif
     enzo::print(")\n");
   }
 

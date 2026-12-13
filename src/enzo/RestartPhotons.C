@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -51,6 +52,8 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Ei
 
   if (!RadiativeTransfer)
     return SUCCESS;
+
+  enzo_omp::ScopedProfile prof_rt_restart(enzo_omp::PROF_RT_RESTART, level);
 
   /* Get units. */
 
