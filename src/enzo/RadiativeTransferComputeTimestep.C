@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <algorithm>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -116,13 +117,17 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     CosmologyComputeExpansionFactor(TimeNow, &a, &dadt);
   Real afloat = Real(a);
 
-  // Collect local grids once across levels for OpenMP reductions
+  // Collect local grids once across levels and sort LPT by active size
   std::vector<grid *> all_local_grids;
   all_local_grids.reserve(256);
   for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
     for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
       if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
         all_local_grids.push_back(Temp->GridData);
+  if (all_local_grids.size() > 1) {
+    std::sort(all_local_grids.begin(), all_local_grids.end(),
+              [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); });
+  }
 
   if (RadiativeTransferHIIRestrictedTimestep || RadiativeTransferAdaptiveTimestep == 2) {
     const Eint nloc = static_cast<Eint>(all_local_grids.size());

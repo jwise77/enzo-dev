@@ -262,7 +262,8 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 
     const int lw_inner_nt = enzo_omp::inner_threads();
     const Eint active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
-    const bool par_k = (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
+    [[maybe_unused]] const bool par_k =
+        (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
     Real *kdiss_field = BaryonField[kdissH2INum];
     const double dil_r2_d = static_cast<double>(dilRadius2);
     const Eint nx_act = ActiveDims[0];

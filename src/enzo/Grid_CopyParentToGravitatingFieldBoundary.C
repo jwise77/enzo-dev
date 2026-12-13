@@ -58,8 +58,8 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   /* Declarations. */
 
   Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
-      Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim,
-      size = 1;
+      Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim;
+  [[maybe_unused]] Eint size = 1;
 
   /* Compute refinement factors. */
 

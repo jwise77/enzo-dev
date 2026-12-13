@@ -422,7 +422,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       /* Copy this grid's particles and new particles to the new space. */
 
       [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-      const bool par_in =
+      [[maybe_unused]] const bool par_in =
           (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && TotalNumberOfParticles >= 4096);
 #ifdef _OPENMP
 #pragma omp parallel if (par_in)

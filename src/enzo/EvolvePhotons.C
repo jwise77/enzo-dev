@@ -441,6 +441,31 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     PrintMemoryUsage("EvolvePhotons -- before loop");
 
+    const bool use_unified_local_rt =
+        (NumberOfProcessors == 1 && !RadiativeTransferInterpolateField &&
+         !RadiativeTransferLoadBalance && !RadiationXRayComptonHeating &&
+         RadiativeTransferH2ShieldType != 1
+#if USE_H2II_LOOKUP
+         && RadiativeTransferH2IIDiss != TRUE
+#endif
+        );
+
+    if (use_unified_local_rt) {
+      START_PERF();
+      TIMER_START("RayTracing");
+      {
+        enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
+        Eint unified_merges = 0;
+        if (grid::EvolvePhotonsUnifiedLocal(Grids, nGrids, Grids0, nGrids0, unified_merges) ==
+            FAIL) {
+          ENZO_FAIL("Error in grid::EvolvePhotonsUnifiedLocal.\n");
+        }
+      }
+      TIMER_STOP("RayTracing");
+      END_PERF(4);
+      secondary_kt_check = FALSE;
+    }
+
     while (secondary_kt_check == TRUE && iteration++ < MAX_ITERATIONS) {
 #ifdef NONBLOCKING_RT
       KeepTransportingInitialize(kt_global, initial_call);

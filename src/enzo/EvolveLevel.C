@@ -698,6 +698,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             Real MinimumSupportEnergyCoefficient;
             Real *Pressure;
             Eint size;
+            bool prepped;
           };
           std::vector<FlatPPMGrid> fgrids(n_flat_grids);
           std::size_t tot_p = 0;
@@ -718,6 +719,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             fgrids[li].nyz = g->GetGridEndIndex(1) - g->GetGridStartIndex(1) + 1;
             fgrids[li].nzz = g->GetGridEndIndex(2) - g->GetGridStartIndex(2) + 1;
             fgrids[li].size = sz;
+            fgrids[li].prepped = false;
             tot_p += static_cast<std::size_t>(sz);
             if (fgrids[li].nxz > 1)
               n_tasks[0] += fgrids[li].dims[2];
@@ -761,18 +763,23 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           Eint failed_dir = -1;
           Eint failed_slice = -1;
 
-          if (n_flat_grids == 1) {
+          {
             enzo_omp::ScopedNestedGuard single_guard(1, max_t);
-            FlatPPMGrid &fg = fgrids[0];
-            fg.g->CopyBaryonFieldToOldBaryonField();
-            if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1],
-                                            level, fg.GridGlobalStart, fg.CellWidthTemp,
-                                            fg.GravityOn, fg.NumberOfColours, fg.colnum,
-                                            fg.MinimumSupportEnergyCoefficient) == FAIL) {
-              prep_fail = TRUE;
-            } else {
-              fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
-                                    fg.MinimumSupportEnergyCoefficient);
+            for (Eint li = 0; li < n_flat_grids; li++) {
+              FlatPPMGrid &fg = fgrids[li];
+              if (n_flat_grids == 1 || fg.size >= 32768) {
+                fg.g->CopyBaryonFieldToOldBaryonField();
+                if (fg.g->PreparePPM_DE_Context(
+                        NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
+                        fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                        fg.colnum, fg.MinimumSupportEnergyCoefficient) == FAIL) {
+                  prep_fail = TRUE;
+                  break;
+                }
+                fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
+                                      fg.MinimumSupportEnergyCoefficient);
+                fg.prepped = true;
+              }
             }
           }
 
@@ -788,6 +795,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 #endif
                 for (Eint li = 0; li < n_flat_grids; li++) {
                   FlatPPMGrid &fg = fgrids[li];
+                  if (fg.prepped)
+                    continue;
                   fg.g->CopyBaryonFieldToOldBaryonField();
                   if (fg.g->PreparePPM_DE_Context(
                           NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
@@ -1073,7 +1082,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       std::vector<Eint> LightPhysGrids;
       HeavyPhysGrids.reserve(local_grids);
       LightPhysGrids.reserve(NumberOfGrids);
-      const double heavy_thresh = (phys_max_t > 1) ? (phys_total_work * 0.45) : 1.0e30;
+      const double heavy_thresh = (phys_max_t > 1) ? (phys_total_work * 0.15) : 1.0e30;
       for (Eint idx = 0; idx < NumberOfGrids; idx++) {
         Eint g1 = PhysicsGridOrder[idx];
         const bool is_loc = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -1083,7 +1092,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         }
         double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
                    16.0 * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
-        if (phys_max_t > 1 && (local_grids == 1 || (w >= 8192.0 && w > heavy_thresh))) {
+        const double asz = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+        if (phys_max_t > 1 && (local_grids == 1 || (asz >= 16384.0 && w > heavy_thresh) ||
+                               (w >= 8192.0 && w > phys_total_work * 0.45))) {
           HeavyPhysGrids.push_back(g1);
         } else {
           LightPhysGrids.push_back(g1);

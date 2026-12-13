@@ -72,6 +72,24 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 
+  /* Fast pre-scan: skip temperature/alldt allocation and evaluation if no active
+     cell in this grid lies in the I-front kph range (0 < kphHI <= Ifront_kph). */
+  bool has_ifront_cell = false;
+  const Real *kph_ptr = BaryonField[kphHINum];
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2] && !has_ifront_cell; k++) {
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1] && !has_ifront_cell; j++) {
+      index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+        if (kph_ptr[index] > 0 && kph_ptr[index] <= Ifront_kph) {
+          has_ifront_cell = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!has_ifront_cell)
+    return huge_number;
+
   /* Compute temperature field */
 
   temperature = new Real[size];

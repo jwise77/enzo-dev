@@ -131,17 +131,13 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
         if (level > 0) {
           std::vector<Eint> local_parent_grids;
           local_parent_grids.reserve(EndGrid - StartGrid);
-          double max_w = 0.0;
           double tot_w = 0.0;
           for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
             const Eint child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
             const Eint parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
             if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
               local_parent_grids.push_back(grid1);
-              double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
-              tot_w += w;
-              if (w > max_w)
-                max_w = w;
+              tot_w += static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
             } else if (child_proc == MyProcessorNumber || parent_proc == MyProcessorNumber) {
               Grids[grid1]->GridData->InterpolateBoundaryFromParent(
                   Grids[grid1]->ParentGrid->GridData);
@@ -154,20 +150,40 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             });
           }
           const Eint sbc_max_t = static_cast<Eint>(enzo_omp::max_threads());
-          Eint sbc_outer = 1, sbc_inner = 1;
-          if (sbc_max_t > 1 && nlocal == 1) {
-            sbc_outer = 1;
-            sbc_inner = sbc_max_t;
-          } else {
-            enzo_omp::choose_grid_threads(nlocal, max_w, tot_w, 32768.0, sbc_outer, sbc_inner);
+          std::vector<Eint> heavy_sbc;
+          std::vector<Eint> light_sbc;
+          heavy_sbc.reserve(nlocal);
+          light_sbc.reserve(nlocal);
+          const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_w * 0.45) : 1.0e30;
+          for (Eint idx = 0; idx < nlocal; idx++) {
+            const Eint g1 = local_parent_grids[idx];
+            const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+            if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
+              heavy_sbc.push_back(g1);
+            } else {
+              light_sbc.push_back(g1);
+            }
           }
-          enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, sbc_inner);
+          if (!heavy_sbc.empty()) {
+            enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
+            for (Eint g1 : heavy_sbc)
+              Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+          }
+          const Eint nlight_sbc = static_cast<Eint>(light_sbc.size());
+          if (nlight_sbc == 1) {
+            enzo_omp::ScopedNestedGuard single_sbc_guard(1, sbc_max_t);
+            const Eint g1 = light_sbc[0];
+            Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+          } else if (nlight_sbc > 1) {
+            const Eint sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
+            enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
 #endif
-          for (Eint idx = 0; idx < nlocal; idx++) {
-            Eint g1 = local_parent_grids[idx];
-            Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+            for (Eint idx = 0; idx < nlight_sbc; idx++) {
+              Eint g1 = light_sbc[idx];
+              Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+            }
           }
         }
 
@@ -235,7 +251,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             }
           }
         }
-        Eint total_local_sib_pairs = 0;
+        [[maybe_unused]] Eint total_local_sib_pairs = 0;
         std::vector<Eint> local_sib_grids;
         local_sib_grids.reserve(EndGrid - StartGrid);
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
@@ -284,7 +300,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             }
           }
         }
-        Eint total_local_sib_pairs = 0;
+        [[maybe_unused]] Eint total_local_sib_pairs = 0;
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
             total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;

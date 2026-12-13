@@ -213,8 +213,8 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
     Real tol_dim = enzo::max(sqrt(Real(sz)) * Real(1e-6), Real(TOLERANCE));
     active_grids[nb] = cur;
     sizes[nb] = sz;
-    constants[nb] = GravitationalConstant * inv_vol *
-                    enzo::pow(cur->GravitatingMassFieldCellSize, 2) / a;
+    constants[nb] =
+        GravitationalConstant * inv_vol * enzo::pow(cur->GravitatingMassFieldCellSize, 2) / a;
     tols[nb] = tol_dim;
     total_rhs += static_cast<std::size_t>(sz);
     nb++;
@@ -238,7 +238,7 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
     off += static_cast<std::size_t>(sizes[b]);
   }
 
-  const int max_t = enzo_omp::max_threads();
+  [[maybe_unused]] const int max_t = enzo_omp::max_threads();
 #ifdef _OPENMP
 #pragma omp parallel if (max_t > 1 && total_rhs >= 4096)
 #endif
