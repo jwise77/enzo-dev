@@ -76,7 +76,7 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
     ENZO_FAIL("Error in StarParticleFindAll.");
   }
 
-  if (MetaData->FirstTimestepAfterRestart == FALSE) {
+  if (MetaData->FirstTimestepAfterRestart == FALSE && AllStars != NULL) {
     /* Merge any newly created, clustered particles */
 
     if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
@@ -89,7 +89,7 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
       ENZO_FAIL("Error in StarParticleMergeMBH.\n");
     }
 
-  }  // ENDIF !restart
+  }  // ENDIF !restart && AllStars != NULL
 
   /* 
      Set feedback flags.  

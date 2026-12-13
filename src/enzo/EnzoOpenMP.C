@@ -25,7 +25,8 @@ static const char *kProfNames[PROF_COUNT] = {
     "PDF_Pot",     "EL_Grav",     "EL_SAB",        "EL_Hydro",    "EL_Cool",      "EL_PartPush",
     "EL_Star",     "EL_PhysOth",  "SBC_Parent",    "SBC_Sib",     "UFG_Flux",     "UFG_Proj",
     "EL_Other",    "RH_MoveUp",   "RH_Collect",    "RH_FlagDep",  "RH_FindSub",   "RH_Interp",
-    "RH_CopyOld",  "RH_Other"};
+    "RH_CopyOld",  "RH_Other",    "INIT_TOTAL",    "IO_DUMP",     "EL_Dt",        "EL_Sib",
+    "EL_StarIF",   "EL_Flux"};
 
 bool profile_enabled() {
   if (g_prof_enabled < 0) {

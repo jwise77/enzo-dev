@@ -16,6 +16,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -38,21 +39,23 @@ Eint grid::ComovingGravitySourceTerm() {
 
   /* Set AverageDensity (held in global_data.h). */
 
-  Eint i, j, k, gmf_index;
   Real AverageDensity = 1.;
 
   if (ProblemType == 50 || ProblemType == 60 || ProblemType == 61)  //AK
     AverageDensity = 0.0;
 
-  /* Loop over the field, subracting off the mean field. */
+  /* Loop over the field, subtracting off the mean field. */
 
-  for (k = 0; k < GravitatingMassFieldDimension[2]; k++)
-    for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-      gmf_index = (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0];
-      for (i = 0; i < GravitatingMassFieldDimension[0]; i++, gmf_index++) {
-        GravitatingMassField[gmf_index] = GravitatingMassField[gmf_index] - AverageDensity;
-      }
-    }
+  const Eint gsize =
+      GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+      GravitatingMassFieldDimension[2];
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && gsize >= 32768) schedule(static)
+#endif
+  for (Eint idx = 0; idx < gsize; idx++) {
+    GravitatingMassField[idx] -= AverageDensity;
+  }
 
   return SUCCESS;
 }

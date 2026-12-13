@@ -63,7 +63,6 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint N
   NumberOfStars = 0;
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
     NumberOfStars++;
-  bool *AddedFeedback = new bool[NumberOfStars];
 
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel)
     BigStarFormationDone = CommunicationMaxValue(BigStarFormationDone);
@@ -74,6 +73,20 @@ Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint N
 
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
+
+  if (AllStars == NULL) {
+    OutputNow = FALSE;
+    if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
+      if (CommunicationMergeStarParticle(Grids, NumberOfGrids) == FAIL) {
+        enzo::print("CommunicationMergeStarParticle failed.\n");
+        return FAIL;
+      }
+    }
+    LCAPERF_STOP("StarParticleFinalize");
+    return SUCCESS;
+  }
+
+  bool *AddedFeedback = new bool[NumberOfStars];
 
   /* Update position and velocity of star particles from the actual
      particles */

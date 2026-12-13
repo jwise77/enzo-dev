@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -86,21 +87,35 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
     else
       GridOffset[dim] = 0;
 
-  /* loop through fields, setting each */
+  /* loop through fields, setting each (parallel across fields on single-grid levels) */
 
   for (field = 0; field < NumberOfBaryonFields; field++) {
     if (BaryonField[field] == NULL) {
       ENZO_VFAIL("Baryon field missing. {} {}\n", field, NumberOfBaryonFields)
     }
+  }
 
+  Eint ext_bc_failed = FALSE;
+#ifndef OOC_BOUNDARY
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && NumberOfBaryonFields > 1) schedule(static)
+#endif
+#endif
+  for (field = 0; field < NumberOfBaryonFields; field++) {
 #ifdef OOC_BOUNDARY
     ExternalBoundaryField = field;
 #endif
-
     if (Exterior->SetExternalBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
                                       GridEndIndex, BaryonField[field], FieldType[field]) == FAIL) {
-      ENZO_FAIL("Error in Exterior->SetExternalBoundary.\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+      ext_bc_failed = TRUE;
     }
+  }
+  if (ext_bc_failed) {
+    ENZO_FAIL("Error in Exterior->SetExternalBoundary.\n");
   }
 
   /*If there's a magnetic field, set it as well.

@@ -15,6 +15,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -35,6 +36,26 @@ Eint grid::FindNewStarParticles(Eint level) {
   Eint i;
   Star *NewStar, *cstar;
   bool exists;
+
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  if (inner_nt > 1 && NumberOfParticles >= 8192) {
+    Eint has_candidate = 0;
+    const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+#ifdef _OPENMP
+#pragma omp parallel for reduction(| : has_candidate) schedule(static)
+#endif
+    for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+      const Eint pt = ParticleType[pi];
+      if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
+          pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
+          pt == -PARTICLE_TYPE_SIMPLE_SOURCE || enzo::abs(pt) == PARTICLE_TYPE_MBH ||
+          (rad_fb && pt == PARTICLE_TYPE_STAR)) {
+        has_candidate = 1;
+      }
+    }
+    if (!has_candidate)
+      return SUCCESS;
+  }
 
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleType[i] == -PARTICLE_TYPE_SINGLE_STAR ||

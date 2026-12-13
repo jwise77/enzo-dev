@@ -343,7 +343,10 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
     enzo::print(stderr, "EL: Initialize FSL \n");
   SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
   SiblingGridListStorage[level] = SiblingList;
-  CreateSiblingList(Grids, NumberOfGrids, SiblingList, StaticLevelZero, MetaData, level);
+  {
+    enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SIB, level);
+    CreateSiblingList(Grids, NumberOfGrids, SiblingList, StaticLevelZero, MetaData, level);
+  }
 
   /* Adjust the refine region so that only the finest particles 
      are included.  We don't want the more massive particles
@@ -422,8 +425,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->ResetCost();
 
-      SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
-                       dtLevelAbove);
+      {
+        enzo_omp::ScopedProfile prof_dt(enzo_omp::PROF_EL_DT, level);
+        SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
+                         dtLevelAbove);
+      }
 
       TimeSinceRebuildHierarchy[level] += dtThisLevel[level];
 
@@ -465,8 +471,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       ActiveParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level);
 
       Star *AllStars = NULL;
-      StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
-                             TotalStarParticleCountPrevious);
+      {
+        enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
+        StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+                               TotalStarParticleCountPrevious);
+      }
 
       /* Calculate ClusterSMBHColdGasMass */
 
@@ -489,7 +498,10 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* trying to clear Emissivity here after FLD uses it, doesn't work */
 
-      CreateFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
+      {
+        enzo_omp::ScopedProfile prof_flux(enzo_omp::PROF_EL_FLUX, level);
+        CreateFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
+      }
 
       if ((HydroMethod == MHD_RK) && (level == 0))
         ComputeDednerWaveSpeeds(MetaData, LevelArray, level, dt0);
@@ -538,7 +550,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         std::vector<Eint> LightGravGrids;
         HeavyGravGrids.reserve(local_grids);
         LightGravGrids.reserve(NumberOfGrids);
-        const double grav_heavy_thresh = (grav_max_t > 1) ? (grav_tot_w * 0.55) : 1.0e30;
+        const double grav_heavy_thresh = (grav_max_t > 1) ? (grav_tot_w * 0.45) : 1.0e30;
         for (Eint idx = 0; idx < NumberOfGrids; idx++) {
           Eint g1 = HydroGridOrder[idx];
           if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -547,7 +559,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           }
           double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
                      8.0 * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
-          if (grav_max_t > 1 && (local_grids == 1 || (w >= 16384.0 && w > grav_heavy_thresh))) {
+          if (grav_max_t > 1 && (local_grids == 1 || (w >= 8192.0 && w > grav_heavy_thresh))) {
             HeavyGravGrids.push_back(g1);
           } else {
             LightGravGrids.push_back(g1);
@@ -746,38 +758,77 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                 for (Eint step = 0; step < 3; step++) {
                   const Eint dir = (ixyz + step) % 3;
                   const Eint nt = static_cast<Eint>(tasks[dir].size());
+                  if (local_grids == 1) {
 #ifdef _OPENMP
-#pragma omp for schedule(dynamic, 1)
+#pragma omp for schedule(static)
 #endif
-                  for (Eint ti = 0; ti < nt; ti++) {
-                    const Eint li = tasks[dir][ti].first;
-                    const Eint sl = tasks[dir][ti].second;
-                    FlatPPMGrid &fg = fgrids[li];
-                    Eint rc = SUCCESS;
-                    if (dir == 0) {
-                      rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                             SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                             fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                             fg.colnum, fg.Pressure);
-                    } else if (dir == 1) {
-                      rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                             SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                             fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                             fg.colnum, fg.Pressure);
-                    } else {
-                      rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                             SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                             fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                             fg.colnum, fg.Pressure);
-                    }
-                    if (rc == FAIL) {
+                    for (Eint ti = 0; ti < nt; ti++) {
+                      const Eint li = tasks[dir][ti].first;
+                      const Eint sl = tasks[dir][ti].second;
+                      FlatPPMGrid &fg = fgrids[li];
+                      Eint rc = SUCCESS;
+                      if (dir == 0) {
+                        rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      } else if (dir == 1) {
+                        rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      } else {
+                        rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      }
+                      if (rc == FAIL) {
 #ifdef _OPENMP
 #pragma omp critical(flat_ppm_err)
 #endif
-                      {
-                        if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
-                          failed_dir = dir;
-                          failed_slice = sl;
+                        {
+                          if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
+                            failed_dir = dir;
+                            failed_slice = sl;
+                          }
+                        }
+                      }
+                    }
+                  } else {
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                    for (Eint ti = 0; ti < nt; ti++) {
+                      const Eint li = tasks[dir][ti].first;
+                      const Eint sl = tasks[dir][ti].second;
+                      FlatPPMGrid &fg = fgrids[li];
+                      Eint rc = SUCCESS;
+                      if (dir == 0) {
+                        rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      } else if (dir == 1) {
+                        rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      } else {
+                        rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                               fg.colnum, fg.Pressure);
+                      }
+                      if (rc == FAIL) {
+#ifdef _OPENMP
+#pragma omp critical(flat_ppm_err)
+#endif
+                        {
+                          if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
+                            failed_dir = dir;
+                            failed_slice = sl;
+                          }
                         }
                       }
                     }
@@ -970,7 +1021,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       HeavyPhysGrids.reserve(local_grids);
       LightPhysGrids.reserve(NumberOfGrids);
       const double heavy_thresh =
-          (phys_max_t > 1) ? (phys_total_work / (0.8 * static_cast<double>(phys_max_t))) : 1.0e30;
+          (phys_max_t > 1) ? (phys_total_work * 0.45) : 1.0e30;
       for (Eint idx = 0; idx < NumberOfGrids; idx++) {
         Eint g1 = PhysicsGridOrder[idx];
         const bool is_loc = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
@@ -980,8 +1031,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         }
         double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
                    16.0 * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
-        if (phys_max_t > 1 &&
-            (local_grids < phys_max_t || (w >= 4096.0 && w > heavy_thresh))) {
+        if (phys_max_t > 1 && (local_grids == 1 || (w >= 8192.0 && w > heavy_thresh))) {
           HeavyPhysGrids.push_back(g1);
         } else {
           LightPhysGrids.push_back(g1);
@@ -1114,8 +1164,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       ActiveParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                              NumberOfNewActiveParticles);
       /* Finalize (accretion, feedback, etc.) star particles */
-      StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
-                           TotalStarParticleCountPrevious, OutputNow);
+      {
+        enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
+        StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+                             TotalStarParticleCountPrevious, OutputNow);
+      }
 
       /* For each grid: a) interpolate boundaries from the parent grid.
                       b) copy any overlapping zones from siblings. */
@@ -1229,18 +1282,24 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
      */
 
     SUBlingList = new LevelHierarchyEntry *[NumberOfGrids];
+    {
+      enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SIB, level);
 #ifdef FAST_SIB
-    CreateSUBlingList(MetaData, LevelArray, level, SiblingList, &SUBlingList);
+      CreateSUBlingList(MetaData, LevelArray, level, SiblingList, &SUBlingList);
 #else
-    CreateSUBlingList(MetaData, LevelArray, level, &SUBlingList);
+      CreateSUBlingList(MetaData, LevelArray, level, &SUBlingList);
 #endif /* FAST_SIB */
+    }
 
     EXTRA_OUTPUT_MACRO(3, "Before UFG")
 
     UpdateFromFinerGrids(level, Grids, NumberOfGrids, NumberOfSubgrids, SubgridFluxesEstimate,
                          SUBlingList, MetaData);
 
-    DeleteSUBlingList(NumberOfGrids, SUBlingList);
+    {
+      enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SIB, level);
+      DeleteSUBlingList(NumberOfGrids, SUBlingList);
+    }
 
     EXTRA_OUTPUT_MACRO(4, "After UFG")
 
@@ -1268,7 +1327,10 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
     EXTRA_OUTPUT_MACRO(51, "After SBC")
 
-    FinalizeFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
+    {
+      enzo_omp::ScopedProfile prof_flux(enzo_omp::PROF_EL_FLUX, level);
+      FinalizeFluxes(Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
+    }
 
     /* Check for mass flux across outer boundaries of domain */
     ComputeDomainBoundaryMassFlux(Grids, level, NumberOfGrids, MetaData);

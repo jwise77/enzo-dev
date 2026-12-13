@@ -23,6 +23,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -74,24 +75,56 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   }
 
   const Eint nloc_all = static_cast<Eint>(all_local_grids.size());
-  Eint star_err = 0;
-#ifdef _OPENMP
-#pragma omp parallel for if (nloc_all > 1) schedule(dynamic, 1)
-#endif
+  const Eint sf_max_t = static_cast<Eint>(enzo_omp::max_threads());
+  Eint tot_p = 0;
+  for (Eint idx = 0; idx < nloc_all; idx++)
+    tot_p += all_local_grids[idx].second->ReturnNumberOfParticles();
+  std::vector<Eint> heavy_idx;
+  std::vector<Eint> light_idx;
+  heavy_idx.reserve(nloc_all);
+  light_idx.reserve(nloc_all);
   for (Eint idx = 0; idx < nloc_all; idx++) {
-    const Eint lv = all_local_grids[idx].first;
-    grid *g = all_local_grids[idx].second;
-    if (g->UpdateStarParticles(lv) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-      star_err = 1;
+    const Eint np = all_local_grids[idx].second->ReturnNumberOfParticles();
+    if (sf_max_t > 1 && (nloc_all == 1 || (np >= 8192 && np * 5 >= tot_p * 2))) {
+      heavy_idx.push_back(idx);
+    } else {
+      light_idx.push_back(idx);
     }
-    if (g->FindNewStarParticles(lv) == FAIL) {
+  }
+  Eint star_err = 0;
+  if (!heavy_idx.empty()) {
+    enzo_omp::ScopedNestedGuard sf_hguard(1, sf_max_t);
+    for (Eint idx : heavy_idx) {
+      const Eint lv = all_local_grids[idx].first;
+      grid *g = all_local_grids[idx].second;
+      if (g->UpdateStarParticles(lv) == FAIL)
+        star_err = 1;
+      if (g->FindNewStarParticles(lv) == FAIL)
+        star_err = 2;
+    }
+  }
+  if (!light_idx.empty() && star_err == 0) {
+    const Eint nlight = static_cast<Eint>(light_idx.size());
+    enzo_omp::ScopedNestedGuard sf_lguard((nlight < sf_max_t) ? nlight : sf_max_t, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (nlight > 1) schedule(dynamic, 1)
+#endif
+    for (Eint li = 0; li < nlight; li++) {
+      const Eint idx = light_idx[li];
+      const Eint lv = all_local_grids[idx].first;
+      grid *g = all_local_grids[idx].second;
+      if (g->UpdateStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-      star_err = 2;
+        star_err = 1;
+      }
+      if (g->FindNewStarParticles(lv) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        star_err = 2;
+      }
     }
   }
   if (star_err == 1) {

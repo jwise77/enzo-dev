@@ -20,8 +20,10 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -58,60 +60,76 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
 
   /* If required, Change the mass of particles in this grid. */
 
+  thread_local std::vector<Real> dppl_mass_buf;
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  const bool clamp_mass =
+      (DepositField == MASS_FLAGGING_FIELD || DepositField == PARTICLE_MASS_FLAGGING_FIELD) &&
+      DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0;
+  const Real max_pmass = DepositParticleMaximumParticleMass;
+
   if (MassFactor != 1.0) {
-    ParticleMassTemp = new Real[NumberOfParticles];
-    for (i = 0; i < NumberOfParticles; i++)
-      ParticleMassTemp[i] = ParticleMass[i] * MassFactor;
+    if (static_cast<Eint>(dppl_mass_buf.size()) < NumberOfParticles)
+      dppl_mass_buf.resize(NumberOfParticles);
+    ParticleMassTemp = dppl_mass_buf.data();
+    if (clamp_mass) {
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 16384) schedule(static)
+#endif
+      for (i = 0; i < NumberOfParticles; i++)
+        ParticleMassTemp[i] = enzo::min(max_pmass, ParticleMass[i] * MassFactor);
+    } else {
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 16384) schedule(static)
+#endif
+      for (i = 0; i < NumberOfParticles; i++)
+        ParticleMassTemp[i] = ParticleMass[i] * MassFactor;
+    }
     ParticleMassPointer = ParticleMassTemp;
-  } else
+  } else {
     ParticleMassPointer = ParticleMass;
+  }
 
-  /* Allocate and fill the ActiveParticleMassPointer, obtain
-     ActiveParticlePosition from the grid object */
+  /* Allocate and fill ActiveParticle arrays only when active particles exist. */
 
-  Real *ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
-  for (i = 0; i < NumberOfActiveParticles; i++)
-    ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass() * MassFactor;
-
-  FLOAT **ActiveParticlePosition = new FLOAT *[GridRank];
-  for (dim = 0; dim < GridRank; dim++)
-    ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
-
-  this->GetActiveParticlePosition(ActiveParticlePosition);
-
-  /* If the target field is MASS_FLAGGING_FIELD, then set masses of
-     particles which are too large to zero (to prevent run-away refinement). */
-
-  if ((DepositField == MASS_FLAGGING_FIELD || DepositField == PARTICLE_MASS_FLAGGING_FIELD) &&
-      DepositParticleMaximumParticleMass > 0 && MassFactor != 1.0) {
-    for (i = 0; i < NumberOfParticles; i++)
-      ParticleMassPointer[i] =
-          enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
+  Real *ActiveParticleMassPointer = NULL;
+  FLOAT **ActiveParticlePosition = NULL;
+  if (NumberOfActiveParticles > 0) {
+    ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
     for (i = 0; i < NumberOfActiveParticles; i++)
-      ActiveParticleMassPointer[i] =
-          enzo::min(DepositParticleMaximumParticleMass, ActiveParticleMassPointer[i]);
+      ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass() * MassFactor;
+    ActiveParticlePosition = new FLOAT *[GridRank];
+    for (dim = 0; dim < GridRank; dim++)
+      ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
+    this->GetActiveParticlePosition(ActiveParticlePosition);
+    if (clamp_mass) {
+      for (i = 0; i < NumberOfActiveParticles; i++)
+        ActiveParticleMassPointer[i] = enzo::min(max_pmass, ActiveParticleMassPointer[i]);
+    }
   }
 
   /* Compute difference between current time and DepositTime. */
 
   Real TimeDifference = DepositTime - Time;
 
-  /* Move particles to positions at Time + TimeDifference. */
+  /* Move particles to positions at Time + TimeDifference (skip no-op zero dt). */
 
-  this->UpdateParticlePosition(TimeDifference);
+  if (TimeDifference != 0.0)
+    this->UpdateParticlePosition(TimeDifference);
 
   /* Deposit particles. */
 
-  //  fprintf(stderr, "----DPP Call this->DepositPositions with NP = %" ISYM"\n", NumberOfParticles);
-
-  if (this->DepositPositions(ParticlePosition, ParticleMassPointer, NumberOfParticles,
-                             DepositField) == FAIL) {
-    ENZO_FAIL("Error in grid->DepositPositions\n");
+  if (NumberOfParticles > 0) {
+    if (this->DepositPositions(ParticlePosition, ParticleMassPointer, NumberOfParticles,
+                               DepositField) == FAIL) {
+      ENZO_FAIL("Error in grid->DepositPositions\n");
+    }
   }
 
-  if (this->DepositPositions(ActiveParticlePosition, ActiveParticleMassPointer,
-                             NumberOfActiveParticles, DepositField) == FAIL) {
-    ENZO_FAIL("Error in grid->DepositPositions\n");
+  if (NumberOfActiveParticles > 0) {
+    if (this->DepositPositions(ActiveParticlePosition, ActiveParticleMassPointer,
+                               NumberOfActiveParticles, DepositField) == FAIL) {
+      ENZO_FAIL("Error in grid->DepositPositions\n");
+    }
   }
 
   /* If requested, only consider cells that have already been flagged. */
@@ -142,17 +160,14 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
         DepositFieldPointer[i] = 0.0;
   }
 
-  /* Delete the ActiveParticlePosition array */
+  /* Delete ActiveParticle arrays if allocated */
 
-  for (dim = 0; dim < GridRank; dim++)
-    delete[] ActiveParticlePosition[dim];
-  delete[] ActiveParticlePosition;
-  delete[] ActiveParticleMassPointer;
-
-  /* If necessary, delete the particle mass temporary. */
-
-  if (MassFactor != 1.0)
-    delete[] ParticleMassTemp;
+  if (ActiveParticlePosition != NULL) {
+    for (dim = 0; dim < GridRank; dim++)
+      delete[] ActiveParticlePosition[dim];
+    delete[] ActiveParticlePosition;
+    delete[] ActiveParticleMassPointer;
+  }
 
   if (BothFlags) {
     delete[] FlaggingField;
@@ -161,7 +176,8 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
 
   /* Return particles to positions at Time. */
 
-  this->UpdateParticlePosition(-TimeDifference);
+  if (TimeDifference != 0.0)
+    this->UpdateParticlePosition(-TimeDifference);
 
   return SUCCESS;
 }

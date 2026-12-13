@@ -30,22 +30,26 @@ Eint grid::ClearParticleAccelerations() {
     /* Loop over active dimension */
     [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
-    for (dim = 0; dim < GridRank + ComputePotential; dim++) {
+    const Eint ndim_acc = GridRank + ComputePotential;
+    for (dim = 0; dim < ndim_acc; dim++) {
       /* Error check. */
 
       if (ParticleAcceleration[dim] != NULL)
         enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");
 
-      /* Allocate accleration field. */
+      /* Allocate acceleration field. */
 
       ParticleAcceleration[dim] = new Real[NumberOfParticles];
+    }
 
-      /* Clear it. */
-
-      Real *acc = ParticleAcceleration[dim];
+    /* Clear all acceleration arrays in one hoisted parallel region. */
 #ifdef _OPENMP
-#pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt) \
-    schedule(static)
+#pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
+#endif
+    for (Eint d = 0; d < ndim_acc; d++) {
+      Real *acc = ParticleAcceleration[d];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
 #endif
       for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
         acc[pidx] = 0.0;

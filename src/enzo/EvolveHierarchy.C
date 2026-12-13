@@ -597,11 +597,14 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
     /* Check for output. */
 
-    CheckForOutput(&TopGrid, MetaData, Exterior,
+    {
+      enzo_omp::ScopedProfile prof_io(enzo_omp::PROF_IO_DUMP, 0);
+      CheckForOutput(&TopGrid, MetaData, Exterior,
 #ifdef TRANSFER
-                   ImplicitSolver,
+                     ImplicitSolver,
 #endif
-                   Restart);
+                     Restart);
+    }
 
     /* Call inline analysis. */
 
@@ -744,7 +747,8 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
   /* if we are doing data dumps, then do one last one */
 
-  if ((MetaData.dtDataDump != 0.0 || MetaData.CycleSkipDataDump != 0) && !MetaData.WroteData)
+  if ((MetaData.dtDataDump != 0.0 || MetaData.CycleSkipDataDump != 0) && !MetaData.WroteData) {
+    enzo_omp::ScopedProfile prof_io(enzo_omp::PROF_IO_DUMP, 0);
     //#ifdef USE_HDF5_GROUPS
     if (Group_WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber, &TopGrid, MetaData,
                            Exterior,
@@ -753,6 +757,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 #endif
                            -666) == FAIL)
       ENZO_FAIL("Error in Group_WriteAllData.");
+  }
   // #else
   //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
   // 		     &TopGrid, MetaData, Exterior,

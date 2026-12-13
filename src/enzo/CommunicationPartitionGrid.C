@@ -116,6 +116,26 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
     }
   }
 
+  /* On a single MPI rank, avoid splitting a small root grid into ghost-zone-dominated
+     tiles (min active dimension < 32 inflates 32^3 cells+ghosts by +55% in PPM hydro);
+     single-grid Level_00 kernels scale across OpenMP threads directly. */
+  if (NumberOfProcessors == 1 && UserDefinedRootGridLayout[0] == INT_UNDEFINED &&
+      NumberOfRootGridTilesPerDimensionPerProcessor == 1) {
+    Eint min_tile_dim = Dims[0];
+    for (dim = 0; dim < Rank; dim++) {
+      if (Layout[dim] > 0) {
+        Eint td = Dims[dim] / Layout[dim];
+        if (td < min_tile_dim)
+          min_tile_dim = td;
+      }
+    }
+    if (min_tile_dim < 32) {
+      if (RandomForcing == 1 && ParallelRootGridIO != 1)
+        Grid->GridData->RemoveForcingFromBaryonFields();
+      return SUCCESS;
+    }
+  }
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(stderr, "ENZO_layout {} x {} x {}\n", Layout[0], Layout[1], Layout[2]);
   }

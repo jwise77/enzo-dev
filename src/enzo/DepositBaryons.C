@@ -16,8 +16,10 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -31,6 +33,8 @@
 
 /* function prototypes */
 
+bool g_enzo_atomic_deposit_baryons = false;
+
 Eint DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT Time);
 
 Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
@@ -42,7 +46,6 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
       CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     /* Set the under_subgrid field (indicating if a cell is refined or not)
        on this grid. */
-    //  printf("DepositBaryons:\n");
     HierarchyEntry *Temp = Grid->NextGridNextLevel;
     Grid->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
     while (Temp != NULL) {
@@ -58,12 +61,67 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
     ENZO_FAIL("Error in grid->DepositBaryons.\n");
   }
 
-  /* Recursively deposit baryons in children (at TimeMidStep). */
+  /* Recursively deposit baryons in children (at TimeMidStep).
+     On single-rank runs when outer OpenMP is inactive (e.g., unsplit Level_00),
+     flatten all descendant grids and deposit them in parallel with atomic GMF updates. */
 
-  if (Grid->NextGridNextLevel != NULL)
-    if (DepositBaryonsChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
-      ENZO_FAIL("Error in DepositBaryonsChildren.\n");
+  if (Grid->NextGridNextLevel != NULL) {
+    const bool can_parallel_desc =
+        (NumberOfProcessors == 1 &&
+         (CommunicationDirection == COMMUNICATION_SEND ||
+          CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
+         enzo_omp::inner_threads() > 1);
+    if (can_parallel_desc) {
+      std::vector<HierarchyEntry *> desc;
+      desc.reserve(128);
+      std::vector<HierarchyEntry *> stack;
+      stack.push_back(Grid->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *cur = stack.back();
+        stack.pop_back();
+        desc.push_back(cur);
+        if (cur->NextGridThisLevel != NULL)
+          stack.push_back(cur->NextGridThisLevel);
+        if (cur->NextGridNextLevel != NULL)
+          stack.push_back(cur->NextGridNextLevel);
+      }
+      const Eint ndesc = static_cast<Eint>(desc.size());
+      if (ndesc >= 4) {
+        g_enzo_atomic_deposit_baryons = true;
+        Eint desc_failed = FALSE;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (Eint di = 0; di < ndesc; di++) {
+          HierarchyEntry *cur = desc[di];
+          cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
+          for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
+               sub = sub->NextGridThisLevel) {
+            cur->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0,
+                                                    FALSE, TRUE);
+          }
+          if (cur->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            desc_failed = TRUE;
+          }
+        }
+        g_enzo_atomic_deposit_baryons = false;
+        if (desc_failed) {
+          ENZO_FAIL("Error in parallel DepositBaryonsChildren.\n");
+        }
+      } else {
+        if (DepositBaryonsChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
+          ENZO_FAIL("Error in DepositBaryonsChildren.\n");
+        }
+      }
+    } else {
+      if (DepositBaryonsChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
+        ENZO_FAIL("Error in DepositBaryonsChildren.\n");
+      }
     }
+  }
 
   return SUCCESS;
 }

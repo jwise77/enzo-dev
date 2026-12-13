@@ -18,9 +18,11 @@
 //   (allocate old baryon fields if they don't exist).
 
 #include <stdio.h>
+#include <string.h>
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -50,26 +52,53 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
     size *= GridDimension[dim];
   }
 
-  /* copy fields */
+  /* Pre-check and pre-allocate OldBaryonField / OldAccelerationField before parallel copy. */
 
   for (field = 0; field < NumberOfBaryonFields; field++) {
-    /* Check to make sure BaryonField exists. */
-
     if (BaryonField[field] == NULL) {
       ENZO_FAIL("BaryonField missing.\n");
     }
-
-    /* Create OldBaryonField if necessary. */
-
     if (OldBaryonField[field] == NULL)
       OldBaryonField[field] = new Real[size];
+  }
 
-    /* Copy. */
+#ifdef SAB
+  const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
+                        (NumberOfBaryonFields > 0);
+  if (copy_sab) {
+    for (field = 0; field < GridRank; field++) {
+      if (AccelerationField[field] != NULL) {
+        if (OldAccelerationField[field] == NULL) {
+          OldAccelerationField[field] = new Real[size];
+        }
+      } else {
+        ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
+      }
+    }
+  }
+#endif /* SAB */
 
-    for (i = 0; i < size; i++)
-      OldBaryonField[field][i] = BaryonField[field][i];
-
-  }  // end loop over fields
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  const Eint total_fields = NumberOfBaryonFields
+#ifdef SAB
+                            + (copy_sab ? GridRank : 0)
+#endif
+      ;
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 16384 && total_fields > 1) schedule(static)
+#endif
+  for (Eint f = 0; f < total_fields; f++) {
+    if (f < NumberOfBaryonFields) {
+      memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
+    }
+#ifdef SAB
+    else {
+      const Eint af = f - NumberOfBaryonFields;
+      memcpy(OldAccelerationField[af], AccelerationField[af],
+             static_cast<std::size_t>(size) * sizeof(Real));
+    }
+#endif
+  }
 
   if (UseMHDCT) {
     for (field = 0; field < 3; field++) {
@@ -86,33 +115,6 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
 
     }  //for(field < 3;)
   }  //end if(UseMHDCT)
-
-  // AccelerationHack
-
-#ifdef SAB
-
-  // Mod from Brian O'Shea, 8th August 2006
-  // In case there are no baryon fields
-
-  if ((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
-      (NumberOfBaryonFields > 0)) {
-    for (field = 0; field < GridRank; field++) {
-      if (AccelerationField[field] != NULL) {
-        if (OldAccelerationField[field] == NULL) {
-          OldAccelerationField[field] = new Real[size];
-        }
-        for (i = 0; i < size; i++) {
-          OldAccelerationField[field][i] = AccelerationField[field][i];
-        }
-
-      } else {
-        ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
-      }
-
-    }  //field, GravityFlags.
-  }
-
-#endif /* SAB */
 
   LCAPERF_STOP("grid_CopyBaryonFieldToOldBaryonField");
   return SUCCESS;

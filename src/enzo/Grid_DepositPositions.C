@@ -12,10 +12,15 @@
 /
 ************************************************************************/
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -113,10 +118,56 @@ Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint Dep
 
     //  fprintf(stderr, "------DP Call Fortran cic_deposit with CellSize = %" GSYM"\n", CellSize);
     Real CloudSize = CellSize;  // we assume deposit is only on self
+    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+    const std::size_t dsize = static_cast<std::size_t>(Dimension[0]) *
+                              static_cast<std::size_t>(Dimension[1]) *
+                              static_cast<std::size_t>(Dimension[2]);
+    if (inner_nt > 1 && Number >= 8192 && dsize <= 262144) {
+      std::vector<Real *> thread_bufs(static_cast<std::size_t>(inner_nt), NULL);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(inner_nt)
+#endif
+      {
+#ifdef _OPENMP
+        const int tid = omp_get_thread_num();
+        const int nt = omp_get_num_threads();
+#else
+        const int tid = 0;
+        const int nt = 1;
+#endif
+        thread_local std::vector<Real> dp_cic_buf;
+        if (dp_cic_buf.size() < dsize)
+          dp_cic_buf.resize(dsize);
+        Real *lbuf = dp_cic_buf.data();
+        for (std::size_t ci = 0; ci < dsize; ci++)
+          lbuf[ci] = 0.0;
+        thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
 
-    PFORTRAN_NAME(cic_deposit)(Position[0], Position[1], Position[2], &GridRank, &Number, Mass,
-                               DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                               Dimension + 2, &CellSize, &CloudSize);
+        const Eint chunk = (Number + nt - 1) / nt;
+        const Eint p0 = tid * chunk;
+        const Eint p1 = enzo::min(Number, p0 + chunk);
+        Eint cnt = p1 - p0;
+        if (cnt > 0) {
+          PFORTRAN_NAME(cic_deposit)
+          (Position[0] + p0, Position[1] + p0, Position[2] + p0, &GridRank, &cnt, Mass + p0, lbuf,
+           LeftEdge, Dimension, Dimension + 1, Dimension + 2, &CellSize, &CloudSize);
+        }
+#ifdef _OPENMP
+#pragma omp barrier
+#pragma omp for schedule(static)
+#endif
+        for (std::size_t ci = 0; ci < dsize; ci++) {
+          Real acc = DepositFieldPointer[ci];
+          for (int t = 0; t < nt; t++)
+            acc += thread_bufs[static_cast<std::size_t>(t)][ci];
+          DepositFieldPointer[ci] = acc;
+        }
+      }
+    } else {
+      PFORTRAN_NAME(cic_deposit)(Position[0], Position[1], Position[2], &GridRank, &Number, Mass,
+                                 DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
+                                 Dimension + 2, &CellSize, &CloudSize);
+    }
   } else {
     /* Deposit to field using large-spherical CIC, with radius of
        DepositPositionsParticleSmoothRadius */

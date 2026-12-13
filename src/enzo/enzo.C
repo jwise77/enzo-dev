@@ -31,6 +31,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "units.h"
@@ -671,6 +672,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   // Normal start: Open and read parameter file
 
   PrintMemoryUsage("Call initialize");
+  double omp_prof_init_t0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
 
   if (!restart) {
     if (InitializeNew(ParameterFile, TopGrid, MetaData, Exterior, &Initialdt) == FAIL) {
@@ -731,6 +733,10 @@ int MAIN_NAME(int argc, char *argv[]) {
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
 
   // Call the main evolution routine
+  if (enzo_omp::profile_enabled()) {
+    enzo_omp::profile_add(enzo_omp::PROF_INIT_TOTAL, 0,
+                          enzo_omp::profile_wtime() - omp_prof_init_t0);
+  }
   if (debug)
     enzo::print(stderr, "INITIALDT ::::::::::: {:16.8e}\n", Initialdt);
   try {

@@ -18,6 +18,7 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -57,6 +58,7 @@ extern "C" void FORTRAN_NAME(dep_grid_ngp)(Real *source, Real *dest, Real *temp,
                                            Eint *refine1, Eint *refine2, Eint *refine3);
 
 Eint RK2SecondStepBaryonDeposit = 0;
+extern bool g_enzo_atomic_deposit_baryons;
 
 /* InterpolateBoundaryFromParent function */
 Eint FindField(Eint field, Eint farray[], Eint numfields);
@@ -161,15 +163,25 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     }
   }
 
-  /* Prepare the density field. */
+  /* Prepare the density field (reuse thread_local scratch for local deposits). */
 
+  thread_local std::vector<Real> db_dens_buf;
+  bool dens_heap_alloc = false;
   Real *dens_field = NULL;
 #ifdef USE_MPI
-  if (CommunicationDirection == COMMUNICATION_RECEIVE)
+  if (CommunicationDirection == COMMUNICATION_RECEIVE) {
     dens_field = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-  else
-#endif /* USE_MPI */
+    dens_heap_alloc = true;
+  } else if (ProcessorNumber != TargetGrid->ProcessorNumber) {
     dens_field = new Real[size];
+    dens_heap_alloc = true;
+  } else
+#endif /* USE_MPI */
+  {
+    if (static_cast<Eint>(db_dens_buf.size()) < size)
+      db_dens_buf.resize(size);
+    dens_field = db_dens_buf.data();
+  }
 
   if (ProcessorNumber == MyProcessorNumber) {
     /* Compute the dt to advance from current time to DepositTime. */
@@ -182,7 +194,6 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     Real dt = (DepositTime - Time) / a;
     if (HydroMethod < 3)
       dt = 0;
-    //    dt = 0;
 
     /* Set up a float version of cell size to pass to fortran. */
 
@@ -190,67 +201,43 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     for (dim = 0; dim < GridRank; dim++)
       dxfloat[dim] = Real(CellWidth[dim][0]);
 
-    /* Allocate a density and velocity mesh for this grid. */
-
-    Real *vel_field = new Real[size * 4];
-
-    /* Generate the density field advanced by dt using smoothed
-       velocity field. */
-
-    //  fprintf(stderr, "Grid_DepositBaryons - call dep_grid_cic\n");
-    Eint c_size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      c_size *= GridDimension[dim];
-    Real *input_density = new Real[c_size];
-    for (Eint i = 0; i < c_size; i++) {
-      input_density[i] = BaryonField[DensNum][i];
-    }
     Real *input_velx = BaryonField[Vel1Num];
     Real *input_vely = BaryonField[Vel2Num];
     Real *input_velz = BaryonField[Vel3Num];
 
-    Real *av_dens = NULL;
-    // supply zero velocity field and the time averaged density to the deposit routine for second step
-    if (RK2SecondStepBaryonDeposit == 1) {
-      Eint current_size = 1;
-      dt = 0;
+    thread_local std::vector<Real> db_input_dens_buf;
+    Real *input_density = BaryonField[DensNum];
+    if (RK2SecondStepBaryonDeposit == 1 || QuantumPressure == 1) {
+      Eint c_size = 1;
       for (dim = 0; dim < GridRank; dim++)
-        current_size *= GridDimension[dim];
+        c_size *= GridDimension[dim];
+      if (static_cast<Eint>(db_input_dens_buf.size()) < c_size)
+        db_input_dens_buf.resize(c_size);
+      input_density = db_input_dens_buf.data();
+      for (Eint ci = 0; ci < c_size; ci++)
+        input_density[ci] = BaryonField[DensNum][ci];
 
-      if (OldBaryonField[DensNum] != NULL) {
-        av_dens = new Real[current_size];
-        for (Eint i = 0; i < current_size; i++)
-          av_dens[i] = (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]) / 2.;
-      } else
-        av_dens = BaryonField[DensNum];
-
-      for (Eint i = 0; i < current_size; i++) {
-        input_density[i] = av_dens[i];
-      }
-    }
-
-    /* add FDM density to the gravitating mass field */
-    if (QuantumPressure == 1) {
-      Eint current_size = 1;
-      for (dim = 0; dim < GridRank; dim++)
-        current_size *= GridDimension[dim];
-      //printf("Deposit FDM\n");
-      Eint FDMDensNum;
-      FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
-      if (!UseHydro) {
-        for (Eint i = 0; i < current_size; i++) {
-          input_density[i] = BaryonField[FDMDensNum][i];
+      if (RK2SecondStepBaryonDeposit == 1) {
+        dt = 0;
+        if (OldBaryonField[DensNum] != NULL) {
+          for (Eint ci = 0; ci < c_size; ci++)
+            input_density[ci] = (BaryonField[DensNum][ci] + OldBaryonField[DensNum][ci]) * 0.5;
         }
-      } else {
-        for (Eint i = 0; i < current_size; i++) {
-          input_density[i] += BaryonField[FDMDensNum][i];
+      }
+
+      if (QuantumPressure == 1) {
+        Eint FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
+        if (!UseHydro) {
+          for (Eint ci = 0; ci < c_size; ci++)
+            input_density[ci] = BaryonField[FDMDensNum][ci];
+        } else {
+          for (Eint ci = 0; ci < c_size; ci++)
+            input_density[ci] += BaryonField[FDMDensNum][ci];
         }
       }
     }
 
-    //    printf("DepositBaryons, %" ISYM "\n", RK2SecondStepBaryonDeposit);
-
-    if (DepositGridCIC == TRUE)
+    if (DepositGridCIC == TRUE) {
       FORTRAN_NAME(dep_grid_cic)(
           input_density, dens_field, input_velx, input_vely, input_velz, &dt,
           BaryonField[NumberOfBaryonFields], &GridRank, &HydroMethod, dxfloat, dxfloat + 1,
@@ -258,7 +245,11 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
           GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2,
           GridStart, GridStart + 1, GridStart + 2, RegionDim, RegionDim + 1, RegionDim + 2,
           Refinement, Refinement + 1, Refinement + 2);
-    else
+    } else {
+      thread_local std::vector<Real> db_vel_buf;
+      if (static_cast<Eint>(db_vel_buf.size()) < size * 4)
+        db_vel_buf.resize(size * 4);
+      Real *vel_field = db_vel_buf.data();
       FORTRAN_NAME(dep_grid_ngp)(
           input_density, dens_field, vel_field, input_velx, input_vely, input_velz, &dt,
           BaryonField[NumberOfBaryonFields], &GridRank, &HydroMethod, dxfloat, dxfloat + 1,
@@ -266,12 +257,7 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
           GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2,
           GridStart, GridStart + 1, GridStart + 2, RegionDim, RegionDim + 1, RegionDim + 2,
           Refinement, Refinement + 1, Refinement + 2);
-
-    delete[] vel_field;
-    if (RK2SecondStepBaryonDeposit)
-      if (OldBaryonField[DensNum] != NULL)
-        delete[] av_dens;
-    delete[] input_density;
+    }
 
   }  // end: if (ProcessorNumber == MyProcessorNumber)
 
@@ -343,19 +329,39 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   /* Add dens_field to GravitatingMassField in target grid. */
 
   index = 0;
-  for (k = 0; k < RegionDim[2]; k++)
-    for (j = 0; j < RegionDim[1]; j++) {
-      gmindex =
-          (j + GridOffset[1] + (k + GridOffset[2]) * TargetGrid->GravitatingMassFieldDimension[1]) *
-              TargetGrid->GravitatingMassFieldDimension[0] +
-          GridOffset[0];
-      for (i = 0; i < RegionDim[0]; i++, gmindex++, index++)
-        TargetGrid->GravitatingMassField[gmindex] += dens_field[index];
-    }
+  if (g_enzo_atomic_deposit_baryons) {
+    for (k = 0; k < RegionDim[2]; k++)
+      for (j = 0; j < RegionDim[1]; j++) {
+        gmindex = (j + GridOffset[1] +
+                   (k + GridOffset[2]) * TargetGrid->GravitatingMassFieldDimension[1]) *
+                      TargetGrid->GravitatingMassFieldDimension[0] +
+                  GridOffset[0];
+        for (i = 0; i < RegionDim[0]; i++, gmindex++, index++) {
+          const Real val = dens_field[index];
+          if (val != Real(0)) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+            TargetGrid->GravitatingMassField[gmindex] += val;
+          }
+        }
+      }
+  } else {
+    for (k = 0; k < RegionDim[2]; k++)
+      for (j = 0; j < RegionDim[1]; j++) {
+        gmindex = (j + GridOffset[1] +
+                   (k + GridOffset[2]) * TargetGrid->GravitatingMassFieldDimension[1]) *
+                      TargetGrid->GravitatingMassFieldDimension[0] +
+                  GridOffset[0];
+        for (i = 0; i < RegionDim[0]; i++, gmindex++, index++)
+          TargetGrid->GravitatingMassField[gmindex] += dens_field[index];
+      }
+  }
 
   /* Clean up */
 
-  delete[] dens_field;
+  if (dens_heap_alloc)
+    delete[] dens_field;
 
   return SUCCESS;
 }

@@ -135,7 +135,7 @@ c
         if (ndim .eq. 3) then
 c
           nthreads = 1_IKIND
-          if (npositions .ge. 16384_IKIND) then
+          if (npositions .ge. 4096_IKIND) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
 !$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
