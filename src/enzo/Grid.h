@@ -1162,6 +1162,8 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Gravity: Allocate and make initial guess for PotentialField. */
 
   Eint SolveForPotential(Eint level, FLOAT PotentialTime = -1);
+  static Eint SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
+                                     FLOAT PotentialTime = -1);
 
   /* Gravity: Prepare the Greens Function. */
 

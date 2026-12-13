@@ -242,7 +242,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
       };
 
-      auto calc_norm_and_mean_0 = [&]() {
+      auto calc_norm_and_mean_0 = [&](bool inc_iter, bool inc_repeat) {
         const Eint d1 = Dims[0][0], d2 = Dims[1][0], d3 = Dims[2][0];
         const Real *sol = Solution[0];
         const Real *rhs = RHS[0];
@@ -291,6 +291,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
           norm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[0]));
           mean = static_cast<Real>(smn / static_cast<double>(Size[0]));
           tol_check = norm / mean;
+          if (inc_iter)
+            iter++;
+          if (inc_repeat)
+            repeat++;
         }
       };
 
@@ -478,30 +482,22 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
       while (iter < max_iter && tol_check > tolerance) {
         for (Eint cyc = 0; cyc < NUM_CYCLES; cyc++) {
-          // Parallel down-sweep through par_bottom - 1
+          // Parallel down-sweep including restriction into par_bottom!
           for (Eint dep = 0; dep < par_bottom; dep++) {
             for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
               relax_3d(dep);
             calc_defect_3d(dep);
-            if (dep + 1 < par_bottom) {
+            if (dep < bottom) {
               restrict_3d(dep);
             }
           }
 
-          // Fused coarse sub-V-cycle (restrict from par_bottom-1 + all coarse depths + bottom)
-          // executes in ONE single block with ONE barrier instead of ~18 barriers!
+          // Fused coarse sub-V-cycle (all coarse depths par_bottom..bottom)
+          // executes in ONE single block with ONE barrier!
 #ifdef _OPENMP
 #pragma omp single
 #endif
           {
-            if (par_bottom > 0 && par_bottom <= bottom) {
-              Eint dep0 = par_bottom - 1;
-              FORTRAN_NAME(mg_restrict)(defect[dep0], RHS[dep0 + 1], &Rank, &Dims[0][dep0],
-                                        &Dims[1][dep0], &Dims[2][dep0], &Dims[0][dep0 + 1],
-                                        &Dims[1][dep0 + 1], &Dims[2][dep0 + 1]);
-              for (Eint ii = 0; ii < Size[dep0 + 1]; ii++)
-                Solution[dep0 + 1][ii] = 0;
-            }
             for (Eint dep = par_bottom; dep < bottom; dep++) {
               for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
                 FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep],
@@ -539,20 +535,12 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
           }
         }
 
-        calc_norm_and_mean_0();
-#ifdef _OPENMP
-#pragma omp single
-#endif
-        { iter++; }
+        calc_norm_and_mean_0(true, false);
       }
 
       while (repeat < 200 && tol_check > tolerance) {
         relax_3d(0);
-        calc_norm_and_mean_0();
-#ifdef _OPENMP
-#pragma omp single
-#endif
-        { repeat++; }
+        calc_norm_and_mean_0(false, true);
       }
     }
 
@@ -678,4 +666,533 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
   }
 
   return SUCCESS;
+}
+
+Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const Sol_in[],
+                          const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                          Eint max_iter) {
+#if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  static constexpr Eint kMaxBatch = 16;
+  const int max_t = enzo_omp::max_threads();
+  if (max_t <= 1 || num_patches < 2 || num_patches > kMaxBatch) {
+    Eint Rank = 3;
+    for (Eint b = 0; b < num_patches; b++) {
+      Eint td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
+      Real norm = Real(1.0e20), mean = norm;
+      if (MultigridSolver(RHS_in[b], Sol_in[b], Rank, td, norm, mean, 0, tol_in[b], max_iter) ==
+          FAIL)
+        return FAIL;
+    }
+    return SUCCESS;
+  }
+
+  Eint Dims[kMaxBatch][MAX_DIMENSION][MAX_DEPTH];
+  Eint Size[kMaxBatch][MAX_DEPTH];
+  Eint Bottom[kMaxBatch];
+  Real *RHS[kMaxBatch][MAX_DEPTH];
+  Real *Solution[kMaxBatch][MAX_DEPTH];
+  Real *defect[kMaxBatch][MAX_DEPTH];
+
+  std::size_t total_ws = 0;
+  for (Eint b = 0; b < num_patches; b++) {
+    Size[b][0] = 1;
+    for (Eint d = 0; d < 3; d++) {
+      Dims[b][d][0] = TopDims_in[b][d];
+      Size[b][0] *= Dims[b][d][0];
+    }
+    RHS[b][0] = RHS_in[b];
+    Solution[b][0] = Sol_in[b];
+    Eint dep = 0;
+    while (dep + 1 < MAX_DEPTH) {
+      Eint min_dim = 1000000;
+      for (Eint d = 0; d < 3; d++) {
+        Dims[b][d][dep + 1] = Dims[b][d][dep] / 2 + 1;
+        if (Dims[b][d][dep + 1] < min_dim)
+          min_dim = Dims[b][d][dep + 1];
+      }
+      if (min_dim < 4)
+        break;
+      dep++;
+      Size[b][dep] = Dims[b][0][dep] * Dims[b][1][dep] * Dims[b][2][dep];
+    }
+    Bottom[b] = dep;
+    if (Bottom[b] < 1) {
+      // Fallback if any patch is too small for multigrid coarsening.
+      Eint Rank = 3;
+      for (Eint bb = 0; bb < num_patches; bb++) {
+        Eint td[MAX_DIMENSION] = {TopDims_in[bb][0], TopDims_in[bb][1], TopDims_in[bb][2]};
+        Real norm = Real(1.0e20), mean = norm;
+        if (MultigridSolver(RHS_in[bb], Sol_in[bb], Rank, td, norm, mean, 0, tol_in[bb],
+                            max_iter) == FAIL)
+          return FAIL;
+      }
+      return SUCCESS;
+    }
+    for (Eint d = 0; d < Bottom[b]; d++) {
+      total_ws += static_cast<std::size_t>(Size[b][d]) +
+                  2 * static_cast<std::size_t>(Size[b][d + 1]);
+    }
+  }
+
+  static std::vector<Real> mg_batch_ws;
+  if (mg_batch_ws.size() < total_ws)
+    mg_batch_ws.resize(total_ws);
+  Real *ws_ptr = mg_batch_ws.data();
+  for (Eint b = 0; b < num_patches; b++) {
+    for (Eint d = 0; d < Bottom[b]; d++) {
+      defect[b][d] = ws_ptr;
+      ws_ptr += Size[b][d];
+      RHS[b][d + 1] = ws_ptr;
+      ws_ptr += Size[b][d + 1];
+      Solution[b][d + 1] = ws_ptr;
+      ws_ptr += Size[b][d + 1];
+    }
+    // Pre-zero defect[b][0] boundary faces once.
+    const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+    const Eint plane = d1 * d2;
+    Real *def = defect[b][0];
+    for (Eint j = 0; j < d2; j++) {
+      for (Eint ii = 0; ii < d1; ii++) {
+        def[j * d1 + ii] = 0.0;
+        def[(d3 - 1) * plane + j * d1 + ii] = 0.0;
+      }
+    }
+    for (Eint k = 1; k < d3 - 1; k++) {
+      for (Eint ii = 0; ii < d1; ii++) {
+        def[k * plane + ii] = 0.0;
+        def[k * plane + (d2 - 1) * d1 + ii] = 0.0;
+      }
+      for (Eint j = 1; j < d2 - 1; j++) {
+        def[k * plane + j * d1] = 0.0;
+        def[k * plane + j * d1 + d1 - 1] = 0.0;
+      }
+    }
+  }
+
+  struct BatchLine {
+    Eint b;
+    Eint k;
+    Eint j;
+  };
+  std::vector<BatchLine> fine_int_lines;
+  std::vector<BatchLine> fine_all_lines;
+  std::vector<BatchLine> coarse_int_lines;
+  std::size_t n_fi = 0, n_fa = 0, n_ci = 0;
+  for (Eint b = 0; b < num_patches; b++) {
+    n_fi += static_cast<std::size_t>(Dims[b][2][0] - 2) * (Dims[b][1][0] - 2);
+    n_fa += static_cast<std::size_t>(Dims[b][2][0]) * Dims[b][1][0];
+    n_ci += static_cast<std::size_t>(Dims[b][2][1] - 2) * (Dims[b][1][1] - 2);
+  }
+  fine_int_lines.reserve(n_fi);
+  fine_all_lines.reserve(n_fa);
+  coarse_int_lines.reserve(n_ci);
+  for (Eint b = 0; b < num_patches; b++) {
+    const Eint d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+    for (Eint k = 1; k < d3 - 1; k++)
+      for (Eint j = 1; j < d2 - 1; j++)
+        fine_int_lines.push_back({b, k, j});
+    for (Eint k = 0; k < d3; k++)
+      for (Eint j = 0; j < d2; j++)
+        fine_all_lines.push_back({b, k, j});
+    const Eint cd2 = Dims[b][1][1], cd3 = Dims[b][2][1];
+    for (Eint k = 1; k < cd3 - 1; k++)
+      for (Eint j = 1; j < cd2 - 1; j++)
+        coarse_int_lines.push_back({b, k, j});
+  }
+  const Eint n_fine_int = static_cast<Eint>(fine_int_lines.size());
+  const Eint n_fine_all = static_cast<Eint>(fine_all_lines.size());
+  const Eint n_coarse_int = static_cast<Eint>(coarse_int_lines.size());
+
+  const Real coef3 = Real(1.0) / Real(6.0);
+  const Real r_coef3 = Real(0.52);
+  const Real p_half = Real(0.5001);
+  Eint Rank = 3;
+
+  Real tol_check[kMaxBatch];
+  bool active[kMaxBatch];
+  for (Eint b = 0; b < num_patches; b++) {
+    tol_check[b] = 2 * tol_in[b];
+    active[b] = true;
+  }
+  bool any_active = true;
+  Eint iter = 0;
+  Eint repeat = 0;
+
+  struct BatchAccum {
+    double sq[kMaxBatch];
+    double mean[kMaxBatch];
+  };
+  BatchAccum tacc[64];
+
+#ifdef _OPENMP
+#pragma omp parallel num_threads(max_t)
+#endif
+  {
+#ifdef _OPENMP
+    const int tid = omp_get_thread_num();
+    const int nt = omp_get_num_threads();
+#else
+    const int tid = 0;
+    const int nt = 1;
+#endif
+    auto relax_batch_0 = [&]() {
+      for (Eint ipass = 0; ipass < 2; ipass++) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (Eint li = 0; li < n_fine_int; li++) {
+          const Eint b = fine_int_lines[li].b;
+          if (!active[b])
+            continue;
+          const Eint k = fine_int_lines[li].k;
+          const Eint j = fine_int_lines[li].j;
+          const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+          const Eint plane = d1 * d2;
+          const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
+          Real *sol = Solution[b][0];
+          const Real *rhs = RHS[b][0];
+          const Eint base = (k * d2 + j) * d1;
+          const Eint istart = 1 + ((k + j + ipass) & 1);
+          for (Eint ii = istart; ii < d1 - 1; ii += 2) {
+            const Eint idx = base + ii;
+            sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
+                                sol[idx - plane] + sol[idx + plane] - h3 * rhs[idx]);
+          }
+        }
+      }
+    };
+
+    auto norm_batch_0 = [&](bool inc_iter, bool inc_repeat) {
+      double lsq[kMaxBatch], lmn[kMaxBatch];
+      for (Eint b = 0; b < num_patches; b++) {
+        lsq[b] = 0.0;
+        lmn[b] = 0.0;
+      }
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint li = 0; li < n_fine_all; li++) {
+        const Eint b = fine_all_lines[li].b;
+        if (!active[b])
+          continue;
+        const Eint k = fine_all_lines[li].k;
+        const Eint j = fine_all_lines[li].j;
+        const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+        const Eint plane = d1 * d2;
+        const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
+        const Real *sol = Solution[b][0];
+        const Real *rhs = RHS[b][0];
+        const Eint base = (k * d2 + j) * d1;
+        const bool kj_in = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1);
+        if (kj_in) {
+          lmn[b] += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
+          for (Eint ii = 1; ii < d1 - 1; ii++) {
+            const Eint idx = base + ii;
+            const Real s0 = sol[idx];
+            lmn[b] += fabs(s0);
+            const Real dv = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
+                                  sol[idx - plane] + sol[idx + plane] - Real(6.0) * s0) +
+                            rhs[idx];
+            lsq[b] += static_cast<double>(dv) * static_cast<double>(dv);
+          }
+        } else {
+          for (Eint ii = 0; ii < d1; ii++)
+            lmn[b] += fabs(sol[base + ii]);
+        }
+      }
+      for (Eint b = 0; b < num_patches; b++) {
+        tacc[tid].sq[b] = lsq[b];
+        tacc[tid].mean[b] = lmn[b];
+      }
+#ifdef _OPENMP
+#pragma omp barrier
+#pragma omp single
+#endif
+      {
+        bool any = false;
+        for (Eint b = 0; b < num_patches; b++) {
+          if (!active[b])
+            continue;
+          double ssq = 0.0, smn = 0.0;
+          for (int t = 0; t < nt; t++) {
+            ssq += tacc[t].sq[b];
+            smn += tacc[t].mean[b];
+          }
+          const Real nm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[b][0]));
+          const Real mn = static_cast<Real>(smn / static_cast<double>(Size[b][0]));
+          tol_check[b] = nm / mn;
+          active[b] = (tol_check[b] > tol_in[b]);
+          if (active[b])
+            any = true;
+        }
+        any_active = any;
+        if (inc_iter)
+          iter++;
+        if (inc_repeat)
+          repeat++;
+      }
+    };
+
+    while (iter < max_iter && any_active) {
+      for (Eint cyc = 0; cyc < NUM_CYCLES; cyc++) {
+        for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+          relax_batch_0();
+
+        // Calc defect[b][0] across all active patches
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (Eint li = 0; li < n_fine_int; li++) {
+          const Eint b = fine_int_lines[li].b;
+          if (!active[b])
+            continue;
+          const Eint k = fine_int_lines[li].k;
+          const Eint j = fine_int_lines[li].j;
+          const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+          const Eint plane = d1 * d2;
+          const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
+          const Real *sol = Solution[b][0];
+          const Real *rhs = RHS[b][0];
+          Real *def = defect[b][0];
+          const Eint base = (k * d2 + j) * d1;
+          for (Eint ii = 1; ii < d1 - 1; ii++) {
+            const Eint idx = base + ii;
+            def[idx] = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
+                             sol[idx - plane] + sol[idx + plane] - Real(6.0) * sol[idx]) +
+                       rhs[idx];
+          }
+        }
+
+        // Restrict defect[b][0] -> RHS[b][1] interior in parallel across all active patches
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (Eint li = 0; li < n_coarse_int; li++) {
+          const Eint b = coarse_int_lines[li].b;
+          if (!active[b])
+            continue;
+          const Eint k = coarse_int_lines[li].k;
+          const Eint j = coarse_int_lines[li].j;
+          const Eint sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
+          const Eint dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
+          const Real *src = defect[b][0];
+          Real *dst = RHS[b][1];
+          const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+          const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+          const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+          const Eint splane = sd1 * sd2;
+          const Eint dplane = dd1 * dd2;
+
+          const Real z = Real(k) * fact3 + Real(0.5);
+          const Eint k1 = static_cast<Eint>(z);
+          const Real tmz = Real(k1 + 1) - z, tpz = z - Real(k1);
+          const Real dzm = Real(0.5) * tmz * tmz, dzp = Real(0.5) * tpz * tpz;
+          const Real dz0 = Real(1.0) - dzp - dzm;
+
+          const Real y = Real(j) * fact2 + Real(0.5);
+          const Eint j1 = static_cast<Eint>(y);
+          const Real tmy = Real(j1 + 1) - y, tpy = y - Real(j1);
+          const Real dym = Real(0.5) * tmy * tmy, dyp = Real(0.5) * tpy * tpy;
+          const Real dy0 = Real(1.0) - dyp - dym;
+
+          const Eint dbase = k * dplane + j * dd1;
+          const Eint skm = (k1 - 1) * splane, sk0 = k1 * splane, skp = (k1 + 1) * splane;
+          const Eint sjm = (j1 - 1) * sd1, sj0 = j1 * sd1, sjp = (j1 + 1) * sd1;
+
+          for (Eint ii = 1; ii < dd1 - 1; ii++) {
+            const Real x = Real(ii) * fact1 + Real(0.5);
+            const Eint i1 = static_cast<Eint>(x);
+            const Real tmx = Real(i1 + 1) - x, tpx = x - Real(i1);
+            const Real dxm = Real(0.5) * tmx * tmx, dxp = Real(0.5) * tpx * tpx;
+            const Real dx0 = Real(1.0) - dxp - dxm;
+
+            const Real p_km =
+                (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
+                 src[skm + sjm + i1 + 1] * dxp) * dym +
+                (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
+                 src[skm + sj0 + i1 + 1] * dxp) * dy0 +
+                (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
+                 src[skm + sjp + i1 + 1] * dxp) * dyp;
+            const Real p_k0 =
+                (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
+                 src[sk0 + sjm + i1 + 1] * dxp) * dym +
+                (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
+                 src[sk0 + sj0 + i1 + 1] * dxp) * dy0 +
+                (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
+                 src[sk0 + sjp + i1 + 1] * dxp) * dyp;
+            const Real p_kp =
+                (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
+                 src[skp + sjm + i1 + 1] * dxp) * dym +
+                (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
+                 src[skp + sj0 + i1 + 1] * dxp) * dy0 +
+                (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
+                 src[skp + sjp + i1 + 1] * dxp) * dyp;
+            dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
+          }
+          dst[dbase] = src[sk0 + sj0];
+          dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+        }
+
+        // Complete RHS[b][1] boundary faces, zero Solution[b][1], and run coarse sub-V-cycles
+        // concurrently across patches!
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+        for (Eint b = 0; b < num_patches; b++) {
+          if (!active[b])
+            continue;
+          const Eint sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
+          const Eint dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
+          const Real *src = defect[b][0];
+          Real *dst = RHS[b][1];
+          const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+          const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+          const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+          const Eint splane = sd1 * sd2;
+          const Eint dplane = dd1 * dd2;
+          for (Eint k = 1; k < dd3 - 1; k++) {
+            const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
+            const Eint sk0 = k1 * splane;
+            const Eint dbase0 = k * dplane;
+            const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
+            for (Eint ii = 0; ii < dd1; ii++) {
+              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+              if (i1 < 0) i1 = 0;
+              if (i1 >= sd1) i1 = sd1 - 1;
+              dst[dbase0 + ii] = src[sk0 + i1];
+              dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
+            }
+          }
+          for (Eint j = 0; j < dd2; j++) {
+            Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
+            if (j1 < 0) j1 = 0;
+            if (j1 >= sd2) j1 = sd2 - 1;
+            const Eint dbase0 = j * dd1;
+            const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
+            for (Eint ii = 0; ii < dd1; ii++) {
+              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+              if (i1 < 0) i1 = 0;
+              if (i1 >= sd1) i1 = sd1 - 1;
+              dst[dbase0 + ii] = src[j1 * sd1 + i1];
+              dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
+            }
+          }
+          for (Eint ii = 0; ii < Size[b][1]; ii++)
+            Solution[b][1][ii] = 0;
+
+          const Eint bot = Bottom[b];
+          for (Eint dep = 1; dep < bot; dep++) {
+            for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+              FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
+                                     &Dims[b][1][dep], &Dims[b][2][dep]);
+            Real dummy_norm = 0.0;
+            FORTRAN_NAME(mg_calc_defect)(Solution[b][dep], RHS[b][dep], defect[b][dep], &Rank,
+                                         &Dims[b][0][dep], &Dims[b][1][dep], &Dims[b][2][dep],
+                                         &dummy_norm);
+            FORTRAN_NAME(mg_restrict)(defect[b][dep], RHS[b][dep + 1], &Rank, &Dims[b][0][dep],
+                                      &Dims[b][1][dep], &Dims[b][2][dep], &Dims[b][0][dep + 1],
+                                      &Dims[b][1][dep + 1], &Dims[b][2][dep + 1]);
+            for (Eint ii = 0; ii < Size[b][dep + 1]; ii++)
+              Solution[b][dep + 1][ii] = 0;
+          }
+          for (Eint sm = 0; sm < 3 * PRE_SMOOTH; sm++)
+            FORTRAN_NAME(mg_relax)(Solution[b][bot], RHS[b][bot], &Rank, &Dims[b][0][bot],
+                                   &Dims[b][1][bot], &Dims[b][2][bot]);
+          for (Eint dep = bot - 1; dep >= 1; dep--) {
+            FORTRAN_NAME(mg_prolong)(Solution[b][dep + 1], defect[b][dep], &Rank,
+                                     &Dims[b][0][dep + 1], &Dims[b][1][dep + 1],
+                                     &Dims[b][2][dep + 1], &Dims[b][0][dep], &Dims[b][1][dep],
+                                     &Dims[b][2][dep]);
+            for (Eint ii = 0; ii < Size[b][dep]; ii++)
+              Solution[b][dep][ii] += defect[b][dep][ii];
+            for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+              FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
+                                     &Dims[b][1][dep], &Dims[b][2][dep]);
+          }
+        }
+
+        // Parallel prolong_add into Solution[b][0] across all active patches
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (Eint li = 0; li < n_fine_all; li++) {
+          const Eint b = fine_all_lines[li].b;
+          if (!active[b])
+            continue;
+          const Eint k = fine_all_lines[li].k;
+          const Eint j = fine_all_lines[li].j;
+          const Eint sd1 = Dims[b][0][1], sd2 = Dims[b][1][1], sd3 = Dims[b][2][1];
+          const Eint dd1 = Dims[b][0][0], dd2 = Dims[b][1][0], dd3 = Dims[b][2][0];
+          const Real *src = Solution[b][1];
+          Real *dst = Solution[b][0];
+          const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+          const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+          const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+          const Real edge1 = Real(sd1) - p_half;
+          const Real edge2 = Real(sd2) - p_half;
+          const Real edge3 = Real(sd3) - p_half;
+          const Eint splane = sd1 * sd2;
+          const Eint dplane = dd1 * dd2;
+
+          const Real z = enzo::min(enzo::max(Real(k) * fact3 + Real(0.5), p_half), edge3);
+          const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+          const Real dz = Real(k1 + 1) + Real(0.5) - z;
+          const Real om_dz = Real(1.0) - dz;
+
+          const Real y = enzo::min(enzo::max(Real(j) * fact2 + Real(0.5), p_half), edge2);
+          const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+          const Real dy = Real(j1 + 1) + Real(0.5) - y;
+          const Real om_dy = Real(1.0) - dy;
+
+          const Eint dbase = k * dplane + j * dd1;
+          const Eint s00 = k1 * splane + j1 * sd1;
+          const Eint s01 = s00 + sd1;
+          const Eint s10 = s00 + splane;
+          const Eint s11 = s01 + splane;
+
+          for (Eint ii = 0; ii < dd1; ii++) {
+            const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
+            const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+            const Real dx = Real(i1 + 1) + Real(0.5) - x;
+            const Real om_dx = Real(1.0) - dx;
+
+            const Real w00 =
+                (src[s00 + i1] * dx + src[s00 + i1 + 1] * om_dx) * dy +
+                (src[s01 + i1] * dx + src[s01 + i1 + 1] * om_dx) * om_dy;
+            const Real w10 =
+                (src[s10 + i1] * dx + src[s10 + i1 + 1] * om_dx) * dy +
+                (src[s11 + i1] * dx + src[s11 + i1 + 1] * om_dx) * om_dy;
+            dst[dbase + ii] += w00 * dz + w10 * om_dz;
+          }
+        }
+
+        for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+          relax_batch_0();
+      }
+
+      norm_batch_0(true, false);
+    }
+
+    while (repeat < 200 && any_active) {
+      relax_batch_0();
+      norm_batch_0(false, true);
+    }
+  }
+
+  for (Eint b = 0; b < num_patches; b++) {
+    if (tol_check[b] > tol_in[b]) {
+      ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tol_in[b], tol_check[b])
+    }
+  }
+  return SUCCESS;
+#else
+  Eint Rank = 3;
+  for (Eint b = 0; b < num_patches; b++) {
+    Eint td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
+    Real norm = Real(1.0e20), mean = norm;
+    if (MultigridSolver(RHS_in[b], Sol_in[b], Rank, td, norm, mean, 0, tol_in[b], max_iter) == FAIL)
+      return FAIL;
+  }
+  return SUCCESS;
+#endif
 }

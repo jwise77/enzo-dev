@@ -33,6 +33,9 @@
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint MultigridSolver(Real *RHS, Real *Solution, Eint Rank, Eint TopDims[], Real &norm, Real &mean,
                      Eint start_depth, Real tolerance, Eint max_iter);
+Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const Sol_in[],
+                          const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                          Eint max_iter);
 extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
                                       Eint *sdim2, Eint *sdim3);
 
@@ -161,5 +164,100 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 
   LCAPERF_STOP("grid_SolveForPotential");
   END_GRID_TIMER(0);
+  return SUCCESS;
+}
+
+Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
+                                  FLOAT PotentialTime) {
+  static constexpr Eint kMaxBatch = 16;
+  if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
+    for (Eint g = 0; g < NumberOfGrids; g++) {
+      if (Grids[g]->SolveForPotential(level, PotentialTime) == FAIL)
+        return FAIL;
+    }
+    return SUCCESS;
+  }
+
+  Eint nb = 0;
+  grid *active_grids[kMaxBatch];
+  Eint sizes[kMaxBatch];
+  Real constants[kMaxBatch];
+  Real tols[kMaxBatch];
+  Eint dims[kMaxBatch][MAX_DIMENSION];
+  std::size_t total_rhs = 0;
+
+  for (Eint g = 0; g < NumberOfGrids; g++) {
+    grid *cur = Grids[g];
+    if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
+      continue;
+    if (cur->GridRank != 3) {
+      for (Eint gg = 0; gg < NumberOfGrids; gg++)
+        if (Grids[gg]->SolveForPotential(level, PotentialTime) == FAIL)
+          return FAIL;
+      return SUCCESS;
+    }
+    FLOAT ptime = (PotentialTime < 0) ? (cur->Time + 0.5 * cur->dtFixed) : PotentialTime;
+    FLOAT a = 1, dadt;
+    if (ComovingCoordinates) {
+      if (CosmologyComputeExpansionFactor(ptime, &a, &dadt) == FAIL) {
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+      }
+    }
+    Eint sz = 1;
+    Real inv_vol = 1;
+    for (Eint d = 0; d < 3; d++) {
+      dims[nb][d] = cur->GravitatingMassFieldDimension[d];
+      sz *= dims[nb][d];
+      inv_vol *= (dims[nb][d] - 1);
+    }
+    Real tol_dim = enzo::max(sqrt(Real(sz)) * Real(1e-6), Real(TOLERANCE));
+    active_grids[nb] = cur;
+    sizes[nb] = sz;
+    constants[nb] = GravitationalConstant * inv_vol *
+                    enzo::pow(cur->GravitatingMassFieldCellSize, 2) / a;
+    tols[nb] = tol_dim;
+    total_rhs += static_cast<std::size_t>(sz);
+    nb++;
+  }
+
+  if (nb == 0)
+    return SUCCESS;
+  if (nb == 1)
+    return active_grids[0]->SolveForPotential(level, PotentialTime);
+
+  static std::vector<Real> batch_rhs_buf;
+  if (batch_rhs_buf.size() < total_rhs)
+    batch_rhs_buf.resize(total_rhs);
+
+  Real *rhs_ptrs[kMaxBatch];
+  Real *sol_ptrs[kMaxBatch];
+  std::size_t off = 0;
+  for (Eint b = 0; b < nb; b++) {
+    rhs_ptrs[b] = batch_rhs_buf.data() + off;
+    sol_ptrs[b] = active_grids[b]->PotentialField;
+    off += static_cast<std::size_t>(sizes[b]);
+  }
+
+  const int max_t = enzo_omp::max_threads();
+#ifdef _OPENMP
+#pragma omp parallel if (max_t > 1 && total_rhs >= 4096)
+#endif
+  {
+    for (Eint b = 0; b < nb; b++) {
+      const Real *gmf = active_grids[b]->GravitatingMassField;
+      Real *rhs = rhs_ptrs[b];
+      const Real c = constants[b];
+      const Eint sz = sizes[b];
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+      for (Eint ii = 0; ii < sz; ii++)
+        rhs[ii] = gmf[ii] * c;
+    }
+  }
+
+  if (MultigridSolverBatch(nb, rhs_ptrs, sol_ptrs, dims, tols, MAX_ITERATION) == FAIL) {
+    ENZO_FAIL("Error in MultigridSolverBatch.\n");
+  }
   return SUCCESS;
 }

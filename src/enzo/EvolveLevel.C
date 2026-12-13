@@ -565,17 +565,37 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             LightGravGrids.push_back(g1);
           }
         }
+        const bool use_grav_pot_batch =
+            (grav_max_t > 1 && local_grids >= 2 && local_grids < grav_max_t && SelfGravity &&
+             level > 0 && level <= MaximumGravityRefinementLevel && MetaData->TopGridRank == 3);
+        if (use_grav_pot_batch) {
+          std::vector<grid *> gbatch;
+          gbatch.reserve(local_grids);
+          for (Eint idx = 0; idx < NumberOfGrids; idx++) {
+            Eint g1 = HydroGridOrder[idx];
+            if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
+                                          LevelCycleCount);
+              gbatch.push_back(Grids[g1]->GridData);
+            }
+          }
+          grid::SolveForPotentialBatch(gbatch.data(), static_cast<Eint>(gbatch.size()), level);
+        }
         auto run_grav_grid = [&](Eint g1) {
           START_LOAD_TIMER;
 
-          CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
-                                      LevelCycleCount);
+          if (!use_grav_pot_batch ||
+              Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+            CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
+                                        LevelCycleCount);
+          }
           /* Gravity: compute acceleration field for grid and particles. */
           if (SelfGravity) {
             if (level <= MaximumGravityRefinementLevel) {
               /* Compute the potential. */
 
-              if (level > 0)
+              if (level > 0 && (!use_grav_pot_batch ||
+                                Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber))
                 Grids[g1]->GridData->SolveForPotential(level);
               Grids[g1]->GridData->ComputeAccelerations(level);
               Grids[g1]->GridData->CopyPotentialToBaryonField();

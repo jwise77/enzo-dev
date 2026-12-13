@@ -834,29 +834,45 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     const Eint light_pot_outer = (nlight_pot < pot_max_t) ? nlight_pot : pot_max_t;
 
     CopyPotentialFieldAverage = 1;
+    const bool use_pot_batch = (pot_max_t > 1 && nloc_pot >= 2 && nloc_pot < pot_max_t &&
+                                MetaData->TopGridRank == 3);
+    std::vector<grid *> batch_pot_ptrs;
+    if (use_pot_batch) {
+      batch_pot_ptrs.reserve(nloc_pot);
+      for (Eint idx = 0; idx < nloc_pot; idx++)
+        batch_pot_ptrs.push_back(Grids[local_pot_grids[idx]]->GridData);
+    }
     for (iterate = 0; iterate < PotentialIterations; iterate++) {
       if (iterate > 0)
         CopyPotentialFieldAverage = 2;
 
-      if (nheavy_pot > 0) {
-        enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
-        for (Eint idx = 0; idx < nheavy_pot; idx++) {
-          Eint g1 = heavy_pot_grids[idx];
-          Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
-          if (CopyGravPotential)
-            Grids[g1]->GridData->CopyPotentialToBaryonField();
+      if (use_pot_batch) {
+        grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
+        if (CopyGravPotential) {
+          for (Eint idx = 0; idx < nloc_pot; idx++)
+            batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
         }
-      }
-      if (nlight_pot > 0) {
-        enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
+      } else {
+        if (nheavy_pot > 0) {
+          enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
+          for (Eint idx = 0; idx < nheavy_pot; idx++) {
+            Eint g1 = heavy_pot_grids[idx];
+            Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+            if (CopyGravPotential)
+              Grids[g1]->GridData->CopyPotentialToBaryonField();
+          }
+        }
+        if (nlight_pot > 0) {
+          enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (light_pot_outer > 1) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nlight_pot; idx++) {
-          Eint g1 = light_pot_grids[idx];
-          Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
-          if (CopyGravPotential)
-            Grids[g1]->GridData->CopyPotentialToBaryonField();
+          for (Eint idx = 0; idx < nlight_pot; idx++) {
+            Eint g1 = light_pot_grids[idx];
+            Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+            if (CopyGravPotential)
+              Grids[g1]->GridData->CopyPotentialToBaryonField();
+          }
         }
       }
 
