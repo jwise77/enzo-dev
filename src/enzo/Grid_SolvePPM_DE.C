@@ -71,14 +71,29 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   for (n = ixyz; n < ixyz + GridRank; n++) {
     // Update in x-direction
     if ((n % GridRank == 0) && nxz > 1) {
-      if (UseCUDA == 0)
+      if (UseCUDA == 0) {
+        Eint failed_k = -1;
+#ifdef _OPENMP
+#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
+                                    GravityOn, NumberOfColours, colnum, Pressure,                \
+                                    failed_k) default(none) schedule(static)
+#endif
         for (k = 0; k < GridDimension[2]; k++) {
           if (this->xEulerSweep(k, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
                                 GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
-            ENZO_VFAIL("Error in xEulerSweep.  k = {}\n", k)
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+            {
+              if (failed_k < 0 || k < failed_k)
+                failed_k = k;
+            }
           }
         }  // ENDFOR k
-      else {
+        if (failed_k >= 0) {
+          ENZO_VFAIL("Error in xEulerSweep.  k = {}\n", failed_k)
+        }
+      } else {
 #ifdef ECUDA
         cuPPMSweep(PPMData, PPMPara, dtFixed, 0);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,
@@ -89,14 +104,29 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
 
     // Update in y-direction
     if ((n % GridRank == 1) && nyz > 1) {
-      if (UseCUDA == 0)
+      if (UseCUDA == 0) {
+        Eint failed_i = -1;
+#ifdef _OPENMP
+#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
+                                    GravityOn, NumberOfColours, colnum, Pressure,                \
+                                    failed_i) default(none) schedule(static)
+#endif
         for (i = 0; i < GridDimension[0]; i++) {
           if (this->yEulerSweep(i, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
                                 GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
-            ENZO_VFAIL("Error in yEulerSweep.  i = {}\n", i)
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+            {
+              if (failed_i < 0 || i < failed_i)
+                failed_i = i;
+            }
           }
         }  // ENDFOR i
-      else {
+        if (failed_i >= 0) {
+          ENZO_VFAIL("Error in yEulerSweep.  i = {}\n", failed_i)
+        }
+      } else {
 #ifdef ECUDA
         cuPPMSweep(PPMData, PPMPara, dtFixed, 1);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,
@@ -107,14 +137,29 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
 
     // Update in z-direction
     if ((n % GridRank == 2) && nzz > 1) {
-      if (UseCUDA == 0)
+      if (UseCUDA == 0) {
+        Eint failed_j = -1;
+#ifdef _OPENMP
+#pragma omp parallel for shared(NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp, \
+                                    GravityOn, NumberOfColours, colnum, Pressure,                \
+                                    failed_j) default(none) schedule(static)
+#endif
         for (j = 0; j < GridDimension[1]; j++) {
           if (this->zEulerSweep(j, NumberOfSubgrids, SubgridFluxes, GridGlobalStart, CellWidthTemp,
                                 GravityOn, NumberOfColours, colnum, Pressure) == FAIL) {
-            ENZO_VFAIL("Error in zEulerSweep.  j = {}\n", j)
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+            {
+              if (failed_j < 0 || j < failed_j)
+                failed_j = j;
+            }
           }
         }  // ENDFOR j
-      else {
+        if (failed_j >= 0) {
+          ENZO_VFAIL("Error in zEulerSweep.  j = {}\n", failed_j)
+        }
+      } else {
 #ifdef ECUDA
         cuPPMSweep(PPMData, PPMPara, dtFixed, 2);
         cuPPMSaveSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridGlobalStart, PPMData, PPMPara,

@@ -1817,6 +1817,12 @@ iveParticles;
                    std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
                    Eint NumberOfColours, Eint colnum[], Real *pressure);
 
+  Eint inteuler(Eint idim, Real *dslice, Real *pslice, Eint gravity, Real *grslice, Real *geslice,
+                Real *uslice, Real *vslice, Real *wslice, Real *dxi, Real *flatten, Real *dls,
+                Real *drs, Real *pls, Real *prs, Real *gels, Real *gers, Real *uls, Real *urs,
+                Real *vls, Real *vrs, Real *wls, Real *wrs, Eint ncolors, Real *colslice,
+                Real *colls, Real *colrs);
+
   // AccelerationHack
 
   Eint AccelerationHack;

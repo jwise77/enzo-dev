@@ -195,7 +195,8 @@ Eint grid::zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 
   /* Compute Eulerian left and right states at zone edges via interpolation */
 
-  if (ReconstructionMethod == PPM)
+  if (ReconstructionMethod == PPM) {
+#ifndef _OPENMP
     FORTRAN_NAME(inteuler)(
         dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice, CellWidthTemp[2],
         flatten, &GridDimension[2], &GridDimension[0], &is, &ie, &js, &je, &DualEnergyFormalism,
@@ -203,6 +204,12 @@ Eint grid::zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
         &PPMFlatteningParameter, &ConservativeReconstruction, &PositiveReconstruction, &dtFixed,
         &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs, wls, wrs,
         &NumberOfColours, colslice, colls, colrs);
+#else
+    this->inteuler(dim, dslice, pslice, GravityOn, grslice, geslice, uslice, vslice, wslice,
+                   CellWidthTemp[2], flatten, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs,
+                   wls, wrs, NumberOfColours, colslice, colls, colrs);
+#endif
+  }
 
   /* Compute (Lagrangian part of the) Riemann problem at each zone boundary */
 

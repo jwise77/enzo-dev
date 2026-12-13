@@ -63,8 +63,8 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
     }
   }
 
-  Real *Prim[NEQ_HYDRO + NSpecies + NColor];
-  Real *OldPrim[NEQ_HYDRO + NSpecies + NColor];
+  Real *Prim[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *OldPrim[MAX_NUMBER_OF_BARYON_FIELDS];
   this->ReturnHydroRKPointers(
       Prim,
       false);  //##### species in Prim[] are already fractions fractionalized in Grid_RK2_[12]Step -> ReturnHydroRKPointer, thus no need for ReturnMassFraction

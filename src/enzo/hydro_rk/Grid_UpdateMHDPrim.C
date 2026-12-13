@@ -66,8 +66,8 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
     }
   }
 
-  Real *Prim[NEQ_MHD + NSpecies + NColor];
-  Real *OldPrim[NEQ_MHD + NSpecies + NColor];
+  Real *Prim[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real *OldPrim[MAX_NUMBER_OF_BARYON_FIELDS];
   this->ReturnHydroRKPointers(Prim, false);
   this->ReturnOldHydroRKPointers(OldPrim, false);
 

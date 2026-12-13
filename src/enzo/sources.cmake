@@ -531,6 +531,7 @@ set(ENZO_CORE_SOURCES
     Grid_InitializeGravitatingMassField.C
     Grid_InitializeGravitatingMassFieldParticles.C
     Grid_InitializeUniformGrid.C
+    Grid_inteuler.C
     Grid_InterpolateAccelerations.C
     Grid_InterpolateBoundaryFromParent.C
     Grid_InterpolateFieldValues.C
@@ -718,6 +719,7 @@ set(ENZO_CORE_SOURCES
     intpos.F
     intprim.F
     intvar.F
+    intvarC.C
     Isdigit.C
     KHInitialize.C
     LevelHierarchy_AddLevel.C
