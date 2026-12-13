@@ -447,7 +447,7 @@ c
 
         bkmax = 0
 !$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& npart .ge. 8192_IKIND) num_threads(nthreads)
+!$omp& npart .ge. 8192_IKIND)
 !$omp& default(shared) private(n, xv1, i, j, k)
 !$omp& reduction(+:nactive)
 !$omp& reduction(min:bimin, bjmin, bkmin)
@@ -521,7 +521,7 @@ c
           gkmax = bkmin - 1
 
           if (nthreads .gt. 1_IKIND) then
-!$omp parallel num_threads(nthreads) default(shared)
+!$omp parallel default(shared)
 !$omp& private(n, xv1, xv2, e1, e2, minitial, mform, i, j, k,
 !$omp& distmass, energy, e_th, e_cr, z_add, px_add, py_add, pz_add,
 !$omp& kc, jc, ic, stepk, stepj, cellstep,
@@ -772,7 +772,7 @@ c
 
           if (gimin .le. gimax) then
 !$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& bcells .ge. 256_IKIND) num_threads(nthreads) collapse(2)
+!$omp& bcells .ge. 256_IKIND) collapse(2)
 !$omp& default(shared) private(kc, jc, ic, d0, dnew, dratio)
 !$omp& schedule(static)
             do kc = gkmin, gkmax

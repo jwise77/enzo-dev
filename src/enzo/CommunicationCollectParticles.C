@@ -68,6 +68,9 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 #define GRIDS_PER_LOOP 100000
 #define PARTICLES_PER_LOOP 100000000
 
+thread_local std::vector<Eint> *g_tsp_subgrid_cache = NULL;
+thread_local bool g_tsp_reuse_cache = false;
+
 Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level,
                                    bool ParticlesAreLocal, bool SyncNumberOfParticles,
                                    bool MoveStars, Eint CollectMode) {
@@ -205,6 +208,10 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       }
     }
 
+    static std::vector<std::vector<Eint>> s_parent_subgrid_cache;
+    if (static_cast<Eint>(s_parent_subgrid_cache.size()) < NumberOfGrids)
+      s_parent_subgrid_cache.resize(static_cast<std::size_t>(NumberOfGrids));
+
     auto count_one_parent = [&](Eint gj, Eint *ntm, Eint *stm, Eint *aptm) {
       GridHierarchyPointer[gj]->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD,
                                                                    1.0, ZeroOnAllProcs);
@@ -221,9 +228,12 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
           SubgridPointers, NumberOfSubgrids, aptm, Zero, Zero, APSendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+      g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+      g_tsp_reuse_cache = false;
       GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
           SubgridPointers, NumberOfSubgrids, ntm, Zero, Zero, SendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+      g_tsp_subgrid_cache = NULL;
     };
 
     /* Count number of particles to move first to allocate memory */
@@ -284,9 +294,13 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+        g_tsp_reuse_cache = true;
         GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
             SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        g_tsp_subgrid_cache = NULL;
+        g_tsp_reuse_cache = false;
       }
     }
     if (!light_parents.empty()) {
@@ -306,9 +320,13 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+        g_tsp_reuse_cache = true;
         GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
             SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+        g_tsp_subgrid_cache = NULL;
+        g_tsp_reuse_cache = false;
       }
     }
 

@@ -101,9 +101,10 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   }
 
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  const bool par_move = (inner_nt > 1 && TotalNumberOfParticles >= 4096);
+  const bool par_move =
+      (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && TotalNumberOfParticles >= 4096);
 #ifdef _OPENMP
-#pragma omp parallel if (par_move) num_threads(inner_nt) private(dim, j)
+#pragma omp parallel if (par_move) private(dim, j)
 #endif
   {
     if (NumberOfParticles > 0) {

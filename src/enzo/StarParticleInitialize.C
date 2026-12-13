@@ -49,7 +49,8 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
 
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
-  RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
+  if (NumberOfProcessors > 1)
+    RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
   /* Initialize the IMF lookup table if requested and not defined */
 

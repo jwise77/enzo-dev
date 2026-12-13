@@ -46,6 +46,14 @@ Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *
                                           Eint TotalStarParticleCountPrevious[]) {
   LCAPERF_START("UpdateStarParticleCount");
 
+  if (NumberOfProcessors == 1) {
+    for (Eint g = 0; g < NumberOfGrids; g++) {
+      Grids[g]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+    }
+    LCAPERF_STOP("UpdateStarParticleCount");
+    return SUCCESS;
+  }
+
   Eint grid, *TotalParticleCount = new Eint[NumberOfGrids],
              *PartialParticleCount = new Eint[NumberOfGrids],
              *TotalStarParticleCount = new Eint[NumberOfGrids],

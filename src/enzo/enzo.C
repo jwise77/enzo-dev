@@ -25,6 +25,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #define DEFINE_STORAGE
 #include "EnzoTiming.h"
@@ -270,6 +273,13 @@ int MAIN_NAME(int argc, char *argv[]) {
 
 #ifdef _OPENMP
   omp_set_dynamic(0);
+#endif
+#ifdef __GLIBC__
+  /* Keep temporary AMR particle/grid allocations (< 64 MB) in per-thread
+     user-space arenas instead of triggering kernel mmap/munmap page faults
+     and cross-core TLB shootdowns. */
+  mallopt(M_MMAP_THRESHOLD, 64 * 1024 * 1024);
+  mallopt(M_TRIM_THRESHOLD, -1);
 #endif
 
   // Create enzo timer and initialize default timers

@@ -40,7 +40,8 @@ Eint grid::CleanUpMovedParticles() {
   Real *Velocity[MAX_DIMENSION], *Mass, *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
   const int inner_nt = enzo_omp::inner_threads();
-  const bool par_cleanup = (inner_nt > 1 && NumberOfParticles >= 4096);
+  const bool par_cleanup =
+      (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 4096);
 
   /* Count the number of unmoved particles. */
 
@@ -54,6 +55,25 @@ Eint grid::CleanUpMovedParticles() {
 
     if (NumberOfParticlesRemaining == 0) {
       this->DeleteParticles();
+    } else if (NumberOfParticlesRemaining * 2 >= NumberOfParticles) {
+      /* Compact in-place without reallocating 12 particle arrays. */
+      j = 0;
+      for (i = 0; i < NumberOfParticles; i++) {
+        if (ParticleMass[i] != FLOAT_UNDEFINED) {
+          if (j != i) {
+            ParticleMass[j] = ParticleMass[i];
+            ParticleNumber[j] = ParticleNumber[i];
+            ParticleType[j] = ParticleType[i];
+            for (dim = 0; dim < GridRank; dim++) {
+              ParticlePosition[dim][j] = ParticlePosition[dim][i];
+              ParticleVelocity[dim][j] = ParticleVelocity[dim][i];
+            }
+            for (n = 0; n < NumberOfParticleAttributes; n++)
+              ParticleAttribute[n][j] = ParticleAttribute[n][i];
+          }
+          j++;
+        }
+      }
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
@@ -86,7 +106,7 @@ Eint grid::CleanUpMovedParticles() {
   } else {
     std::vector<Eint> chunk_keep(static_cast<std::size_t>(inner_nt) + 1, 0);
 #ifdef _OPENMP
-#pragma omp parallel num_threads(inner_nt)
+#pragma omp parallel
 #endif
     {
 #ifdef _OPENMP
@@ -113,6 +133,25 @@ Eint grid::CleanUpMovedParticles() {
 
     if (NumberOfParticlesRemaining == 0) {
       this->DeleteParticles();
+    } else if (NumberOfParticlesRemaining * 2 >= NumberOfParticles) {
+      /* Compact in-place without reallocating 12 particle arrays. */
+      j = 0;
+      for (i = 0; i < NumberOfParticles; i++) {
+        if (ParticleMass[i] != FLOAT_UNDEFINED) {
+          if (j != i) {
+            ParticleMass[j] = ParticleMass[i];
+            ParticleNumber[j] = ParticleNumber[i];
+            ParticleType[j] = ParticleType[i];
+            for (dim = 0; dim < GridRank; dim++) {
+              ParticlePosition[dim][j] = ParticlePosition[dim][i];
+              ParticleVelocity[dim][j] = ParticleVelocity[dim][i];
+            }
+            for (n = 0; n < NumberOfParticleAttributes; n++)
+              ParticleAttribute[n][j] = ParticleAttribute[n][i];
+          }
+          j++;
+        }
+      }
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
@@ -125,7 +164,7 @@ Eint grid::CleanUpMovedParticles() {
         Attribute[i] = new Real[NumberOfParticlesRemaining];
 
 #ifdef _OPENMP
-#pragma omp parallel num_threads(inner_nt)
+#pragma omp parallel
 #endif
       {
 #ifdef _OPENMP

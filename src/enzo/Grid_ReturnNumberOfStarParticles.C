@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -25,13 +26,19 @@
 
 Eint grid::ReturnNumberOfStarParticles(void) {
   Eint np = 0;
-  Eint n, abstype;
-  if (MyProcessorNumber == ProcessorNumber)
-    for (n = 0; n < NumberOfParticles; n++) {
-      abstype = enzo::abs(ParticleType[n]);
+  if (MyProcessorNumber == ProcessorNumber) {
+    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+    [[maybe_unused]] const bool use_omp =
+        (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 4096);
+#ifdef _OPENMP
+#pragma omp parallel for if (use_omp) reduction(+ : np) schedule(static)
+#endif
+    for (Eint n = 0; n < NumberOfParticles; n++) {
+      const Eint abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
           (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH))
         np++;
     }
+  }
   return np;
 }

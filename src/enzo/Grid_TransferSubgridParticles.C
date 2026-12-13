@@ -31,6 +31,9 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
+extern thread_local std::vector<Eint> *g_tsp_subgrid_cache;
+extern thread_local bool g_tsp_reuse_cache;
+
 Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
                                     Eint StartIndex, Eint EndIndex, particle_data *&List,
                                     bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
@@ -44,6 +47,9 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
                                         StartIndex, EndIndex, List, KeepLocal, ParticlesAreLocal,
                                         CopyDirection, IncludeGhostZones, CountOnly);
 }
+
+extern thread_local std::vector<Eint> *g_tsp_subgrid_cache;
+extern thread_local bool g_tsp_reuse_cache;
 
 Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
                                     Eint &ParticleCounter, Eint StartIndex, Eint EndIndex,
@@ -96,15 +102,20 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
         EndIndex[dim] = GridEndIndex[dim];
       }
 
-    /* Count particles to move (thread-local workspace + inner OpenMP when inner_nt > 1). */
+    /* Count particles to move (reuse Pass-1 cached subgrid[] in Pass 2 when available). */
 
     thread_local std::vector<Eint> subgrid_vec;
-    if (static_cast<Eint>(subgrid_vec.size()) < NumberOfParticles)
-      subgrid_vec.resize(NumberOfParticles);
-    Eint *subgrid = subgrid_vec.data();
+    std::vector<Eint> *sg_storage =
+        (g_tsp_subgrid_cache != NULL) ? g_tsp_subgrid_cache : &subgrid_vec;
+    const bool reuse_cached = (g_tsp_subgrid_cache != NULL && g_tsp_reuse_cache &&
+                               static_cast<Eint>(sg_storage->size()) >= NumberOfParticles);
+    if (!reuse_cached && static_cast<Eint>(sg_storage->size()) < NumberOfParticles)
+      sg_storage->resize(NumberOfParticles);
+    Eint *subgrid = sg_storage->data();
 
     const int inner_nt = enzo_omp::inner_threads();
-    const bool par_particles = (inner_nt > 1 && NumberOfParticles >= 4096);
+    const bool par_particles =
+        (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 4096);
     Eint bad_subgrid = -2;
     const Real *subgrid_field = BaryonField[NumberOfBaryonFields];
     const FLOAT cle0 = CellLeftEdge[0][0];
@@ -116,7 +127,60 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
     const Eint gd0 = GridDimension[0];
     const Eint gd1 = GridDimension[1];
 
-    if (!par_particles) {
+    if (reuse_cached) {
+      if (!par_particles) {
+        if (KeepLocal) {
+          Eint cnt_loc = 0;
+          for (i = 0; i < NumberOfParticles; i++)
+            if (subgrid[i] >= 0)
+              cnt_loc++;
+          NumberToMove[MyProcessorNumber] += cnt_loc;
+        } else {
+          for (i = 0; i < NumberOfParticles; i++) {
+            const Eint sg = subgrid[i];
+            if (sg >= 0)
+              NumberToMove[Subgrids[sg]->ReturnProcessorNumber()]++;
+          }
+        }
+      } else if (KeepLocal) {
+        Eint cnt_loc = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : cnt_loc) schedule(static)
+#endif
+        for (Eint pi = 0; pi < NumberOfParticles; pi++)
+          if (subgrid[pi] >= 0)
+            cnt_loc++;
+        NumberToMove[MyProcessorNumber] += cnt_loc;
+      } else {
+        std::vector<Eint> thread_counts(static_cast<std::size_t>(inner_nt) * NumberOfProcessors, 0);
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+        {
+#ifdef _OPENMP
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+#else
+          const int tid = 0;
+          const int nt = 1;
+#endif
+          const Eint istart = (NumberOfParticles * tid) / nt;
+          const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+          Eint *my_counts =
+              thread_counts.data() + static_cast<std::size_t>(tid) * NumberOfProcessors;
+          for (Eint pi = istart; pi < iend; pi++) {
+            const Eint sg = subgrid[pi];
+            if (sg >= 0)
+              my_counts[Subgrids[sg]->ReturnProcessorNumber()]++;
+          }
+        }
+        for (int t = 0; t < inner_nt; t++) {
+          const Eint *tc = thread_counts.data() + static_cast<std::size_t>(t) * NumberOfProcessors;
+          for (Eint p = 0; p < NumberOfProcessors; p++)
+            NumberToMove[p] += tc[p];
+        }
+      }
+    } else if (!par_particles) {
       for (i = 0; i < NumberOfParticles; i++) {
         Eint i0 = Eint((ParticlePosition[0][i] - cle0) * inv_cw0);
         Eint j0 = (GridRank > 1) ? Eint((ParticlePosition[1][i] - cle1) * inv_cw1) : 0;
@@ -141,7 +205,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
     } else {
       std::vector<Eint> thread_counts(static_cast<std::size_t>(inner_nt) * NumberOfProcessors, 0);
 #ifdef _OPENMP
-#pragma omp parallel num_threads(inner_nt)
+#pragma omp parallel
 #endif
       {
 #ifdef _OPENMP
@@ -255,7 +319,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       } else {
         std::vector<Eint> chunk_off(static_cast<std::size_t>(inner_nt) + 1, 0);
 #ifdef _OPENMP
-#pragma omp parallel num_threads(inner_nt)
+#pragma omp parallel
 #endif
         {
 #ifdef _OPENMP
@@ -358,9 +422,10 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       /* Copy this grid's particles and new particles to the new space. */
 
       [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-      const bool par_in = (inner_nt > 1 && TotalNumberOfParticles >= 4096);
+      const bool par_in =
+          (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && TotalNumberOfParticles >= 4096);
 #ifdef _OPENMP
-#pragma omp parallel if (par_in) num_threads(inner_nt)
+#pragma omp parallel if (par_in)
 #endif
       {
         if (NumberOfParticles > 0) {

@@ -299,7 +299,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
           tot_p += pcounts[gi];
         }
         for (Eint gi = 0; gi < ng_dep; gi++) {
-          if (ng_dep == 1 || (pcounts[gi] >= 8192 && pcounts[gi] * 2 >= tot_p)) {
+          if (ng_dep == 1 || (pcounts[gi] >= 4096 && pcounts[gi] * 3 >= tot_p)) {
             dep_heavy.push_back(StartGrid + gi);
           } else {
             dep_light.push_back(StartGrid + gi);

@@ -39,6 +39,8 @@
 
 /* function prototypes */
 
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+
 extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
                                            Eint *npositions, Real *densfield, Real *field,
                                            FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
@@ -86,10 +88,12 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
   Eint Dimension[] = {1, 1, 1};
   Eint OriginalDimension[] = {1, 1, 1};
   std::int64_t Offset[] = {0, 0, 0};
-  Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
+  Real MassFactor = 1.0, *ParticleMassPointer = NULL;
   FLOAT CellSize, CloudSize;
   Real *ParticleMassPointerSink = NULL;
   Real TimeDifference = 0;
+  bool did_mutate_positions = false;
+  thread_local std::vector<Real> dpp_mass_vec;
   FLOAT LeftEdge[MAX_DIMENSION], OriginalLeftEdge[MAX_DIMENSION];
   Real *DepositFieldPointer = NULL, *OriginalDepositFieldPointer = NULL;
 
@@ -251,204 +255,247 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
 
     Eint SmoothField = (DepositPositionsParticleSmoothRadius <= CellSize) ? FALSE : TRUE;
 
-    /* If required, Change the mass of particles in this grid. */
-
-    if (MassFactor != 1.0 ||
-        ((StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE)) {
-      ParticleMassTemp = new Real[NumberOfParticles];
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleMassTemp[i] = ParticleMass[i] * MassFactor;
-      ParticleMassPointer = ParticleMassTemp;
-    } else
-      ParticleMassPointer = ParticleMass;
-
-    /* If the target field is MASS_FLAGGING_FIELD, then set masses of
-       particles which are too large to zero (to prevent run-away
-       refinement). */
-
-    if (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
-        MassFactor != 1.0)
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleMassPointer[i] =
-            enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
-
     /* Compute difference between current time and DepositTime. */
 
     TimeDifference = DepositTime - Time;
 
-    /* Move particles to positions at Time + TimeDifference. */
-
-    //The second argument forces the update even if
-    //MyProcessor == Target->ProcessorNumber != this->ProcessorNumber
-    this->UpdateParticlePosition(TimeDifference, TRUE);
-
-    /*
-
-      Right now all active particles are unsmoothed.
-      Will need to come back to this to optionally add smoothing.
-
-    */
-    Real FCellSize = (Real)CellSize;
-    Real FCloudSize = (Real)CloudSize;
-    /* If using sink particles, then create a second field of unsmoothed sink particles
-       (since we don't want sink particles smoothed -- they are stellar sized). */
-
-    /* Note that several types of particles may be appropriate for this,
-         but they will have to be added if needed. */
-    if ((this->ReturnNumberOfStarParticles() > 0) &&
-        (StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE) {
-      ParticleMassPointerSink = new Real[NumberOfParticles];
-      for (i = 0; i < NumberOfParticles; i++) {
-        if (ParticleType[i] == PARTICLE_TYPE_STAR) {
-          ParticleMassPointerSink[i] = ParticleMassPointer[i];
-          ParticleMassPointer[i] = 0;
-        } else {
-          ParticleMassPointerSink[i] = 0;
-        }
-      }
-
-      /* Deposit sink particles (only) to field using CIC or NGP. 
-         (only use NGP if cellsize > cloudsize - i.e. source is subgrid) */
-
-      if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
-        PFORTRAN_NAME(ngp_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-                                   &GridRank, &NumberOfParticles, ParticleMassPointerSink,
-                                   DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                   Dimension + 2, &FCellSize);
-      } else {
-        PFORTRAN_NAME(cic_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-                                   &GridRank, &NumberOfParticles, ParticleMassPointerSink,
-                                   DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                   Dimension + 2, &FCellSize, &FCloudSize);
-      }
-    }
-
-    /* Deposit particles. */
-
-    if (SmoothField == FALSE) {
-      //  fprintf(stderr, "------DP Call Fortran cic_deposit with CellSize = %" GSYM"\n", CellSize);
-
-      /* Deposit sink particles (only) to field using CIC or NGP. 
-         (only use NGP if cellsize > cloudsize - i.e. source is subgrid) */
-
-      if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
-        PFORTRAN_NAME(ngp_deposit)
-        (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
-         &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
-         Dimension + 1, Dimension + 2, &FCellSize);
-      } else {
-        [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-        const std::size_t dsize = static_cast<std::size_t>(Dimension[0]) *
+    /* Check if we can use the fused, zero-mutation parallel CIC fast path:
+       computes drifted positions & scaled masses in L1-resident per-thread chunks
+       without mutating ParticlePosition or running 2 extra UpdateParticlePosition sweeps. */
+    [[maybe_unused]] const int dpp_inner_nt = enzo_omp::inner_threads();
+    const std::size_t dpp_dsize = static_cast<std::size_t>(Dimension[0]) *
                                   static_cast<std::size_t>(Dimension[1]) *
                                   static_cast<std::size_t>(Dimension[2]);
-        if (inner_nt > 1 && GridRank == 3 && NumberOfParticles >= 8192 && dsize <= 262144) {
-          std::vector<Real *> thread_bufs(static_cast<std::size_t>(inner_nt), NULL);
-#ifdef _OPENMP
-#pragma omp parallel num_threads(inner_nt)
-#endif
-          {
-#ifdef _OPENMP
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-#else
-            const int tid = 0;
-            const int nt = 1;
-#endif
-            thread_local std::vector<Real> cic_local_buf;
-            if (cic_local_buf.size() < dsize)
-              cic_local_buf.resize(dsize);
-            Real *lbuf = cic_local_buf.data();
-            for (std::size_t ci = 0; ci < dsize; ci++)
-              lbuf[ci] = 0.0;
-            thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
+    const bool use_fused_cic =
+        (SmoothField == FALSE && GridRank == 3 && NumberOfActiveParticles == 0 &&
+         !(ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) &&
+         dpp_inner_nt >= enzo_omp::max_threads() && dpp_inner_nt > 1 &&
+         NumberOfParticles >= 4096 && dpp_dsize <= 262144);
 
-            const Eint chunk = (NumberOfParticles + nt - 1) / nt;
-            const Eint p0 = tid * chunk;
-            const Eint p1 = enzo::min(NumberOfParticles, p0 + chunk);
-            Eint cnt = p1 - p0;
-            if (cnt > 0) {
-              PFORTRAN_NAME(cic_deposit)
-              (ParticlePosition[0] + p0, ParticlePosition[1] + p0, ParticlePosition[2] + p0,
-               &GridRank, &cnt, ParticleMassPointer + p0, lbuf, LeftEdge, Dimension, Dimension + 1,
-               Dimension + 2, &FCellSize, &FCloudSize);
+    if (use_fused_cic) {
+      Real drift_coef = Real(0);
+      if (TimeDifference != Real(0)) {
+        FLOAT a = 1.0, dadt = 0.0;
+        if (ComovingCoordinates) {
+          if (CosmologyComputeExpansionFactor(Time + 0.5 * fabs(TimeDifference), &a, &dadt) ==
+              FAIL) {
+            ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+          }
+        }
+        drift_coef = TimeDifference / a;
+      }
+      const bool scale_mass = (MassFactor != Real(1.0));
+      const bool clamp_mass =
+          (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
+           MassFactor != Real(1.0));
+      const Real max_pm = DepositParticleMaximumParticleMass;
+      Real FCellSize = (Real)CellSize;
+      Real FCloudSize = (Real)CloudSize;
+      std::vector<Real *> thread_bufs(static_cast<std::size_t>(dpp_inner_nt), NULL);
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+      {
+#ifdef _OPENMP
+        const int tid = omp_get_thread_num();
+        const int nt = omp_get_num_threads();
+#else
+        const int tid = 0;
+        const int nt = 1;
+#endif
+        thread_local std::vector<Real> cic_local_buf;
+        if (cic_local_buf.size() < dpp_dsize)
+          cic_local_buf.resize(dpp_dsize);
+        Real *lbuf = cic_local_buf.data();
+        for (std::size_t ci = 0; ci < dpp_dsize; ci++)
+          lbuf[ci] = Real(0);
+        thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
+
+        const Eint chunk = (NumberOfParticles + nt - 1) / nt;
+        const Eint p0 = tid * chunk;
+        const Eint p1 = enzo::min(NumberOfParticles, p0 + chunk);
+        Eint cnt = p1 - p0;
+        if (cnt > 0) {
+          FLOAT *px_ptr = ParticlePosition[0] + p0;
+          FLOAT *py_ptr = ParticlePosition[1] + p0;
+          FLOAT *pz_ptr = ParticlePosition[2] + p0;
+          Real *pm_ptr = ParticleMass + p0;
+          thread_local std::vector<FLOAT> c_px, c_py, c_pz;
+          thread_local std::vector<Real> c_pm;
+          if (drift_coef != Real(0)) {
+            if (static_cast<Eint>(c_px.size()) < cnt) {
+              c_px.resize(cnt);
+              c_py.resize(cnt);
+              c_pz.resize(cnt);
             }
+            const FLOAT *sx = ParticlePosition[0] + p0;
+            const FLOAT *sy = ParticlePosition[1] + p0;
+            const FLOAT *sz = ParticlePosition[2] + p0;
+            const Real *vx = ParticleVelocity[0] + p0;
+            const Real *vy = ParticleVelocity[1] + p0;
+            const Real *vz = ParticleVelocity[2] + p0;
+            for (Eint ci = 0; ci < cnt; ci++) {
+              c_px[ci] = sx[ci] + drift_coef * vx[ci];
+              c_py[ci] = sy[ci] + drift_coef * vy[ci];
+              c_pz[ci] = sz[ci] + drift_coef * vz[ci];
+            }
+            px_ptr = c_px.data();
+            py_ptr = c_py.data();
+            pz_ptr = c_pz.data();
+          }
+          if (scale_mass) {
+            if (static_cast<Eint>(c_pm.size()) < cnt)
+              c_pm.resize(cnt);
+            const Real *sm = ParticleMass + p0;
+            if (clamp_mass) {
+              for (Eint ci = 0; ci < cnt; ci++)
+                c_pm[ci] = enzo::min(max_pm, sm[ci] * MassFactor);
+            } else {
+              for (Eint ci = 0; ci < cnt; ci++)
+                c_pm[ci] = sm[ci] * MassFactor;
+            }
+            pm_ptr = c_pm.data();
+          }
+          PFORTRAN_NAME(cic_deposit)
+          (px_ptr, py_ptr, pz_ptr, &GridRank, &cnt, pm_ptr, lbuf, LeftEdge, Dimension,
+           Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+        }
 #ifdef _OPENMP
 #pragma omp barrier
 #pragma omp for schedule(static)
 #endif
-            for (std::size_t ci = 0; ci < dsize; ci++) {
-              Real acc = DepositFieldPointer[ci];
-              for (int t = 0; t < nt; t++)
-                acc += thread_bufs[static_cast<std::size_t>(t)][ci];
-              DepositFieldPointer[ci] = acc;
-            }
+        for (std::size_t ci = 0; ci < dpp_dsize; ci++) {
+          Real acc = DepositFieldPointer[ci];
+          for (int t = 0; t < nt; t++)
+            acc += thread_bufs[static_cast<std::size_t>(t)][ci];
+          DepositFieldPointer[ci] = acc;
+        }
+      }
+    } else {
+      /* If required, Change the mass of particles in this grid. */
+
+      if (MassFactor != 1.0 ||
+          ((StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE)) {
+        if (static_cast<Eint>(dpp_mass_vec.size()) < NumberOfParticles)
+          dpp_mass_vec.resize(NumberOfParticles);
+        Real *ParticleMassTemp = dpp_mass_vec.data();
+        for (i = 0; i < NumberOfParticles; i++)
+          ParticleMassTemp[i] = ParticleMass[i] * MassFactor;
+        ParticleMassPointer = ParticleMassTemp;
+      } else
+        ParticleMassPointer = ParticleMass;
+
+      /* If the target field is MASS_FLAGGING_FIELD, then set masses of
+         particles which are too large to zero (to prevent run-away
+         refinement). */
+
+      if (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
+          MassFactor != 1.0)
+        for (i = 0; i < NumberOfParticles; i++)
+          ParticleMassPointer[i] =
+              enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
+
+      /* Move particles to positions at Time + TimeDifference (skip zero dt). */
+
+      if (TimeDifference != Real(0)) {
+        this->UpdateParticlePosition(TimeDifference, TRUE);
+        did_mutate_positions = true;
+      }
+
+      Real FCellSize = (Real)CellSize;
+      Real FCloudSize = (Real)CloudSize;
+      if ((this->ReturnNumberOfStarParticles() > 0) &&
+          (StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE) {
+        ParticleMassPointerSink = new Real[NumberOfParticles];
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (ParticleType[i] == PARTICLE_TYPE_STAR) {
+            ParticleMassPointerSink[i] = ParticleMassPointer[i];
+            ParticleMassPointer[i] = 0;
+          } else {
+            ParticleMassPointerSink[i] = 0;
           }
+        }
+        if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
+          PFORTRAN_NAME(ngp_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
+                                     &GridRank, &NumberOfParticles, ParticleMassPointerSink,
+                                     DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
+                                     Dimension + 2, &FCellSize);
+        } else {
+          PFORTRAN_NAME(cic_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
+                                     &GridRank, &NumberOfParticles, ParticleMassPointerSink,
+                                     DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
+                                     Dimension + 2, &FCellSize, &FCloudSize);
+        }
+      }
+
+      /* Deposit particles. */
+
+      if (SmoothField == FALSE) {
+        if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
+          PFORTRAN_NAME(ngp_deposit)
+          (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
+           &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
+           Dimension + 1, Dimension + 2, &FCellSize);
         } else {
           PFORTRAN_NAME(cic_deposit)
           (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
            &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
            Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
         }
-      }
-
-    } else {
-      /* Deposit to field using large-spherical CIC, with radius of
-	 DepositPositionsParticleSmoothRadius */
-
-      //  fprintf(stderr, "------DP Call Fortran smooth_deposit with DPPSmoothRadius = %" GSYM"\n", DepositPositionsParticleSmoothRadius);
-
-      PFORTRAN_NAME(smooth_deposit)
-      (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank, &NumberOfParticles,
-       ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension, Dimension + 1, Dimension + 2,
-       &FCellSize, &DepositPositionsParticleSmoothRadius);
-    }
-
-    if (ParticleMassPointerSink != NULL) {
-      for (i = 0; i < NumberOfParticles; i++) {
-        if (ParticleType[i] == PARTICLE_TYPE_STAR) {
-          ParticleMassPointer[i] = ParticleMassPointerSink[i];
-        }
-      }
-      delete[] ParticleMassPointerSink;
-    }
-
-    if (NumberOfActiveParticles > 0) {
-      FLOAT **ActiveParticlePosition = new FLOAT *[GridRank];
-      for (dim = 0; dim < GridRank; dim++)
-        ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
-      this->GetActiveParticlePosition(ActiveParticlePosition);
-
-      Real *ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
-      for (i = 0; i < NumberOfActiveParticles; i++) {
-        if ((MassFactor != 1.0) || (SmoothField == TRUE))
-          ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass() * MassFactor;
-        else
-          ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass();
-
-        if (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
-            MassFactor != 1.0)
-          ActiveParticleMassPointer[i] =
-              enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
-      }
-
-      if (SmoothField == FALSE) {
-        PFORTRAN_NAME(cic_deposit)(
-            ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
-            &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
-            LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
-
       } else {
-        PFORTRAN_NAME(smooth_deposit)(
-            ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
-            &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
-            LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize,
-            &DepositPositionsParticleSmoothRadius);
+        PFORTRAN_NAME(smooth_deposit)
+        (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
+         &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
+         Dimension + 1, Dimension + 2, &FCellSize, &DepositPositionsParticleSmoothRadius);
       }
 
-      for (dim = 0; dim < GridRank; dim++)
-        delete[] ActiveParticlePosition[dim];
-      delete[] ActiveParticlePosition;
-      delete[] ActiveParticleMassPointer;
+      if (ParticleMassPointerSink != NULL) {
+        for (i = 0; i < NumberOfParticles; i++) {
+          if (ParticleType[i] == PARTICLE_TYPE_STAR) {
+            ParticleMassPointer[i] = ParticleMassPointerSink[i];
+          }
+        }
+        delete[] ParticleMassPointerSink;
+      }
+
+      if (NumberOfActiveParticles > 0) {
+        FLOAT **ActiveParticlePosition = new FLOAT *[GridRank];
+        for (dim = 0; dim < GridRank; dim++)
+          ActiveParticlePosition[dim] = new FLOAT[NumberOfActiveParticles];
+        this->GetActiveParticlePosition(ActiveParticlePosition);
+
+        Real *ActiveParticleMassPointer = new Real[NumberOfActiveParticles];
+        for (i = 0; i < NumberOfActiveParticles; i++) {
+          if ((MassFactor != 1.0) || (SmoothField == TRUE))
+            ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass() * MassFactor;
+          else
+            ActiveParticleMassPointer[i] = ActiveParticles[i]->ReturnMass();
+
+          if (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
+              MassFactor != 1.0)
+            ActiveParticleMassPointer[i] =
+                enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
+        }
+
+        if (SmoothField == FALSE) {
+          PFORTRAN_NAME(cic_deposit)(
+              ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
+              &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
+              LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+
+        } else {
+          PFORTRAN_NAME(smooth_deposit)(
+              ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
+              &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
+              LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize,
+              &DepositPositionsParticleSmoothRadius);
+        }
+
+        for (dim = 0; dim < GridRank; dim++)
+          delete[] ActiveParticlePosition[dim];
+        delete[] ActiveParticlePosition;
+        delete[] ActiveParticleMassPointer;
+      }
     }
 
   }  // ENDIF this processor
@@ -518,14 +565,10 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
   }  // end: If (ProcessorNumber != TargetGrid->ProcessorNumber)
 
   if (MyProcessorNumber == ProcessorNumber) {
-    /* If necessary, delete the particle mass temporary. */
+    /* Return particles to positions at Time only if we mutated them. */
 
-    if (ParticleMassTemp != NULL)
-      delete[] ParticleMassTemp;
-
-    /* Return particles to positions at Time. */
-
-    this->UpdateParticlePosition(-TimeDifference);
+    if (did_mutate_positions)
+      this->UpdateParticlePosition(-TimeDifference);
   }
 
   return SUCCESS;

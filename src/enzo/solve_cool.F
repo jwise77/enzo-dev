@@ -84,7 +84,7 @@ c
 
 !$omp parallel do if (nthreads .gt. 1_IKIND .and.
 !$omp& (ke - ks + 1_IKIND)*(je - js + 1_IKIND) .ge. 16_IKIND)
-!$omp& num_threads(nthreads) collapse(2)
+!$omp& collapse(2)
 !$omp& default(shared) private(k, j, i, iter, energy, dt2, ttmin,
 !$omp& indixe, t1, t2, logtem, tdef, p2d, dtit, ttot, tgas, tgasold,
 !$omp& cool, edot) reduction(max:iter_err) schedule(dynamic, 1)
