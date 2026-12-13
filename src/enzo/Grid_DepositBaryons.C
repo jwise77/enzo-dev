@@ -38,14 +38,14 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
                                MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
-extern "C" void FORTRAN_NAME(dep_grid_cic)(Real *source, Real *dest, Real *temp, Real *velx,
-                                           Real *vely, Real *velz, Real *dt, Real *rfield,
-                                           Eint *ndim, hydro_method *ihydro, Real *delx, Real *dely,
-                                           Real *delz, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                           Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *send1,
-                                           Eint *send2, Eint *send3, Real *offset1, Real *offset2,
-                                           Real *offset3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                           Eint *refine1, Eint *refine2, Eint *refine3);
+extern "C" void FORTRAN_NAME(dep_grid_cic)(Real *source, Real *dest, Real *velx, Real *vely,
+                                           Real *velz, Real *dt, Real *rfield, Eint *ndim,
+                                           hydro_method *ihydro, Real *delx, Real *dely, Real *delz,
+                                           Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *sstart1,
+                                           Eint *sstart2, Eint *sstart3, Eint *send1, Eint *send2,
+                                           Eint *send3, Real *offset1, Real *offset2, Real *offset3,
+                                           Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *refine1,
+                                           Eint *refine2, Eint *refine3);
 
 extern "C" void FORTRAN_NAME(dep_grid_ngp)(Real *source, Real *dest, Real *temp, Real *velx,
                                            Real *vely, Real *velz, Real *dt, Real *rfield,
@@ -252,7 +252,7 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
     if (DepositGridCIC == TRUE)
       FORTRAN_NAME(dep_grid_cic)(
-          input_density, dens_field, vel_field, input_velx, input_vely, input_velz, &dt,
+          input_density, dens_field, input_velx, input_vely, input_velz, &dt,
           BaryonField[NumberOfBaryonFields], &GridRank, &HydroMethod, dxfloat, dxfloat + 1,
           dxfloat + 2, GridDimension, GridDimension + 1, GridDimension + 2, GridStartIndex,
           GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2,

@@ -44,8 +44,8 @@ extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
     Real *HeII, Real *HeIII, Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
     hydro_method *imethod, Eint *idual, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idust,
-    Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke, Eint *ih2co,
-    Eint *ipiht, Eint *igammah, FLOAT *dx, Real *dt, Real *aye, Real *redshift, Real *temstart,
+    Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke, Eint *imax, Eint *ih2co,
+    Eint *ipiht, Eint *igammah, Real *dx, Real *dt, Real *aye, Real *redshift, Real *temstart,
     Real *temend, Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1,
     Real *eta2, Real *gamma, Real *fh, Real *dtoh, Real *z_solar, Real *k1a, Real *k2a, Real *k3a,
     Real *k4a, Real *k5a, Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a, Real *k11a,
@@ -114,8 +114,9 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   /* Compute size of the current grid. */
 
-  Eint i, dim, size = 1;
+  Eint i, dim, MaxDimension = 0, size = 1;
   for (dim = 0; dim < GridRank; dim++) {
+    MaxDimension = enzo::max(MaxDimension, GridDimension[dim]);
     size *= GridDimension[dim];
   }
 
@@ -230,6 +231,8 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;  // disable if using FLD and not ray-tracing
 
+  Real dx_val = static_cast<Real>(CellWidth[0][0]);
+
   FORTRAN_NAME(solve_rate_cool)(
       density, totalenergy, gasenergy, velocity1, velocity2, velocity3, BaryonField[DeNum],
       BaryonField[HINum], BaryonField[HIINum], BaryonField[HeINum], BaryonField[HeIINum],
@@ -237,8 +240,8 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
       &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism,
       &MultiSpecies, &MetalFieldPresent, &MetalCooling, &H2FormationOnDust, &GridRank,
       GridStartIndex, GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1,
-      GridEndIndex + 2, &CoolData.ih2co, &CoolData.ipiht, &PhotoelectricHeating, CellWidth[0],
-      &dtCool, &afloat, &RadiationFieldRedshift, &CoolData.TemperatureStart,
+      GridEndIndex + 2, &MaxDimension, &CoolData.ih2co, &CoolData.ipiht, &PhotoelectricHeating,
+      &dx_val, &dtCool, &afloat, &RadiationFieldRedshift, &CoolData.TemperatureStart,
       &CoolData.TemperatureEnd, &TemperatureUnits, &LengthUnits, &aUnits, &DensityUnits, &TimeUnits,
       &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma, &CoolData.HydrogenFractionByMass,
       &CoolData.DeuteriumToHydrogenRatio, &CoolData.SolarMetalFractionByMass, RateData.k1,

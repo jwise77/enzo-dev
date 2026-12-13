@@ -396,6 +396,7 @@ c
               if (colslice(i,j,n) +
      $             (colf(i,j,n)-colf(i+1,j,n))/dx(i)
      $             .lt. 0._RKIND) then
+!$omp critical
                 write(6,*) 'flux_hllc: negative color',i,j,n
                 write(6,*) 'a', dx(i), colf(i-1,j,n),colf(i,j,n),
      $               colf(i+1,j,n)
@@ -412,6 +413,7 @@ c
                 write(6,*) 'f', uls(i-1,j),uls(i,j),uls(i+1,j)
                 write(6,*) 'g', urs(i-1,j),urs(i,j),urs(i+1,j)
                 WARNING_MESSAGE
+!$omp end critical
               endif
             enddo
           enddo

@@ -379,6 +379,8 @@ c     &        write (6,*) grslice(i-1,j), grslice(i,j), grslice(i+1,j)
               if (ifallback .eq. 1)
      $             write(0,*) 'Cannot fallback anymore.  Already in HLL.'
               write(0,*) 'stop in euler with e < 0'
+              call flush(6)
+              call flush(0)
               ERROR_MESSAGE
             endif
           enddo
@@ -390,6 +392,7 @@ c
               if (colslice(i,j,n) +
      $             (colf(i,j,n)-colf(i+1,j,n))/dx(i)
      $             .lt. 0._RKIND) then
+!$omp critical
                 write(6,*) 'flux_hll: negative color',i,j,n
                 write(6,*) 'a', dx(i), colf(i-1,j,n),colf(i,j,n),
      $               colf(i+1,j,n)
@@ -406,6 +409,7 @@ c
                 write(6,*) 'f', uls(i-1,j),uls(i,j),uls(i+1,j)
                 write(6,*) 'g', urs(i-1,j),urs(i,j),urs(i+1,j)
                 WARNING_MESSAGE
+!$omp end critical
               endif
             enddo
           enddo

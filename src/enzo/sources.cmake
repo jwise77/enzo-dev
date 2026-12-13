@@ -358,7 +358,7 @@ set(ENZO_CORE_SOURCES
     Grid_CheckForOverlap.C
     Grid_CheckForPossibleOverlap.C
     Grid_CheckForSharedFace.C
-    grid_cic.F
+    grid_cic.F90
     grid_ngp.F
     Grid_CleanUpMovedParticles.C
     Grid_CleanUp.C
@@ -816,6 +816,7 @@ set(ENZO_CORE_SOURCES
     RadiationFieldCalculateRates.C
     RadiationFieldLymanWernerTable.C
     RadiationFieldUpdate.C
+    rate_cool_routines.F
     ReadAllData.C
     ReadAttr.C
     ReadEvolveRefineFile.C
@@ -873,7 +874,7 @@ set(ENZO_CORE_SOURCES
     smooth.F
     solve_cool.F
     solve_rate.F
-    solve_rate_cool.F
+    solve_rate_cool.F90
     SortCompareFunctions.C
     SphericalInfallInitialize.C
     StarListRoutines.C
