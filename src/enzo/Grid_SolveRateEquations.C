@@ -15,6 +15,9 @@
 
 #include <stdio.h>
 #include "ErrorExceptions.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
+#include "cooling/RateCoolKernels.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -134,6 +137,89 @@ Eint grid::SolveRateEquations() {
   Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoionizationCrossSection *
                           double(LengthUnits) * CellWidth[0][0] * ToCGS;
 
+  /* Call the single-source C++ / Two-Regime GPU solver when enabled. */
+  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  const bool want_ss_rate = !enzo::cooling::ForceLegacyFortranCooling();
+  const bool on_dev = enzo::target::gpu_active();
+  if (want_ss_rate) {
+    if (on_dev) {
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    } else {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+  }
+  const bool use_ss_rate = want_ss_rate && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
+  if (use_ss_rate) {
+    Eint DensN2 = -1, GENum = -1, TENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1;
+    Eint B1Num = -1, B2Num = -1, B3Num = -1;
+    if (this->IdentifyPhysicalQuantities(DensN2, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+    }
+    enzo::cooling::RateCoolFieldIdx fidx{};
+    fidx.dens = DensNum;
+    fidx.te = TENum;
+    fidx.ge = DualEnergyFormalism ? GENum : -1;
+    fidx.vel1 = Vel1Num;
+    fidx.vel2 = (GridRank > 1) ? Vel2Num : -1;
+    fidx.vel3 = (GridRank > 2) ? Vel3Num : -1;
+    fidx.b1 = UseMHD ? B1Num : -1;
+    fidx.b2 = UseMHD ? B2Num : -1;
+    fidx.b3 = UseMHD ? B3Num : -1;
+    fidx.de = DeNum;
+    fidx.hi = HINum;
+    fidx.hii = HIINum;
+    fidx.hei = HeINum;
+    fidx.heii = HeIINum;
+    fidx.heiii = HeIIINum;
+    fidx.hm = (MultiSpecies > 1) ? HMNum : -1;
+    fidx.h2i = (MultiSpecies > 1) ? H2INum : -1;
+    fidx.h2ii = (MultiSpecies > 1) ? H2IINum : -1;
+    fidx.di = (MultiSpecies > 2) ? DINum : -1;
+    fidx.dii = (MultiSpecies > 2) ? DIINum : -1;
+    fidx.hdi = (MultiSpecies > 2) ? HDINum : -1;
+    fidx.metal = (MetalNum != -1) ? MetalNum : -1;
+    fidx.kphHI = addRT ? kphHINum : -1;
+    fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
+    fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
+    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? kdissH2INum : -1;
+
+    const Eint imetal_flag = (MetalNum != -1) ? 1 : 0;
+    const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
+        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
+        static_cast<Real>(CellWidth[0][0]), afloat, aUnits, DensityUnits, LengthUnits,
+        TemperatureUnits, TimeUnits, MultiSpecies, imetal_flag, 0, 0, DualEnergyFormalism,
+        static_cast<Eint>(HydroMethod), UseMHD, addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
+        HeIIShieldFactor, RadiativeCoolingModel);
+
+    if (on_dev) {
+      const std::size_t tbytes = static_cast<std::size_t>(GridDimension[0]) *
+                                 static_cast<std::size_t>(GridDimension[1]) *
+                                 static_cast<std::size_t>(GridDimension[2]) * sizeof(Real);
+      Real *d_tgas = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tbytes));
+      Real *d_slab = this->GetDeviceBaryonSlab();
+      enzo::cooling::run_compute_temperature_device(
+          d_slab, static_cast<std::size_t>(BaryonFieldStride_), d_tgas, fidx, rcp);
+      const Eint rc = enzo::cooling::run_solve_rate(
+          d_slab, static_cast<std::size_t>(BaryonFieldStride_), d_tgas, fidx, rcp, true);
+      enzo::device_pool::free_device_slab(d_tgas, tbytes);
+      return rc;
+    }
+
+    const Eint sz = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    Real *temperature = new Real[sz];
+    if (this->ComputeTemperatureField(temperature) == FAIL) {
+      delete[] temperature;
+      ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
+    }
+    const Eint rc = enzo::cooling::run_solve_rate(
+        BaryonSlab_, static_cast<std::size_t>(BaryonFieldStride_), temperature, fidx, rcp, false);
+    delete[] temperature;
+    return rc;
+  }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   /* Allocate space for the temperature and compute it. */
 
   Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
@@ -143,7 +229,6 @@ Eint grid::SolveRateEquations() {
   }
 
   /* Call the fortran routine to solve cooling equations. */
-  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
 
   FORTRAN_NAME(solve_rate)(
       BaryonField[DeNum], BaryonField[HINum], BaryonField[HIINum], BaryonField[HeINum],

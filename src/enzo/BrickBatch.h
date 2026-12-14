@@ -82,10 +82,10 @@ class BrickBatch {
                         BrickShape shape = {}, bool allow_gpu = true, bool include_ghosts = false);
 
   // Build directly from a HierarchyEntry list (e.g. Grids[] in EvolveLevel / SetLevelTimeStep).
-  void build_from_hierarchy(HierarchyEntry *const *entries, Eint num_grids,
-                            std::uint32_t read_mask, std::uint32_t write_mask,
-                            enzo::target::AccessMode write_mode, BrickShape shape = {},
-                            bool allow_gpu = true, bool include_ghosts = false);
+  void build_from_hierarchy(HierarchyEntry *const *entries, Eint num_grids, std::uint32_t read_mask,
+                            std::uint32_t write_mask, enzo::target::AccessMode write_mode,
+                            BrickShape shape = {}, bool allow_gpu = true,
+                            bool include_ghosts = false);
 
   enzo::exec::BrickView view() const noexcept {
     enzo::exec::BrickView v;
@@ -134,8 +134,7 @@ class BrickBatch {
 #if defined(__GNUC__) && !defined(__clang__)
       const auto kb = enzo::exec::detail::pack_kernel_bytes(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(min : acc)                    \
-    firstprivate(kb, nb, nw, identity_val)
+    is_device_ptr(d_bricks, d_patches) reduction(min : acc) firstprivate(kb, nb, nw, identity_val)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
         for (Eint b = wid; b < nb; b += nw) {
@@ -150,9 +149,8 @@ class BrickBatch {
         }
       }
 #else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(min : acc)                    \
-    firstprivate(kernel, nb, nw, identity_val)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
+        d_bricks, d_patches) reduction(min : acc) firstprivate(kernel, nb, nw, identity_val)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
         for (Eint b = wid; b < nb; b += nw) {
@@ -176,8 +174,9 @@ class BrickBatch {
     const Eint nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(dynamic, 1) reduction(min : acc) num_threads(nt) \
-    if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(dynamic, 1) reduction(min : acc)                        \
+    num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
+                            !omp_in_parallel())
 #endif
     for (Eint b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
@@ -211,8 +210,7 @@ class BrickBatch {
 #if defined(__GNUC__) && !defined(__clang__)
       const auto kb = enzo::exec::detail::pack_kernel_bytes(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(+ : acc)                      \
-    firstprivate(kb, nb, nw, identity_zero)
+    is_device_ptr(d_bricks, d_patches) reduction(+ : acc) firstprivate(kb, nb, nw, identity_zero)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_zero;
         for (Eint b = wid; b < nb; b += nw) {
@@ -222,9 +220,8 @@ class BrickBatch {
         acc += local;
       }
 #else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(+ : acc)                      \
-    firstprivate(kernel, nb, nw, identity_zero)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
+        d_bricks, d_patches) reduction(+ : acc) firstprivate(kernel, nb, nw, identity_zero)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_zero;
         for (Eint b = wid; b < nb; b += nw) {
@@ -243,8 +240,9 @@ class BrickBatch {
     const Eint nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(dynamic, 1) reduction(+ : acc) num_threads(nt) \
-    if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(dynamic, 1) reduction(+ : acc)                          \
+    num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
+                            !omp_in_parallel())
 #endif
     for (Eint b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
@@ -296,8 +294,7 @@ class BrickBatch {
             const Eint rem = t - kk * plane;
             const Eint jj = rem / ni;
             const Eint ii = rem - jj * ni;
-            const ScalarT v =
-                kb.get()(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
+            const ScalarT v = kb.get()(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
             if (v < local) {
               local = v;
             }
@@ -345,8 +342,9 @@ class BrickBatch {
     const Eint nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(dynamic, 1) reduction(min : acc) num_threads(nt) \
-    if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(dynamic, 1) reduction(min : acc)                        \
+    num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
+                            !omp_in_parallel())
 #endif
     for (Eint b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
@@ -367,8 +365,7 @@ class BrickBatch {
 
  private:
   void upload_metadata(const std::vector<PatchDescriptor> &patches,
-                       const std::vector<enzo::exec::BrickDescriptor> &bricks,
-                       bool use_device);
+                       const std::vector<enzo::exec::BrickDescriptor> &bricks, bool use_device);
 
   std::uint8_t *h_meta_buf_ = nullptr;
   std::uint8_t *d_meta_buf_ = nullptr;

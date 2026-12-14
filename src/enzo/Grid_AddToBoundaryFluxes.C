@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -45,6 +47,33 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   if (BoundaryFluxesToBeAdded == NULL) {
     ENZO_FAIL("grid->AddToBoundarFluxes BoundaryFluxesToBeAdded not defined.\n");
   }
+
+  if (NumberOfBaryonFields <= 0) {
+    return SUCCESS;
+  }
+
+  if (enzo::target::gpu_active() &&
+      (BoundaryFluxes->FluxDeviceValid || BoundaryFluxesToBeAdded->FluxDeviceValid)) {
+    RequireFluxesOnDevice(BoundaryFluxes, GridRank, NumberOfBaryonFields,
+                          enzo::target::AccessMode::kReadWrite);
+    RequireFluxesOnDevice(BoundaryFluxesToBeAdded, GridRank, NumberOfBaryonFields,
+                          enzo::target::AccessMode::kReadOnly);
+    if (BoundaryFluxes->FluxDeviceSlab != nullptr &&
+        BoundaryFluxesToBeAdded->FluxDeviceSlab != nullptr &&
+        BoundaryFluxes->FluxTotalElems == BoundaryFluxesToBeAdded->FluxTotalElems &&
+        BoundaryFluxes->FluxTotalElems > 0) {
+      Real *d_dst = BoundaryFluxes->FluxDeviceSlab;
+      const Real *d_src = BoundaryFluxesToBeAdded->FluxDeviceSlab;
+      const Eint n_elems = static_cast<Eint>(BoundaryFluxes->FluxTotalElems);
+      enzo::exec::ExecPolicy pol;
+      pol.allow_gpu = true;
+      enzo::exec::parallel_for_1d(n_elems, pol, [=](Eint idx) { d_dst[idx] += d_src[idx]; });
+      return SUCCESS;
+    }
+  }
+
+  RequireFluxesOnHost(BoundaryFluxes, enzo::target::AccessMode::kReadWrite);
+  RequireFluxesOnHost(BoundaryFluxesToBeAdded, enzo::target::AccessMode::kReadOnly);
 
   /* add the fluxes of the structure pointed to by the argument to
      the fluxes of this grid. */

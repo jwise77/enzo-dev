@@ -168,6 +168,72 @@ inline ScalarT parallel_reduce_min(enzo::Int n, ScalarT identity_val,
 }
 
 template <typename ScalarT, typename KernelT>
+inline ScalarT parallel_reduce_max(enzo::Int n, ScalarT identity_val,
+                                   [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
+  static_assert(std::is_trivially_copyable_v<KernelT>,
+                "Offloadable kernels must capture only POD structs and raw pointers");
+  static_assert(std::is_arithmetic_v<ScalarT>, "Reduction scalar must be arithmetic");
+  ScalarT acc = identity_val;
+  if (n <= 0) {
+    return acc;
+  }
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active() && policy.allow_gpu) {
+    const int dev = enzo::target::target_device();
+    constexpr enzo::Int kMaxWorkers = 8192;
+    const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
+#if defined(__GNUC__) && !defined(__clang__)
+    const auto kb = detail::pack_kernel_bytes(kernel);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    reduction(max : acc) firstprivate(kb, n, nw, identity_val)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_val;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        const ScalarT val = kb.get()(i);
+        if (val > local) {
+          local = val;
+        }
+      }
+      if (local > acc) {
+        acc = local;
+      }
+    }
+#else
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    reduction(max : acc) firstprivate(kernel, n, nw, identity_val)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_val;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        const ScalarT val = kernel(i);
+        if (val > local) {
+          local = val;
+        }
+      }
+      if (local > acc) {
+        acc = local;
+      }
+    }
+#endif
+    return acc;
+  }
+#endif
+
+#ifdef _OPENMP
+  const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
+#pragma omp parallel for schedule(static) reduction(max : acc) \
+    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+#endif
+  for (enzo::Int i = 0; i < n; ++i) {
+    const ScalarT val = kernel(i);
+    if (val > acc) {
+      acc = val;
+    }
+  }
+  return acc;
+}
+
+template <typename ScalarT, typename KernelT>
 inline ScalarT parallel_reduce_sum(enzo::Int n, ScalarT identity_zero,
                                    [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
   static_assert(std::is_trivially_copyable_v<KernelT>,

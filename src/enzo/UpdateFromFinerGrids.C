@@ -219,6 +219,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
             }
             LocNextEntry = LocNextEntry->NextGridThisLevel;
           }
+          DeleteFluxes(&LocalFluxRefined);
         }
       }
 

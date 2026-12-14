@@ -48,11 +48,23 @@ add_executable(test_multigrid_cic_device unit/test_multigrid_cic_device.C)
 target_link_libraries(test_multigrid_cic_device PRIVATE enzo_lib)
 add_test(NAME test_multigrid_cic_device COMMAND test_multigrid_cic_device)
 
+add_executable(test_ppm_single_source_parity unit/test_ppm_single_source_parity.C)
+target_link_libraries(test_ppm_single_source_parity PRIVATE enzo_lib)
+add_test(NAME test_ppm_single_source_parity COMMAND test_ppm_single_source_parity)
+
+add_executable(test_rate_cool_device unit/test_rate_cool_device.C)
+target_link_libraries(test_rate_cool_device PRIVATE enzo_lib)
+add_test(NAME test_rate_cool_device COMMAND test_rate_cool_device)
+
 if (ENZO_OMP_OFFLOAD)
     target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multigrid_cic_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_ppm_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
+        unit/test_ppm_single_source_parity.C
+        unit/test_rate_cool_device.C
     )
 endif()

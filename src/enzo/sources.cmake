@@ -1045,6 +1045,8 @@ set(ENZO_CORE_SOURCES
     FDMCollapse.C
     Grid_FDMCollapse.C
     PopIIIRotationModel.C
+    ppm/Grid_SolvePPM_DE_Tiled.C
+    cooling/RateCoolDeviceTables.C
     hydro_rk/ModifiedBesselFunctions.C
     hydro_rk/AGNDiskInitialize.C
     hydro_rk/Collapse1DInitialize.C
@@ -1228,9 +1230,11 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     CommunicationInitialize.C
     EnzoDevicePool.C
     Grid_AddOverlappingParticleMassField.C
+    Grid_AddToBoundaryFluxes.C
     Grid_CheckForExternalReflections.C
     Grid_CleanUpMovedParticles.C
     Grid_CommunicationTransferParticlesOpt.C
+    Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
     Grid_ComputeAccelerationField.C
     Grid_ComputeAccelerations.C
@@ -1246,6 +1250,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_DepositParticlePositions.C
     Grid_FlagCellsToBeRefinedByMass.C
     Grid_FlagCellsToBeRefinedBySlope.C
+    Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
     Grid_PreparePotentialField.C
     Grid_ProjectSolutionToParentGrid.C
@@ -1253,10 +1258,13 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_SetExternalBoundaryValues.C
     Grid_SlabManagement.C
     Grid_SolveForPotential.C
+    Grid_SolveHydroEquations.C
     Grid_UpdateParticlePosition.C
     Grid_UpdateParticleVelocity.C
     Grid_ZeroSolutionUnderSubgrid.C
     MultigridSolver.C
+    ppm/Grid_SolvePPM_DE_Tiled.C
+    cooling/RateCoolDeviceTables.C
 )
 
 set(ENZO_CUDA_SOURCES

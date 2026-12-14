@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
+#include "EnzoTarget.h"
+#include "cooling/RateCoolKernels.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -232,6 +234,79 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
     RTcoupled = 0;  // disable if using FLD and not ray-tracing
 
   Real dx_val = static_cast<Real>(CellWidth[0][0]);
+
+  /* Single-source C++ / Two-Regime GPU rate & cooling solver (0 B steady-state transfers) */
+  const bool want_ss_cool =
+      !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
+  const bool on_dev = enzo::target::gpu_active();
+  if (want_ss_cool) {
+    if (on_dev) {
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    } else {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+  }
+  const bool use_ss_cool = want_ss_cool && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
+  if (use_ss_cool) {
+    delete[] TotalMetals;
+    if (UseMHD) {
+      delete[] totalenergy;
+    }
+    enzo::cooling::RateCoolFieldIdx fidx{};
+    fidx.dens = DensNum;
+    fidx.te = TENum;
+    fidx.ge = DualEnergyFormalism ? GENum : -1;
+    fidx.vel1 = Vel1Num;
+    fidx.vel2 = (GridRank > 1) ? Vel2Num : -1;
+    fidx.vel3 = (GridRank > 2) ? Vel3Num : -1;
+    fidx.b1 = UseMHD ? B1Num : -1;
+    fidx.b2 = UseMHD ? B2Num : -1;
+    fidx.b3 = UseMHD ? B3Num : -1;
+    fidx.de = DeNum;
+    fidx.hi = HINum;
+    fidx.hii = HIINum;
+    fidx.hei = HeINum;
+    fidx.heii = HeIINum;
+    fidx.heiii = HeIIINum;
+    fidx.hm = (MultiSpecies > 1) ? HMNum : -1;
+    fidx.h2i = (MultiSpecies > 1) ? H2INum : -1;
+    fidx.h2ii = (MultiSpecies > 1) ? H2IINum : -1;
+    fidx.di = (MultiSpecies > 2) ? DINum : -1;
+    fidx.dii = (MultiSpecies > 2) ? DIINum : -1;
+    fidx.hdi = (MultiSpecies > 2) ? HDINum : -1;
+    fidx.metal = (MetalNum != -1) ? MetalNum : -1;
+    fidx.sn_colour = (SNColourNum != -1) ? SNColourNum : -1;
+    fidx.kphHI = addRT ? kphHINum : -1;
+    fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
+    fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
+    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? kdissH2INum : -1;
+    fidx.photogamma = addRT ? gammaNum : -1;
+
+    const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
+        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat, aUnits,
+        DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent,
+        MetalCooling, H2FormationOnDust, DualEnergyFormalism, static_cast<Eint>(HydroMethod),
+        UseMHD, addRT, RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
+        HeIIShieldFactor, RadiativeCoolingModel);
+
+    Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
+    return enzo::cooling::run_solve_rate_cool(slab, static_cast<std::size_t>(BaryonFieldStride_),
+                                              fidx, rcp, on_dev);
+  }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  if (UseMHD) {
+    Real B2;
+    for (Eint n = 0; n < size; n++) {
+      B2 = pow(BaryonField[B1Num][n], 2) + pow(BaryonField[B2Num][n], 2) +
+           pow(BaryonField[B3Num][n], 2);
+      totalenergy[n] = BaryonField[TENum][n] - 0.5 * B2 / BaryonField[DensNum][n];
+    }
+  }
+  if (MetalNum != -1 && SNColourNum != -1) {
+    for (i = 0; i < size; i++)
+      TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
+  }
 
   FORTRAN_NAME(solve_rate_cool)(
       density, totalenergy, gasenergy, velocity1, velocity2, velocity3, BaryonField[DeNum],

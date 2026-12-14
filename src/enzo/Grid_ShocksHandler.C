@@ -32,6 +32,8 @@ Eint grid::ShocksHandler() {
   if (FindShocksOnlyOnOutput == 1)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   switch (ShockMethod) {
     case 1:
       shock_status = this->FindShocks();

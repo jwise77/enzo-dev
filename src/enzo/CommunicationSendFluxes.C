@@ -37,6 +37,8 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
 #endif /* USE_MPI */
 
 Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields, Eint Rank) {
+  RequireFluxesOnHost(Fluxes, enzo::target::AccessMode::kReadOnly);
+
   /* Count space and Allocate buffer. */
 
   Eint dim1, dim2, field, i, TotalSize = 0, Sizes[MAX_DIMENSION], TempDim;

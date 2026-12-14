@@ -239,6 +239,23 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
     buffer = new Real[TransferSize];
 
   if (MyProcessorNumber == FromProcessor) {
+    std::uint32_t from_mask = enzo::target::kNone;
+    if (SendField >= 0 || SendAllBaryonFields == TRUE) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        from_mask |= enzo::target::kBaryons;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        from_mask |= enzo::target::kOldBaryons;
+    }
+    if (UseMHDCT) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        from_mask |= enzo::target::kMhdCt;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        from_mask |= enzo::target::kOldMhdCt;
+    }
+    if (from_mask != enzo::target::kNone) {
+      FromGrid->RequireOnHost(from_mask, enzo::target::AccessMode::kReadOnly);
+    }
+
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
@@ -368,6 +385,23 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
   if (MyProcessorNumber == ProcessorNumber &&
       (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
        CommunicationDirection == COMMUNICATION_RECEIVE)) {
+    std::uint32_t to_mask = enzo::target::kNone;
+    if (SendField >= 0 || SendAllBaryonFields == TRUE) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        to_mask |= enzo::target::kBaryons;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        to_mask |= enzo::target::kOldBaryons;
+    }
+    if (UseMHDCT) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        to_mask |= enzo::target::kMhdCt;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        to_mask |= enzo::target::kOldMhdCt;
+    }
+    if (to_mask != enzo::target::kNone) {
+      this->RequireOnHost(to_mask, enzo::target::AccessMode::kReadWrite);
+    }
+
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)

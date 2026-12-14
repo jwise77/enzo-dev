@@ -117,6 +117,9 @@ Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc, Eint NumberOfFiel
         Fluxes->RightFluxes[field][dim1][i] = buffer[index++];
     }
 
+  Fluxes->FluxHostValid = true;
+  Fluxes->FluxDeviceValid = false;
+
   delete[] buffer;
 
   return SUCCESS;

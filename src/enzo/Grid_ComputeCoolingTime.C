@@ -83,6 +83,9 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kMhdCt,
+                      enzo::target::AccessMode::kReadOnly);
+
   Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 

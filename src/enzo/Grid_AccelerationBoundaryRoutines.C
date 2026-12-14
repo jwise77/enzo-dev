@@ -38,11 +38,11 @@ Eint grid::AttachAcceleration() {
 
   if (AccelerationHack == TRUE)
     return SUCCESS;
-  else
-    AccelerationHack = TRUE;
 
-  this->RequireOnHost(enzo::target::kAccel | enzo::target::kBaryons,
-                      enzo::target::AccessMode::kReadWrite);
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+  }
+  AccelerationHack = TRUE;
 
   ActualNumberOfBaryonFields = NumberOfBaryonFields;
   NumberOfBaryonFields = GridRank;

@@ -953,6 +953,7 @@ Eint grid::WriteAllFluxes(hid_t grid_node) {
 }
 
 Eint grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup) {
+  RequireFluxesOnHost(fluxgroup, enzo::target::AccessMode::kReadOnly);
   hid_t h5_error = -1;
   hid_t axis_group = h5_error;
   hid_t left_group, right_group;

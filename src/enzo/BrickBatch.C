@@ -154,8 +154,8 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
         pd.cell_width[d] = g->GetCellWidth(d, 0);
         pd.gmf_dims[d] = g->ReturnGravitatingMassFieldDimension(d);
         if (pd.gmf_cell_size > FLOAT(0.0) && pd.gmf_dims[d] > 0) {
-          pd.gmf_offset[d] = enzo::nint((pd.left_edge[d] - g->ReturnGravitatingMassFieldLeftEdge(d)) /
-                                        pd.cell_width[d]);
+          pd.gmf_offset[d] = enzo::nint(
+              (pd.left_edge[d] - g->ReturnGravitatingMassFieldLeftEdge(d)) / pd.cell_width[d]);
         }
       } else {
         pd.dims[d] = 1;
@@ -367,8 +367,7 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
 template <typename CallbackT>
 void enumerate_periodic_overlaps(grid *dst, grid *src,
                                  const boundary_type LeftFaceBoundaryCondition[],
-                                 const boundary_type RightFaceBoundaryCondition[],
-                                 CallbackT &&cb) {
+                                 const boundary_type RightFaceBoundaryCondition[], CallbackT &&cb) {
   const Eint rank = dst->GetGridRank();
   FLOAT offset[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
 
@@ -456,13 +455,12 @@ void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_
         const std::size_t rem2 = rem - k * plane;
         const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
         const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t sidx =
-            f * static_cast<std::size_t>(blk.src_stride) +
-            ((k + static_cast<std::size_t>(blk.src_start2)) *
-                 static_cast<std::size_t>(blk.src_dim1) +
-             (j + static_cast<std::size_t>(blk.src_start1))) *
-                static_cast<std::size_t>(blk.src_dim0) +
-            (i + static_cast<std::size_t>(blk.src_start0));
+        const std::size_t sidx = f * static_cast<std::size_t>(blk.src_stride) +
+                                 ((k + static_cast<std::size_t>(blk.src_start2)) *
+                                      static_cast<std::size_t>(blk.src_dim1) +
+                                  (j + static_cast<std::size_t>(blk.src_start1))) *
+                                     static_cast<std::size_t>(blk.src_dim0) +
+                                 (i + static_cast<std::size_t>(blk.src_start0));
         dst_buf[idx] = blk.src_slab[sidx];
       }
     }
@@ -485,12 +483,11 @@ void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_
           blk.src_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.src_stride);
       for (Eint k = 0; k < blk.dim2; ++k) {
         for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t sbase =
-              (static_cast<std::size_t>(k + blk.src_start2) *
-                   static_cast<std::size_t>(blk.src_dim1) +
-               static_cast<std::size_t>(j + blk.src_start1)) *
-                  static_cast<std::size_t>(blk.src_dim0) +
-              static_cast<std::size_t>(blk.src_start0);
+          const std::size_t sbase = (static_cast<std::size_t>(k + blk.src_start2) *
+                                         static_cast<std::size_t>(blk.src_dim1) +
+                                     static_cast<std::size_t>(j + blk.src_start1)) *
+                                        static_cast<std::size_t>(blk.src_dim0) +
+                                    static_cast<std::size_t>(blk.src_start0);
           std::memcpy(dst_buf + out_idx, sfield + sbase,
                       static_cast<std::size_t>(blk.dim0) * sizeof(Real));
           out_idx += static_cast<std::size_t>(blk.dim0);
@@ -535,13 +532,12 @@ void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real
         const std::size_t rem2 = rem - k * plane;
         const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
         const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t didx =
-            f * static_cast<std::size_t>(blk.dst_stride) +
-            ((k + static_cast<std::size_t>(blk.dst_start2)) *
-                 static_cast<std::size_t>(blk.dst_dim1) +
-             (j + static_cast<std::size_t>(blk.dst_start1))) *
-                static_cast<std::size_t>(blk.dst_dim0) +
-            (i + static_cast<std::size_t>(blk.dst_start0));
+        const std::size_t didx = f * static_cast<std::size_t>(blk.dst_stride) +
+                                 ((k + static_cast<std::size_t>(blk.dst_start2)) *
+                                      static_cast<std::size_t>(blk.dst_dim1) +
+                                  (j + static_cast<std::size_t>(blk.dst_start1))) *
+                                     static_cast<std::size_t>(blk.dst_dim0) +
+                                 (i + static_cast<std::size_t>(blk.dst_start0));
         blk.dst_slab[didx] = src_buf[idx];
       }
     }
@@ -564,12 +560,11 @@ void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real
           blk.dst_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride);
       for (Eint k = 0; k < blk.dim2; ++k) {
         for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t dbase =
-              (static_cast<std::size_t>(k + blk.dst_start2) *
-                   static_cast<std::size_t>(blk.dst_dim1) +
-               static_cast<std::size_t>(j + blk.dst_start1)) *
-                  static_cast<std::size_t>(blk.dst_dim0) +
-              static_cast<std::size_t>(blk.dst_start0);
+          const std::size_t dbase = (static_cast<std::size_t>(k + blk.dst_start2) *
+                                         static_cast<std::size_t>(blk.dst_dim1) +
+                                     static_cast<std::size_t>(j + blk.dst_start1)) *
+                                        static_cast<std::size_t>(blk.dst_dim0) +
+                                    static_cast<std::size_t>(blk.dst_start0);
           std::memcpy(dfield + dbase, src_buf + in_idx,
                       static_cast<std::size_t>(blk.dim0) * sizeof(Real));
           in_idx += static_cast<std::size_t>(blk.dim0);
@@ -611,20 +606,18 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool
         const std::size_t rem2 = rem - k * plane;
         const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
         const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t sidx =
-            f * static_cast<std::size_t>(blk.src_stride) +
-            ((k + static_cast<std::size_t>(blk.src_start2)) *
-                 static_cast<std::size_t>(blk.src_dim1) +
-             (j + static_cast<std::size_t>(blk.src_start1))) *
-                static_cast<std::size_t>(blk.src_dim0) +
-            (i + static_cast<std::size_t>(blk.src_start0));
-        const std::size_t didx =
-            f * static_cast<std::size_t>(blk.dst_stride) +
-            ((k + static_cast<std::size_t>(blk.dst_start2)) *
-                 static_cast<std::size_t>(blk.dst_dim1) +
-             (j + static_cast<std::size_t>(blk.dst_start1))) *
-                static_cast<std::size_t>(blk.dst_dim0) +
-            (i + static_cast<std::size_t>(blk.dst_start0));
+        const std::size_t sidx = f * static_cast<std::size_t>(blk.src_stride) +
+                                 ((k + static_cast<std::size_t>(blk.src_start2)) *
+                                      static_cast<std::size_t>(blk.src_dim1) +
+                                  (j + static_cast<std::size_t>(blk.src_start1))) *
+                                     static_cast<std::size_t>(blk.src_dim0) +
+                                 (i + static_cast<std::size_t>(blk.src_start0));
+        const std::size_t didx = f * static_cast<std::size_t>(blk.dst_stride) +
+                                 ((k + static_cast<std::size_t>(blk.dst_start2)) *
+                                      static_cast<std::size_t>(blk.dst_dim1) +
+                                  (j + static_cast<std::size_t>(blk.dst_start1))) *
+                                     static_cast<std::size_t>(blk.dst_dim0) +
+                                 (i + static_cast<std::size_t>(blk.dst_start0));
         blk.dst_slab[didx] = blk.src_slab[sidx];
       }
     }
@@ -647,18 +640,16 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool
           blk.dst_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride);
       for (Eint k = 0; k < blk.dim2; ++k) {
         for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t sbase =
-              (static_cast<std::size_t>(k + blk.src_start2) *
-                   static_cast<std::size_t>(blk.src_dim1) +
-               static_cast<std::size_t>(j + blk.src_start1)) *
-                  static_cast<std::size_t>(blk.src_dim0) +
-              static_cast<std::size_t>(blk.src_start0);
-          const std::size_t dbase =
-              (static_cast<std::size_t>(k + blk.dst_start2) *
-                   static_cast<std::size_t>(blk.dst_dim1) +
-               static_cast<std::size_t>(j + blk.dst_start1)) *
-                  static_cast<std::size_t>(blk.dst_dim0) +
-              static_cast<std::size_t>(blk.dst_start0);
+          const std::size_t sbase = (static_cast<std::size_t>(k + blk.src_start2) *
+                                         static_cast<std::size_t>(blk.src_dim1) +
+                                     static_cast<std::size_t>(j + blk.src_start1)) *
+                                        static_cast<std::size_t>(blk.src_dim0) +
+                                    static_cast<std::size_t>(blk.src_start0);
+          const std::size_t dbase = (static_cast<std::size_t>(k + blk.dst_start2) *
+                                         static_cast<std::size_t>(blk.dst_dim1) +
+                                     static_cast<std::size_t>(j + blk.dst_start1)) *
+                                        static_cast<std::size_t>(blk.dst_dim0) +
+                                    static_cast<std::size_t>(blk.dst_start0);
           std::memcpy(dfield + dbase, sfield + sbase,
                       static_cast<std::size_t>(blk.dim0) * sizeof(Real));
         }
@@ -839,7 +830,8 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
     }
     MPI_Request req = MPI_REQUEST_NULL;
 #ifdef ENZO_GPU_AWARE_MPI
-    Real *mpi_recv_ptr = (on_dev && d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+    Real *mpi_recv_ptr =
+        (on_dev && d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
 #else
     Real *mpi_recv_ptr = h_recv + sp.offset;
 #endif

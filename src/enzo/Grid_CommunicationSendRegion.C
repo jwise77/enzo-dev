@@ -113,7 +113,12 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
   if (MyProcessorNumber == ProcessorNumber) {
     // Ensure requested source slabs are coherent on host before MPI packing.
     std::uint32_t host_mask = enzo::target::kNone;
-    if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
+    if (AccelerationHack == TRUE) {
+      if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
+        if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+          host_mask |= enzo::target::kAccel;
+      }
+    } else if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         host_mask |= enzo::target::kBaryons;
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)

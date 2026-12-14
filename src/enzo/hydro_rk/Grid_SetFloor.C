@@ -78,6 +78,7 @@ Eint grid::SetFloor() {
 #endif
 
   if (HydroMethod == MHD_RK) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const Real ca_min = MaximumAlvenSpeed;
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

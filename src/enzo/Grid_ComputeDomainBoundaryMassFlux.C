@@ -38,6 +38,10 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  if (BoundaryFluxes != NULL) {
+    RequireFluxesOnHost(BoundaryFluxes, enzo::target::AccessMode::kReadOnly);
+  }
+
   this->PrepareBoundaryMassFluxFieldNumbers();
 
   /* get units */

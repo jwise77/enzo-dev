@@ -104,6 +104,7 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
       fluxes LocalFluxRefined;
       InitializeFluxes(&LocalFluxRefined);
       if (grid_one->GetProjectedBoundaryFluxes(grid_two, LocalFluxRefined) == FAIL) {
+        DeleteFluxes(&LocalFluxRefined);
         return FAIL;
       }
       const Eint igrid = CommunicationReceiveArgumentInt[0][index];
@@ -112,6 +113,7 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
       errcode = grid_two->CorrectForRefinedFluxes(
           SubgridFluxesEstimate[igrid][isubgrid], &LocalFluxRefined,
           SubgridFluxesEstimate[igrid][NumberOfSubgrids[igrid] - 1], subling, MetaData);
+      DeleteFluxes(&LocalFluxRefined);
       break;
     }
 

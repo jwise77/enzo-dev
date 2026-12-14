@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ppm/PpmKernels.h"
 #ifdef ECUDA
 #include "cuPPM.h"
 #endif
@@ -36,6 +37,11 @@
 Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real MinimumSupportEnergyCoefficient) {
+  if (UseCUDA == 0 && ReconstructionMethod == PPM && !enzo::ppm::ForceLegacyFortranPPM()) {
+    return this->SolvePPM_DE_SingleSource(CycleNumber, NumberOfSubgrids, SubgridFluxes,
+                                          CellWidthTemp, GridGlobalStart, GravityOn,
+                                          NumberOfColours, colnum, MinimumSupportEnergyCoefficient);
+  }
   Eint nxz, nyz, nzz, ixyz;
   nxz = GridEndIndex[0] - GridStartIndex[0] + 1;
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;

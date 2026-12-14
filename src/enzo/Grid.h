@@ -1874,6 +1874,20 @@ iveParticles;
                    Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                    Eint NumberOfColours, Eint colnum[], Real MinimumSupportEnergyCoefficient);
 
+  Eint SolvePPM_DE_SingleSource(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
+                                Real *CellWidthTemp[], std::int64_t GridGlobalStart[],
+                                Eint GravityOn, Eint NumberOfColours, Eint colnum[],
+                                Real MinimumSupportEnergyCoefficient);
+
+  static Eint SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleNumber,
+                                const Eint *NumberOfSubgridsPerGrid,
+                                fluxes *const *const *SubgridFluxesPerGrid,
+                                const std::int64_t *const *GridGlobalStartPerGrid,
+                                const Real *const *const *CellWidthTempPerGrid,
+                                const Eint *GravityOnPerGrid, const Eint *NumberOfColoursPerGrid,
+                                const Eint *const *ColnumPerGrid,
+                                const Real *MinSupportCoeffPerGrid);
+
   Eint xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                    std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
                    Eint NumberOfColours, Eint colnum[], Real *pressure);
@@ -2426,6 +2440,8 @@ iveParticles;
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
+  void StageBaryonSubsetToHost(const Eint *field_indices, Eint count);
+  void CommitBaryonSubsetFromHost(const Eint *field_indices, Eint count);
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
     DeviceState_.mark_host_dirty(idx);
   }

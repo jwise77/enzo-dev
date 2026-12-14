@@ -26,6 +26,9 @@
 #ifndef FLUXES_DEFINED__
 #define FLUXES_DEFINED__
 
+#include <cstddef>
+#include "EnzoTarget.h"
+
 struct fluxes {
   std::int64_t LeftFluxStartGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   std::int64_t LeftFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
@@ -33,7 +36,32 @@ struct fluxes {
   std::int64_t RightFluxEndGlobalIndex[MAX_DIMENSION][MAX_DIMENSION];
   Real *LeftFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
   Real *RightFluxes[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
+
+  /* Contiguous pooled host/device slab backing LeftFluxes/RightFluxes. */
+  Real *FluxHostSlab = nullptr;
+  Real *FluxDeviceSlab = nullptr;
+  std::size_t FluxSlabBytes = 0;
+  std::size_t FluxTotalElems = 0;
+  std::size_t FluxDimOffset[MAX_DIMENSION] = {0, 0, 0};
+  Eint FluxFaceSize[MAX_DIMENSION] = {0, 0, 0};
+  Eint FluxNumFields = 0;
+  Eint FluxRank = 0;
+  bool FluxHostValid = false;
+  bool FluxDeviceValid = false;
 };
 
 void InitializeFluxes(fluxes *Fluxes);
+void DeleteFluxes(fluxes *Fluxes);
+void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
+                        bool prefer_device);
+void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target::AccessMode mode);
+void RequireFluxesOnHost(fluxes *Fluxes, enzo::target::AccessMode mode);
+
+inline std::size_t FluxFieldOffset(const fluxes *Fluxes, Eint dim, Eint field,
+                                   bool is_right) noexcept {
+  const std::size_t face = static_cast<std::size_t>(Fluxes->FluxFaceSize[dim]);
+  const std::size_t f_off =
+      static_cast<std::size_t>(is_right ? (Fluxes->FluxNumFields + field) : field);
+  return Fluxes->FluxDimOffset[dim] + f_off * face;
+}
 #endif

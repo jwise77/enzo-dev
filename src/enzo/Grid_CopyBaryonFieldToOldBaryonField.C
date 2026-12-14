@@ -61,10 +61,9 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   }
   this->EnsureOldBaryonSlab(NumberOfBaryonFields, size);
 
-  /* Device-to-device fast path when BaryonSlab resides exclusively on device. */
+  /* Device-to-device fast path whenever BaryonSlab is valid on device. */
   const bool d2d_baryons = enzo::target::gpu_active() &&
                            DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-                           !DeviceState_.is_host_valid(enzo::target::FieldGroupIndex::kBaryons) &&
                            BaryonSlab_ != NULL && OldBaryonSlab_ != NULL &&
                            BaryonFieldStride_ == OldBaryonFieldStride_ &&
                            BaryonFieldStride_ == ComputePaddedFieldStride(size);
@@ -84,6 +83,7 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
                         (NumberOfBaryonFields > 0);
   if (copy_sab) {
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
     for (field = 0; field < GridRank; field++) {
       if (AccelerationField[field] != NULL) {
         if (OldAccelerationField[field] == NULL) {

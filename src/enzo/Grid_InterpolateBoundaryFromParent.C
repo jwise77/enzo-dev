@@ -796,13 +796,20 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     }
 
     if (enzo::target::gpu_active()) {
-      if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
-        const std::uint32_t pmask = (Time == ParentGrid->Time)
-                                        ? enzo::target::kBaryons
-                                        : (enzo::target::kBaryons | enzo::target::kOldBaryons);
-        ParentGrid->RequireOnHost(pmask, enzo::target::AccessMode::kReadOnly);
+      if (AccelerationHack == FALSE && ParentGrid->AccelerationHack == FALSE) {
+        if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
+          const std::uint32_t pmask = (Time == ParentGrid->Time)
+                                          ? enzo::target::kBaryons
+                                          : (enzo::target::kBaryons | enzo::target::kOldBaryons);
+          ParentGrid->RequireOnHost(pmask, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      } else {
+        if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
+          ParentGrid->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
       }
-      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
 
     /* Reusable thread-local scratch space (eliminating tens of thousands of

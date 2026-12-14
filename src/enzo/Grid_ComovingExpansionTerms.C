@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <vector>
 #include "performance.h"
+#include "EnzoEOSPrimitives.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -29,6 +32,8 @@
 /* function prototypes */
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 extern "C" void FORTRAN_NAME(expand_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
                                            Eint *imethod, Real *gamma, Real *p, Real *d, Real *e,
                                            Real *ge, Real *u, Real *v, Real *w, Real *dold,
@@ -51,8 +56,6 @@ Eint grid::ComovingExpansionTerms() {
   this->DebugCheck("ComovingExpansionTerms");
 
   if (NumberOfBaryonFields > 0) {
-    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
-                        enzo::target::AccessMode::kReadWrite);
     /* Compute adot/a at time = t-1/2dt (time-centered). */
 
     FLOAT a, dadt;
@@ -75,6 +78,202 @@ Eint grid::ComovingExpansionTerms() {
                                          B2Num, B3Num, PhiNum, CRNum) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
+
+    if (enzo::target::gpu_active() && EOSType == 0) {
+      const bool has_old = (OldBaryonField[0] != NULL && OldBaryonSlab_ != NULL);
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      if (has_old) {
+        this->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+
+      Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+      Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+      Real TempUnits = 1;
+      if (MultiSpecies > 1) {
+        if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                  H2IINum, DINum, DIINum, HDINum) == FAIL) {
+          ENZO_FAIL("Error in IdentifySpeciesFields.");
+        }
+        Real DU = 1, LU = 1, TU = 1, TimeU = 1, VU = 1;
+        if (GetUnits(&DU, &LU, &TU, &TimeU, &VU, Time) == FAIL) {
+          ENZO_FAIL("Error in GetUnits.");
+        }
+        TempUnits = TU;
+      }
+
+      enzo::eos::EOSParams ep{};
+      ep.rank = GridRank;
+      ep.max_vel_index = (GridRank > 1) ? GridRank : 1;
+      if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
+        ep.max_vel_index = 3;
+      }
+      ep.hydro_method = static_cast<Eint>(HydroMethod);
+      ep.equation_of_state = EquationOfState;
+      ep.eos_type = EOSType;
+      ep.dual_energy = DualEnergyFormalism;
+      ep.use_mhd = UseMHD;
+      ep.use_mhd_ct = UseMHDCT;
+      ep.pressure_free = PressureFree;
+      ep.multi_species = MultiSpecies;
+      ep.cr_model = CRModel;
+      ep.include_crs = CRModel;
+      ep.gamma = Gamma;
+      ep.cr_gamma = CRgamma;
+      ep.iso_cs = IsothermalSoundSpeed;
+      ep.temp_units = TempUnits;
+      ep.tiny_val = tiny_number;
+
+      Real *d_b = this->GetDeviceBaryonSlab();
+      const Real *d_ob = has_old ? this->GetDeviceOldBaryonSlab() : nullptr;
+      const std::size_t fs = static_cast<std::size_t>(this->GetBaryonFieldStride());
+      const std::size_t ofs =
+          has_old ? static_cast<std::size_t>(this->GetOldBaryonFieldStride()) : 0;
+
+      const Real coef = Coefficient;
+      const Real efac = (Real(1.0) - coef) / (Real(1.0) + coef);
+      const Real vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
+      const Real crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
+      const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
+      const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
+                          (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+      const Eint rank_l = GridRank;
+      const Eint idual_l = DualEnergyFormalism;
+      const Eint imethod_l = static_cast<Eint>(HydroMethod);
+      const Eint icr_l = CRModel;
+
+      enzo::exec::ExecPolicy pol{};
+      pol.allow_gpu = true;
+      enzo::exec::parallel_for_1d(size, pol, [=](Eint i_cell) noexcept {
+        const std::size_t idx = static_cast<std::size_t>(i_cell);
+        Real *d_arr = d_b + static_cast<std::size_t>(DensNum) * fs;
+        Real *e_arr = d_b + static_cast<std::size_t>(TENum) * fs;
+        Real *u_arr = d_b + static_cast<std::size_t>(Vel1Num) * fs;
+        Real *v_arr = (rank_l > 1) ? (d_b + static_cast<std::size_t>(Vel2Num) * fs) : nullptr;
+        Real *w_arr = (rank_l > 2) ? (d_b + static_cast<std::size_t>(Vel3Num) * fs) : nullptr;
+        Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(GENum) * fs) : nullptr;
+        Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(CRNum) * fs) : nullptr;
+
+        const Real d_now = d_arr[idx];
+        const Real d_old =
+            (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(DensNum) * ofs + idx] : d_now;
+        Real p_mid = Real(0.0);
+        if (need_p) {
+          const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
+          const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
+          const Real rho_m = c_new * d_now + c_old * d_old;
+          const Real te_m =
+              c_new * e_arr[idx] + ((d_ob != nullptr)
+                                        ? c_old * d_ob[static_cast<std::size_t>(TENum) * ofs + idx]
+                                        : Real(0.0));
+          const Real ge_m =
+              (idual_l == 1)
+                  ? (c_new * ge_arr[idx] +
+                     ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(GENum) * ofs + idx]
+                                        : Real(0.0)))
+                  : Real(0.0);
+          const Real vx_m =
+              c_new * u_arr[idx] +
+              ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(Vel1Num) * ofs + idx]
+                                 : Real(0.0));
+          const Real vy_m =
+              (v_arr != nullptr)
+                  ? (c_new * v_arr[idx] +
+                     ((d_ob != nullptr)
+                          ? c_old * d_ob[static_cast<std::size_t>(Vel2Num) * ofs + idx]
+                          : Real(0.0)))
+                  : Real(0.0);
+          const Real vz_m =
+              (w_arr != nullptr)
+                  ? (c_new * w_arr[idx] +
+                     ((d_ob != nullptr)
+                          ? c_old * d_ob[static_cast<std::size_t>(Vel3Num) * ofs + idx]
+                          : Real(0.0)))
+                  : Real(0.0);
+          const Real cr_m =
+              (cr_arr != nullptr)
+                  ? (c_new * cr_arr[idx] +
+                     ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(CRNum) * ofs + idx]
+                                        : Real(0.0)))
+                  : Real(0.0);
+          Real nd = Real(0.0);
+          Real nh2 = Real(0.0);
+          if (ep.multi_species > 1 && DeNum >= 0 && HINum >= 0 && HIINum >= 0 && HeINum >= 0 &&
+              HeIINum >= 0 && HeIIINum >= 0 && H2INum >= 0 && H2IINum >= 0) {
+            const Real hei =
+                c_new * d_b[static_cast<std::size_t>(HeINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeINum) * ofs + idx]
+                                   : Real(0.0));
+            const Real heii =
+                c_new * d_b[static_cast<std::size_t>(HeIINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeIINum) * ofs + idx]
+                                   : Real(0.0));
+            const Real heiii =
+                c_new * d_b[static_cast<std::size_t>(HeIIINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeIIINum) * ofs + idx]
+                                   : Real(0.0));
+            const Real hi =
+                c_new * d_b[static_cast<std::size_t>(HINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HINum) * ofs + idx]
+                                   : Real(0.0));
+            const Real hii =
+                c_new * d_b[static_cast<std::size_t>(HIINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HIINum) * ofs + idx]
+                                   : Real(0.0));
+            const Real de =
+                c_new * d_b[static_cast<std::size_t>(DeNum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(DeNum) * ofs + idx]
+                                   : Real(0.0));
+            const Real h2i =
+                c_new * d_b[static_cast<std::size_t>(H2INum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(H2INum) * ofs + idx]
+                                   : Real(0.0));
+            const Real h2ii =
+                c_new * d_b[static_cast<std::size_t>(H2IINum) * fs + idx] +
+                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(H2IINum) * ofs + idx]
+                                   : Real(0.0));
+            nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
+            nh2 = Real(0.5) * (h2i + h2ii);
+          }
+          p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
+                                                   Real(0.0), Real(0.0), cr_m, nd, nh2, ep);
+        }
+
+        if (idual_l == 1) {
+          ge_arr[idx] *= efac;
+        }
+        if (icr_l > 0) {
+          cr_arr[idx] *= crfac;
+        }
+        if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
+          if (icr_l > 0) {
+            e_arr[idx] *= efac;
+          } else {
+            const Real e_cur = e_arr[idx];
+            e_arr[idx] =
+                enzo::max(e_cur - coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
+          }
+        } else {
+          Real e_cur = e_arr[idx] * efac;
+          if (need_p) {
+            e_cur = enzo::max(e_cur - coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
+          }
+          e_arr[idx] = e_cur;
+        }
+        u_arr[idx] *= vfac;
+        if (v_arr != nullptr) {
+          v_arr[idx] *= vfac;
+        }
+        if (w_arr != nullptr) {
+          w_arr[idx] *= vfac;
+        }
+      });
+
+      LCAPERF_STOP("ComovingExpansionTerms");
+      return SUCCESS;
+    }
+
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
+                        enzo::target::AccessMode::kReadWrite);
 
     thread_local std::vector<Real> expand_pressure_buf;
     if (expand_pressure_buf.size() < static_cast<std::size_t>(size)) {

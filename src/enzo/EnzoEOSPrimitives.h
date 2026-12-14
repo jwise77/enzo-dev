@@ -151,15 +151,17 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     return res;
   }
   if (p.eos_type == 4) {
-    res.cs = p.eos_cs * enzo::sqrt(p.eos_rho_cr +
-                                   Real(1.0) / (Real(1.0) + rho * enzo::sqrt(enzo::max(rho, Real(0.0)))));
+    res.cs = p.eos_cs *
+             enzo::sqrt(p.eos_rho_cr +
+                        Real(1.0) / (Real(1.0) + rho * enzo::sqrt(enzo::max(rho, Real(0.0)))));
     res.pressure = rho * res.cs * res.cs;
     return res;
   }
   if (p.eos_type == 5) {
-    res.cs = (rho > Real(1.0))
-                 ? p.eos_cs * enzo::sqrt(enzo::max(Real(1.0) / (rho * enzo::sqrt(rho)), Real(1.0e-3)))
-                 : p.eos_cs;
+    res.cs =
+        (rho > Real(1.0))
+            ? p.eos_cs * enzo::sqrt(enzo::max(Real(1.0) / (rho * enzo::sqrt(rho)), Real(1.0e-3)))
+            : p.eos_cs;
     res.pressure = rho * res.cs * res.cs;
     return res;
   }

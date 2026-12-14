@@ -18,6 +18,10 @@
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
 
+namespace enzo::cooling {
+void free_device_tables() noexcept;
+}  // namespace enzo::cooling
+
 namespace enzo::device_pool {
 
 namespace {
@@ -592,6 +596,7 @@ void trim_free_caches() noexcept {
 }
 
 void shutdown() noexcept {
+  enzo::cooling::free_device_tables();
   trim_free_caches();
 }
 

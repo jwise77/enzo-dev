@@ -45,7 +45,7 @@ Eint grid::CopyPotentialToBaryonField() {
 
   // Check to make sure BaryonField "GravPotential" exists
 
-  if (BaryonField[field] == NULL) {
+  if (field < 0 || BaryonField[field] == NULL) {
     ENZO_FAIL("GravPotential field missing.\n");
   }
 

@@ -231,6 +231,14 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     if (ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
+    if (ParentGrid->ProcessorNumber == MyProcessorNumber) {
+      ParentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+    if (BaryonSlab_ == NULL) {
+      this->AllocateBaryonSlab(NumberOfBaryonFields, GridSize, false);
+    }
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
+
     /* Reusable thread-local scratch space (avoiding per-call heap allocations). */
 
     thread_local std::vector<Real> ifv_temp_field;

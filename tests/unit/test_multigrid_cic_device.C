@@ -128,8 +128,8 @@ std::unique_ptr<grid> make_hydro_grid(Eint nx, Eint ny, Eint nz, FLOAT left[3], 
         const double x = (static_cast<double>(i) + 0.5) / static_cast<double>(d0);
         const double y = (static_cast<double>(j) + 0.5) / static_cast<double>(d1);
         const double z = (static_cast<double>(k) + 0.5) / static_cast<double>(d2);
-        const Real rho = static_cast<Real>(1.0 + 0.25 * std::sin(2.0 * kPi * x) *
-                                                     std::cos(2.0 * kPi * y));
+        const Real rho =
+            static_cast<Real>(1.0 + 0.25 * std::sin(2.0 * kPi * x) * std::cos(2.0 * kPi * y));
         const Real vx = static_cast<Real>(0.3 * std::cos(2.0 * kPi * x));
         const Real vy = static_cast<Real>(-0.2 * std::sin(2.0 * kPi * y));
         const Real vz = static_cast<Real>(0.15 * std::sin(2.0 * kPi * z));
@@ -352,9 +352,8 @@ void test_batched_cfl() {
     const auto st1 = enzo::device_pool::stats();
     const Real dt_ref = enzo::min(g0->ComputeTimeStep(), g1->ComputeTimeStep());
     REQUIRE(dt_batch > Real(0.0) && dt_batch < Real(1e10));
-    const double rel =
-        std::abs(static_cast<double>(dt_batch) - static_cast<double>(dt_ref)) /
-        std::max(static_cast<double>(dt_ref), 1e-20);
+    const double rel = std::abs(static_cast<double>(dt_batch) - static_cast<double>(dt_ref)) /
+                       std::max(static_cast<double>(dt_ref), 1e-20);
     REQUIRE(rel < fp_tol());
     if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
       REQUIRE((st1.d2h_bytes - st0.d2h_bytes) <= 64);

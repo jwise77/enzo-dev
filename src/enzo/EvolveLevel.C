@@ -95,6 +95,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ppm/PpmKernels.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -657,13 +658,16 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       {
         enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
         const int max_t = enzo_omp::max_threads();
+        const bool use_gpu_ppm = enzo::target::gpu_active();
+        const bool use_ss_ppm = !enzo::ppm::ForceLegacyFortranPPM();
         const bool ppm_flat_eligible =
-            (max_t > 1 && local_grids >= 1 && UseHydro && HydroMethod == PPM_DirectEuler &&
-             !UseMHDCT && !UseCUDA && QuantumPressure == 0 && !UseMagneticSupernovaFeedback &&
+            ((use_gpu_ppm || max_t > 1) && local_grids >= 1 && UseHydro &&
+             HydroMethod == PPM_DirectEuler && !UseMHDCT && !UseCUDA &&
+             ReconstructionMethod == PPM && QuantumPressure == 0 && !UseMagneticSupernovaFeedback &&
              TestProblemData.GloverChemistryModel == 0 && OutputOnDensity == 0 &&
              StopFirstTimeAtDensity <= 0.0 && StopFirstTimeAtMetalEnrichedDensity <= 0.0 &&
              MetaData->TopGridRank == 3);
-        const bool use_flat_ppm = (ppm_flat_eligible && local_grids < 4 * max_t);
+        const bool use_flat_ppm = (ppm_flat_eligible && (use_gpu_ppm || local_grids < 4 * max_t));
         std::vector<Eint> heavy_ppm_grids;
         std::vector<Eint> light_ppm_grids;
         if (ppm_flat_eligible && !use_flat_ppm) {
@@ -766,43 +770,51 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           Eint failed_dir = -1;
           Eint failed_slice = -1;
 
-          {
-            enzo_omp::ScopedNestedGuard single_guard(1, max_t);
+          if (use_ss_ppm) {
             for (Eint li = 0; li < n_flat_grids; li++) {
               FlatPPMGrid &fg = fgrids[li];
-              if (n_flat_grids == 1 || fg.size >= 32768) {
-                fg.g->RequireOnHost(
-                    enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
-                    enzo::target::AccessMode::kReadWrite);
-                fg.g->CopyBaryonFieldToOldBaryonField();
-                if (fg.g->PreparePPM_DE_Context(
-                        NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
-                        fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                        fg.colnum, fg.MinimumSupportEnergyCoefficient) == FAIL) {
-                  prep_fail = TRUE;
-                  break;
-                }
-                fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
-                                      fg.MinimumSupportEnergyCoefficient);
-                fg.prepped = true;
+              fg.g->CopyBaryonFieldToOldBaryonField();
+              if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1],
+                                              level, fg.GridGlobalStart, fg.CellWidthTemp,
+                                              fg.GravityOn, fg.NumberOfColours, fg.colnum,
+                                              fg.MinimumSupportEnergyCoefficient) == FAIL) {
+                prep_fail = TRUE;
+                break;
               }
             }
-          }
-
-          if (!prep_fail) {
-            enzo_omp::ScopedNestedGuard flat_guard(max_t, 1);
-#ifdef _OPENMP
-#pragma omp parallel num_threads(max_t)
-#endif
+            if (!prep_fail) {
+              std::vector<grid *> b_grids(n_flat_grids);
+              std::vector<Eint> b_nsub(n_flat_grids);
+              std::vector<fluxes *const *> b_sflux(n_flat_grids);
+              std::vector<const std::int64_t *> b_ggs(n_flat_grids);
+              std::vector<const Real *const *> b_cw(n_flat_grids);
+              std::vector<Eint> b_grav(n_flat_grids);
+              std::vector<Eint> b_ncol(n_flat_grids);
+              std::vector<const Eint *> b_colnum(n_flat_grids);
+              std::vector<Real> b_minsup(n_flat_grids);
+              for (Eint li = 0; li < n_flat_grids; li++) {
+                FlatPPMGrid &fg = fgrids[li];
+                b_grids[li] = fg.g;
+                b_nsub[li] = NumberOfSubgrids[fg.g1];
+                b_sflux[li] = SubgridFluxesEstimate[fg.g1];
+                b_ggs[li] = fg.GridGlobalStart;
+                b_cw[li] = fg.CellWidthTemp;
+                b_grav[li] = fg.GravityOn;
+                b_ncol[li] = fg.NumberOfColours;
+                b_colnum[li] = fg.colnum;
+                b_minsup[li] = fg.MinimumSupportEnergyCoefficient;
+              }
+              grid::SolvePPM_DE_Batch(b_grids.data(), n_flat_grids, LevelCycleCount[level],
+                                      b_nsub.data(), b_sflux.data(), b_ggs.data(), b_cw.data(),
+                                      b_grav.data(), b_ncol.data(), b_colnum.data(),
+                                      b_minsup.data());
+            }
+          } else {
             {
-              if (n_flat_grids > 1) {
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 1)
-#endif
-                for (Eint li = 0; li < n_flat_grids; li++) {
-                  FlatPPMGrid &fg = fgrids[li];
-                  if (fg.prepped)
-                    continue;
+              enzo_omp::ScopedNestedGuard single_guard(1, max_t);
+              for (Eint li = 0; li < n_flat_grids; li++) {
+                FlatPPMGrid &fg = fgrids[li];
+                if (n_flat_grids == 1 || fg.size >= 32768) {
                   fg.g->RequireOnHost(
                       enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
                       enzo::target::AccessMode::kReadWrite);
@@ -811,105 +823,139 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                           NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
                           fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
                           fg.colnum, fg.MinimumSupportEnergyCoefficient) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
                     prep_fail = TRUE;
-                  } else {
-                    fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
-                                          fg.MinimumSupportEnergyCoefficient);
+                    break;
                   }
+                  fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
+                                        fg.MinimumSupportEnergyCoefficient);
+                  fg.prepped = true;
                 }
               }
+            }
 
-              if (!prep_fail) {
-                for (Eint step = 0; step < 3; step++) {
-                  const Eint dir = (ixyz + step) % 3;
-                  const Eint nt = static_cast<Eint>(tasks[dir].size());
-                  if (n_flat_grids == 1) {
+            if (!prep_fail) {
+              enzo_omp::ScopedNestedGuard flat_guard(max_t, 1);
 #ifdef _OPENMP
-#pragma omp for schedule(static)
+#pragma omp parallel num_threads(max_t)
 #endif
-                    for (Eint ti = 0; ti < nt; ti++) {
-                      const Eint li = tasks[dir][ti].first;
-                      const Eint sl = tasks[dir][ti].second;
-                      FlatPPMGrid &fg = fgrids[li];
-                      Eint rc = SUCCESS;
-                      if (dir == 0) {
-                        rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      } else if (dir == 1) {
-                        rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      } else {
-                        rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      }
-                      if (rc == FAIL) {
-#ifdef _OPENMP
-#pragma omp critical(flat_ppm_err)
-#endif
-                        {
-                          if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
-                            failed_dir = dir;
-                            failed_slice = sl;
-                          }
-                        }
-                      }
-                    }
-                  } else {
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 1)
-#endif
-                    for (Eint ti = 0; ti < nt; ti++) {
-                      const Eint li = tasks[dir][ti].first;
-                      const Eint sl = tasks[dir][ti].second;
-                      FlatPPMGrid &fg = fgrids[li];
-                      Eint rc = SUCCESS;
-                      if (dir == 0) {
-                        rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      } else if (dir == 1) {
-                        rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      } else {
-                        rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
-                                               SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
-                                               fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
-                                               fg.colnum, fg.Pressure);
-                      }
-                      if (rc == FAIL) {
-#ifdef _OPENMP
-#pragma omp critical(flat_ppm_err)
-#endif
-                        {
-                          if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
-                            failed_dir = dir;
-                            failed_slice = sl;
-                          }
-                        }
-                      }
-                    }
-                  }
-                  if (failed_dir >= 0)
-                    break;
-                }
-                if (EOSType > 0 && failed_dir < 0) {
+              {
+                if (n_flat_grids > 1) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
                   for (Eint li = 0; li < n_flat_grids; li++) {
-                    fgrids[li].g->ComputePressure(fgrids[li].g->ReturnTime(), fgrids[li].Pressure);
+                    FlatPPMGrid &fg = fgrids[li];
+                    if (fg.prepped)
+                      continue;
+                    fg.g->RequireOnHost(
+                        enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadWrite);
+                    fg.g->CopyBaryonFieldToOldBaryonField();
+                    if (fg.g->PreparePPM_DE_Context(
+                            NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
+                            fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                            fg.colnum, fg.MinimumSupportEnergyCoefficient) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                      prep_fail = TRUE;
+                    } else {
+                      fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
+                                            fg.MinimumSupportEnergyCoefficient);
+                    }
+                  }
+                }
+
+                if (!prep_fail) {
+                  for (Eint step = 0; step < 3; step++) {
+                    const Eint dir = (ixyz + step) % 3;
+                    const Eint nt = static_cast<Eint>(tasks[dir].size());
+                    if (n_flat_grids == 1) {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+                      for (Eint ti = 0; ti < nt; ti++) {
+                        const Eint li = tasks[dir][ti].first;
+                        const Eint sl = tasks[dir][ti].second;
+                        FlatPPMGrid &fg = fgrids[li];
+                        Eint rc = SUCCESS;
+                        if (dir == 0) {
+                          rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        } else if (dir == 1) {
+                          rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        } else {
+                          rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        }
+                        if (rc == FAIL) {
+#ifdef _OPENMP
+#pragma omp critical(flat_ppm_err)
+#endif
+                          {
+                            if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
+                              failed_dir = dir;
+                              failed_slice = sl;
+                            }
+                          }
+                        }
+                      }
+                    } else {
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                      for (Eint ti = 0; ti < nt; ti++) {
+                        const Eint li = tasks[dir][ti].first;
+                        const Eint sl = tasks[dir][ti].second;
+                        FlatPPMGrid &fg = fgrids[li];
+                        Eint rc = SUCCESS;
+                        if (dir == 0) {
+                          rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        } else if (dir == 1) {
+                          rc = fg.g->yEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        } else {
+                          rc = fg.g->zEulerSweep(sl, NumberOfSubgrids[fg.g1],
+                                                 SubgridFluxesEstimate[fg.g1], fg.GridGlobalStart,
+                                                 fg.CellWidthTemp, fg.GravityOn, fg.NumberOfColours,
+                                                 fg.colnum, fg.Pressure);
+                        }
+                        if (rc == FAIL) {
+#ifdef _OPENMP
+#pragma omp critical(flat_ppm_err)
+#endif
+                          {
+                            if (failed_dir < 0 || (failed_dir == dir && sl < failed_slice)) {
+                              failed_dir = dir;
+                              failed_slice = sl;
+                            }
+                          }
+                        }
+                      }
+                    }
+                    if (failed_dir >= 0)
+                      break;
+                  }
+                  if (EOSType > 0 && failed_dir < 0) {
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                    for (Eint li = 0; li < n_flat_grids; li++) {
+                      fgrids[li].g->ComputePressure(fgrids[li].g->ReturnTime(),
+                                                    fgrids[li].Pressure);
+                    }
                   }
                 }
               }
@@ -932,7 +978,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
               heavy_ppm_grids.empty() ? NumberOfGrids : static_cast<Eint>(light_ppm_grids.size());
           enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
-#pragma omp parallel for if (hydro_outer_threads > 1 && n_rem > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (hydro_outer_threads > 1 && n_rem > 1 && !use_gpu_ppm) \
+    schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < n_rem; idx++) {
             Eint g1 = heavy_ppm_grids.empty() ? HydroGridOrder[idx] : light_ppm_grids[idx];
@@ -1221,7 +1268,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           const Eint light_inner = (nlight == 1 && phys_max_t > 1) ? phys_max_t : 1;
           enzo_omp::ScopedNestedGuard light_guard(light_outer, light_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
+          const bool use_gpu_phys = enzo::target::gpu_active();
+#pragma omp parallel for if (light_outer > 1 && !use_gpu_phys) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlight; idx++) {
             run_phys_grid(LightPhysGrids[idx]);

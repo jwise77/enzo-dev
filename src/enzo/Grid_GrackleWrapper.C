@@ -100,6 +100,89 @@ Eint grid::GrackleWrapper() {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
+  /* Dirty-subset staging: transfer ONLY Grackle-consumed fields from device to host. */
+  Eint grackle_stage_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint grackle_commit_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+  Eint n_stage = 0;
+  Eint n_commit = 0;
+  grackle_stage_fields[n_stage++] = DensNum;
+  grackle_stage_fields[n_stage++] = TENum;
+  grackle_commit_fields[n_commit++] = TENum;
+  if (DualEnergyFormalism) {
+    grackle_stage_fields[n_stage++] = GENum;
+    grackle_commit_fields[n_commit++] = GENum;
+  }
+  grackle_stage_fields[n_stage++] = Vel1Num;
+  if (GridRank > 1)
+    grackle_stage_fields[n_stage++] = Vel2Num;
+  if (GridRank > 2)
+    grackle_stage_fields[n_stage++] = Vel3Num;
+  if (UseMHD) {
+    const Eint mbx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
+    const Eint mby = FindField(Bfield2, FieldType, NumberOfBaryonFields);
+    const Eint mbz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
+    if (mbx >= 0)
+      grackle_stage_fields[n_stage++] = mbx;
+    if (mby >= 0)
+      grackle_stage_fields[n_stage++] = mby;
+    if (mbz >= 0)
+      grackle_stage_fields[n_stage++] = mbz;
+  }
+  if (MultiSpecies >= 1) {
+    const Eint sp6[6] = {DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum};
+    for (Eint sf : sp6) {
+      grackle_stage_fields[n_stage++] = sf;
+      grackle_commit_fields[n_commit++] = sf;
+    }
+  }
+  if (MultiSpecies >= 2) {
+    const Eint sp9[3] = {HMNum, H2INum, H2IINum};
+    for (Eint sf : sp9) {
+      grackle_stage_fields[n_stage++] = sf;
+      grackle_commit_fields[n_commit++] = sf;
+    }
+  }
+  if (MultiSpecies >= 3) {
+    const Eint sp12[3] = {DINum, DIINum, HDINum};
+    for (Eint sf : sp12) {
+      grackle_stage_fields[n_stage++] = sf;
+      grackle_commit_fields[n_commit++] = sf;
+    }
+  }
+  {
+    const Eint m_f = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+    const Eint sn_f = FindField(SNColour, FieldType, NumberOfBaryonFields);
+    if (m_f != -1) {
+      grackle_stage_fields[n_stage++] = m_f;
+      if (sn_f == -1)
+        grackle_commit_fields[n_commit++] = m_f;
+    }
+    if (sn_f != -1) {
+      grackle_stage_fields[n_stage++] = sn_f;
+      if (m_f == -1)
+        grackle_commit_fields[n_commit++] = sn_f;
+    }
+  }
+#ifdef TRANSFER
+  if (RadiativeTransfer) {
+    Eint rt_hi, rt_g, rt_hei, rt_heii, rt_h2, rt_hm, rt_h2ii;
+    IdentifyRadiativeTransferFields(rt_hi, rt_g, rt_hei, rt_heii, rt_h2, rt_hm, rt_h2ii);
+    if (rt_hi >= 0)
+      grackle_stage_fields[n_stage++] = rt_hi;
+    if (rt_g >= 0)
+      grackle_stage_fields[n_stage++] = rt_g;
+    if (RadiativeTransferHydrogenOnly == FALSE) {
+      if (rt_hei >= 0)
+        grackle_stage_fields[n_stage++] = rt_hei;
+      if (rt_heii >= 0)
+        grackle_stage_fields[n_stage++] = rt_heii;
+    }
+    if (MultiSpecies > 1 && rt_h2 >= 0)
+      grackle_stage_fields[n_stage++] = rt_h2;
+  }
+#endif
+  this->StageBaryonSubsetToHost(grackle_stage_fields, n_stage);
+
   /* Get easy to handle pointers for each variable. */
 
   Real *density = BaryonField[DensNum];
@@ -457,6 +540,8 @@ Eint grid::GrackleWrapper() {
   }
 #endif /* TRANSFER */
 
+  this->CommitBaryonSubsetFromHost(grackle_commit_fields, n_commit);
+
   delete[] TotalMetals;
   delete[] g_grid_dimension;
   delete[] g_grid_start;
@@ -499,6 +584,8 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     Real bad_metal_val = Real(0.0);
     Real bad_dens_val = Real(0.0);
     Eint bad_metal_cell = -1;
+    Eint commit_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+    Eint n_commit = 0;
     ~CoupledGridCtx() {
       if (temp_thermal == TRUE)
         delete[] thermal_energy;
@@ -551,6 +638,85 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         continue;
       }
     }
+
+    /* Dirty-subset staging for coupled Grackle batch */
+    Eint st_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+    Eint n_st = 0;
+    st_fields[n_st++] = c.DensNum;
+    st_fields[n_st++] = c.TENum;
+    c.commit_fields[c.n_commit++] = c.TENum;
+    if (DualEnergyFormalism) {
+      st_fields[n_st++] = c.GENum;
+      c.commit_fields[c.n_commit++] = c.GENum;
+    }
+    st_fields[n_st++] = c.Vel1Num;
+    if (g->GridRank > 1)
+      st_fields[n_st++] = c.Vel2Num;
+    if (g->GridRank > 2)
+      st_fields[n_st++] = c.Vel3Num;
+    if (UseMHD) {
+      const Eint mbx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
+      const Eint mby = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
+      const Eint mbz = FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields);
+      if (mbx >= 0)
+        st_fields[n_st++] = mbx;
+      if (mby >= 0)
+        st_fields[n_st++] = mby;
+      if (mbz >= 0)
+        st_fields[n_st++] = mbz;
+    }
+    if (MultiSpecies >= 1) {
+      const Eint sp6[6] = {DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum};
+      for (Eint sf : sp6) {
+        st_fields[n_st++] = sf;
+        c.commit_fields[c.n_commit++] = sf;
+      }
+    }
+    if (MultiSpecies >= 2) {
+      const Eint sp9[3] = {HMNum, H2INum, H2IINum};
+      for (Eint sf : sp9) {
+        st_fields[n_st++] = sf;
+        c.commit_fields[c.n_commit++] = sf;
+      }
+    }
+    if (MultiSpecies >= 3) {
+      const Eint sp12[3] = {DINum, DIINum, HDINum};
+      for (Eint sf : sp12) {
+        st_fields[n_st++] = sf;
+        c.commit_fields[c.n_commit++] = sf;
+      }
+    }
+    {
+      const Eint mf = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+      const Eint snf = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+      if (mf != -1) {
+        st_fields[n_st++] = mf;
+        if (snf == -1)
+          c.commit_fields[c.n_commit++] = mf;
+      }
+      if (snf != -1) {
+        st_fields[n_st++] = snf;
+        if (mf == -1)
+          c.commit_fields[c.n_commit++] = snf;
+      }
+    }
+    if (RadiativeTransfer) {
+      Eint r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii;
+      g->IdentifyRadiativeTransferFields(r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii);
+      if (r_hi >= 0)
+        st_fields[n_st++] = r_hi;
+      if (r_g >= 0)
+        st_fields[n_st++] = r_g;
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        if (r_hei >= 0)
+          st_fields[n_st++] = r_hei;
+        if (r_heii >= 0)
+          st_fields[n_st++] = r_heii;
+      }
+      if (MultiSpecies > 1 && r_h2 >= 0)
+        st_fields[n_st++] = r_h2;
+    }
+    g->StageBaryonSubsetToHost(st_fields, n_st);
 
     FLOAT a = 1.0, dadt;
     Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
@@ -860,6 +1026,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       for (Eint idx = 0; idx < sz; idx++)
         gamma_ptr[idx] *= inv_rtunits;
     }
+    g->CommitBaryonSubsetFromHost(c.commit_fields, c.n_commit);
   }
 
   delete[] ctxs;

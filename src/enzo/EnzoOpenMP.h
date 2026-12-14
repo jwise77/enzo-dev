@@ -29,6 +29,14 @@ inline int max_threads() {
 #endif
 }
 
+inline bool in_parallel() {
+#ifdef _OPENMP
+  return omp_in_parallel() != 0;
+#else
+  return false;
+#endif
+}
+
 inline int inner_threads() {
 #ifdef _OPENMP
   if (!omp_in_parallel()) {

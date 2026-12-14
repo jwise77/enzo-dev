@@ -32,35 +32,15 @@ void grid::ClearBoundaryFluxes() {
   if (ProcessorNumber != MyProcessorNumber)
     return;
 
-  Eint dim, i, field, size;
-
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
 
   if (BoundaryFluxes == NULL)
     this->PrepareBoundaryFluxes();
 
-  /* Allocate Flux fields if necessary and set flux fields to zero. */
+  /* Allocate pooled host/device flux slab if necessary and clear to zero. */
 
-  for (dim = 0; dim < GridRank; dim++) {
-    /* compute size for this dim's face */
-
-    size = 1;
-    for (i = 0; i < GridRank; i++)
-      size *= BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
-              BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1;
-
-    /* allocate if necesary, and clear */
-
-    for (field = 0; field < NumberOfBaryonFields; field++) {
-      if (BoundaryFluxes->LeftFluxes[field][dim] == NULL) {
-        BoundaryFluxes->LeftFluxes[field][dim] = new Real[size];
-        BoundaryFluxes->RightFluxes[field][dim] = new Real[size];
-      }
-      for (i = 0; i < size; i++) {
-        BoundaryFluxes->LeftFluxes[field][dim][i] = 0.0;
-        BoundaryFluxes->RightFluxes[field][dim][i] = 0.0;
-      }
-    }
-
-  }  // end loop over dims
+  if (NumberOfBaryonFields > 0) {
+    AllocateFluxesSlab(BoundaryFluxes, GridRank, NumberOfBaryonFields, /*zero_init=*/true,
+                       /*prefer_device=*/enzo::target::gpu_active());
+  }
 }

@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -50,7 +52,7 @@ Eint grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
   Eint RefinementFactors[MAX_DIMENSION];
   ParentGrid->ComputeRefinementFactors(this, RefinementFactors);
 
-  Eint i, j, k, i1, j1, k1, dim, Dims[3], field, size;
+  Eint i, j, k, i1, j1, k1, dim, Dims[3], field;
   Eint ProjectedDims[MAX_DIMENSION];
 
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
@@ -73,92 +75,123 @@ Eint grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes)
     }
 
   if (CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-    /* loop over all dimensions */
+    const bool local_child = (MyProcessorNumber == ProcessorNumber);
+    const bool use_gpu_proj =
+        (local_child && enzo::target::gpu_active() && BoundaryFluxes->FluxDeviceValid &&
+         BoundaryFluxes->FluxDeviceSlab != nullptr);
 
-    for (dim = 0; dim < GridRank; dim++) {
-      /* compute size of flux region */
+    AllocateFluxesSlab(&ProjectedFluxes, GridRank, NumberOfBaryonFields, /*zero_init=*/true,
+                       /*prefer_device=*/use_gpu_proj);
 
-      Dims[0] = Dims[1] = Dims[2] = 1;
+    if (use_gpu_proj && ProjectedFluxes.FluxDeviceSlab != nullptr) {
+      RequireFluxesOnDevice(BoundaryFluxes, GridRank, NumberOfBaryonFields,
+                            enzo::target::AccessMode::kReadOnly);
+      const Real *d_src = BoundaryFluxes->FluxDeviceSlab;
+      Real *d_dst = ProjectedFluxes.FluxDeviceSlab;
+      const Eint nfields = NumberOfBaryonFields;
+      const Eint rf0 = (GridRank > 0) ? RefinementFactors[0] : 1;
+      const Eint rf1 = (GridRank > 1) ? RefinementFactors[1] : 1;
+      const Eint rf2 = (GridRank > 2) ? RefinementFactors[2] : 1;
+      const Eint total_ref = rf0 * rf1 * rf2;
+      const Real dArea = Real(1.0) / static_cast<Real>(total_ref);
+      enzo::exec::ExecPolicy pol;
+      pol.allow_gpu = true;
 
-      for (i = 0; i < GridRank; i++)
-        Dims[i] = BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
-                  BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1;
-
-      /* compute ProjectedFlux dimensions (and TotalRefinement). */
-
-      Eint TotalRefinement = 1;
-      for (i = 0; i < 3; i++) {
-        TotalRefinement *= RefinementFactors[i];
-        if (i != dim)
-          ProjectedDims[i] = Dims[i] / RefinementFactors[i];
-        else
-          ProjectedDims[i] = 1;
-      }
-      size = ProjectedDims[0] * ProjectedDims[1] * ProjectedDims[2];
-
-      /* compute the fraction of each (current) grid flux cell
-         that each subgrid's flux cell occupies.  Er, whatever. */
-
-      Real dArea = 1.0 / Real(TotalRefinement);
-
-      /* loop over fields */
-
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        /* Allocate and clear Fluxes */
-
-        ProjectedFluxes.LeftFluxes[field][dim] = new Real[size];
-        ProjectedFluxes.RightFluxes[field][dim] = new Real[size];
-        for (i = 0; i < size; i++) {
-          ProjectedFluxes.LeftFluxes[field][dim][i] = 0.0;
-          ProjectedFluxes.RightFluxes[field][dim][i] = 0.0;
+      for (dim = 0; dim < GridRank; dim++) {
+        if (GridDimension[dim] <= 1) {
+          continue;
         }
-
-        /* if this dim is of length 0, then there is no Flux. */
-
-        if (GridDimension[dim] > 1 && MyProcessorNumber == ProcessorNumber) {
-          /* project (downsample by RefinementFactors[i] Fluxes */
-
-          for (k = 0; k < Dims[2]; k++) {
-            k1 = k / RefinementFactors[2];
-            for (j = 0; j < Dims[1]; j++) {
-              j1 = j / RefinementFactors[1];
-              for (i = 0; i < Dims[0]; i++) {
-                i1 = i / RefinementFactors[0];
-                *(ProjectedFluxes.LeftFluxes[field][dim] + i1 + j1 * ProjectedDims[0] +
-                  k1 * ProjectedDims[0] * ProjectedDims[1]) +=
-                    (*(BoundaryFluxes->LeftFluxes[field][dim] + i + j * Dims[0] +
-                       k * Dims[0] * Dims[1])) *
-                    dArea;
-                *(ProjectedFluxes.RightFluxes[field][dim] + i1 + j1 * ProjectedDims[0] +
-                  k1 * ProjectedDims[0] * ProjectedDims[1]) +=
-                    (*(BoundaryFluxes->RightFluxes[field][dim] + i + j * Dims[0] +
-                       k * Dims[0] * Dims[1])) *
-                    dArea;
+        Dims[0] = Dims[1] = Dims[2] = 1;
+        for (i = 0; i < GridRank; i++) {
+          Dims[i] = BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
+                    BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1;
+        }
+        for (i = 0; i < 3; i++) {
+          ProjectedDims[i] = (i != dim) ? (Dims[i] / RefinementFactors[i]) : 1;
+        }
+        const Eint d0 = Dims[0];
+        const Eint d1 = Dims[1];
+        const Eint p0 = ProjectedDims[0];
+        const Eint p1 = ProjectedDims[1];
+        const Eint p2 = ProjectedDims[2];
+        const Eint pface = p0 * p1 * p2;
+        const std::size_t src_dim_off = BoundaryFluxes->FluxDimOffset[dim];
+        const std::size_t src_face = static_cast<std::size_t>(BoundaryFluxes->FluxFaceSize[dim]);
+        const std::size_t dst_dim_off = ProjectedFluxes.FluxDimOffset[dim];
+        const std::size_t dst_face = static_cast<std::size_t>(ProjectedFluxes.FluxFaceSize[dim]);
+        const Eint rx = (dim == 0) ? 1 : rf0;
+        const Eint ry = (dim == 1) ? 1 : rf1;
+        const Eint rz = (dim == 2) ? 1 : rf2;
+        const Eint nwork = 2 * nfields * pface;
+        enzo::exec::parallel_for_1d(nwork, pol, [=](Eint tid) {
+          const Eint side_field = tid / pface;
+          const Eint pidx = tid - side_field * pface;
+          const Eint kk1 = pidx / (p0 * p1);
+          const Eint rem = pidx - kk1 * (p0 * p1);
+          const Eint jj1 = rem / p0;
+          const Eint ii1 = rem - jj1 * p0;
+          const std::size_t sbase = src_dim_off + static_cast<std::size_t>(side_field) * src_face;
+          Real sum = Real(0.0);
+          for (Eint ok = 0; ok < rz; ++ok) {
+            const Eint sk = kk1 * rz + ok;
+            for (Eint oj = 0; oj < ry; ++oj) {
+              const Eint sj = jj1 * ry + oj;
+              for (Eint oi = 0; oi < rx; ++oi) {
+                const Eint si = ii1 * rx + oi;
+                sum += d_src[sbase + static_cast<std::size_t>((sk * d1 + sj) * d0 + si)];
               }
             }
           }
-
-        }  // end: if Dims[dim] > 1
-
-      }  // next field
-
-      /* set unused flux pointers to null (makes cleanup easier) */
-
-      for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-        ProjectedFluxes.LeftFluxes[field][dim] = NULL;
-        ProjectedFluxes.RightFluxes[field][dim] = NULL;
+          d_dst[dst_dim_off + static_cast<std::size_t>(side_field) * dst_face +
+                static_cast<std::size_t>(pidx)] = sum * dArea;
+        });
       }
-
-    }  // next dimension
-
-    /* set unused pointers to NULL */
-
-    for (dim = GridRank; dim < MAX_DIMENSION; dim++)
-      for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-        ProjectedFluxes.LeftFluxes[field][dim] = NULL;
-        ProjectedFluxes.RightFluxes[field][dim] = NULL;
+    } else {
+      if (local_child) {
+        RequireFluxesOnHost(BoundaryFluxes, enzo::target::AccessMode::kReadOnly);
       }
+      /* loop over all dimensions */
+      for (dim = 0; dim < GridRank; dim++) {
+        Dims[0] = Dims[1] = Dims[2] = 1;
+        for (i = 0; i < GridRank; i++)
+          Dims[i] = BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
+                    BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1;
 
+        Eint TotalRefinement = 1;
+        for (i = 0; i < 3; i++) {
+          TotalRefinement *= RefinementFactors[i];
+          if (i != dim)
+            ProjectedDims[i] = Dims[i] / RefinementFactors[i];
+          else
+            ProjectedDims[i] = 1;
+        }
+        Real dArea = 1.0 / Real(TotalRefinement);
+
+        if (GridDimension[dim] > 1 && local_child) {
+          for (field = 0; field < NumberOfBaryonFields; field++) {
+            for (k = 0; k < Dims[2]; k++) {
+              k1 = k / RefinementFactors[2];
+              for (j = 0; j < Dims[1]; j++) {
+                j1 = j / RefinementFactors[1];
+                for (i = 0; i < Dims[0]; i++) {
+                  i1 = i / RefinementFactors[0];
+                  *(ProjectedFluxes.LeftFluxes[field][dim] + i1 + j1 * ProjectedDims[0] +
+                    k1 * ProjectedDims[0] * ProjectedDims[1]) +=
+                      (*(BoundaryFluxes->LeftFluxes[field][dim] + i + j * Dims[0] +
+                         k * Dims[0] * Dims[1])) *
+                      dArea;
+                  *(ProjectedFluxes.RightFluxes[field][dim] + i1 + j1 * ProjectedDims[0] +
+                    k1 * ProjectedDims[0] * ProjectedDims[1]) +=
+                      (*(BoundaryFluxes->RightFluxes[field][dim] + i + j * Dims[0] +
+                         k * Dims[0] * Dims[1])) *
+                      dArea;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }  // ENDIF !COMMUNICATION_POST_RECEIVE
 
   /* If posting a receive, then record details of call. */

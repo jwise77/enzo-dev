@@ -401,7 +401,8 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   if (!isShearing) {
     const Eint RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && !UseMHDCT) {
+    if (enzo::target::gpu_active() && !UseMHDCT && AccelerationHack == FALSE &&
+        OtherGrid->AccelerationHack == FALSE) {
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       Real *dst_slab = this->GetDeviceBaryonSlab();
       const Eint dst_stride = this->GetBaryonFieldStride();
@@ -496,12 +497,18 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       }
       delete[] direct_recv_buf;
     } else {
-      if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
-          OtherGrid->AccelerationHack == FALSE) {
-        if (direct_recv_buf == NULL) {
-          OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      if (enzo::target::gpu_active()) {
+        if (AccelerationHack == FALSE && OtherGrid->AccelerationHack == FALSE) {
+          if (direct_recv_buf == NULL && OtherGrid->ProcessorNumber == MyProcessorNumber) {
+            OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          }
+          this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        } else {
+          if (direct_recv_buf == NULL && OtherGrid->ProcessorNumber == MyProcessorNumber) {
+            OtherGrid->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+          }
+          this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
         }
-        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       }
       for (field = 0; field < NumberOfBaryonFields; field++) {
         Real *src_field = (direct_recv_buf != NULL) ? &direct_recv_buf[field * RegionSize]

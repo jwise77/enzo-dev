@@ -239,6 +239,16 @@ inline T exp(T x) noexcept {
 }
 
 template <typename T>
+inline T log(T x) noexcept {
+  return std::log(x);
+}
+
+template <typename T>
+inline T log10(T x) noexcept {
+  return std::log10(x);
+}
+
+template <typename T>
 inline T modf(T x, T *iptr) noexcept {
   return std::modf(x, iptr);
 }

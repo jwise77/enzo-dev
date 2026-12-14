@@ -18,9 +18,12 @@
 
 #include <stdio.h>
 #include "ErrorExceptions.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "ppm/PpmKernels.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -59,14 +62,18 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
   this->DebugCheck("SolveHydroEquations");
 
   if (NumberOfBaryonFields > 0) {
-    // Phase 1->2 host coherency guard until SolveHydroEquations is ported in Phase 2/4.
-    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel |
-                            enzo::target::kMhdCt,
-                        enzo::target::AccessMode::kReadWrite);
+    const bool use_gpu_ppm = enzo::target::gpu_active() && (HydroMethod == PPM_DirectEuler) &&
+                             !UseMHDCT && (UseCUDA == 0) && (ReconstructionMethod == PPM) &&
+                             !enzo::ppm::ForceLegacyFortranPPM();
+    if (!use_gpu_ppm) {
+      this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons |
+                              enzo::target::kAccel | enzo::target::kMhdCt,
+                          enzo::target::AccessMode::kReadWrite);
+    }
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
-    Eint dim, i, j, field, size, n, colnum[MAX_COLOR];
+    Eint dim, i, j, field, size, colnum[MAX_COLOR];
     std::int64_t GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
@@ -248,6 +255,14 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Add shock variables as a colour variable. */
 
+    if (CRModel) {
+      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                           CRNum) == FAIL)
+        return FAIL;
+      colnum[NumberOfColours++] = CRNum;
+    }
+
     if (ShockMethod) {
       Eint MachNum, PSTempNum, PSDenNum;
 
@@ -296,13 +311,6 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     for (i = 0; i < NumberOfSubgrids; i++) {
       for (dim = 0; dim < GridRank; dim++) {
-        /* compute size (in floats) of flux storage */
-
-        size = 1;
-        for (j = 0; j < GridRank; j++)
-          size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
-                  SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
-
         /* set unused dims (for the solver, which is hardwired for 3d). */
 
         for (j = GridRank; j < 3; j++) {
@@ -311,36 +319,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
           SubgridFluxes[i]->RightFluxStartGlobalIndex[dim][j] = 0;
           SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
         }
-
-        /* Allocate space (if necessary). */
-
-        for (field = 0; field < NumberOfBaryonFields; field++) {
-          //
-          if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[size];
-          if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
-          for (n = 0; n < size; n++) {
-            SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
-            SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
-          }
-        }
-
-        for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-          SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-          SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-        }
-
       }  // next dimension
 
-      /* make things pretty */
-
-      for (dim = GridRank; dim < 3; dim++)
-        for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-          SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-          SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-        }
-
+      AllocateFluxesSlab(SubgridFluxes[i], GridRank, NumberOfBaryonFields, true, use_gpu_ppm);
     }  // end of loop over subgrids
 
     /* compute global start index for left edge of entire grid 
@@ -524,52 +505,70 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
         StopFirstTimeAtMetalEnrichedDensity > 0.) {
       Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-
-      Eint MetalNum = 0, SNColourNum = 0;
-      Eint MetalFieldPresent = FALSE;
-      Real *MetalPointer = NULL;
-      Real *TotalMetals = NULL;
-
+      Eint MetalNum = -1, SNColourNum = -1;
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-        // First see if there's a metal field (so we can conserve species in
-        // the solver)
         MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
         SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-        MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1);
-
-        // Double check if there's a metal field when we have metal cooling
-        if (MetalFieldPresent == FALSE) {
+        if (MetalNum == -1 && SNColourNum == -1) {
           ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
         }
-
-        /* If both metal fields (Pop I/II and III) exist, create a field
-           that contains their sum */
-
-        if (MetalNum != -1 && SNColourNum != -1) {
-          TotalMetals = new Real[size];
-          for (Eint i = 0; i < size; i++)
-            TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
-          MetalPointer = TotalMetals;
-        }  // ENDIF both metal types
-        else {
-          if (MetalNum != -1)
-            MetalPointer = BaryonField[MetalNum];
-          else if (SNColourNum != -1)
-            MetalPointer = BaryonField[SNColourNum];
-        }  // ENDELSE both metal types
       }
 
-      for (i = 0; i < size; i++) {
-        CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
-
-        if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
-            (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
+      if (use_gpu_ppm) {
+        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *d_bslab = this->GetDeviceBaryonSlab();
+        const std::size_t fstride = static_cast<std::size_t>(this->GetBaryonFieldStride());
+        const Real *d_dens = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
+        enzo::exec::ExecPolicy pol{};
+        pol.allow_gpu = true;
+        const Real max_d = enzo::exec::parallel_reduce_max<Real>(
+            size, CurrentMaximumDensity, pol,
+            [=](Eint i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
+        CurrentMaximumDensity = enzo::max(CurrentMaximumDensity, max_d);
+        if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
+          const Real *d_m1 =
+              (MetalNum != -1) ? (d_bslab + static_cast<std::size_t>(MetalNum) * fstride) : nullptr;
+          const Real *d_m2 = (SNColourNum != -1)
+                                 ? (d_bslab + static_cast<std::size_t>(SNColourNum) * fstride)
+                                 : nullptr;
+          const Real thresh = EnrichedMetalFraction;
+          const Real max_md = enzo::exec::parallel_reduce_max<Real>(
+              size, CurrentMaximumMetalEnrichedDensity, pol, [=](Eint i_cell) noexcept -> Real {
+                const std::size_t idx = static_cast<std::size_t>(i_cell);
+                const Real d = d_dens[idx];
+                const Real m = ((d_m1 != nullptr) ? d_m1[idx] : Real(0.0)) +
+                               ((d_m2 != nullptr) ? d_m2[idx] : Real(0.0));
+                return ((m / d) > thresh) ? d : Real(0.0);
+              });
           CurrentMaximumMetalEnrichedDensity =
-              enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
+              enzo::max(CurrentMaximumMetalEnrichedDensity, max_md);
         }
-      }
+      } else {
+        Real *MetalPointer = NULL;
+        Real *TotalMetals = NULL;
+        if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
+          if (MetalNum != -1 && SNColourNum != -1) {
+            TotalMetals = new Real[size];
+            for (Eint ii = 0; ii < size; ii++)
+              TotalMetals[ii] = BaryonField[MetalNum][ii] + BaryonField[SNColourNum][ii];
+            MetalPointer = TotalMetals;
+          } else if (MetalNum != -1) {
+            MetalPointer = BaryonField[MetalNum];
+          } else if (SNColourNum != -1) {
+            MetalPointer = BaryonField[SNColourNum];
+          }
+        }
+        for (i = 0; i < size; i++) {
+          CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
 
-      delete[] TotalMetals;
+          if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
+              (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
+            CurrentMaximumMetalEnrichedDensity =
+                enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
+          }
+        }
+        delete[] TotalMetals;
+      }
 
     }  // end: if (OutputOnDensity == 1 || ...
 
@@ -590,7 +589,7 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   if (ProcessorNumber != MyProcessorNumber || !UseHydro || NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  Eint dim, i, j, field, size, n;
+  Eint dim, i, j;
   FLOAT a = 1, dadt;
 
   NumberOfColours = 0;
@@ -642,6 +641,14 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   if (Galaxy2ColourNum != -1)
     colnum[NumberOfColours++] = Galaxy2ColourNum;
 
+  if (CRModel) {
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
+        FAIL)
+      return FAIL;
+    colnum[NumberOfColours++] = CRNum;
+  }
+
   if (ShockMethod) {
     Eint MachNum, PSTempNum, PSDenNum;
     if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL)
@@ -662,38 +669,20 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;
 
+  const bool prefer_device_fluxes = enzo::target::gpu_active() && !UseMHDCT && (UseCUDA == 0) &&
+                                    (ReconstructionMethod == PPM) &&
+                                    !enzo::ppm::ForceLegacyFortranPPM();
   for (i = 0; i < NumberOfSubgrids; i++) {
     for (dim = 0; dim < GridRank; dim++) {
-      size = 1;
-      for (j = 0; j < GridRank; j++)
-        size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
-                SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
       for (j = GridRank; j < 3; j++) {
         SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] = 0;
         SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] = 0;
         SubgridFluxes[i]->RightFluxStartGlobalIndex[dim][j] = 0;
         SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
       }
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-          SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[size];
-        if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-          SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
-        for (n = 0; n < size; n++) {
-          SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
-          SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
-        }
-      }
-      for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-        SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-        SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-      }
     }
-    for (dim = GridRank; dim < 3; dim++)
-      for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-        SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-        SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-      }
+    AllocateFluxesSlab(SubgridFluxes[i], GridRank, NumberOfBaryonFields, true,
+                       prefer_device_fluxes);
   }
 
   for (dim = 0; dim < GridRank; dim++)
