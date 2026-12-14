@@ -43,6 +43,8 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   if ((this->type != BlackHole) || (this->CurrentGrid == NULL))
     return SUCCESS;
 
+  CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   Eint dim, igrid[MAX_DIMENSION], index;
   FLOAT time = CurrentGrid->Time;
 

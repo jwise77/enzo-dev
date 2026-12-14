@@ -32,6 +32,8 @@ Eint grid::InitializeTemperatureFieldForH2Shield() {
   if (RadiativeTransferH2ShieldType != 1)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+
   Eint TemperatureField, size = 1;
   Real *temperature;
 

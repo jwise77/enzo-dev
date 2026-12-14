@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiativeTransferRayTables.h"
 #include "FastSiblingLocator.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
@@ -275,6 +276,8 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
     if (UpdateMask[i] != NULL)
       delete[] UpdateMask[i];
   }
+
+  enzo_rt::InvalidateSubgridMarkerDeviceCache();
 
   return SUCCESS;
 }

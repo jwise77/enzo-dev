@@ -31,6 +31,8 @@ void Star::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
 
+  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+
   Eint i, dim, place = -1;
   Real MassConversion;
 

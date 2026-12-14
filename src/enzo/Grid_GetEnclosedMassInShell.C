@@ -52,6 +52,7 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &
   if (!inside_outer || contained_inner)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
   FLOAT DomainWidth[MAX_DIMENSION];

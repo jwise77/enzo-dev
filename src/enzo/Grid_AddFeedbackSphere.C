@@ -19,6 +19,8 @@
 #include <time.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
+#include "star/StarFeedbackKernels.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "list.h"
@@ -118,6 +120,116 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
 
+  /* GPU-resident spherical feedback deposition (0 B baryon D2H; preserves fixed 0.5*B^2 under MHD) */
+  bool use_gpu_sphere =
+      enzo::target::gpu_active() && (GridRank == 3) &&
+      (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
+       cstar->FeedbackFlag == MBH_THERMAL || cstar->FeedbackFlag == STROEMGREN ||
+       cstar->FeedbackFlag == FORMATION || cstar->FeedbackFlag == COLOR_FIELD);
+#if defined(USE_ONE_OVER_RSQUARED) || defined(CONSTANT_SPECIFIC)
+  if (cstar->FeedbackFlag == MBH_THERMAL)
+    use_gpu_sphere = false;
+#endif
+  if (use_gpu_sphere) {
+    enzo::star::FeedbackSphereParams sprm;
+    const Real MetalRadius_gpu = Real(1.0);
+    if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA) {
+      sprm.mode = enzo::star::SphereFeedbackMode::kSupernova;
+      EjectaMetalDensity *= pow(MetalRadius_gpu, -3.0);
+      if (cstar->FeedbackFlag != SUPERNOVA) {
+        const Real old_mass = static_cast<Real>(cstar->Mass);
+        cstar->Mass -=
+            EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
+        const Real frac = old_mass / static_cast<Real>(cstar->Mass);
+        cstar->vel[0] *= frac;
+        cstar->vel[1] *= frac;
+        cstar->vel[2] *= frac;
+      }
+      sprm.max_ge = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - Real(1.0)) * Real(0.6));
+    } else if (cstar->FeedbackFlag == MBH_THERMAL) {
+      sprm.mode = enzo::star::SphereFeedbackMode::kMbhThermal;
+      EjectaMetalDensity *= pow(MetalRadius_gpu, -3.0);
+      sprm.max_ge = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - Real(1.0)) * Real(0.6));
+    } else if (cstar->FeedbackFlag == STROEMGREN) {
+      sprm.mode = enzo::star::SphereFeedbackMode::kStroemgren;
+    } else if (cstar->FeedbackFlag == FORMATION) {
+      sprm.mode = enzo::star::SphereFeedbackMode::kFormation;
+    } else {
+      sprm.mode = enzo::star::SphereFeedbackMode::kColorField;
+      const Eint cf = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
+      if (cf < 0)
+        ENZO_FAIL("Couldn't Find Color Field!");
+      sprm.f_color_forbid = static_cast<std::int16_t>(cf);
+    }
+
+    sprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+    sprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+    sprm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+    for (int d = 0; d < 3; d++) {
+      sprm.grid_left[d] = GridLeftEdge[d];
+      sprm.dx[d] = CellWidth[d][0];
+      sprm.gs[d] = static_cast<std::int32_t>(GridStartIndex[d]);
+      sprm.domain_width[d] = DomainWidth[d];
+      sprm.star_pos[d] = cstar->pos[d];
+      sprm.star_vel[d] = cstar->vel[d];
+    }
+    sprm.radius = radius;
+    sprm.metal_radius = MetalRadius_gpu;
+    sprm.ejecta_density = EjectaDensity;
+    sprm.ejecta_metal_density = EjectaMetalDensity;
+    sprm.ejecta_thermal_energy = EjectaThermalEnergy;
+    sprm.fh = fh;
+    sprm.d_to_h = CoolData.DeuteriumToHydrogenRatio;
+    sprm.velocity_units = VelocityUnits;
+    sprm.whalen_max_vel = WhalenMaxVelocity;
+    sprm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
+    sprm.hydro_method = static_cast<std::int32_t>(HydroMethod);
+    sprm.use_mhd = UseMHD ? 1 : 0;
+    sprm.multi_species = static_cast<std::int32_t>(MultiSpecies);
+    sprm.metallicity_field = static_cast<std::int32_t>(MetallicityField);
+    sprm.f_dens = static_cast<std::int16_t>(DensNum);
+    sprm.f_te = static_cast<std::int16_t>(TENum);
+    sprm.f_ge = static_cast<std::int16_t>(GENum);
+    sprm.f_vx = static_cast<std::int16_t>(Vel1Num);
+    sprm.f_vy = static_cast<std::int16_t>(Vel2Num);
+    sprm.f_vz = static_cast<std::int16_t>(Vel3Num);
+    if (UseMHD) {
+      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                           B2Num, B3Num) == SUCCESS) {
+        sprm.f_bx = static_cast<std::int16_t>(B1Num);
+        sprm.f_by = static_cast<std::int16_t>(B2Num);
+        sprm.f_bz = static_cast<std::int16_t>(B3Num);
+      }
+    }
+    sprm.f_de = static_cast<std::int16_t>(DeNum);
+    sprm.f_hi = static_cast<std::int16_t>(HINum);
+    sprm.f_hii = static_cast<std::int16_t>(HIINum);
+    sprm.f_hei = static_cast<std::int16_t>(HeINum);
+    sprm.f_heii = static_cast<std::int16_t>(HeIINum);
+    sprm.f_heiii = static_cast<std::int16_t>(HeIIINum);
+    sprm.f_hm = static_cast<std::int16_t>(HMNum);
+    sprm.f_h2i = static_cast<std::int16_t>(H2INum);
+    sprm.f_h2ii = static_cast<std::int16_t>(H2IINum);
+    sprm.f_di = static_cast<std::int16_t>(DINum);
+    sprm.f_dii = static_cast<std::int16_t>(DIINum);
+    sprm.f_hdi = static_cast<std::int16_t>(HDINum);
+    sprm.f_metal = static_cast<std::int16_t>(MetalNum);
+    sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
+    for (int nc = 0; nc < 7; nc++)
+      sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
+
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const std::int32_t mod_cnt = enzo::star::ApplyFeedbackSphereDevice(
+        this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), sprm, true);
+    CellsModified += static_cast<Eint>(mod_cnt);
+    if (cstar->FeedbackFlag == COLOR_FIELD)
+      enzo::print(stderr, "CellsModified: {}\n", mod_cnt);
+    return SUCCESS;
+  }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   /***********************************************************************
                                 SUPERNOVAE
   ************************************************************************/
@@ -143,6 +255,116 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 #ifdef UNUSED
     Real BoxVolume = 27 * CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
     Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+
+    /* GPU-resident spherical feedback deposition (0 B baryon D2H; preserves fixed 0.5*B^2 under MHD) */
+    bool use_gpu_sphere =
+        enzo::target::gpu_active() && (GridRank == 3) &&
+        (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
+         cstar->FeedbackFlag == MBH_THERMAL || cstar->FeedbackFlag == STROEMGREN ||
+         cstar->FeedbackFlag == FORMATION || cstar->FeedbackFlag == COLOR_FIELD);
+#if defined(USE_ONE_OVER_RSQUARED) || defined(CONSTANT_SPECIFIC)
+    if (cstar->FeedbackFlag == MBH_THERMAL)
+      use_gpu_sphere = false;
+#endif
+    if (use_gpu_sphere) {
+      enzo::star::FeedbackSphereParams sprm;
+      const Real MetalRadius_gpu = Real(1.0);
+      if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA) {
+        sprm.mode = enzo::star::SphereFeedbackMode::kSupernova;
+        EjectaMetalDensity *= pow(MetalRadius_gpu, -3.0);
+        if (cstar->FeedbackFlag != SUPERNOVA) {
+          const Real old_mass = static_cast<Real>(cstar->Mass);
+          cstar->Mass -=
+              EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
+          const Real frac = old_mass / static_cast<Real>(cstar->Mass);
+          cstar->vel[0] *= frac;
+          cstar->vel[1] *= frac;
+          cstar->vel[2] *= frac;
+        }
+        sprm.max_ge = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - Real(1.0)) * Real(0.6));
+      } else if (cstar->FeedbackFlag == MBH_THERMAL) {
+        sprm.mode = enzo::star::SphereFeedbackMode::kMbhThermal;
+        EjectaMetalDensity *= pow(MetalRadius_gpu, -3.0);
+        sprm.max_ge = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - Real(1.0)) * Real(0.6));
+      } else if (cstar->FeedbackFlag == STROEMGREN) {
+        sprm.mode = enzo::star::SphereFeedbackMode::kStroemgren;
+      } else if (cstar->FeedbackFlag == FORMATION) {
+        sprm.mode = enzo::star::SphereFeedbackMode::kFormation;
+      } else {
+        sprm.mode = enzo::star::SphereFeedbackMode::kColorField;
+        const Eint cf = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
+        if (cf < 0)
+          ENZO_FAIL("Couldn't Find Color Field!");
+        sprm.f_color_forbid = static_cast<std::int16_t>(cf);
+      }
+
+      sprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+      sprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+      sprm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+      for (int d = 0; d < 3; d++) {
+        sprm.grid_left[d] = GridLeftEdge[d];
+        sprm.dx[d] = CellWidth[d][0];
+        sprm.gs[d] = static_cast<std::int32_t>(GridStartIndex[d]);
+        sprm.domain_width[d] = DomainWidth[d];
+        sprm.star_pos[d] = cstar->pos[d];
+        sprm.star_vel[d] = cstar->vel[d];
+      }
+      sprm.radius = radius;
+      sprm.metal_radius = MetalRadius_gpu;
+      sprm.ejecta_density = EjectaDensity;
+      sprm.ejecta_metal_density = EjectaMetalDensity;
+      sprm.ejecta_thermal_energy = EjectaThermalEnergy;
+      sprm.fh = fh;
+      sprm.d_to_h = CoolData.DeuteriumToHydrogenRatio;
+      sprm.velocity_units = VelocityUnits;
+      sprm.whalen_max_vel = WhalenMaxVelocity;
+      sprm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
+      sprm.hydro_method = static_cast<std::int32_t>(HydroMethod);
+      sprm.use_mhd = UseMHD ? 1 : 0;
+      sprm.multi_species = static_cast<std::int32_t>(MultiSpecies);
+      sprm.metallicity_field = static_cast<std::int32_t>(MetallicityField);
+      sprm.f_dens = static_cast<std::int16_t>(DensNum);
+      sprm.f_te = static_cast<std::int16_t>(TENum);
+      sprm.f_ge = static_cast<std::int16_t>(GENum);
+      sprm.f_vx = static_cast<std::int16_t>(Vel1Num);
+      sprm.f_vy = static_cast<std::int16_t>(Vel2Num);
+      sprm.f_vz = static_cast<std::int16_t>(Vel3Num);
+      if (UseMHD) {
+        Eint B1Num = 0, B2Num = 0, B3Num = 0;
+        if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                             B1Num, B2Num, B3Num) == SUCCESS) {
+          sprm.f_bx = static_cast<std::int16_t>(B1Num);
+          sprm.f_by = static_cast<std::int16_t>(B2Num);
+          sprm.f_bz = static_cast<std::int16_t>(B3Num);
+        }
+      }
+      sprm.f_de = static_cast<std::int16_t>(DeNum);
+      sprm.f_hi = static_cast<std::int16_t>(HINum);
+      sprm.f_hii = static_cast<std::int16_t>(HIINum);
+      sprm.f_hei = static_cast<std::int16_t>(HeINum);
+      sprm.f_heii = static_cast<std::int16_t>(HeIINum);
+      sprm.f_heiii = static_cast<std::int16_t>(HeIIINum);
+      sprm.f_hm = static_cast<std::int16_t>(HMNum);
+      sprm.f_h2i = static_cast<std::int16_t>(H2INum);
+      sprm.f_h2ii = static_cast<std::int16_t>(H2IINum);
+      sprm.f_di = static_cast<std::int16_t>(DINum);
+      sprm.f_dii = static_cast<std::int16_t>(DIINum);
+      sprm.f_hdi = static_cast<std::int16_t>(HDINum);
+      sprm.f_metal = static_cast<std::int16_t>(MetalNum);
+      sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
+      for (int nc = 0; nc < 7; nc++)
+        sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
+
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      const std::int32_t mod_cnt = enzo::star::ApplyFeedbackSphereDevice(
+          this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), sprm, true);
+      CellsModified += static_cast<Eint>(mod_cnt);
+      if (cstar->FeedbackFlag == COLOR_FIELD)
+        enzo::print(stderr, "CellsModified: {}\n", mod_cnt);
+      return SUCCESS;
+    }
+
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     //printf("BoxVolume = %lg, BubbleVolume = %lg\n", BoxVolume, BubbleVolume);
     if (BoxVolume > BubbleVolume) {
       //printf("Reducing ejecta density by %g\n", BubbleVolume / BoxVolume);

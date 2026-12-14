@@ -32,6 +32,7 @@
 #include "EnzoTiming.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -278,15 +279,19 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     START_PERF();
     Eint rt_status = SUCCESS;
     const Eint n_all_loc = static_cast<Eint>(AllLocalGrids.size());
+    if (enzo::target::gpu_active()) {
+      rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc);
+    } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-    for (Eint gi = 0; gi < n_all_loc; gi++) {
-      if (AllLocalGrids[gi]->InitializeRadiativeTransferFields() == FAIL) {
+      for (Eint gi = 0; gi < n_all_loc; gi++) {
+        if (AllLocalGrids[gi]->InitializeRadiativeTransferFields() == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        rt_status = FAIL;
+          rt_status = FAIL;
+        }
       }
     }
     if (rt_status == FAIL) {
@@ -481,12 +486,16 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     // number of particles (rho * dx^3)
     const Eint n_nottop = static_cast<Eint>(AllLocalGridsNotTop.size());
     START_PERF();
+    if (enzo::target::gpu_active()) {
+      grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop);
+    } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
-    for (Eint gi = 0; gi < n_nottop; gi++)
-      if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE)
-        AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
+      for (Eint gi = 0; gi < n_nottop; gi++)
+        if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE)
+          AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
+    }
     END_PERF(8);
 
     /* Set the optically-thin H2 dissociation rates */
@@ -495,7 +504,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     if (RadiativeTransferOpticallyThinH2) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
 #ifdef _OPENMP
-#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (n_nottop > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < n_nottop; gi++)
         AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
@@ -550,22 +559,29 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
             cpl_status = FAIL;
           }
         };
-        if (!heavy_rad.empty()) {
-          enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
-          for (grid *g : heavy_rad)
+        if (enzo::target::gpu_active()) {
+          // Run GPU SolveRateAndCoolEquations sequentially on main thread so
+          // device pool & target launches remain race-free.
+          for (grid *g : rad_grids)
             run_coupled(g);
-        }
-        const Eint n_lrad = static_cast<Eint>(light_rad.size());
-        if (n_lrad == 1) {
-          enzo_omp::ScopedNestedGuard single_cpl_guard(1, cpl_max_t);
-          run_coupled(light_rad[0]);
-        } else if (n_lrad > 1) {
-          enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
+        } else {
+          if (!heavy_rad.empty()) {
+            enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
+            for (grid *g : heavy_rad)
+              run_coupled(g);
+          }
+          const Eint n_lrad = static_cast<Eint>(light_rad.size());
+          if (n_lrad == 1) {
+            enzo_omp::ScopedNestedGuard single_cpl_guard(1, cpl_max_t);
+            run_coupled(light_rad[0]);
+          } else if (n_lrad > 1) {
+            enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (cpl_max_t > 1) schedule(dynamic, 1)
 #endif
-          for (Eint gi = 0; gi < n_lrad; gi++)
-            run_coupled(light_rad[gi]);
+            for (Eint gi = 0; gi < n_lrad; gi++)
+              run_coupled(light_rad[gi]);
+          }
         }
       }
       if (cpl_status == FAIL) {

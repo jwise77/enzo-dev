@@ -21,6 +21,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -135,7 +136,8 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     if (RadiativeTransferHIIRestrictedTimestep && nloc > 0) {
       Real local_dt = dtPhoton;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#pragma omp parallel for if (nloc > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
+    reduction(min : local_dt)
 #endif
       for (Eint gi = 0; gi < nloc; gi++) {
         Real gdt = all_local_grids[gi]->ComputePhotonTimestepHII(
@@ -151,7 +153,8 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     if (RadiativeTransferAdaptiveTimestep == 2 && nloc > 0) {
       Real local_dt = dtPhoton;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#pragma omp parallel for if (nloc > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
+    reduction(min : local_dt)
 #endif
       for (Eint gi = 0; gi < nloc; gi++) {
         Real gdt = all_local_grids[gi]->ComputePhotonTimestepTau(DensityUnits, LengthUnits,
@@ -197,7 +200,8 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     const Eint nml = static_cast<Eint>(maxlev_grids.size());
     Real local_dt = dtPhoton;
 #ifdef _OPENMP
-#pragma omp parallel for if (nml > 1) schedule(dynamic, 1) reduction(min : local_dt)
+#pragma omp parallel for if (nml > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
+    reduction(min : local_dt)
 #endif
     for (Eint gi = 0; gi < nml; gi++) {
       Real gdt = maxlev_grids[gi]->ComputePhotonTimestep();

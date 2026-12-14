@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiativeTransferRayTables.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
@@ -143,6 +144,8 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
     }  // ENDFOR grids
 
   }  // ENDFOR level
+
+  enzo_rt::InvalidateSubgridMarkerDeviceCache();
 
   return SUCCESS;
 }

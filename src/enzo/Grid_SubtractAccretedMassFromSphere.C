@@ -56,6 +56,8 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;

@@ -69,6 +69,7 @@ class ActiveParticleType_PopIII : public ActiveParticleType {
   static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
                              Eint particle_index);
   ENABLED_PARTICLE_ID_ACCESSOR
+  Real GetMinFormationDensityThreshold(Real /*DensityUnits*/) const { return OverDensityThreshold; }
 
   // Pop III specific active particle parameters
   static Real OverDensityThreshold, MetalCriticalFraction, H2CriticalFraction, StarMass;

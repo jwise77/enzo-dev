@@ -55,6 +55,11 @@ class ActiveParticleType_Kravtsov : public ActiveParticleType {
                              Eint particle_index);
   static Eint InitializeParticleType(void);
   ENABLED_PARTICLE_ID_ACCESSOR
+  Real GetMinFormationDensityThreshold(Real DensityUnits) const {
+    return (DensityThreshold > Real(0) && DensityUnits > Real(0))
+               ? (DensityThreshold / (DensityUnits / mh))
+               : Real(-1.0);
+  }
 
   static Real DensityThreshold, StarFormationTimeConstant, MinimumStarMass;
 

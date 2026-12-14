@@ -30,6 +30,8 @@ Eint grid::UpdateStarParticles(Eint level) {
   if (NumberOfParticles == 0 || Stars == NULL)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Eint i;
   Star *cstar;
 

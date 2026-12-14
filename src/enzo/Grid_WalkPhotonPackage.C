@@ -46,6 +46,9 @@
 #include "PhotonPackage.h"
 #include "GroupPhotonList.h"
 #include "RadiativeTransferRayTables.h"
+#include "rt/MorayDeviceKernels.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
@@ -119,6 +122,7 @@ struct RTGridCtx {
   Real *kdissH2II = nullptr;
   Real *rpres[3] = {nullptr, nullptr, nullptr};
   Real *ray_segments = nullptr;
+  grid *const *subgrid_marker = nullptr;
   bool use_thr_buf = false;
 };
 
@@ -406,6 +410,91 @@ inline bool RoutePhotonAtPatchBoundary(const RTGridCtx &ctx, Eint cindex, const 
   return true;
 }
 
+// Persistent epoch-keyed device cache for packed SubgridMarkerFlatID arrays.
+// Rebuilt only when SetSubgridMarker / RT load balancing bumps the epoch.
+struct SubgridMarkerDeviceCache {
+  std::uint64_t cached_epoch = 0;
+  Eint cached_total_grids = -1;
+  int cached_dev = -1;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  std::vector<std::size_t> byte_off;
+  std::vector<std::uint8_t> all_self;
+
+  void Release() noexcept {
+    if (d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+      d_slab = nullptr;
+      slab_bytes = 0;
+    }
+    cached_epoch = 0;
+    cached_total_grids = -1;
+    cached_dev = -1;
+  }
+
+  // Intentionally no static-destructor device_pool().release() to avoid
+  // racing with libomptarget / CUDA runtime teardown at process exit.
+  ~SubgridMarkerDeviceCache() = default;
+
+  void EnsureUpToDate(const std::vector<RTGridCtx> &grid_ctx, Eint total_grids) {
+    const std::uint64_t ep = enzo_rt::SubgridMarkerEpochCounter().load(std::memory_order_relaxed);
+    const int dev = enzo::target::target_device();
+    if (ep == cached_epoch && total_grids == cached_total_grids && dev == cached_dev) {
+      return;
+    }
+    Release();
+    byte_off.assign(static_cast<std::size_t>(total_grids), 0);
+    all_self.assign(static_cast<std::size_t>(total_grids), 1);
+
+    std::size_t total_bytes = 0;
+    if (total_grids > 1) {
+      for (Eint fid = 0; fid < total_grids; fid++) {
+        const RTGridCtx &ctx = grid_ctx[fid];
+        if (!ctx.is_local || !ctx.valid || ctx.subgrid_marker == nullptr)
+          continue;
+        grid *const g = ctx.g;
+        grid *const *const sm = ctx.subgrid_marker;
+        bool self_only = true;
+        for (Eint c = 0; c < ctx.size; c++) {
+          if (sm[c] != g) {
+            self_only = false;
+            break;
+          }
+        }
+        all_self[fid] = self_only ? 1 : 0;
+        if (!self_only) {
+          byte_off[fid] = total_bytes;
+          total_bytes = enzo_rt::AlignUp128(total_bytes + static_cast<std::size_t>(ctx.size) *
+                                                              sizeof(std::int32_t));
+        }
+      }
+    }
+
+    if (total_bytes > 0) {
+      d_slab = enzo::device_pool::alloc_device_slab(total_bytes);
+      slab_bytes = total_bytes;
+      void *h_stage = enzo::device_pool::alloc_host_slab(total_bytes);
+      for (Eint fid = 0; fid < total_grids; fid++) {
+        const RTGridCtx &ctx = grid_ctx[fid];
+        if (!ctx.is_local || !ctx.valid || all_self[fid] != 0)
+          continue;
+        auto *dst = reinterpret_cast<std::int32_t *>(static_cast<char *>(h_stage) + byte_off[fid]);
+        grid *const *const sm = ctx.subgrid_marker;
+        for (Eint c = 0; c < ctx.size; c++) {
+          dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
+        }
+      }
+      enzo::device_pool::memcpy_h2d(d_slab, h_stage, total_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kRtFields);
+      enzo::device_pool::free_host_slab(h_stage, total_bytes);
+    }
+
+    cached_epoch = ep;
+    cached_total_grids = total_grids;
+    cached_dev = dev;
+  }
+};
+
 }  // namespace
 
 Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
@@ -610,6 +699,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
         ctx.temp_h2ii = (tf >= 0) ? g->BaryonField[tf] : NULL;
       }
 #endif
+      ctx.subgrid_marker = g->SubgridMarker;
       ctx.valid = true;
     }
     if (ctx_err.load(std::memory_order_relaxed) != 0) {
@@ -671,6 +761,710 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
 
   /* Gather initial rays from all local grids into g_queue_a */
   gather_local_rays(g_queue_a);
+
+  /* Check whether GPU Moray wavefront offload is eligible for this step */
+  bool use_gpu_moray = enzo::target::gpu_active();
+#if USE_H2II_LOOKUP
+  if (RadiativeTransferH2IIDiss == TRUE)
+    use_gpu_moray = false;
+#endif
+  if (use_gpu_moray) {
+    const std::size_t n0 = g_queue_a.size();
+    for (std::size_t i = 0; i < n0; i++) {
+      if (g_queue_a.Type[i] == TRACINGSPECTRUM) {
+        use_gpu_moray = false;
+        break;
+      }
+    }
+  }
+
+  if (use_gpu_moray) {
+    // 1. Ensure all local valid grids have kBaryons resident on device (0 B H2D if already valid).
+    for (Eint fid = 0; fid < total_grids; fid++) {
+      if (grid_ctx[fid].is_local && grid_ctx[fid].valid) {
+        grid_ctx[fid].g->RequireOnDevice(enzo::target::kBaryons,
+                                         enzo::target::AccessMode::kReadWrite);
+      }
+    }
+
+    // 2. Persistent HealpixRayTable & epoch-cached SubgridMarkerFlatID on device.
+    static SubgridMarkerDeviceCache g_sm_cache;
+    g_sm_cache.EnsureUpToDate(grid_ctx, total_grids);
+
+    enzo_rt::MorayStepParams prm;
+    prm.LengthUnits = LengthUnits;
+    prm.DensityUnits = DensityUnits;
+    prm.VelocityUnits = VelocityUnits;
+    prm.LightSpeed = LightSpeed;
+    prm.c_inv = c_inv;
+    prm.ConvertToProperNumberDensity = ConvertToProperNumberDensity;
+    prm.PhotonTime = PhotonTime;
+    prm.dtPhoton = dtPhoton;
+    prm.TransportEndTime = TransportEndTime;
+    prm.WalkEndTime = WalkEndTime;
+    prm.SplitWithinRadius = SplitWithinRadius;
+    for (int d = 0; d < 3; d++) {
+      prm.PhotonEscapeRadius[d] = PhotonEscapeRadius[d];
+      prm.DomainLeftEdge[d] = DomainLeftEdge[d];
+      prm.DomainRightEdge[d] = DomainRightEdge[d];
+      prm.DomainWidth[d] = DomainWidth[d];
+    }
+    prm.rp_unit_denom = rp_unit_denom;
+    prm.RadiationPressureScale = RadiationPressureScale;
+    prm.RadiativeTransferPhotonEscapeRadius = RadiativeTransferPhotonEscapeRadius;
+    prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
+    prm.kphHI_bg = CoolData.piHI;
+    prm.kphHeI_bg = CoolData.piHeI;
+    prm.kphHeII_bg = CoolData.piHeII;
+    prm.kdissH2I_bg = RateData.k31;
+    prm.kphHM_bg = RateData.k27;
+    prm.total_grids = static_cast<std::int32_t>(total_grids);
+    prm.MultiSpecies = static_cast<std::int32_t>(MultiSpecies);
+    prm.RadiativeTransferPeriodicBoundary =
+        static_cast<std::int32_t>(RadiativeTransferPeriodicBoundary);
+    prm.RadiativeTransferAdaptiveTimestep =
+        static_cast<std::int32_t>(RadiativeTransferAdaptiveTimestep);
+    prm.RadiativeTransferHydrogenOnly = static_cast<std::int32_t>(RadiativeTransferHydrogenOnly);
+    prm.RadiativeTransferUseH2Shielding =
+        static_cast<std::int32_t>(RadiativeTransferUseH2Shielding);
+    prm.RadiativeTransferH2ShieldType = static_cast<std::int32_t>(RadiativeTransferH2ShieldType);
+    prm.RadiativeTransferH2IIDiss = static_cast<std::int32_t>(RadiativeTransferH2IIDiss);
+    prm.RadiativeTransferSourceClustering =
+        static_cast<std::int32_t>(RadiativeTransferSourceClustering);
+    prm.RadiativeTransferHIIRestrictedTimestep =
+        static_cast<std::int32_t>(RadiativeTransferHIIRestrictedTimestep);
+    prm.RadiationPressure = static_cast<std::int32_t>(RadiationPressure);
+    prm.RadiationXRaySecondaryIon = static_cast<std::int32_t>(RadiationXRaySecondaryIon);
+    prm.RadiationXRayComptonHeating = static_cast<std::int32_t>(RadiationXRayComptonHeating);
+    prm.RadiationFieldType = static_cast<std::int32_t>(RadiationFieldType);
+#ifdef GEO_CORRECTION
+    prm.geo_correction = 1;
+#else
+    prm.geo_correction = 0;
+#endif
+    prm.ray_table =
+        enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(ray_table, RaysPerCell);
+
+    // 3. Optional SuperSourceTable device upload
+    void *d_ss_slab = nullptr;
+    std::size_t ss_slab_bytes = 0;
+    if (RadiativeTransferSourceClustering && !ss_table.Empty()) {
+      const std::size_t ns = ss_table.LeafPtr.size();
+      const std::size_t o_px = 0;
+      const std::size_t o_py = enzo_rt::AlignUp128(o_px + ns * sizeof(FLOAT));
+      const std::size_t o_pz = enzo_rt::AlignUp128(o_py + ns * sizeof(FLOAT));
+      const std::size_t o_cr = enzo_rt::AlignUp128(o_pz + ns * sizeof(FLOAT));
+      const std::size_t o_pi = enzo_rt::AlignUp128(o_cr + ns * sizeof(Real));
+      const std::size_t o_va = enzo_rt::AlignUp128(o_pi + ns * sizeof(std::int32_t));
+      ss_slab_bytes = enzo_rt::AlignUp128(o_va + ns * sizeof(std::uint8_t));
+      d_ss_slab = enzo::device_pool::alloc_device_slab(ss_slab_bytes);
+      void *h_ss = enzo::device_pool::alloc_host_slab(ss_slab_bytes);
+      char *hb = static_cast<char *>(h_ss);
+      std::memcpy(hb + o_px, ss_table.PosX.data(), ns * sizeof(FLOAT));
+      std::memcpy(hb + o_py, ss_table.PosY.data(), ns * sizeof(FLOAT));
+      std::memcpy(hb + o_pz, ss_table.PosZ.data(), ns * sizeof(FLOAT));
+      std::memcpy(hb + o_cr, ss_table.ClusteringRadius.data(), ns * sizeof(Real));
+      std::memcpy(hb + o_pi, ss_table.ParentID.data(), ns * sizeof(std::int32_t));
+      auto *hval = reinterpret_cast<std::uint8_t *>(hb + o_va);
+      for (std::size_t s = 0; s < ns; s++)
+        hval[s] = (ss_table.LeafPtr[s] != nullptr) ? 1 : 0;
+      enzo::device_pool::memcpy_h2d(d_ss_slab, h_ss, ss_slab_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kRtFields);
+      enzo::device_pool::free_host_slab(h_ss, ss_slab_bytes);
+
+      char *db = static_cast<char *>(d_ss_slab);
+      prm.ss_table.PosX = reinterpret_cast<const FLOAT *>(db + o_px);
+      prm.ss_table.PosY = reinterpret_cast<const FLOAT *>(db + o_py);
+      prm.ss_table.PosZ = reinterpret_cast<const FLOAT *>(db + o_pz);
+      prm.ss_table.ClusteringRadius = reinterpret_cast<const Real *>(db + o_cr);
+      prm.ss_table.ParentID = reinterpret_cast<const std::int32_t *>(db + o_pi);
+      prm.ss_table.Valid = reinterpret_cast<const std::uint8_t *>(db + o_va);
+      prm.ss_table.count = static_cast<std::int32_t>(ns);
+    }
+
+    // 4. Optional I-front mask slab & optional out-of-slab temp fields
+    std::size_t ifront_total_bytes = 0;
+    std::size_t aux_temp_bytes = 0;
+    std::vector<std::size_t> ifront_off(static_cast<std::size_t>(total_grids), 0);
+    std::vector<std::size_t> h2sh_off(static_cast<std::size_t>(total_grids), kRTNoSlot);
+    std::vector<std::size_t> comp_off(static_cast<std::size_t>(total_grids), kRTNoSlot);
+
+    for (Eint fid = 0; fid < total_grids; fid++) {
+      const RTGridCtx &ctx = grid_ctx[fid];
+      if (!ctx.is_local || !ctx.valid)
+        continue;
+      if (track_ifront) {
+        ifront_off[fid] = ifront_total_bytes;
+        ifront_total_bytes =
+            enzo_rt::AlignUp128(ifront_total_bytes + static_cast<std::size_t>(ctx.size));
+      }
+      if (ctx.temp_h2_shield != nullptr) {
+        h2sh_off[fid] = aux_temp_bytes;
+        aux_temp_bytes =
+            enzo_rt::AlignUp128(aux_temp_bytes + static_cast<std::size_t>(ctx.size) * sizeof(Real));
+      }
+      if (ctx.temp_compton != nullptr) {
+        comp_off[fid] = aux_temp_bytes;
+        aux_temp_bytes =
+            enzo_rt::AlignUp128(aux_temp_bytes + static_cast<std::size_t>(ctx.size) * sizeof(Real));
+      }
+    }
+
+    void *d_ifront_slab = nullptr;
+    if (ifront_total_bytes > 0) {
+      d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
+      enzo::device_pool::zero_device_slab(d_ifront_slab, ifront_total_bytes);
+    }
+
+    void *d_aux_temp_slab = nullptr;
+    if (aux_temp_bytes > 0) {
+      d_aux_temp_slab = enzo::device_pool::alloc_device_slab(aux_temp_bytes);
+      void *h_aux = enzo::device_pool::alloc_host_slab(aux_temp_bytes);
+      for (Eint fid = 0; fid < total_grids; fid++) {
+        const RTGridCtx &ctx = grid_ctx[fid];
+        if (!ctx.is_local || !ctx.valid)
+          continue;
+        if (h2sh_off[fid] != kRTNoSlot) {
+          std::memcpy(static_cast<char *>(h_aux) + h2sh_off[fid], ctx.temp_h2_shield,
+                      static_cast<std::size_t>(ctx.size) * sizeof(Real));
+        }
+        if (comp_off[fid] != kRTNoSlot) {
+          std::memcpy(static_cast<char *>(h_aux) + comp_off[fid], ctx.temp_compton,
+                      static_cast<std::size_t>(ctx.size) * sizeof(Real));
+        }
+      }
+      enzo::device_pool::memcpy_h2d(d_aux_temp_slab, h_aux, aux_temp_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kRtFields);
+      enzo::device_pool::free_host_slab(h_aux, aux_temp_bytes);
+    }
+
+    // 5. Build and upload compact RTDeviceGridCtx descriptors
+    std::vector<enzo_rt::RTDeviceGridCtx> h_dctx(static_cast<std::size_t>(total_grids));
+    for (Eint fid = 0; fid < total_grids; fid++) {
+      const RTGridCtx &ctx = grid_ctx[fid];
+      enzo_rt::RTDeviceGridCtx &dc = h_dctx[fid];
+      dc.level = static_cast<std::int32_t>(ctx.level);
+      dc.grid_num = static_cast<std::int32_t>(ctx.grid_num);
+      dc.proc = static_cast<std::int32_t>(ctx.proc);
+      dc.parent_fid =
+          (ctx.parent != nullptr) ? static_cast<std::int32_t>(ctx.parent->RTGridFlatID) : -1;
+      dc.is_local = ctx.is_local ? 1 : 0;
+      dc.valid = ctx.valid ? 1 : 0;
+      if (!ctx.is_local || !ctx.valid)
+        continue;
+
+      grid *g = ctx.g;
+      dc.size = static_cast<std::int32_t>(ctx.size);
+      for (int d = 0; d < 3; d++) {
+        dc.GridDimension[d] = static_cast<std::int32_t>(ctx.GridDimension[d]);
+        dc.GridStartIndex[d] = static_cast<std::int32_t>(ctx.GridStartIndex[d]);
+        dc.GridEndIndex[d] = static_cast<std::int32_t>(ctx.GridEndIndex[d]);
+        dc.offset[d] = static_cast<std::int32_t>(ctx.offset[d]);
+        dc.GridLeftEdge[d] = ctx.GridLeftEdge[d];
+        dc.GridRightEdge[d] = ctx.GridRightEdge[d];
+        dc.dx[d] = ctx.dx[d];
+        dc.inv_dx[d] = ctx.inv_dx[d];
+        dc.dxhalf[d] = ctx.dxhalf[d];
+      }
+      dc.dx0 = ctx.dx0;
+      dc.dxhalf0 = ctx.dxhalf0;
+      dc.Volume_inv = ctx.Volume_inv;
+      dc.Area_inv = ctx.Area_inv;
+      dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
+      dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      dc.d_baryon_slab = g->GetDeviceBaryonSlab();
+      dc.all_self_marker = g_sm_cache.all_self[fid];
+      if (!dc.all_self_marker && g_sm_cache.d_slab != nullptr) {
+        dc.d_subgrid_marker = reinterpret_cast<const std::int32_t *>(
+            static_cast<char *>(g_sm_cache.d_slab) + g_sm_cache.byte_off[fid]);
+      }
+      if (track_ifront && d_ifront_slab != nullptr) {
+        dc.d_ifront_mask = static_cast<std::uint8_t *>(d_ifront_slab) + ifront_off[fid];
+      }
+      if (h2sh_off[fid] != kRTNoSlot && d_aux_temp_slab != nullptr) {
+        dc.d_temp_h2_shield =
+            reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + h2sh_off[fid]);
+      }
+      if (comp_off[fid] != kRTNoSlot && d_aux_temp_slab != nullptr) {
+        dc.d_temp_compton =
+            reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + comp_off[fid]);
+      }
+      dc.periodic_allowed = (g->GravityBoundaryType != SubGridIsolated && nGrids0 == 1) ? 1 : 0;
+
+      Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+      g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
+      Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+           H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+      g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                               H2IINum, DINum, DIINum, HDINum);
+      Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+           kdissH2IINum = 0;
+      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                         kphHMNum, kdissH2IINum);
+
+      dc.f_dens = static_cast<std::int16_t>(DensNum);
+      dc.f_hi = static_cast<std::int16_t>(HINum);
+      dc.f_hei = static_cast<std::int16_t>(HeINum);
+      dc.f_heii = static_cast<std::int16_t>(HeIINum);
+      dc.f_h2i = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2INum) : -1;
+      dc.f_hii = static_cast<std::int16_t>(HIINum);
+      dc.f_hm = (MultiSpecies > 1) ? static_cast<std::int16_t>(HMNum) : -1;
+      dc.f_h2ii = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2IINum) : -1;
+      dc.f_de = static_cast<std::int16_t>(DeNum);
+      dc.f_kph0 = static_cast<std::int16_t>(kphHINum);
+      dc.f_kph1 =
+          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeINum) : -1;
+      dc.f_kph2 =
+          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeIINum) : -1;
+      dc.f_gamma = static_cast<std::int16_t>(gammaNum);
+      dc.f_kdissH2I =
+          (MultiSpecies > 1 && kdissH2INum >= 0) ? static_cast<std::int16_t>(kdissH2INum) : -1;
+      dc.f_kphHM = (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
+      dc.f_kdissH2II =
+          (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+      if (RadiationPressure) {
+        Eint RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+        g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+        dc.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
+        dc.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
+        dc.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
+      }
+      if (RadiativeTransferLoadBalance) {
+        const Eint rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+        dc.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
+      }
+    }
+
+    // Pack MorayStepParams + RTDeviceGridCtx[] into 1 single slab + 1 H2D transfer
+    const std::size_t prm_off = 0;
+    const std::size_t dctx_off = enzo_rt::AlignUp128(sizeof(enzo_rt::MorayStepParams));
+    const std::size_t dctx_bytes =
+        static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx);
+    const std::size_t meta_bytes = dctx_off + dctx_bytes;
+    std::vector<std::uint8_t> h_meta(meta_bytes, 0);
+    std::memcpy(h_meta.data() + prm_off, &prm, sizeof(enzo_rt::MorayStepParams));
+    std::memcpy(h_meta.data() + dctx_off, h_dctx.data(), dctx_bytes);
+    auto *d_meta = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(meta_bytes));
+    enzo::device_pool::memcpy_h2d(d_meta, h_meta.data(), meta_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    auto *d_prm = reinterpret_cast<enzo_rt::MorayStepParams *>(d_meta + prm_off);
+    auto *d_grid_ctx = reinterpret_cast<enzo_rt::RTDeviceGridCtx *>(d_meta + dctx_off);
+
+    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N], escaped[4]) in 1 slab
+    const std::size_t off_cnt = 0;
+    const std::size_t off_gt = enzo_rt::AlignUp128(enzo_rt::kNumCounters * sizeof(std::int32_t));
+    const std::size_t off_kt = enzo_rt::AlignUp128(off_gt + static_cast<std::size_t>(total_grids));
+    const std::size_t off_esc = enzo_rt::AlignUp128(off_kt + static_cast<std::size_t>(total_grids));
+    const std::size_t ctrl_bytes = enzo_rt::AlignUp128(off_esc + 4 * sizeof(double));
+    void *d_ctrl = enzo::device_pool::alloc_device_slab(ctrl_bytes);
+    enzo::device_pool::zero_device_slab(d_ctrl, ctrl_bytes);
+    auto *d_counters = reinterpret_cast<std::int32_t *>(static_cast<char *>(d_ctrl) + off_cnt);
+    auto *d_grid_touched = reinterpret_cast<std::uint8_t *>(static_cast<char *>(d_ctrl) + off_gt);
+    auto *d_kdiss_touched = reinterpret_cast<std::uint8_t *>(static_cast<char *>(d_ctrl) + off_kt);
+    auto *d_escaped = reinterpret_cast<double *>(static_cast<char *>(d_ctrl) + off_esc);
+
+    enzo_rt::DevicePhotonQueue d_cur_q, d_nxt_q, d_remote_q, d_finished_q, d_paused_q;
+    PhotonPackageSoA h_tmp_q;
+    const std::size_t kMaxRaysPerLaunch = 262144;
+    const std::int32_t h_zero_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
+
+    // 6. Main MPI-hop + source-clustering loop on GPU
+    for (;;) {
+      std::size_t n_active = g_queue_a.size();
+#ifdef BITWISE_IDENTICALITY
+      if (n_active > 1) {
+        enzo_rt::SortPhotonSoAInPlace(g_queue_a);
+      }
+#endif
+      outgoing_remote.clear();
+
+      if (n_active > 0) {
+        bool hi_only_rays = (RadiativeTransferHydrogenOnly == TRUE);
+        if (hi_only_rays) {
+          for (std::size_t ri = 0; ri < n_active; ri++) {
+            if (g_queue_a.Type[ri] != iHI) {
+              hi_only_rays = false;
+              break;
+            }
+          }
+        }
+        bool host_backed = (n_active > kMaxRaysPerLaunch);
+        if (!host_backed) {
+          d_cur_q.upload_from_host(g_queue_a, 0, n_active);
+        }
+
+        while (n_active > 0) {
+          if (!host_backed && n_active <= kMaxRaysPerLaunch) {
+            const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
+            d_nxt_q.ensure_capacity(next_cap);
+            d_nxt_q.rebind_full_capacity();
+
+            std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
+            if (NumberOfProcessors > 1) {
+              d_remote_q.ensure_capacity(n_active);
+              d_remote_q.rebind_full_capacity();
+              rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+            }
+            if (!RadiativeTransferAdaptiveTimestep) {
+              d_finished_q.ensure_capacity(n_active);
+              d_finished_q.rebind_full_capacity();
+              fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
+            }
+            if (RadiativeTransferSourceClustering) {
+              d_paused_q.ensure_capacity(n_active);
+              d_paused_q.rebind_full_capacity();
+              pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
+            }
+
+            enzo::device_pool::memcpy_h2d(d_counters, h_zero_cnt, sizeof(h_zero_cnt), 0,
+                                          enzo::target::FieldGroupIndex::kCount);
+
+            PhotonSoAConstView cur_cv;
+            cur_cv.Photons = d_cur_q.d_view.Photons;
+            cur_cv.Radius = d_cur_q.d_view.Radius;
+            cur_cv.SourcePositionX = d_cur_q.d_view.SourcePositionX;
+            cur_cv.SourcePositionY = d_cur_q.d_view.SourcePositionY;
+            cur_cv.SourcePositionZ = d_cur_q.d_view.SourcePositionZ;
+            cur_cv.ipix = d_cur_q.d_view.ipix;
+            cur_cv.level = d_cur_q.d_view.level;
+            cur_cv.Type = d_cur_q.d_view.Type;
+            cur_cv.Energy = d_cur_q.d_view.Energy;
+            cur_cv.CrossSection = d_cur_q.d_view.CrossSection;
+            cur_cv.ColumnDensity = d_cur_q.d_view.ColumnDensity;
+            cur_cv.SourcePositionDiff = d_cur_q.d_view.SourcePositionDiff;
+            cur_cv.EmissionTimeInterval = d_cur_q.d_view.EmissionTimeInterval;
+            cur_cv.EmissionTime = d_cur_q.d_view.EmissionTime;
+            cur_cv.CurrentTime = d_cur_q.d_view.CurrentTime;
+            cur_cv.SuperSourceID = d_cur_q.d_view.SuperSourceID;
+            cur_cv.GridFlatID = d_cur_q.d_view.GridFlatID;
+
+            enzo_rt::RunMorayWavefrontStepDevice(
+                prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
+                static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
+                d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
+                d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
+
+            std::int32_t h_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
+            enzo::device_pool::memcpy_d2h(h_cnt, d_counters, sizeof(h_cnt), 0,
+                                          enzo::target::FieldGroupIndex::kCount);
+
+            if (h_cnt[enzo_rt::kCntErr] != 0) {
+              any_err = h_cnt[enzo_rt::kCntErr];
+              break;
+            }
+            if (h_cnt[enzo_rt::kCntRemote] > 0) {
+              d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
+                                          h_tmp_q);
+              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                char pf = FALSE;
+                Eint dfid = slot.GridFlatID;
+                if (dfid < 0) {
+                  pf = TRUE;
+                  dfid = -1 - dfid;
+                }
+                if (dfid >= 0 && dfid < total_grids) {
+                  RemotePhotonPacket rp;
+                  rp.ToProcessor = grid_ctx[dfid].proc;
+                  rp.pkt.PausedPhoton = pf;
+                  rp.pkt.ToLevel = grid_ctx[dfid].level;
+                  rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                  rp.pkt.buffer.pack_from(slot);
+                  outgoing_remote.push_back(rp);
+                }
+              }
+            }
+            if (h_cnt[enzo_rt::kCntFinished] > 0) {
+              d_finished_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]),
+                                            h_tmp_q);
+              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                const Eint dfid = slot.GridFlatID;
+                slot.GridFlatID = -1;
+                if (dfid >= 0 && dfid < total_grids)
+                  grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
+              }
+            }
+            if (h_cnt[enzo_rt::kCntPaused] > 0) {
+              d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
+                                          h_tmp_q);
+              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                const Eint dfid = slot.GridFlatID;
+                slot.GridFlatID = -1;
+                if (dfid >= 0 && dfid < total_grids) {
+                  grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
+                  if (paused_grid_seen[dfid] == 0) {
+                    paused_grid_seen[dfid] = 1;
+                    grids_with_paused.push_back(dfid);
+                  }
+                }
+              }
+            }
+
+            d_cur_q.swap_with(d_nxt_q);
+            n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
+            if (n_active > kMaxRaysPerLaunch) {
+              d_cur_q.download_to_host(n_active, g_queue_a);
+              host_backed = true;
+            }
+          } else {
+            // Large-batch chunked mode (bounded VRAM on 2 GiB GPUs)
+            g_queue_b.clear();
+            for (std::size_t off = 0; off < n_active; off += kMaxRaysPerLaunch) {
+              const std::size_t chunk = std::min(kMaxRaysPerLaunch, n_active - off);
+              d_cur_q.upload_from_host(g_queue_a, off, chunk);
+              d_nxt_q.ensure_capacity(4 * chunk);
+              d_nxt_q.rebind_full_capacity();
+              std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
+              if (NumberOfProcessors > 1) {
+                d_remote_q.ensure_capacity(chunk);
+                d_remote_q.rebind_full_capacity();
+                rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+              }
+              if (!RadiativeTransferAdaptiveTimestep) {
+                d_finished_q.ensure_capacity(chunk);
+                d_finished_q.rebind_full_capacity();
+                fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
+              }
+              if (RadiativeTransferSourceClustering) {
+                d_paused_q.ensure_capacity(chunk);
+                d_paused_q.rebind_full_capacity();
+                pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
+              }
+              enzo::device_pool::memcpy_h2d(d_counters, h_zero_cnt, sizeof(h_zero_cnt), 0,
+                                            enzo::target::FieldGroupIndex::kCount);
+
+              PhotonSoAConstView cur_cv;
+              cur_cv.Photons = d_cur_q.d_view.Photons;
+              cur_cv.Radius = d_cur_q.d_view.Radius;
+              cur_cv.SourcePositionX = d_cur_q.d_view.SourcePositionX;
+              cur_cv.SourcePositionY = d_cur_q.d_view.SourcePositionY;
+              cur_cv.SourcePositionZ = d_cur_q.d_view.SourcePositionZ;
+              cur_cv.ipix = d_cur_q.d_view.ipix;
+              cur_cv.level = d_cur_q.d_view.level;
+              cur_cv.Type = d_cur_q.d_view.Type;
+              cur_cv.Energy = d_cur_q.d_view.Energy;
+              cur_cv.CrossSection = d_cur_q.d_view.CrossSection;
+              cur_cv.ColumnDensity = d_cur_q.d_view.ColumnDensity;
+              cur_cv.SourcePositionDiff = d_cur_q.d_view.SourcePositionDiff;
+              cur_cv.EmissionTimeInterval = d_cur_q.d_view.EmissionTimeInterval;
+              cur_cv.EmissionTime = d_cur_q.d_view.EmissionTime;
+              cur_cv.CurrentTime = d_cur_q.d_view.CurrentTime;
+              cur_cv.SuperSourceID = d_cur_q.d_view.SuperSourceID;
+              cur_cv.GridFlatID = d_cur_q.d_view.GridFlatID;
+
+              enzo_rt::RunMorayWavefrontStepDevice(
+                  prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
+                  static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
+                  d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
+                  d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
+
+              std::int32_t h_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
+              enzo::device_pool::memcpy_d2h(h_cnt, d_counters, sizeof(h_cnt), 0,
+                                            enzo::target::FieldGroupIndex::kCount);
+              if (h_cnt[enzo_rt::kCntErr] != 0) {
+                any_err = h_cnt[enzo_rt::kCntErr];
+                break;
+              }
+              if (h_cnt[enzo_rt::kCntNext] > 0) {
+                d_nxt_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]),
+                                         h_tmp_q);
+                g_queue_b.append_all(h_tmp_q);
+              }
+              if (h_cnt[enzo_rt::kCntRemote] > 0) {
+                d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
+                                            h_tmp_q);
+                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                  char pf = FALSE;
+                  Eint dfid = slot.GridFlatID;
+                  if (dfid < 0) {
+                    pf = TRUE;
+                    dfid = -1 - dfid;
+                  }
+                  if (dfid >= 0 && dfid < total_grids) {
+                    RemotePhotonPacket rp;
+                    rp.ToProcessor = grid_ctx[dfid].proc;
+                    rp.pkt.PausedPhoton = pf;
+                    rp.pkt.ToLevel = grid_ctx[dfid].level;
+                    rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                    rp.pkt.buffer.pack_from(slot);
+                    outgoing_remote.push_back(rp);
+                  }
+                }
+              }
+              if (h_cnt[enzo_rt::kCntFinished] > 0) {
+                d_finished_q.download_to_host(
+                    static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]), h_tmp_q);
+                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                  const Eint dfid = slot.GridFlatID;
+                  slot.GridFlatID = -1;
+                  if (dfid >= 0 && dfid < total_grids)
+                    grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
+                }
+              }
+              if (h_cnt[enzo_rt::kCntPaused] > 0) {
+                d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
+                                            h_tmp_q);
+                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
+                  const Eint dfid = slot.GridFlatID;
+                  slot.GridFlatID = -1;
+                  if (dfid >= 0 && dfid < total_grids) {
+                    grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
+                    if (paused_grid_seen[dfid] == 0) {
+                      paused_grid_seen[dfid] = 1;
+                      grids_with_paused.push_back(dfid);
+                    }
+                  }
+                }
+              }
+            }
+            if (any_err)
+              break;
+            g_queue_a.swap(g_queue_b);
+            n_active = g_queue_a.size();
+            if (n_active > 0 && n_active <= kMaxRaysPerLaunch) {
+              d_cur_q.upload_from_host(g_queue_a, 0, n_active);
+              host_backed = false;
+            }
+          }
+        }
+      }
+
+      if (any_err)
+        break;
+
+      g_queue_a.clear();
+      if (NumberOfProcessors > 1) {
+        Eint global_moved = 0;
+        std::vector<Eint> recv_paused_fids;
+        if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
+                                            recv_paused_fids, global_moved) == FAIL) {
+          ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
+        }
+        for (Eint fid : recv_paused_fids) {
+          if (paused_grid_seen[fid] == 0) {
+            paused_grid_seen[fid] = 1;
+            grids_with_paused.push_back(fid);
+          }
+        }
+        if (global_moved > 0)
+          continue;
+      }
+
+      Eint local_merges = 0;
+      if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
+        const std::size_t npg = grids_with_paused.size();
+        for (std::size_t pgi = 0; pgi < npg; pgi++) {
+          const Eint fid = grids_with_paused[pgi];
+          paused_grid_seen[fid] = 0;
+          local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
+        }
+        grids_with_paused.clear();
+      }
+      Eint global_merges = local_merges;
+      if (NumberOfProcessors > 1 && RadiativeTransferSourceClustering) {
+        global_merges = CommunicationMaxValue(local_merges);
+      }
+      if (global_merges > 0) {
+        gather_local_rays(g_queue_a);
+        continue;
+      }
+      break;
+    }
+
+    // 7. Single coalesced D2H readback of control flags & escaped counts (1 PCIe call)
+    std::vector<std::uint8_t> h_ctrl(ctrl_bytes, 0);
+    enzo::device_pool::memcpy_d2h(h_ctrl.data(), d_ctrl, ctrl_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    const auto *h_gt = h_ctrl.data() + off_gt;
+    const auto *h_kt = h_ctrl.data() + off_kt;
+    const auto *h_esc = reinterpret_cast<const double *>(h_ctrl.data() + off_esc);
+
+    for (int ei = 1; ei < 4; ei++)
+      EscapedPhotonCount[ei] += h_esc[ei];
+
+    std::vector<enzo_rt::IfrontReduceSlot> if_slots;
+    for (Eint fid = 0; fid < total_grids; fid++) {
+      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+        continue;
+      grid *g = grid_ctx[fid].g;
+      if (h_gt[fid] != 0) {
+        g->HasRadiation = TRUE;
+        g->RTFieldsDirty = TRUE;
+        if (track_ifront && h_dctx[fid].d_ifront_mask != nullptr) {
+          enzo_rt::IfrontReduceSlot sl;
+          sl.d_kph0 = h_dctx[fid].d_baryon_slab +
+                      static_cast<std::int64_t>(h_dctx[fid].f_kph0) * h_dctx[fid].field_stride;
+          sl.d_mask = h_dctx[fid].d_ifront_mask;
+          sl.size = h_dctx[fid].size;
+          sl.fid = static_cast<std::int32_t>(fid);
+          if_slots.push_back(sl);
+        }
+      }
+      if (h_kt[fid] != 0) {
+        g->kdissH2IDirty = TRUE;
+      }
+      g->NumberOfPhotonPackages =
+          static_cast<Eint>(g->PhotonPackages.size() + g->FinishedPhotonPackages.size());
+    }
+
+    if (track_ifront && !if_slots.empty()) {
+      const std::int32_t nsl = static_cast<std::int32_t>(if_slots.size());
+      const std::size_t sl_bytes = if_slots.size() * sizeof(enzo_rt::IfrontReduceSlot);
+      auto *d_sl =
+          static_cast<enzo_rt::IfrontReduceSlot *>(enzo::device_pool::alloc_device_slab(sl_bytes));
+      enzo::device_pool::memcpy_h2d(d_sl, if_slots.data(), sl_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+      std::vector<Real> h_mv;
+      std::vector<std::int32_t> h_mi;
+      enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi);
+      for (std::size_t s = 0; s < if_slots.size(); s++) {
+        if (h_mi[s] >= 0) {
+          grid *g = grid_ctx[if_slots[s].fid].g;
+          if (h_mv[s] > g->MaximumkphIfront) {
+            g->MaximumkphIfront = h_mv[s];
+            g->IndexOfMaximumkph = static_cast<Eint>(h_mi[s]);
+          }
+        }
+      }
+      enzo::device_pool::free_device_slab(d_sl, sl_bytes);
+    }
+
+    // Release all temporary pooled device slabs
+    d_cur_q.release();
+    d_nxt_q.release();
+    d_remote_q.release();
+    d_finished_q.release();
+    d_paused_q.release();
+    enzo::device_pool::free_device_slab(d_ctrl, ctrl_bytes);
+    enzo::device_pool::free_device_slab(d_meta, meta_bytes);
+    if (d_aux_temp_slab != nullptr)
+      enzo::device_pool::free_device_slab(d_aux_temp_slab, aux_temp_bytes);
+    if (d_ifront_slab != nullptr)
+      enzo::device_pool::free_device_slab(d_ifront_slab, ifront_total_bytes);
+    if (d_ss_slab != nullptr)
+      enzo::device_pool::free_device_slab(d_ss_slab, ss_slab_bytes);
+
+    if (any_err) {
+      ENZO_VFAIL("Error {} in GPU EvolvePhotonsSoADDA.", any_err);
+    }
+    return SUCCESS;
+  }
+
+  // Host fallback when GPU is active (e.g. TRACINGSPECTRUM or USE_H2II_LOOKUP):
+  // ensure host BaryonField slabs are up-to-date before host transport.
+  if (enzo::target::gpu_active()) {
+    for (Eint fid = 0; fid < total_grids; fid++) {
+      if (grid_ctx[fid].is_local && grid_ctx[fid].valid) {
+        grid_ctx[fid].g->RequireOnHost(enzo::target::kBaryons,
+                                       enzo::target::AccessMode::kReadWrite);
+      }
+    }
+  }
 
   /* Main MPI hop + source-clustering merge loop (tile buffers stay open!) */
   for (;;) {

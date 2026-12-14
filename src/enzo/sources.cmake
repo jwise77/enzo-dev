@@ -1047,6 +1047,7 @@ set(ENZO_CORE_SOURCES
     PopIIIRotationModel.C
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
+    star/Grid_StarFormationDevice.C
     hydro_rk/ModifiedBesselFunctions.C
     hydro_rk/AGNDiskInitialize.C
     hydro_rk/Collapse1DInitialize.C
@@ -1265,7 +1266,18 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     MultigridSolver.C
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
+    star/Grid_StarFormationDevice.C
 )
+
+if (ENZO_TRANSFER)
+    list(APPEND ENZO_OMP_OFFLOAD_SOURCES
+        Grid_AddRadiationPressureAcceleration.C
+        Grid_ComputePhotonTimestepHII.C
+        Grid_FinalizeRadiationFields.C
+        Grid_InitializeRadiativeTransferFields.C
+        Grid_WalkPhotonPackage.C
+    )
+endif()
 
 set(ENZO_CUDA_SOURCES
     hydro_rk/CudaMHD.cu

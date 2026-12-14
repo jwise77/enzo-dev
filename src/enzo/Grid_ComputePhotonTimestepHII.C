@@ -18,19 +18,27 @@
 ************************************************************************/
 
 #include "preincludes.h"
+#include <cmath>
+#include <cstdint>
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
+#include "cooling/RateCoolKernels.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "CosmologyParameters.h"
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
 
 #define MAX_CHANGE 0.1
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
 
 Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
                                     Real aye, Real Ifront_kph) {
@@ -71,6 +79,241 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   Eint gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
+
+  bool use_gpu_hii = enzo::target::gpu_active() && (GridRank == 3) && (RateData.k1 != nullptr) &&
+                     (RateData.k2 != nullptr);
+#ifdef USE_GRACKLE
+  if (grackle_data->use_grackle == TRUE)
+    use_gpu_hii = false;
+#endif
+
+  if (use_gpu_hii) {
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real *const d_bslab = this->GetDeviceBaryonSlab();
+    const std::size_t fstride_sz = this->GetBaryonFieldStride();
+    const std::int64_t fstride = static_cast<std::int64_t>(fstride_sz);
+    const Real *const d_kph = d_bslab + static_cast<std::int64_t>(kphHINum) * fstride;
+
+    const std::int32_t dim0 = static_cast<std::int32_t>(GridDimension[0]);
+    const std::int32_t dim1 = static_cast<std::int32_t>(GridDimension[1]);
+    const std::int32_t gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
+    const std::int32_t gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
+    const std::int32_t gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
+    const std::int32_t ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
+    const std::int32_t ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
+    const std::int32_t ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
+    const std::int32_t nx = ge0 - gs0 + 1;
+    const std::int32_t ny = ge1 - gs1 + 1;
+    const std::int32_t nz = ge2 - gs2 + 1;
+    const std::int32_t nact = nx * ny * nz;
+    const std::int32_t sz_i32 = static_cast<std::int32_t>(size);
+
+    // 1. Fast device pre-scan (4-byte D2H): skip temperature & alldt if no cell in I-front range
+    std::int32_t has_ifront = 0;
+    constexpr std::int32_t kMaxWorkers = 8192;
+    const std::int32_t workers = (nact < kMaxWorkers) ? nact : kMaxWorkers;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
+    is_device_ptr(d_kph) reduction(+ : has_ifront)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static) reduction(+ : has_ifront)
+#endif
+    for (std::int32_t w = 0; w < workers; w++) {
+      std::int32_t loc = 0;
+      const std::int32_t nxy = nx * ny;
+      for (std::int32_t c = w; c < nact; c += workers) {
+        const std::int32_t kk = c / nxy;
+        const std::int32_t r2 = c - kk * nxy;
+        const std::int32_t jj = r2 / nx;
+        const std::int32_t ii = r2 - jj * nx;
+        const std::int32_t idx = ((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0);
+        const Real kv = d_kph[idx];
+        if (kv > Real(0.0) && kv <= Ifront_kph) {
+          loc = 1;
+          break;
+        }
+      }
+      has_ifront += loc;
+    }
+    if (has_ifront == 0)
+      return huge_number;
+
+    // 2. Compute device temperature using RateCoolDeviceTables (0 B baryon D2H)
+    Real LengthU = LengthUnits, TimeU = Real(1), TempU = Real(1), VelU = VelocityUnits,
+         DensU = DensityUnits;
+    GetUnits(&DensU, &LengthU, &TempU, &TimeU, &VelU, Time);
+    const std::size_t buf_bytes = static_cast<std::size_t>(size) * sizeof(Real);
+    auto *d_temp = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
+    auto *d_alldt = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
+
+    enzo::cooling::RateCoolFieldIdx fidx{};
+    fidx.dens = DensNum;
+    fidx.te = TENum;
+    fidx.ge = GENum;
+    fidx.vel1 = Vel1Num;
+    fidx.vel2 = Vel2Num;
+    fidx.vel3 = Vel3Num;
+    fidx.de = DeNum;
+    fidx.hi = HINum;
+    fidx.hii = HIINum;
+    fidx.hei = HeINum;
+    fidx.heii = HeIINum;
+    fidx.heiii = HeIIINum;
+    fidx.hm = HMNum;
+    fidx.h2i = H2INum;
+    fidx.h2ii = H2IINum;
+    fidx.di = DINum;
+    fidx.dii = DIINum;
+    fidx.hdi = HDINum;
+    if (UseMHD) {
+      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      if (IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
+                                     B3Num) == SUCCESS) {
+        fidx.b1 = B1Num;
+        fidx.b2 = B2Num;
+        fidx.b3 = B3Num;
+      }
+    }
+    const Eint dims_arr[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
+    const Eint s_arr[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
+    const Eint e_arr[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
+    const Real a_units_val =
+        ComovingCoordinates ? (Real(1.0) / (Real(1.0) + InitialRedshift)) : Real(1.0);
+    const enzo::cooling::RateCoolParams rc_prm = enzo::cooling::build_rate_cool_params(
+        dims_arr, s_arr, e_arr, GridRank, dtFixed, static_cast<Real>(CellWidth[0][0]),
+        static_cast<Real>(a), a_units_val, DensU, LengthU, TempU, TimeU, MultiSpecies, 0, 0, 0,
+        DualEnergyFormalism, HydroMethod, UseMHD ? 1 : 0, 0, 0, 0, Real(1), Real(1), Real(1), 0);
+    enzo::cooling::run_compute_temperature_device(d_bslab, fstride_sz, d_temp, fidx, rc_prm);
+
+    const enzo::cooling::RateCoolTableView tv = enzo::cooling::get_table_view(true);
+    const Real *const d_k1 = tv.k1;
+    const Real *const d_k2 = tv.k2;
+    const Real a3inv_d =
+        Real(1.0) / (static_cast<Real>(a) * static_cast<Real>(a) * static_cast<Real>(a));
+    const Real a6inv_d = a3inv_d * a3inv_d;
+    const Real dxinv_d = Real(1.0) / static_cast<Real>(CellWidth[0][0]);
+    const Real dyinv_d = Real(1.0) / static_cast<Real>(CellWidth[1][0]);
+    const Real dzinv_d = Real(1.0) / static_cast<Real>(CellWidth[2][0]);
+    const Real cs_factor_d = Real(9.082e3) / VelocityUnits / Mu;
+    const Real logtem0_d = std::log(RateData.TemperatureStart);
+    const Real logtem9_d = std::log(RateData.TemperatureEnd);
+    const std::int32_t nbins_d = static_cast<std::int32_t>(RateData.NumberOfTemperatureBins);
+    const Real dlogtem_d = (logtem9_d - logtem0_d) / Real(nbins_d - 1);
+    const Real gamma_d = Gamma;
+    const Real csn_d = CourantSafetyNumber;
+    const Real huge_d = huge_number;
+    const Real *const d_hi = d_bslab + static_cast<std::int64_t>(HINum) * fstride;
+    const Real *const d_hii = d_bslab + static_cast<std::int64_t>(HIINum) * fstride;
+    const Real *const d_de = d_bslab + static_cast<std::int64_t>(DeNum) * fstride;
+    const Real *const d_vx = d_bslab + static_cast<std::int64_t>(Vel1Num) * fstride;
+    const Real *const d_vy = d_bslab + static_cast<std::int64_t>(Vel2Num) * fstride;
+    const Real *const d_vz = d_bslab + static_cast<std::int64_t>(Vel3Num) * fstride;
+
+    // 3. Populate d_alldt across all cells (ghost zones = -huge_number, active cells exact formula)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_alldt, d_temp, d_kph, d_hi, d_hii, d_de, d_vx, d_vy, d_vz, d_k1, d_k2)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+    for (std::int32_t idx = 0; idx < sz_i32; idx++) {
+      const std::int32_t d01 = dim0 * dim1;
+      const std::int32_t kk = idx / d01;
+      const std::int32_t rem = idx - kk * d01;
+      const std::int32_t jj = rem / dim0;
+      const std::int32_t ii = rem - jj * dim0;
+      if (ii < gs0 || ii > ge0 || jj < gs1 || jj > ge1 || kk < gs2 || kk > ge2) {
+        d_alldt[idx] = -huge_d;
+        continue;
+      }
+      const Real kv = d_kph[idx];
+      const Real tv_c = d_temp[idx];
+      if (kv <= Ifront_kph && kv > Real(0.0)) {
+        const Real logtem = enzo::min(enzo::max(std::log(tv_c), logtem0_d), logtem9_d);
+        const std::int32_t raw_t = static_cast<std::int32_t>((logtem - logtem0_d) / dlogtem_d) + 1;
+        const std::int32_t tidx_c = enzo::min(nbins_d - 1, enzo::max(std::int32_t(1), raw_t));
+        const Real t1 = logtem0_d + (tidx_c - 1) * dlogtem_d;
+        const Real tdef = dlogtem_d;
+        const Real kr1 = d_k1[tidx_c] + (logtem - t1) * (d_k1[tidx_c + 1] - d_k1[tidx_c]) / tdef;
+        const Real kr2 = d_k2[tidx_c] + (logtem - t1) * (d_k2[tidx_c + 1] - d_k2[tidx_c]) / tdef;
+        const Real hi_v = d_hi[idx];
+        const Real hii_v = d_hii[idx];
+        const Real de_v = d_de[idx];
+        const Real hiidot =
+            a6inv_d * (kr1 * hi_v * de_v - kr2 * hii_v * de_v) + a3inv_d * hi_v * kv;
+        d_alldt[idx] = Real(MAX_CHANGE) * hii_v / hiidot;
+      } else {
+        const Real cs = cs_factor_d * std::sqrt(gamma_d * tv_c);
+        d_alldt[idx] =
+            csn_d * aye /
+            ((cs + std::fabs(d_vx[idx])) * dxinv_d + (cs + std::fabs(d_vy[idx])) * dyinv_d +
+             (cs + std::fabs(d_vz[idx])) * dzinv_d);
+      }
+    }
+
+    // 4. 3^3 weighted average + min-reduction over I-front cells (32-team capped)
+    Real dt_min = huge_d;
+    const std::int32_t i1_lim = enzo::min(ge1, dim0 - 1);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
+    is_device_ptr(d_alldt, d_kph) reduction(min : dt_min)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static) reduction(min : dt_min)
+#endif
+    for (std::int32_t w = 0; w < workers; w++) {
+      Real loc_min = huge_d;
+      const std::int32_t nxy = nx * ny;
+      for (std::int32_t c = w; c < nact; c += workers) {
+        const std::int32_t kk = c / nxy + gs2;
+        const std::int32_t r2 = c - (kk - gs2) * nxy;
+        const std::int32_t jj = r2 / nx + gs1;
+        const std::int32_t ii = (r2 - (jj - gs1) * nx) + gs0;
+        const std::int32_t idx = (kk * dim1 + jj) * dim0 + ii;
+        const Real kv = d_kph[idx];
+        if (kv <= Ifront_kph && kv > Real(0.0)) {
+          const std::int32_t k0 = (kk - 1 > gs2) ? (kk - 1) : gs2;
+          const std::int32_t k1 = (kk + 1 < ge2) ? (kk + 1) : ge2;
+          const std::int32_t j0 = (jj - 1 > gs1) ? (jj - 1) : gs1;
+          const std::int32_t j1 = (jj + 1 < ge1) ? (jj + 1) : ge1;
+          const std::int32_t i0 = (ii - 1 > gs0) ? (ii - 1) : gs0;
+          const std::int32_t i1 = (ii + 1 < i1_lim) ? (ii + 1) : i1_lim;
+          Real wt = Real(0.0);
+          Real tdt = Real(0.0);
+          for (std::int32_t kz = k0; kz <= k1; kz++) {
+            const std::int32_t dz_a = (kz == kk) ? 0 : 1;
+            for (std::int32_t jy = j0; jy <= j1; jy++) {
+              const std::int32_t dy_a = (jy == jj) ? 0 : 1;
+              for (std::int32_t ix = i0; ix <= i1; ix++) {
+                const std::int32_t idxn = (kz * dim1 + jy) * dim0 + ix;
+                const Real adt = d_alldt[idxn];
+                if (adt > Real(0.0) && d_kph[idxn] > Real(0.0)) {
+                  const std::int32_t manh = dz_a + dy_a + ((ix == ii) ? 0 : 1);
+                  const Real kv_w =
+                      (manh == 0)
+                          ? Real(1.00)
+                          : ((manh == 1) ? Real(0.50) : ((manh == 2) ? Real(0.33) : Real(0.25)));
+                  const Real kw2 = kv_w * kv_w;
+                  tdt += kw2 * adt;
+                  wt += kw2;
+                }
+              }
+            }
+          }
+          const Real cell_dt = (wt > Real(0.0)) ? (tdt / wt) : huge_d;
+          if (cell_dt < loc_min)
+            loc_min = cell_dt;
+        }
+      }
+      if (loc_min < dt_min)
+        dt_min = loc_min;
+    }
+
+    enzo::device_pool::free_device_slab(d_alldt, buf_bytes);
+    enzo::device_pool::free_device_slab(d_temp, buf_bytes);
+    return dt_min;
+  }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   /* Fast pre-scan: skip temperature/alldt allocation and evaluation if no active
      cell in this grid lies in the I-front kph range (0 < kphHI <= Ifront_kph). */

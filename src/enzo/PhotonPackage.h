@@ -26,6 +26,13 @@
 #include <vector>
 
 #include "EnzoTypes.h"
+#include "EnzoTarget.h"
+
+#if defined(__GNUC__) || defined(__clang__)
+#define ENZO_PHOTON_INLINE __attribute__((always_inline)) inline
+#else
+#define ENZO_PHOTON_INLINE inline
+#endif
 
 #define ENZO_PHOTON_SOA_PAYLOAD_FIELDS(X)              \
   X(enzo::Real, Photons, enzo::Real(0))                \
@@ -49,6 +56,8 @@
   ENZO_PHOTON_SOA_PAYLOAD_FIELDS(X) \
   X(std::int32_t, GridFlatID, -1)
 
+ENZO_BEGIN_DECLARE_TARGET
+
 struct PhotonSoAView {
 #define ENZO_PHOTON_VIEW_FIELD(Type, Name, Default) Type *__restrict__ Name = nullptr;
   ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_VIEW_FIELD)
@@ -66,26 +75,28 @@ struct PhotonRaySlot {
   ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_SLOT_FIELD)
 #undef ENZO_PHOTON_SLOT_FIELD
 
-  inline enzo::Coord &source_pos(int dim) noexcept {
+  ENZO_PHOTON_INLINE enzo::Coord &source_pos(int dim) noexcept {
     return (dim == 0) ? SourcePositionX : ((dim == 1) ? SourcePositionY : SourcePositionZ);
   }
 
-  inline enzo::Coord source_pos(int dim) const noexcept {
+  ENZO_PHOTON_INLINE enzo::Coord source_pos(int dim) const noexcept {
     return (dim == 0) ? SourcePositionX : ((dim == 1) ? SourcePositionY : SourcePositionZ);
   }
 
-  inline void load(const PhotonSoAConstView &v, std::size_t idx) noexcept {
+  ENZO_PHOTON_INLINE void load(const PhotonSoAConstView &v, std::size_t idx) noexcept {
 #define ENZO_PHOTON_LOAD_FIELD(Type, Name, Default) Name = v.Name[idx];
     ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_LOAD_FIELD)
 #undef ENZO_PHOTON_LOAD_FIELD
   }
 
-  inline void store(const PhotonSoAView &v, std::size_t idx) const noexcept {
+  ENZO_PHOTON_INLINE void store(const PhotonSoAView &v, std::size_t idx) const noexcept {
 #define ENZO_PHOTON_STORE_FIELD(Type, Name, Default) v.Name[idx] = Name;
     ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_STORE_FIELD)
 #undef ENZO_PHOTON_STORE_FIELD
   }
 };
+
+ENZO_END_DECLARE_TARGET
 
 namespace enzo_rt_detail {
 
@@ -272,6 +283,7 @@ class PhotonPackageSoA {
 
 #undef ENZO_PHOTON_SOA_FIELDS
 #undef ENZO_PHOTON_SOA_PAYLOAD_FIELDS
+#undef ENZO_PHOTON_INLINE
 
 namespace enzo_rt {
 

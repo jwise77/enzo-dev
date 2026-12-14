@@ -60,6 +60,11 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   if (this->GetCellWidth(0, 0) != OtherGrid->GetCellWidth(0, 0))
     return SUCCESS;
 
+  if (OtherGrid->ProcessorNumber == MyProcessorNumber)
+    OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  if (ProcessorNumber == MyProcessorNumber)
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   /* Compute the left and right edges of this grid (including ghost zones). */
 
   FLOAT GridLeft[MAX_DIMENSION];

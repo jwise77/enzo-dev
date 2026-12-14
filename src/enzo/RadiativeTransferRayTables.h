@@ -17,18 +17,28 @@
 #ifndef __RADIATIVE_TRANSFER_RAY_TABLES_H
 #define __RADIATIVE_TRANSFER_RAY_TABLES_H
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "EnzoTypes.h"
+#include "EnzoTarget.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 #include "phys_constants.h"
+
+#if defined(__GNUC__) || defined(__clang__)
+#define ENZO_RT_INLINE __attribute__((always_inline)) inline
+#else
+#define ENZO_RT_INLINE inline
+#endif
 
 struct SuperSourceEntry;
 
 namespace enzo_rt {
+
+ENZO_BEGIN_DECLARE_TARGET
 
 inline constexpr std::int32_t kMaxHealpixLevel = 29;
 inline constexpr std::int32_t kMaxCachedHealpixLevel = 6;
@@ -44,35 +54,225 @@ inline constexpr enzo::Real kEnergyThresholds[6] = {enzo::Real(13.6),  enzo::Rea
                                                     enzo::Real(54.4),  enzo::Real(11.2),
                                                     enzo::Real(0.755), enzo::Real(100.0)};
 
-inline constexpr std::int64_t HealpixNside(std::int32_t lvl) noexcept {
+ENZO_RT_INLINE constexpr std::int64_t HealpixNside(std::int32_t lvl) noexcept {
   return std::int64_t(1) << lvl;
 }
 
-inline constexpr std::int64_t HealpixNpix(std::int32_t lvl) noexcept {
+ENZO_RT_INLINE constexpr std::int64_t HealpixNpix(std::int32_t lvl) noexcept {
   return std::int64_t(12) << (2 * lvl);
 }
 
-inline double HealpixOmega(std::int32_t lvl) noexcept {
+ENZO_RT_INLINE double HealpixOmega(std::int32_t lvl) noexcept {
   return (4.0 * pi) / static_cast<double>(HealpixNpix(lvl));
 }
 
-inline constexpr enzo::Coord DirZeroTol() noexcept {
+ENZO_RT_INLINE constexpr enzo::Coord DirZeroTol() noexcept {
   return (sizeof(enzo::Coord) == 4) ? enzo::Coord(1.0e-6) : enzo::Coord(1.0e-14);
 }
 
-inline constexpr enzo::Coord RelTol() noexcept {
+ENZO_RT_INLINE constexpr enzo::Coord RelTol() noexcept {
   return (sizeof(enzo::Coord) == 4) ? enzo::Coord(1.0e-5) : enzo::Coord(1.0e-12);
 }
 
-inline constexpr enzo::Coord ProbeFrac() noexcept {
+ENZO_RT_INLINE constexpr enzo::Coord ProbeFrac() noexcept {
   return (sizeof(enzo::Coord) == 4) ? enzo::Coord(1.0e-4) : enzo::Coord(1.0e-6);
 }
 
-inline constexpr enzo::Coord HugeRayDist() noexcept {
+ENZO_RT_INLINE constexpr enzo::Coord HugeRayDist() noexcept {
   return enzo::Coord(1.0e30);
 }
 
-inline void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int8_t &dir) noexcept {
+ENZO_RT_INLINE constexpr enzo::Coord CoordEps() noexcept {
+  return (sizeof(enzo::Coord) == 4) ? enzo::Coord(1.0e-6) : enzo::Coord(1.0e-12);
+}
+
+ENZO_RT_INLINE constexpr enzo::Real RealEps() noexcept {
+  return (sizeof(enzo::Real) == 4) ? enzo::Real(1.0e-6) : enzo::Real(1.0e-12);
+}
+
+// Single-source Verner et al. (1996) photo-ionization cross-section [cm^2],
+// callable on both CPU and GPU OpenMP target devices.
+ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(enzo::Int type, enzo::Real energy) noexcept {
+  using R = enzo::Real;
+  R e0 = R(0.0), sigma0 = R(0.0), ya = R(0.0), P = R(0.0), yw = R(0.0), y0 = R(0.0), y1 = R(0.0);
+  switch (type) {
+    case 0:  // HI
+      e0 = R(4.298e-1);
+      sigma0 = R(5.475e4);
+      ya = R(32.88);
+      P = R(2.963);
+      break;
+    case 1:  // HeI
+      e0 = R(13.61);
+      sigma0 = R(9.492e2);
+      ya = R(1.469);
+      P = R(3.188);
+      yw = R(2.039);
+      y0 = R(0.4434);
+      y1 = R(2.136);
+      break;
+    case 2:  // HeII
+      e0 = R(1.720);
+      sigma0 = R(1.369e4);
+      ya = R(32.88);
+      P = R(2.963);
+      break;
+    case 3:  // Lyman-Werner
+      sigma0 = R(3.71);
+      break;
+    default:
+      return static_cast<enzo::Coord>(R(1.0e-20));
+  }
+  R fy = R(1.0);
+  if (type != 3) {
+    const R x = energy / e0 - y0;
+    const R y = std::sqrt(x * x + y1 * y1);
+    fy = ((x - R(1.0)) * (x - R(1.0)) + yw * yw) * std::pow(y, R(0.5) * P - R(5.5)) *
+         std::pow(R(1.0) + std::sqrt(y / ya), -P);
+  }
+  return static_cast<enzo::Coord>(sigma0 * fy * R(1.0e-18));
+}
+
+// Table-free, device-callable HEALPix NESTED bit-interleaving/deinterleaving (exact match to
+// chealpix ctab/utab for Nside up to 2^29).
+struct Vec3d {
+  double x;
+  double y;
+  double z;
+};
+
+ENZO_RT_INLINE int HealpixCompressBits64(std::int64_t v) noexcept {
+  std::uint64_t x = static_cast<std::uint64_t>(v) & 0x5555555555555555ull;
+  x = (x | (x >> 1)) & 0x3333333333333333ull;
+  x = (x | (x >> 2)) & 0x0F0F0F0F0F0F0F0Full;
+  x = (x | (x >> 4)) & 0x00FF00FF00FF00FFull;
+  x = (x | (x >> 8)) & 0x0000FFFF0000FFFFull;
+  x = (x | (x >> 16)) & 0x00000000FFFFFFFFull;
+  return static_cast<int>(x);
+}
+
+ENZO_RT_INLINE std::int64_t HealpixSpreadBits64(int v) noexcept {
+  std::uint64_t x = static_cast<std::uint64_t>(static_cast<std::uint32_t>(v));
+  x = (x | (x << 16)) & 0x0000FFFF0000FFFFull;
+  x = (x | (x << 8)) & 0x00FF00FF00FF00FFull;
+  x = (x | (x << 4)) & 0x0F0F0F0F0F0F0F0Full;
+  x = (x | (x << 2)) & 0x3333333333333333ull;
+  x = (x | (x << 1)) & 0x5555555555555555ull;
+  return static_cast<std::int64_t>(x);
+}
+
+ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) noexcept {
+  const std::int64_t npface = nside * nside;
+  const int face_num = static_cast<int>(pix / npface);
+  const std::int64_t rem = pix & (npface - 1);
+  const int ix = HealpixCompressBits64(rem);
+  const int iy = HealpixCompressBits64(rem >> 1);
+
+  const std::int64_t nl4 = nside * 4;
+  const std::int64_t npix = 12 * npface;
+  const double fact2 = 4.0 / static_cast<double>(npix);
+  const int jrll_f = 2 + (face_num >> 2);
+  const int jpll_f = ((face_num & 3) << 1) + ((face_num >= 4 && face_num < 8) ? 0 : 1);
+  const std::int64_t jr = static_cast<std::int64_t>(jrll_f) * nside - ix - iy - 1;
+
+  std::int64_t nr = nside;
+  std::int64_t kshift = 0;
+  double z = 0.0;
+  double s = -5.0;
+  if (jr < nside) {
+    nr = jr;
+    const double tmp = static_cast<double>(nr * nr) * fact2;
+    z = 1.0 - tmp;
+    if (z > 0.99)
+      s = std::sqrt(tmp * (2.0 - tmp));
+  } else if (jr > 3 * nside) {
+    nr = nl4 - jr;
+    const double tmp = static_cast<double>(nr * nr) * fact2;
+    z = tmp - 1.0;
+    if (z < -0.99)
+      s = std::sqrt(tmp * (2.0 - tmp));
+  } else {
+    const double fact1 = static_cast<double>(nside << 1) * fact2;
+    z = static_cast<double>(2 * nside - jr) * fact1;
+    kshift = (jr - nside) & 1;
+  }
+
+  std::int64_t jp = (static_cast<std::int64_t>(jpll_f) * nr + ix - iy + 1 + kshift) / 2;
+  if (jp > nl4)
+    jp -= nl4;
+  if (jp < 1)
+    jp += nl4;
+
+  const double halfpi = 1.570796326794896619231321691639751442099;
+  const double phi = (static_cast<double>(jp) - static_cast<double>(kshift + 1) * 0.5) *
+                     (halfpi / static_cast<double>(nr));
+  const double stheta = (s < -2.0) ? std::sqrt((1.0 - z) * (1.0 + z)) : s;
+  return {stheta * std::cos(phi), stheta * std::sin(phi), z};
+}
+
+ENZO_RT_INLINE std::int64_t Vec2PixNest64Inline(std::int64_t nside, double vx, double vy,
+                                                double vz) noexcept {
+  const double twothird = 2.0 / 3.0;
+  const double twopi = 6.283185307179586476925286766559005768394;
+  const double inv_halfpi = 0.6366197723675813430755350534900574;
+
+  const double vlen = std::sqrt(vx * vx + vy * vy + vz * vz);
+  const double z = vz / vlen;
+  const double za = std::fabs(z);
+  const double s = (za > 0.99) ? (std::sqrt(vx * vx + vy * vy) / vlen) : -5.0;
+  const double phi = std::atan2(vy, vx);
+  double phi_mod = (phi >= 0.0) ? ((phi < twopi) ? phi : std::fmod(phi, twopi))
+                                : (std::fmod(phi, twopi) + twopi);
+  if (phi_mod == twopi)
+    phi_mod = 0.0;
+  const double tt = phi_mod * inv_halfpi;
+
+  int face_num = 0;
+  int ix = 0;
+  int iy = 0;
+  if (za <= twothird) {
+    const double temp1 = static_cast<double>(nside) * (0.5 + tt);
+    const double temp2 = static_cast<double>(nside) * (z * 0.75);
+    const std::int64_t jp = static_cast<std::int64_t>(temp1 - temp2);
+    const std::int64_t jm = static_cast<std::int64_t>(temp1 + temp2);
+    const std::int64_t ifp = jp / nside;
+    const std::int64_t ifm = jm / nside;
+    if (ifp == ifm)
+      face_num = static_cast<int>((ifp == 4) ? 4 : ifp + 4);
+    else if (ifp < ifm)
+      face_num = static_cast<int>(ifp);
+    else
+      face_num = static_cast<int>(ifm + 8);
+    ix = static_cast<int>(jm & (nside - 1));
+    iy = static_cast<int>(nside - (jp & (nside - 1)) - 1);
+  } else {
+    int ntt = static_cast<int>(tt);
+    if (ntt >= 4)
+      ntt = 3;
+    const double tp = tt - static_cast<double>(ntt);
+    const double tmp = (s > -2.0) ? (static_cast<double>(nside) * s / std::sqrt((1.0 + za) / 3.0))
+                                  : (static_cast<double>(nside) * std::sqrt(3.0 * (1.0 - za)));
+    std::int64_t jp = static_cast<std::int64_t>(tp * tmp);
+    std::int64_t jm = static_cast<std::int64_t>((1.0 - tp) * tmp);
+    if (jp >= nside)
+      jp = nside - 1;
+    if (jm >= nside)
+      jm = nside - 1;
+    if (z >= 0.0) {
+      face_num = ntt;
+      ix = static_cast<int>(nside - jm - 1);
+      iy = static_cast<int>(nside - jp - 1);
+    } else {
+      face_num = ntt + 8;
+      ix = static_cast<int>(jp);
+      iy = static_cast<int>(jm);
+    }
+  }
+  return static_cast<std::int64_t>(face_num) * nside * nside + HealpixSpreadBits64(ix) +
+         (HealpixSpreadBits64(iy) << 1);
+}
+
+ENZO_RT_INLINE void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int8_t &dir) noexcept {
   const enzo::Coord dtol = DirZeroTol();
   if (ud > dtol) {
     dir = 1;
@@ -90,7 +290,7 @@ inline void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int8_t &dir
 // Uses a 7th-order Horner polynomial for tau <= 0.25 (max rel err 1.7e-9,
 // >8.7 significant digits, zero libm calls, cancellation-free down to tau -> 0),
 // and exact 1 - exp(-tau) only in the narrow 0.25 < tau < 20 I-front shell.
-inline enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
+ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
   if (tau <= enzo::Real(0.0))
     return enzo::Real(0.0);
   if (tau <= enzo::Real(0.25)) {
@@ -131,9 +331,9 @@ struct AmanatidesWooState {
 
 // Map a 3D world position into grid cell indices (including ghost zones).
 // Returns true iff all 3 indices lie within [0, grid_dim[d]).
-inline bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord left_edge[3],
-                           const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
-                           const enzo::Int grid_dim[3], enzo::Int gidx_out[3]) noexcept {
+ENZO_RT_INLINE bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord left_edge[3],
+                                   const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
+                                   const enzo::Int grid_dim[3], enzo::Int gidx_out[3]) noexcept {
   bool in_bounds = true;
   for (int d = 0; d < 3; d++) {
     gidx_out[d] =
@@ -147,11 +347,12 @@ inline bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord left_edge
 // Compute initial ray position, cell index, and cell left edge for Amanatides-Woo DDA,
 // handling exact negative-direction cell-face ties consistently across transport and tests.
 // Returns true iff all 3 indices lie within [0, grid_dim[d]).
-inline bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirData &rd, enzo::Coord radius,
-                                 const enzo::Coord left_edge[3], const enzo::Coord dx[3],
-                                 const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
-                                 const enzo::Int grid_dim[3], enzo::Coord r_out[3],
-                                 enzo::Int gidx_out[3], enzo::Coord cell_left_out[3]) noexcept {
+ENZO_RT_INLINE bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirData &rd,
+                                         enzo::Coord radius, const enzo::Coord left_edge[3],
+                                         const enzo::Coord dx[3], const enzo::Coord inv_dx[3],
+                                         const enzo::Int start_idx[3], const enzo::Int grid_dim[3],
+                                         enzo::Coord r_out[3], enzo::Int gidx_out[3],
+                                         enzo::Coord cell_left_out[3]) noexcept {
   for (int d = 0; d < 3; d++) {
     r_out[d] = s0[d] + radius * rd.u[d];
     gidx_out[d] =
@@ -169,14 +370,15 @@ inline bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirData &rd, 
   return true;
 }
 
-inline bool PointInsideDomain(const enzo::Coord r[3], const enzo::Coord dom_left[3],
-                              const enzo::Coord dom_right[3]) noexcept {
+ENZO_RT_INLINE bool PointInsideDomain(const enzo::Coord r[3], const enzo::Coord dom_left[3],
+                                      const enzo::Coord dom_right[3]) noexcept {
   return (r[0] >= dom_left[0] && r[0] <= dom_right[0] && r[1] >= dom_left[1] &&
           r[1] <= dom_right[1] && r[2] >= dom_left[2] && r[2] <= dom_right[2]);
 }
 
-inline enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coord dom_left,
-                                           enzo::Coord dom_right, enzo::Real dom_width) noexcept {
+ENZO_RT_INLINE enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coord dom_left,
+                                                   enzo::Coord dom_right,
+                                                   enzo::Real dom_width) noexcept {
   if (coord < dom_left)
     return static_cast<enzo::Coord>(dom_width);
   if (coord > dom_right)
@@ -184,12 +386,12 @@ inline enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coord dom_le
   return enzo::Coord(0);
 }
 
-inline void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd,
-                                   const enzo::Coord s_entry, const enzo::Coord dx[3],
-                                   const enzo::Coord dxhalf[3], const enzo::Int offset[3],
-                                   const enzo::Int gidx_init[3],
-                                   const enzo::Coord cell_left_init[3],
-                                   AmanatidesWooState &st) noexcept {
+ENZO_RT_INLINE void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd,
+                                           const enzo::Coord s_entry, const enzo::Coord dx[3],
+                                           const enzo::Coord dxhalf[3], const enzo::Int offset[3],
+                                           const enzo::Int gidx_init[3],
+                                           const enzo::Coord cell_left_init[3],
+                                           AmanatidesWooState &st) noexcept {
   st.s_curr = s_entry;
   st.cindex = gidx_init[0] + gidx_init[1] * offset[1] + gidx_init[2] * offset[2];
   for (int d = 0; d < 3; d++) {
@@ -213,13 +415,13 @@ inline void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd
   st.eps_tie = RelTol() * dx_min;
 }
 
-inline enzo::Coord NextAmanatidesWooFace(const AmanatidesWooState &st) noexcept {
+ENZO_RT_INLINE enzo::Coord NextAmanatidesWooFace(const AmanatidesWooState &st) noexcept {
   const enzo::Coord m01 = (st.t_max[0] < st.t_max[1]) ? st.t_max[0] : st.t_max[1];
   return (m01 < st.t_max[2]) ? m01 : st.t_max[2];
 }
 
-inline void AdvanceAmanatidesWooCell(AmanatidesWooState &st, const RayDirData &rd,
-                                     const enzo::Coord s_face) noexcept {
+ENZO_RT_INLINE void AdvanceAmanatidesWooCell(AmanatidesWooState &st, const RayDirData &rd,
+                                             const enzo::Coord s_face) noexcept {
   const enzo::Coord s_tie = s_face + st.eps_tie;
   const bool hit0 = (rd.dir[0] != 0) && (st.t_max[0] <= s_tie);
   const bool hit1 = (rd.dir[1] != 0) && (st.t_max[1] <= s_tie);
@@ -255,17 +457,80 @@ inline void AdvanceAmanatidesWooCell(AmanatidesWooState &st, const RayDirData &r
   }
 }
 
+struct alignas(64) CachedRayDir {
+  double dir_vec[3];
+  enzo::Coord inv_u[3];
+  std::int8_t dir[4];  // dir[0..2] in {-1, 0, +1}, dir[3] pad
+};
+
+struct HealpixRayTableDeviceView {
+  const CachedRayDir *__restrict__ entries = nullptr;
+  const std::size_t *__restrict__ level_offset = nullptr;
+  const double *__restrict__ omega = nullptr;
+  const double *__restrict__ dtheta = nullptr;
+  const enzo::Coord *__restrict__ split_unit_factor = nullptr;
+};
+
+struct SuperSourceDeviceView {
+  const enzo::Coord *__restrict__ PosX = nullptr;
+  const enzo::Coord *__restrict__ PosY = nullptr;
+  const enzo::Coord *__restrict__ PosZ = nullptr;
+  const enzo::Real *__restrict__ ClusteringRadius = nullptr;
+  const std::int32_t *__restrict__ ParentID = nullptr;
+  const std::uint8_t *__restrict__ Valid = nullptr;
+  std::int32_t count = 0;
+};
+
+ENZO_RT_INLINE RayDirData ComputeRayDirFromVecVal(const double dir_vec[3], double omega_in,
+                                                  double dtheta_in) noexcept {
+  RayDirData out;
+  const enzo::Coord huge = HugeRayDist();
+  out.omega = omega_in;
+  out.dtheta = dtheta_in;
+  for (int d = 0; d < 3; d++) {
+    out.dir_vec[d] = dir_vec[d];
+    const enzo::Coord ud = static_cast<enzo::Coord>(dir_vec[d]);
+    out.u[d] = ud;
+    std::int8_t dir_s = 0;
+    ClassifyRayAxis(ud, out.inv_u[d], dir_s);
+    out.dir[d] = static_cast<enzo::Int>(dir_s);
+    out.abs_inv_u[d] = (dir_s > 0) ? out.inv_u[d] : ((dir_s < 0) ? -out.inv_u[d] : huge);
+  }
+  return out;
+}
+
+ENZO_RT_INLINE RayDirData LookupRayDirDevice(const HealpixRayTableDeviceView &tbl, std::int32_t lvl,
+                                             std::int64_t ipix) noexcept {
+  if (lvl >= 0 && lvl <= kMaxCachedHealpixLevel && tbl.entries != nullptr) {
+    RayDirData out;
+    out.omega = tbl.omega[lvl];
+    out.dtheta = tbl.dtheta[lvl];
+    const CachedRayDir &e = tbl.entries[tbl.level_offset[lvl] + static_cast<std::size_t>(ipix)];
+    const enzo::Coord huge = HugeRayDist();
+    for (int d = 0; d < 3; d++) {
+      out.dir_vec[d] = e.dir_vec[d];
+      out.u[d] = static_cast<enzo::Coord>(e.dir_vec[d]);
+      out.inv_u[d] = e.inv_u[d];
+      out.dir[d] = static_cast<enzo::Int>(e.dir[d]);
+      out.abs_inv_u[d] = (e.dir[d] > 0) ? e.inv_u[d] : ((e.dir[d] < 0) ? -e.inv_u[d] : huge);
+    }
+    return out;
+  }
+  const Vec3d v = Pix2VecNest64Inline(HealpixNside(lvl), ipix);
+  const double vec[3] = {v.x, v.y, v.z};
+  const double om = HealpixOmega(lvl);
+  return ComputeRayDirFromVecVal(vec, om, std::sqrt(om));
+}
+
+ENZO_END_DECLARE_TARGET
+
 class HealpixRayTable {
  public:
   static HealpixRayTable &Instance();
 
   void EnsureBuilt(enzo::Real rays_per_cell);
 
-  struct alignas(64) CachedRayDir {
-    double dir_vec[3];
-    enzo::Coord inv_u[3];
-    std::int8_t dir[4];  // dir[0..2] in {-1, 0, +1}, dir[3] pad
-  };
+  using CachedRayDir = enzo_rt::CachedRayDir;
 
   inline void GetRayDir(std::int32_t lvl, std::int64_t ipix, RayDirData &out) const noexcept {
     out.omega = omega[lvl];
@@ -349,6 +614,19 @@ class SuperSourceTable {
   std::vector<SuperSourceEntry *> LeafPtr;
 };
 
+// SubgridMarker invalidation epoch: bumped whenever SetSubgridMarker or
+// RT load balancing modifies any grid's SubgridMarker array.
+inline std::atomic<std::uint64_t> &SubgridMarkerEpochCounter() noexcept {
+  static std::atomic<std::uint64_t> epoch{1};
+  return epoch;
+}
+
+inline void InvalidateSubgridMarkerDeviceCache() noexcept {
+  SubgridMarkerEpochCounter().fetch_add(1, std::memory_order_relaxed);
+}
+
 }  // namespace enzo_rt
+
+#undef ENZO_RT_INLINE
 
 #endif /* __RADIATIVE_TRANSFER_RAY_TABLES_H */

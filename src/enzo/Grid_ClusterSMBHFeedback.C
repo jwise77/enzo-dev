@@ -72,6 +72,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   if (Time - ClusterSMBHStartTime < 0.0)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   Eint i, j, k, dim = 0;
   Eint jet_dim;  // z-axis (should make parameter?)
   jet_dim = ClusterSMBHJetDim % 3;

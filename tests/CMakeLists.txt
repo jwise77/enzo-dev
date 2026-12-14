@@ -33,11 +33,9 @@ if (ENZO_USE_MPI)
 endif()
 
 if (ENZO_TRANSFER)
-    enzo_add_unit_test(test_photon_soa_dda
-        unit/test_photon_soa_dda.C
-        "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferRayTables.C"
-        "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferHealpixRoutines64.C"
-    )
+    add_executable(test_photon_soa_dda unit/test_photon_soa_dda.C)
+    target_link_libraries(test_photon_soa_dda PRIVATE enzo_lib)
+    add_test(NAME test_photon_soa_dda COMMAND test_photon_soa_dda)
 endif()
 
 add_executable(test_omp_target_pool_residency unit/test_omp_target_pool_residency.C)
@@ -56,15 +54,25 @@ add_executable(test_rate_cool_device unit/test_rate_cool_device.C)
 target_link_libraries(test_rate_cool_device PRIVATE enzo_lib)
 add_test(NAME test_rate_cool_device COMMAND test_rate_cool_device)
 
+add_executable(test_star_feedback_device unit/test_star_feedback_device.C)
+target_link_libraries(test_star_feedback_device PRIVATE enzo_lib)
+add_test(NAME test_star_feedback_device COMMAND test_star_feedback_device)
+
 if (ENZO_OMP_OFFLOAD)
+    if (ENZO_TRANSFER)
+        target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+        enzo_mark_offload_sources(unit/test_photon_soa_dda.C)
+    endif()
     target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multigrid_cic_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_ppm_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_star_feedback_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
         unit/test_ppm_single_source_parity.C
         unit/test_rate_cool_device.C
+        unit/test_star_feedback_device.C
     )
 endif()

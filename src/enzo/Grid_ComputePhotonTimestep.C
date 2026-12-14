@@ -23,6 +23,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -84,6 +85,32 @@ Real grid::ComputePhotonTimestep() {
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(Time, &a, &dadt);
   Real afloat = Real(a);
+
+  /* GPU-resident fast path: reuse GPU ComputeTimeStep() when hydro is active
+     and RadiationPressure is off, then apply the RT velocity-limit floor. */
+  if (enzo::target::gpu_active() && HydroMethod >= 0 && !(RadiationPressure && RadiativeTransfer)) {
+    dt = this->ComputeTimeStep();
+    Real dtPhotonSafety = tiny_number;
+    if (RadiativeTransferTimestepVelocityLimit > 0)
+      dtPhotonSafety =
+          a * CellWidth[0][0] / (RadiativeTransferTimestepVelocityLimit * 1e5 / VelocityUnits);
+    if (RadiativeTransferTimestepVelocityLevel >= 0) {
+      const Real dx_level =
+          TopGridDx[0] * enzo::pow(RefineBy, -RadiativeTransferTimestepVelocityLevel);
+      const Real dx_ratio = dx_level / CellWidth[0][0];
+      if (dx_ratio > 1)
+        dtPhotonSafety *= dx_ratio;
+    }
+    return enzo::max(dt, CourantSafetyNumber * dtPhotonSafety);
+  }
+
+  /* Host fallback residency guards */
+  if (NumberOfBaryonFields > 0)
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  if (NumberOfParticles > 0)
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  if (SelfGravity && AccelerationField[0] != NULL)
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
 
   /* 1) Compute Courant condition for baryons. */
 

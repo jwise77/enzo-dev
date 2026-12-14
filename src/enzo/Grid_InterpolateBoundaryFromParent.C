@@ -990,8 +990,8 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
 
   for (Eint s = 0; s < nsub; ++s) {
     grid *child = inputs[s].child;
-    grid *parent = inputs[s].parent;
 #ifdef TRANSFER
+    grid *parent = inputs[s].parent;
     if (child->AccelerationHack == FALSE) {
       if (parent->ReturnRTFieldsDirty() || parent->RadiationPresent() ||
           MyProcessorNumber != parent->ReturnProcessorNumber())

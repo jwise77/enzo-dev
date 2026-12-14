@@ -28,6 +28,9 @@ Eint grid::ReturnStarStatistics(Eint &Number, Real &minLife) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  if (NumberOfParticles > 0)
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Eint i;
 
   for (i = 0; i < NumberOfParticles; i++)

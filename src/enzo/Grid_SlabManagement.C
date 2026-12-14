@@ -152,14 +152,23 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
       }
     }
     if (layout_matches) {
+      bool any_new = false;
       for (Eint f = 0; f < required_fields; ++f) {
         if (BaryonField[f] == NULL) {
-          BaryonField[f] =
-              BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
-          std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+          any_new = true;
+          break;
         }
       }
-      DeviceState_.mark_host_dirty(enzo::target::FieldGroupIndex::kBaryons);
+      if (any_new) {
+        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        for (Eint f = 0; f < required_fields; ++f) {
+          if (BaryonField[f] == NULL) {
+            BaryonField[f] =
+                BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+            std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+          }
+        }
+      }
       return;
     }
   }

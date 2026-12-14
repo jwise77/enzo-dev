@@ -56,6 +56,7 @@ class ActiveParticleType_CenOstriker : public ActiveParticleType {
                              Eint particle_index);
   static Eint InitializeParticleType();
   ENABLED_PARTICLE_ID_ACCESSOR
+  Real GetMinFormationDensityThreshold(Real /*DensityUnits*/) const { return OverdensityThreshold; }
 
   static Real OverdensityThreshold, MassEfficiency, MinimumDynamicalTime, MinimumStarMass,
       MassEjectionFraction, EnergyToThermalFeedback, MetalYield;

@@ -84,6 +84,7 @@ Eint ReturnSubgridMarker(Eint &cindex, FLOAT x, FLOAT y, FLOAT z);
 /* Initialize photoionization and heating fields  */
 
 Eint InitializeRadiativeTransferFields(void);
+static Eint InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrids);
 Eint AllocateInterpolatedRadiation(void);
 
 /* Functions to calculate the H2II cross section */
@@ -187,36 +188,13 @@ Eint ErrorCheckPhotonNumber(Eint level);
 
 Eint CountPhotonNumber(void);
 
-Eint CountRadiationCells(void) {
-  if (MyProcessorNumber != ProcessorNumber)
-    return 0;
-
-  if (!HasRadiation && !RTFieldsDirty)
-    return 0;
-
-  Eint i, dim, ncells, size = 1;
-
-  ncells = 0;
-
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                      kphHMNum, kdissH2IINum) == FAIL) {
-    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
-    return 0;
-  }
-
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-  for (i = 0; i < size; i++)
-    if (BaryonField[kphHINum][i] > 1)
-      ncells++;
-
-  return ncells;
-}
+Eint CountRadiationCells(void);
 
 Real Max_kph(Eint &ncells) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   Eint i, dim, size = 1;
   Real max_kph = 0;
@@ -346,6 +324,7 @@ Eint ReassignSuperSources(void);
 
 Eint CorrectRadiationIncompleteness(void);
 Eint FinalizeRadiationFields(void);
+static Eint FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids);
 
 //***********************************************************************
 // Routines for coupling to FLD solver

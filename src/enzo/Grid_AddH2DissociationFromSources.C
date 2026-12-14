@@ -60,6 +60,8 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   this->DebugCheck((char *)"Grid_AddH2Dissociation");
 
   /* Find fields: density, total energy, velocity1-3. */

@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RadiativeTransferRayTables.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
@@ -242,6 +243,8 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 
   delete[] ComputeTime;
   delete[] NewProcessorNumber;
+
+  enzo_rt::InvalidateSubgridMarkerDeviceCache();
 
 #endif /* TRANSFER */
 

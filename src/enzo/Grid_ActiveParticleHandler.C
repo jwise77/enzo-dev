@@ -19,6 +19,8 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
+#include "star/StarFeedbackKernels.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -47,6 +49,89 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
+
+  /* GPU zero-candidate fast path for density-threshold ActiveParticle types:
+     avoids host SubgridField allocation and full-grid baryon D2H when no
+     active particles exist and no unrefined cell meets the density threshold. */
+  if (enzo::target::gpu_active() && GridRank == 3 && NumberOfActiveParticles == 0) {
+    Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 Time) == SUCCESS) {
+      bool all_have_thresh = true;
+      Real min_thresh = huge_number;
+      for (Eint ti = 0; ti < EnabledActiveParticlesCount; ti++) {
+        const Real th =
+            EnabledActiveParticles[ti]->particle_instance->GetMinFormationDensityThreshold(
+                DensityUnits);
+        if (th <= Real(0.0)) {
+          all_have_thresh = false;
+          break;
+        }
+        min_thresh = enzo::min(min_thresh, th);
+      }
+      if (all_have_thresh && min_thresh < huge_number) {
+        Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+        if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+            SUCCESS) {
+          this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          std::vector<enzo::star::SubgridBox> sub_boxes;
+          for (HierarchyEntry *Subgrid = SubgridPointer; Subgrid;
+               Subgrid = Subgrid->NextGridThisLevel) {
+            grid *sg = Subgrid->GridData;
+            if (sg == NULL)
+              continue;
+            bool overlap = true;
+            Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+            for (Eint d = 0; d < 3; d++) {
+              if (sg->GridRightEdge[d] <= GridLeftEdge[d] ||
+                  sg->GridLeftEdge[d] >= GridRightEdge[d]) {
+                overlap = false;
+                break;
+              }
+              ss[d] = enzo::nint((sg->GridLeftEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
+                      GridStartIndex[d];
+              se[d] = enzo::nint((sg->GridRightEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
+                      GridStartIndex[d] - 1;
+              ss[d] = enzo::max(ss[d], GridStartIndex[d]);
+              se[d] = enzo::min(se[d], GridEndIndex[d]);
+              if (ss[d] > se[d]) {
+                overlap = false;
+                break;
+              }
+            }
+            if (overlap) {
+              sub_boxes.push_back(
+                  {static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
+                   static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
+                   static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
+            }
+          }
+          enzo::star::StarCandidateFilterParams fprm;
+          fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+          fprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+          fprm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+          fprm.gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
+          fprm.ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
+          fprm.gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
+          fprm.ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
+          fprm.gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
+          fprm.ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
+          fprm.f_dens = static_cast<std::int16_t>(DensNum);
+          fprm.rho_thresh = min_thresh;
+          std::vector<enzo::star::StarCandidateCell> cands;
+          const std::int32_t cand_count = enzo::star::FilterStarCandidatesDevice(
+              this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), fprm, sub_boxes, cands,
+              true);
+          if (cand_count == 0) {
+            NumberOfNewParticles = 0;
+            return SUCCESS;
+          }
+        }
+      }
+    }
+  }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   /* First, set under_subgrid field */
   HierarchyEntry *Subgrid;

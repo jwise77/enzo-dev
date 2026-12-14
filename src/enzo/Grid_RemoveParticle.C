@@ -30,6 +30,9 @@ Eint grid::RemoveParticle(Eint ID, bool disable) {
   if (MyProcessorNumber != ProcessorNumber)
     return found;
 
+  if (NumberOfParticles > 0)
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleNumber[i] == ID) {
       if (disable) {

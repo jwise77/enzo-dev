@@ -46,6 +46,8 @@ Eint grid::AddH2DissociationFromTree(void) {
   if (SourceClusteringTree == NULL)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   this->DebugCheck((char *)"Grid_AddH2Dissociation");
 
   /* Get photo-ionization fields */

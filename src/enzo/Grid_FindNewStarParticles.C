@@ -33,6 +33,8 @@ Eint grid::FindNewStarParticles(Eint level) {
   if (NumberOfParticles == 0)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Eint i;
   Star *NewStar, *cstar;
   bool exists;
