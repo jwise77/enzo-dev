@@ -21,6 +21,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
@@ -29,21 +30,9 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
 Eint grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, Real mach,
                                                 Real Bnaught, Eint seed, Real Sindex, Real Skmin,
                                                 Real Skmax, Eint level, Eint SetBaryonFields) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

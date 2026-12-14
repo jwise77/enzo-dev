@@ -244,6 +244,75 @@ FieldSchema BuildLightBosonFieldSchema() {
   return schema;
 }
 
+FieldSchema BuildPhotonTestFieldSchema(Eint rank, bool use_metal_or_colour,
+                                       const char *metal_label) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_species(MultiSpecies);
+  schema.add_if(use_metal_or_colour, Metallicity, metal_label);
+  schema.add_rt_rates(RadiativeTransfer != 0, MultiSpecies, RadiativeTransferHydrogenOnly != FALSE,
+                      true);
+  schema.add_rad_pressure(RadiationPressure && RadiativeTransfer, false);
+  return schema;
+}
+
+FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool include_rates,
+                                        bool include_emissivity, const char *ge_label,
+                                        const char *rad_label, bool include_dual_energy) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, 3, true,
+                   include_dual_energy && (DualEnergyFormalism != 0), ge_label);
+  schema.add_fld_radiation(true, rad_label);
+  if (include_h) {
+    schema.add(ElectronDensity, "Electron_Density")
+        .add(HIDensity, "HI_Density")
+        .add(HIIDensity, "HII_Density");
+  }
+  if (include_he) {
+    schema.add(HeIDensity, "HeI_Density")
+        .add(HeIIDensity, "HeII_Density")
+        .add(HeIIIDensity, "HeIII_Density");
+  }
+  if (include_rates) {
+    schema.add_rt_rates(true, (MultiSpecies > 1) ? MultiSpecies : 1,
+                        RadiativeTransferHydrogenOnly != FALSE, false);
+  }
+  schema.add_if(include_emissivity, Emissivity0, "Emissivity");
+  return schema;
+}
+
+FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
+  FieldSchema schema;
+  if (opts.use_gas) {
+    schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+    if (opts.include_mhd) {
+      const bool has_b = opts.mhd_when_use_mhd ? (UseMHD != 0) : (HydroMethod == MHD_RK);
+      schema.add_mhd(has_b, HydroMethod == MHD_RK,
+                     opts.include_phip && (UsePoissonDivergenceCleaning != 0));
+    }
+    schema.add_cr(opts.include_cr && (CRModel != 0));
+    if (opts.include_species) {
+      schema.add_species(MultiSpecies);
+    }
+    if (opts.include_rt) {
+      schema.add_rt_rates(RadiativeTransfer != 0, MultiSpecies,
+                          RadiativeTransferHydrogenOnly != FALSE, true);
+      schema.add_rad_pressure(RadiationPressure && RadiativeTransfer, true);
+    }
+    if (opts.include_driving) {
+      const bool driving_on =
+          opts.driving_requires_rk
+              ? (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
+              : (UseDrivingField != 0);
+      schema.add_driving(driving_on, false);
+    }
+    schema.add_if(opts.include_sn_colour, SNColour, "colour");
+  }
+  schema.add_grav_potential(opts.include_grav_potential && (WritePotential != 0), "PotentialField",
+                            opts.include_accel_fields);
+  return schema;
+}
+
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels) {
   schema.apply_to_labels(DataLabel, DataUnits);
   if (setup_mhdct_labels && UseMHDCT) {

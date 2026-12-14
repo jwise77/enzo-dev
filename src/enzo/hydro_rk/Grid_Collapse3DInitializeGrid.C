@@ -11,6 +11,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
 double Gaussian(double cs);
@@ -32,60 +33,30 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
 #ifdef TRANSFER
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     enzo::print(stderr, "Grid_Collapse3DInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
-  // Allocate fields for photo ionization and heating rates
-  if (RadiativeTransfer && MultiSpecies) {
-    FieldType[NumberOfBaryonFields++] = kphHI;
-    FieldType[NumberOfBaryonFields++] = PhotoGamma;
-    if (RadiativeTransferHydrogenOnly == FALSE) {
-      FieldType[NumberOfBaryonFields++] = kphHeI;
-      FieldType[NumberOfBaryonFields++] = kphHeII;
-    }
-    if (MultiSpecies > 1) {
-      FieldType[NumberOfBaryonFields++] = kdissH2I;
-      FieldType[NumberOfBaryonFields++] = kdissH2II;
-      FieldType[NumberOfBaryonFields++] = kphHM;
-    }
-  }
-
-  if (RadiationPressure && RadiativeTransfer) {
-    FieldType[NumberOfBaryonFields++] = RadPressure0;
-    FieldType[NumberOfBaryonFields++] = RadPressure1;
-    FieldType[NumberOfBaryonFields++] = RadPressure2;
-  }
 #endif
+
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 

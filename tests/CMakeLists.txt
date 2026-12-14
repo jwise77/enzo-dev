@@ -58,6 +58,9 @@ endif()
 enzo_add_unit_test(test_table_bcast_and_param_roundtrip
     unit/test_table_bcast_and_param_roundtrip.C
 )
+enzo_add_unit_test(test_problem_init_helpers
+    unit/test_problem_init_helpers.C
+)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set(_mpi_extra_flags "")
     execute_process(

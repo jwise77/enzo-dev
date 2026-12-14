@@ -23,43 +23,18 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
                   ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 
 Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                          TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *CRName = "CREnergyDensity";
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, i;
 
   /* set default parameters */
 
@@ -107,106 +82,30 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      enzo::print("In level {}\n", level);
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->MHD3DTestInitializeGrid(MHD3DProblemType, rhol, rhou, vxl, vxu, vyl,
-                                                    vyu, pl, pu, Bxl, Bxu, Byl, Byu) == FAIL) {
-          enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+          if (g->MHD3DTestInitializeGrid(MHD3DProblemType, rhol, rhou, vxl, vxu, vyl, vyu, pl, pu,
+                                         Bxl, Bxu, Byl, Byu) == FAIL) {
+            enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");
+            return FAIL;
+          }
+          return SUCCESS;
+        }) == FAIL) {
+      return FAIL;
     }
-
-    //WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
-    //       &TopGrid, MetaData, Exterior, -1);
-
   }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = (char *)DensName;
-  DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
-  DataLabel[count++] = (char *)TEName;
-  if (DualEnergyFormalism) {
-    DataLabel[count++] = (char *)GEName;
-  }
-
-  if (HydroMethod == MHD_RK) {
-    DataLabel[count++] = (char *)BxName;
-    DataLabel[count++] = (char *)ByName;
-    DataLabel[count++] = (char *)BzName;
-    DataLabel[count++] = (char *)PhiName;
-  }
-
-  if (CRModel)
-    DataLabel[count++] = (char *)CRName;
-  if (MultiSpecies) {
-    DataLabel[count++] = (char *)ElectronName;
-    DataLabel[count++] = (char *)HIName;
-    DataLabel[count++] = (char *)HIIName;
-    DataLabel[count++] = (char *)HeIName;
-    DataLabel[count++] = (char *)HeIIName;
-    DataLabel[count++] = (char *)HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[count++] = (char *)HMName;
-      DataLabel[count++] = (char *)H2IName;
-      DataLabel[count++] = (char *)H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[count++] = (char *)DIName;
-      DataLabel[count++] = (char *)DIIName;
-      DataLabel[count++] = (char *)HDIName;
-    }
-  }  // if Multispecies
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.include_cr = true;
+  schema_opts.include_species = true;
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts), false);
 
   /* Write parameters to parameter output file */
 

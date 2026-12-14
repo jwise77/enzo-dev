@@ -390,6 +390,21 @@ struct RefineAtStartOptions {
   bool project_to_parent = true;
 };
 
+struct HydroRKSchemaOptions {
+  bool use_gas = true;
+  bool include_mhd = false;
+  bool mhd_when_use_mhd = false;
+  bool include_phip = false;
+  bool include_cr = false;
+  bool include_species = false;
+  bool include_rt = false;
+  bool include_driving = false;
+  bool driving_requires_rk = false;
+  bool include_sn_colour = false;
+  bool include_grav_potential = false;
+  bool include_accel_fields = false;
+};
+
 FieldSchema BuildUniformGridFieldSchema(Eint rank);
 FieldSchema BuildCoolingTestFieldSchema(Eint rank);
 FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_potential = false,
@@ -412,6 +427,14 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryon
 FieldSchema BuildZeldovichPancakeFieldSchema();
 FieldSchema BuildFDMCollapseFieldSchema(Eint rank);
 FieldSchema BuildLightBosonFieldSchema();
+FieldSchema BuildPhotonTestFieldSchema(Eint rank, bool use_metal_or_colour,
+                                       const char *metal_label);
+FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool include_rates,
+                                        bool include_emissivity,
+                                        const char *ge_label = "Internal_Energy",
+                                        const char *rad_label = "Grey_Radiation_Energy",
+                                        bool include_dual_energy = true);
+FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts);
 
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels = true);
 void RegisterUniformGridDataLabels(Eint rank, bool setup_mhdct_labels = true);

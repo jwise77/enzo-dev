@@ -23,6 +23,7 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 #include "EOS.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
@@ -36,101 +37,39 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   /* declarations */
 
   Eint dim, i, j, k, l, n, size, igrid, activesize;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  //  if(HydroMethod == Zeus_Hydro)
-  //  FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  //else
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  if (UsePoissonDivergenceCleaning)
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
-
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-  //  FieldType[ColourNum = NumberOfBaryonFields++] = Metallicity;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
 
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  schema_opts.include_driving = true;
+  schema_opts.include_grav_potential = true;
+  schema_opts.include_accel_fields = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
 #ifdef TRANSFER
   if (RadiativeTransfer) {
-    if (MultiSpecies) {
-      FieldType[NumberOfBaryonFields++] = kphHI;
-      FieldType[NumberOfBaryonFields++] = PhotoGamma;
-      if (RadiativeTransferHydrogenOnly == FALSE) {
-        FieldType[NumberOfBaryonFields++] = kphHeI;
-        FieldType[NumberOfBaryonFields++] = kphHeII;
-      }
-      if (MultiSpecies > 1) {
-        FieldType[NumberOfBaryonFields++] = kdissH2I;
-        FieldType[NumberOfBaryonFields++] = kdissH2II;
-        FieldType[NumberOfBaryonFields++] = kphHM;
-      }
-    }
-
-    if (RadiationPressure) {
-      FieldType[NumberOfBaryonFields++] = RadPressure0;
-      FieldType[NumberOfBaryonFields++] = RadPressure1;
-      FieldType[NumberOfBaryonFields++] = RadPressure2;
-    }
-
     NumberOfPhotonPackages = 0;
     PhotonPackages->NextPackage = NULL;
   }
 #endif
-
-  Eint idrivex = 0, idrivey = 0, idrivez = 0;
-  if (UseDrivingField) {
-    idrivex = NumberOfBaryonFields;
-    idrivey = idrivex + 1;
-    idrivez = idrivex + 2;
-    FieldType[NumberOfBaryonFields++] = DrivingField1;
-    FieldType[NumberOfBaryonFields++] = DrivingField2;
-    FieldType[NumberOfBaryonFields++] = DrivingField3;
-  }
-
-  if (WritePotential) {
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-    FieldType[NumberOfBaryonFields++] = AccelerationField1;
-    FieldType[NumberOfBaryonFields++] = AccelerationField2;
-    FieldType[NumberOfBaryonFields++] = AccelerationField3;
-  }
+  const Eint idrivex = schema.find_or_zero(DrivingField1);
+  const Eint idrivey = schema.find_or_zero(DrivingField2);
+  const Eint idrivez = schema.find_or_zero(DrivingField3);
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;

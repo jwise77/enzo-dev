@@ -29,6 +29,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 // default constants
@@ -44,25 +45,6 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Entering CosmoIonizationInitialize routine\n");
-
-  const char *kphHIName = "HI_kph";
-  const char *kphHeIName = "HeI_kph";
-  const char *kphHeIIName = "HeII_kph";
-  const char *gammaName = "PhotoGamma";
-  const char *kdissH2IName = "H2I_kdiss";
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *RadName = "Grey_Radiation_Energy";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *DeName = "Electron_Density";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
@@ -161,40 +143,11 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   }
 
   // set up field names and units
-  Eint BaryonField = 0;
-  DataLabel[BaryonField++] = DensName;
-  DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[BaryonField++] = GEName;
-  DataLabel[BaryonField++] = Vel1Name;
-  DataLabel[BaryonField++] = Vel2Name;
-  DataLabel[BaryonField++] = Vel3Name;
-  DataLabel[BaryonField++] = RadName;
-  DataLabel[BaryonField++] = DeName;
-  DataLabel[BaryonField++] = HIName;
-  DataLabel[BaryonField++] = HIIName;
-  if ((RadHydroChemistry == 3) || (MultiSpecies > 0)) {
-    DataLabel[BaryonField++] = HeIName;
-    DataLabel[BaryonField++] = HeIIName;
-    DataLabel[BaryonField++] = HeIIIName;
-  }
-
-  // if using external chemistry/cooling, set rate labels
-  if (RadiativeCooling) {
-    DataLabel[BaryonField++] = kphHIName;
-    DataLabel[BaryonField++] = gammaName;
-    if (RadiativeTransferHydrogenOnly == FALSE) {
-      DataLabel[BaryonField++] = kphHeIName;
-      DataLabel[BaryonField++] = kphHeIIName;
-    }
-    if (MultiSpecies > 1)
-      DataLabel[BaryonField++] = kdissH2IName;
-  }
-  if (ImplicitProblem == 6)
-    DataLabel[BaryonField++] = "Emissivity";
-
-  for (Eint i = 0; i < BaryonField; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildRadHydroFLDFieldSchema(true, (RadHydroChemistry == 3) || (MultiSpecies > 0),
+                                              RadiativeCooling != 0, ImplicitProblem == 6,
+                                              "GasEnergy"),
+      false);
 
   return SUCCESS;
 

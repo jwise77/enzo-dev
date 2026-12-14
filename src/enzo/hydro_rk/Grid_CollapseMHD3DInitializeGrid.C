@@ -21,6 +21,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
 double Gaussian(double cs);
@@ -57,56 +58,27 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   Eint dim, i, j, k, sphere, activesize;
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_grav_potential = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
 
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
-  }
-
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
-  if (WritePotential) {
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField1;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField2;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField3;
-  }
+  const Eint DeNum = schema.find_or_zero(ElectronDensity);
+  const Eint HINum = schema.find_or_zero(HIDensity);
+  const Eint HIINum = schema.find_or_zero(HIIDensity);
+  const Eint HeINum = schema.find_or_zero(HeIDensity);
+  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
+  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const Eint HMNum = schema.find_or_zero(HMDensity);
+  const Eint H2INum = schema.find_or_zero(H2IDensity);
+  const Eint H2IINum = schema.find_or_zero(H2IIDensity);
+  const Eint DINum = schema.find_or_zero(DIDensity);
+  const Eint DIINum = schema.find_or_zero(DIIDensity);
+  const Eint HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 

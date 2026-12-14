@@ -23,6 +23,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #define DEFINE_STORAGE
 #include "MHD2DTestGlobalData.h"
 #undef DEFINE_STORAGE
@@ -31,28 +32,12 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
                   ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 
 Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                          Eint SetBaryonFields) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ColourName = "colour";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, i;
 
   /* set default parameters */
 
@@ -132,110 +117,33 @@ Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
   if (SetBaryonFields && RefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      enzo::print("In level {}\n", level);
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->MHD2DTestInitializeGrid(
-                MHD2DProblemType, UseColour, RampWidth, LowerDensity, UpperDensity, LowerVelocityX,
-                UpperVelocityX, LowerVelocityY, UpperVelocityY, LowerPressure, UpperPressure,
-                LowerBx, UpperBx, LowerBy, UpperBy, SetBaryonFields) == FAIL) {
-          enzo::print(stderr, "Error in MHD2DTestInitializeGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+          if (g->MHD2DTestInitializeGrid(
+                  MHD2DProblemType, UseColour, RampWidth, LowerDensity, UpperDensity,
+                  LowerVelocityX, UpperVelocityX, LowerVelocityY, UpperVelocityY, LowerPressure,
+                  UpperPressure, LowerBx, UpperBx, LowerBy, UpperBy, SetBaryonFields) == FAIL) {
+            enzo::print(stderr, "Error in MHD2DTestInitializeGrid.\n");
+            return FAIL;
+          }
+          return SUCCESS;
+        }) == FAIL) {
+      return FAIL;
     }
-
-    //WriteAllData(MetaData.DataDumpName, MetaDaGrita.DataDumpNumber,
-    //       &TopGrid, MetaData, Exterior, -1);
-
   }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
-  count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism) {
-    DataLabel[count++] = GEName;
-  }
-  if (UseMHD) {
-    DataLabel[count++] = BxName;
-    DataLabel[count++] = ByName;
-    DataLabel[count++] = BzName;
-    if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = PhiName;
-    }
-    if (UsePoissonDivergenceCleaning) {
-      DataLabel[count++] = Phi_pName;
-    }
-  }
-  if (UseMHDCT) {
-    MHDLabel[0] = "BxF";
-    MHDLabel[1] = "ByF";
-    MHDLabel[2] = "BzF";
-
-    MHDeLabel[0] = "Ex";
-    MHDeLabel[1] = "Ey";
-    MHDeLabel[2] = "Ez";
-
-    MHDUnits[0] = "None";
-    MHDUnits[1] = "None";
-    MHDUnits[2] = "None";
-
-    MHDeUnits[0] = "None";
-    MHDeUnits[1] = "None";
-    MHDeUnits[2] = "None";
-  }
-  if (UseColour == TRUE)
-    DataLabel[count++] = ColourName;
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_sn_colour = (UseColour == TRUE);
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
 
   return SUCCESS;
 }

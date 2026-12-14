@@ -21,6 +21,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
@@ -28,31 +29,15 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
 
 Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, Real Bnaught,
                                        Eint seed, Eint level, Eint SetBaryonFields) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-
-  Eint idrivex = 0, idrivey = 0, idrivez = 0;
-  if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
-    idrivex = NumberOfBaryonFields;
-    idrivey = idrivex + 1;
-    idrivez = idrivex + 2;
-    FieldType[NumberOfBaryonFields++] = DrivingField1;
-    FieldType[NumberOfBaryonFields++] = DrivingField2;
-    FieldType[NumberOfBaryonFields++] = DrivingField3;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.include_driving = true;
+  schema_opts.driving_requires_rk = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  const Eint idrivex = schema.find_or_zero(DrivingField1);
+  const Eint idrivey = schema.find_or_zero(DrivingField2);
+  const Eint idrivez = schema.find_or_zero(DrivingField3);
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
