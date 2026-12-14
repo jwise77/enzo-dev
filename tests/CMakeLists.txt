@@ -8,6 +8,11 @@ function(enzo_add_unit_test name)
     if (ENZO_USE_MPI)
         target_link_libraries(${name} PRIVATE MPI::MPI_CXX)
     endif()
+    if (ENZO_OMP_OFFLOAD)
+        target_link_libraries(${name} PRIVATE enzo_omp_offload)
+    elseif (ENZO_USE_OPENMP)
+        target_link_libraries(${name} PRIVATE OpenMP::OpenMP_CXX)
+    endif()
     if (ENZO_USE_HDF4)
         target_compile_definitions(${name} PRIVATE ENZO_NO_HDF5=1)
     else()
@@ -33,7 +38,15 @@ if (ENZO_TRANSFER)
         "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferRayTables.C"
         "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferHealpixRoutines64.C"
     )
-    if (ENZO_USE_OPENMP)
-        target_link_libraries(test_photon_soa_dda PRIVATE OpenMP::OpenMP_CXX)
-    endif()
+endif()
+
+add_executable(test_omp_target_pool_residency unit/test_omp_target_pool_residency.C)
+target_link_libraries(test_omp_target_pool_residency PRIVATE enzo_lib)
+add_test(NAME test_omp_target_pool_residency COMMAND test_omp_target_pool_residency)
+
+if (ENZO_OMP_OFFLOAD)
+    target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    enzo_mark_offload_sources(
+        unit/test_omp_target_pool_residency.C
+    )
 endif()

@@ -267,6 +267,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
   /* Open HDF file for writing. */
 
   if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
     //    if (io_log) fprintf(log_fptr, "H5Fopen group file %s\n", groupfilename);
 
     //    file_id = H5Fopen(groupfilename, H5F_ACC_RDWR, H5P_DEFAULT);

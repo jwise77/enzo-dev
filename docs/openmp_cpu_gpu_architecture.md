@@ -132,7 +132,11 @@ To guarantee peak native CPU performance even from an offload-compiled binary, `
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #define ENZO_OMP_PRAGMA(x) _Pragma(#x)
+#if _OPENMP >= 202011
+#define ENZO_BEGIN_DECLARE_TARGET ENZO_OMP_PRAGMA(omp begin declare target)
+#else
 #define ENZO_BEGIN_DECLARE_TARGET ENZO_OMP_PRAGMA(omp declare target)
+#endif
 #define ENZO_END_DECLARE_TARGET ENZO_OMP_PRAGMA(omp end declare target)
 #else
 #define ENZO_OMP_PRAGMA(x)
@@ -260,7 +264,7 @@ flowchart TD
 
     subgraph Device["Accelerator HBM (Persistent Pooled Slabs)"]
         D_Slab["128B-Aligned Grid Slabs: Baryon, OldBaryon, MHD_CT, Gravity, Particles"]
-        D_BC["1. Batched Ghost Prolong / Sibling Copy & O(N^2) Halo Pack/Unpack"]
+        D_BC["1. Batched Ghost Prolong / Sibling Copy & O(n_cell^2) Rank-Coalesced Halo Pack/Unpack"]
         D_DT["2. Batched CFL ComputeTimeStep Min-Reduction"]
         D_RT["3. Moray SoA + 3D DDA Ray Stream & Atomic Photo-Rates"]
         D_Grav["4. CIC Deposit + Batched Red-Black Multigrid + Fused CIC Accel"]
@@ -271,7 +275,7 @@ flowchart TD
     end
 
     D_Slab --> D_BC --> D_DT --> D_RT --> D_Grav --> D_Hydro --> D_Cool --> D_Part --> D_UFG --> D_Slab
-    D_BC <-->|"O(N^2) Off-Rank Ghost Faces Only"| H_MPI
+    D_BC <-->|"O(n_cell^2) Rank-Coalesced Off-Rank Ghost Super-Buffers Only"| H_MPI
     D_Part <-->|"Compact Candidate/Sphere Structs (<4 KB)"| H_StarOO
     D_Slab -.->|"Lazy D2H ONLY on Checkpoint / CPU Fallback"| H_IO
     H_AMR -->|"POD BrickBatch Descriptor Table (<64 KB)"| D_BC
@@ -282,7 +286,7 @@ flowchart TD
 | Subsystem | Current State (`rt-soa-dda` / `openmp_merge`) | Offload & CPU/GPU Strategy | Steady-State H2D / D2H Traffic |
 | :--- | :--- | :--- | :--- |
 | **`Grid` Field Memory** | 30x `new Real[size]` in `Grid_AllocateGrids.C` | 128B-padded contiguous slabs in `EnzoDevicePool` + `GridDeviceState` dirty bits | **0 B** inside pure-GPU subcycle |
-| **AMR Boundaries & `UpdateFromFinerGrids`** | C++ OpenMP (`SetBoundaryConditions.C`, `UpdateFromFinerGrids.C`) | D2D local prolong/copy/project/flux; GPU pack/unpack for MPI halos (`ENZO_GPU_AWARE_MPI` optional) | **Off-rank $O(N^2)$ ghost faces only** (0 B w/ GPU-aware MPI) |
+| **AMR Boundaries & `UpdateFromFinerGrids`** | C++ OpenMP (`SetBoundaryConditions.C`, `UpdateFromFinerGrids.C`) | D2D local prolong/copy/project/flux; virtual `BrickBatch` tiles incur zero inter-brick halo copies or MPI traffic; off-rank MPI uses rank-coalesced super-buffers ($O(1)$ batched GPU pack/unpack launches per level + 1 `MPI_Isend`/`MPI_Irecv` per communicating peer rank overlapped with local D2D sibling copies; `ENZO_GPU_AWARE_MPI` optional) | **Off-rank $O(n_{\text{cell}}^2)$ patch surface halos vs. $O(n_{\text{cell}}^3)$ volume** (0 B w/ GPU-aware MPI) |
 | **CFL `ComputeTimeStep`** | `Grid_ComputeTimeStep.C` + `calc_dt.F` / `calc_dt_c.c` | Batched C++ `reduction(min:...)` across all local grids | **32 B** (4 scalar `Real` values) |
 | **Subgrid Gravity (`Multigrid`)** | C++ Red-Black GS + `SolveForPotentialBatch` (`MultigridSolver.C`) | Dual-policy: CPU persistent team vs. GPU async fine + 1-team coarse solve | **8 B** (defect norm scalar) |
 | **Root Gravity (`Level 0 FFT`)** | `ComputePotentialFieldLevelZero.C` + `ffte4X.F90` | Phase 1: Stage single scalar `GravitatingMassField` on Level 0; Phase 4: Optional `EnzoDeviceFFT` (`cuFFT`/`rocFFT`/`oneMKL`) via `omp_target_use_device_ptr` | 1 scalar field on Level 0 only (0 B w/ Device FFT) |
@@ -315,9 +319,10 @@ Add CMake options in `cmake/EnzoOptions.cmake`:
 | **HPE Cray `CC`** | NVIDIA & AMD (Frontier, Perlmutter, El Capitan) | `-fopenmp` (with `craype-accel-*` module) |
 | **GCC `g++` 13/14+** | NVIDIA (`nvptx-none`), AMD (`amdgcn-amdhsa`) | `-fopenmp -foffload=<target>` |
 
-Configure-time guards:
+Configure-time guards & default toolchain selection:
+- **Default LLVM/Clang Offload Toolchain (`cmake/EnzoSelectOffloadCompiler.cmake`)**: LLVM `libomptarget` (`clang++`, ROCm `amdclang++`, Intel `icpx`, Cray `CC`) is Enzo's default and recommended OpenMP GPU offloading toolchain. When `-DENZO_OMP_OFFLOAD=ON` is configured in a fresh build directory without an explicit `CMAKE_CXX_COMPILER` / `CXX`, CMake automatically enables `ENZO_USE_OPENMP=ON`, probes available LLVM/vendor compilers for a working OpenMP 5.1 target runtime (`omp_target_alloc` / `libomptarget`), and selects the best LLVM toolchain before `project(Enzo ...)` locks compilers (falling back to GCC with a diagnostic warning only if LLVM `libomptarget` is absent on the host).
 - Fatal error if `ENZO_OMP_OFFLOAD=ON` and `ENZO_PARTICLES EQUAL 128`.
-- Automatic host PCH disable when multi-target bundling is incompatible with CMake PCH.
+- Automatic per-source device codegen scoping (`ENZO_OMP_OFFLOAD_SOURCES` via `enzo_mark_offload_sources`): only translation units containing OpenMP target kernels or target runtime calls compile with `-fopenmp-targets` / `--offload-arch` (and `SKIP_PRECOMPILE_HEADERS ON`), keeping Host PCH enabled on the ~850 host-only Enzo files and preventing CUDA/HIP device math header collisions in legacy host files.
 - Configure-time `check_cxx_source_compiles` probe verifying a minimal `#pragma omp target` kernel compiles and links.
 - MPI-to-GPU binding in `src/enzo/CommunicationInitialize.C`: query node-local rank via `MPI_Comm_split_type(..., MPI_COMM_TYPE_SHARED, ...)` and call `omp_set_default_device(local_rank % num_devices)`.
 
@@ -333,7 +338,7 @@ Each phase corresponds to a self-contained, reviewable, zero-warning PR stacked 
 
 ### PR 2 (Phase 1): `BrickBatch` Engine, AMR Ghost/Projection/Flux Spine, Gravity, & Particles
 - **Files**: new `src/enzo/BrickBatch.h/.C`, `SetBoundaryConditions.C`, `Grid_CopyZonesFromGrid.C`, `Grid_InterpolateBoundaryFromParent.C`, `UpdateFromFinerGrids.C`, `Grid_ProjectSolutionToParentGrid.C`, `Grid_CorrectForRefinedFluxes.C`, `CommunicationReceiveHandler.C`, `Grid_ComputeTimeStep.C`, `SetLevelTimeStep.C`, `MultigridSolver.C`, `PrepareDensityField.C`, `Grid_DepositPositions.C`, `Grid_ComputeAccelerations.C`, `Grid_UpdateParticlePosition.C`, `Grid_UpdateParticleVelocity.C`, `CopyZonesFromOldGrids.C`, `Grid_SetFlaggingField.C`, `tests/unit/test_multigrid_cic_device.C`.
-- **Deliverables**: Halo-overlapped 3D `BrickBatch` dispatcher, D2D local AMR operations, $O(N^2)$ halo-only MPI staging, batched CFL reduction, dual-policy `MultigridSolver`/`Batch`, dual-policy C++ CIC deposit + fused CIC accel + KDK push + device migrating-particle compaction.
+- **Deliverables**: Halo-overlapped 3D `BrickBatch` dispatcher (zero inter-brick halo copies or MPI traffic), D2D local AMR operations, $O(n_{\text{cell}}^2)$ patch-surface (vs. $O(n_{\text{cell}}^3)$ volume) rank-coalesced MPI super-buffer halo aggregator ($O(1)$ batched GPU pack/unpack launches + 1 `MPI_Isend`/`MPI_Irecv` per peer rank overlapped with local D2D copies), batched CFL reduction, dual-policy `MultigridSolver`/`Batch`, dual-policy C++ CIC deposit + fused CIC accel + KDK push + device migrating-particle compaction.
 
 ### PR 3 (Phase 2): L1/Shared-Tiled 3D `PPM_DE` Hydro & Two-Regime C++ Rate/Cooling
 - **Files**: new `src/enzo/ppm/PpmKernels.h`, `src/enzo/ppm/Grid_SolvePPM_DE_Tiled.C`, `src/enzo/Grid_SolvePPM_DE.C`, `src/enzo/EvolveLevel.C`, new `src/enzo/cooling/RateCoolKernels.h`, `src/enzo/Grid_SolveRateAndCoolEquations.C`, `src/enzo/Grid_SolveRadiativeCooling.C`, `src/enzo/Grid_GrackleWrapper.C`, `tests/unit/test_ppm_single_source_parity.C`, `tests/unit/test_rate_cool_device.C`.
@@ -382,7 +387,34 @@ cmake -S . -B build_omp_gpu_fp32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
 - `test_rate_cool_device`: Verifies 6-, 9-, and 12-species stiff ODE trajectories across $T \in [10, 10^9]\,\mathrm{K}$ and $n \in [10^{-6}, 10^{12}]\,\mathrm{cm}^{-3}$ against `solve_rate_cool.F90`.
 - `test_photon_soa_dda`: Extends `tests/unit/test_photon_soa_dda.C` to validate GPU DDA ray stepping, atomic rate deposition, and ray split/exit compaction.
 
-### 3. End-to-End Physics, MPI, CPU Speedup, & Transfer Budget Checks
+### 3. Containerized GTX 1050 (`sm_61`) LLVM 19 + CUDA 12.6 Verification (`Dockerfile`)
+On Linux hosts whose distribution ships CUDA 13.x (which dropped offline Pascal `sm_61` support) alongside an NVIDIA GeForce GTX 1050 (2 GiB VRAM, Pascal `sm_61`), use the repository's Ubuntu 24.04 LTS + CUDA 12.6.3 + LLVM 19 `Dockerfile`:
+
+```bash
+# Build reusable LLVM 19 + CUDA 12.6.3 sm_61 offload container
+docker build -t enzo-llvm-cuda12:latest .
+
+# Configure and build Enzo with default LLVM/Clang NVPTX sm_61 offload (user-owned build dir)
+docker run --rm --user 1000:1000 --gpus all \
+  -v "$PWD:$PWD" -w "$PWD" enzo-llvm-cuda12:latest \
+  cmake -S . -B build_gpu_sm61 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=sm_61
+
+docker run --rm --user 1000:1000 --gpus all \
+  -v "$PWD:$PWD" -w "$PWD" enzo-llvm-cuda12:latest \
+  cmake --build build_gpu_sm61 --parallel 12
+
+# Verify real GPU offload (OMP_TARGET_OFFLOAD=MANDATORY) & Phase 0 benchmark/transfer metrics
+docker run --rm --user 1000:1000 --gpus all \
+  -e OMP_TARGET_OFFLOAD=MANDATORY -e ENZO_OMP_PROFILE=1 \
+  -v "$PWD:$PWD" -w "$PWD" enzo-llvm-cuda12:latest \
+  ctest --test-dir build_gpu_sm61 --output-on-failure
+```
+
+### 4. End-to-End Physics, MPI, CPU/GPU Scaling, & Per-Group H2D/D2H Metrics
 - **Physics & Multi-Rank MPI Parity** (sequential 1-rank and 2-rank runs with `env -u OMP_PLACES OMP_PROC_BIND=false mpirun --bind-to none`): `ShockTube`, `DoubleMach`, `Hydro3DCollapse`, `TestGravitySphere`, `CosmologySimulation/dm_only`, `CosmologySimulation/amr_cosmology`, `PhotonTest`, `MHDOrszagTang`.
+- **Phase-by-Phase CPU vs. GPU Performance & Transfer Reporting**: Every phase records side-by-side scaling and transfer metrics (`ENZO_OMP_PROFILE=1`):
+  - **32-Bit GPU Performance Benchmarking (Phases 1–7)**: Phase 0 established the one-time 64-bit vs. 32-bit GPU baseline on the consumer Pascal GTX 1050 (confirming the expected ~34× FP32 ALU speedup due to Pascal's 1:32 FP64:FP32 throughput ratio). From **Phase 1 onward**, 64-bit GPU performance benchmarks are removed: run GPU performance and scaling benchmarks exclusively in **32-bit precision (`ENZO_PRECISION=32, ENZO_PARTICLES=32, ENZO_INTEGERS=32, ENZO_PARTICLE_IDS=32`)** alongside CPU Serial and CPU OpenMP thread scaling (`1, 2, 4, 6` threads), while limiting 64-bit GPU checks to compilation and fast CTest unit/parity suites.
+  - Per-`FieldGroup` `[OMP_GPU_XFER]` / `[OMP_GPU_GRP]` H2D, D2H, and D2D call counts, MiB transferred, effective PCIe/GDDR5 throughput (GB/s), `% of step wall time`, slab pool hit rates, and peak VRAM footprint (respecting the 2 GiB GTX 1050 ceiling via `ENZO_DEVICE_POOL_MAX_MB`, default `256` MiB cached free slabs).
 - **CPU Non-Regression Gate**: Benchmark `CosmologySimulation/amr_cosmology` on CPU OpenMP (`ENZO_OMP_OFFLOAD=OFF` and offload binary with `ENZO_DEVICE_MODE=cpu`) against `rt-soa-dda` baseline to confirm equal or faster wall time.
-- **GPU Residency Gate**: Confirm via `ENZO_OMP_PROFILE=1` (`PROF_DEV_H2D` / `PROF_DEV_D2H`) and `nsys` / `rocprof` / `LIBOMPTARGET_PROFILE` that steady-state pure-GPU AMR subcycles execute **zero full-grid `BaryonSlab` transfers** and spend **< 5% of step wall time** in host-device data movement.
+- **GPU Residency Gate**: Confirm via `ENZO_OMP_PROFILE=1` (`[OMP_GPU_XFER]` / `[OMP_GPU_GRP]`) and `nsys` / `rocprof` / `LIBOMPTARGET_PROFILE` that steady-state pure-GPU AMR subcycles execute **zero full-grid `BaryonSlab` transfers** and spend **< 5% of step wall time** in host-device data movement.

@@ -125,7 +125,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       ParentSize *= ParentDim[dim];
     }
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      delete[] ParentGrid.BaryonField[field];
+      ParentGrid.FreeBaryonFieldSlot(field);
       ParentGrid.BaryonField[field] = new Real[ParentSize];
     }
   }
@@ -199,7 +199,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
             if (ParentGrid.ElectricField[field] != NULL) {
               //             fprintf(stderr,"ProjectSolution: ElectricField not null where it should be.\n");
               //             fprintf(stderr,"Find out why, and where.\n");
-              delete[] ParentGrid.ElectricField[field];
+              ParentGrid.FreeElectricFieldSlot(field);
             }
             ParentGrid.ElectricField[field] = new Real[MHDeParentSize[field]];
           }
@@ -264,7 +264,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
           }
           if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
             enzo::print(stderr, "allocating magnetic field\n");
-            delete ParentGrid.MagneticField[field];
+            ParentGrid.FreeMagneticFieldSlot(field);
             ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
           }
 
@@ -417,8 +417,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   if (ParentGrid.ProcessorNumber != MyProcessorNumber)
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      delete[] ParentGrid.BaryonField[field];
-      ParentGrid.BaryonField[field] = NULL;
+      ParentGrid.FreeBaryonFieldSlot(field);
     }
 
 #ifdef TRANSFER

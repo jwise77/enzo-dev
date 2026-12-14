@@ -141,12 +141,7 @@ Eint grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0
   if (HydroMethod == MHD_RK) {
     //Clean up.
     UseMHDCT = FALSE;
-    for (field = 0; field < 3; field++) {
-      delete[] MagneticField[field];
-      delete[] ElectricField[field];
-      MagneticField[field] = NULL;
-      ElectricField[field] = NULL;
-    }
+    this->ReleaseMHDSlab();
   }
 
   return SUCCESS;

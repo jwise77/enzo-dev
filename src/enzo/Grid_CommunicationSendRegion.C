@@ -276,7 +276,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
-          delete[] ToGrid->BaryonField[field];
+          ToGrid->FreeBaryonFieldSlot(field);
           ToGrid->BaryonField[field] = new Real[RegionSize];
           FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->BaryonField[field], RegionDim, RegionDim + 1,
                                RegionDim + 2, RegionDim, RegionDim + 1, RegionDim + 2, Zero,
@@ -295,7 +295,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
-          delete[] ToGrid->OldBaryonField[field];
+          ToGrid->FreeOldBaryonFieldSlot(field);
           ToGrid->OldBaryonField[field] = new Real[RegionSize];
           FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->OldBaryonField[field], RegionDim,
                                RegionDim + 1, RegionDim + 2, RegionDim, RegionDim + 1,
@@ -307,7 +307,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
       /* send Bf */
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
         for (field = 0; field < 3; field++) {
-          delete[] ToGrid->MagneticField[field];
+          ToGrid->FreeMagneticFieldSlot(field);
           ToGrid->MagneticField[field] = new Real[MHDRegionSize[field]];
           FORTRAN_NAME(copy3d)(&buffer[index], MagneticField[field], &MHDRegionDim[field][0],
                                &MHDRegionDim[field][1], &MHDRegionDim[field][2],
@@ -322,7 +322,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
         for (field = 0; field < 3; field++) {
           if (OldMagneticField[field] != NULL)
             enzo::print(stderr, "Warning: CommSendRegion: OldMagneticField != NULL");
-          delete[] ToGrid->OldMagneticField[field];
+          ToGrid->FreeOldMagneticFieldSlot(field);
           ToGrid->OldMagneticField[field] = new Real[MHDRegionSize[field]];
           FORTRAN_NAME(copy3d)(&buffer[index], OldMagneticField[field], &MHDRegionDim[field][0],
                                &MHDRegionDim[field][1], &MHDRegionDim[field][2],

@@ -135,12 +135,17 @@ enum ProfSection {
   PROF_RT_LW,
   PROF_RT_COUPLED,
   PROF_GRACKLE,
+  PROF_DEV_H2D,
+  PROF_DEV_D2H,
+  PROF_DEV_ALLOC,
   PROF_COUNT
 };
 
 bool profile_enabled();
 double profile_wtime();
 void profile_add(ProfSection sec, Eint level, double dt);
+void profile_add_bytes(ProfSection sec, std::size_t bytes);
+std::size_t profile_bytes(ProfSection sec);
 void profile_report();
 
 class ScopedProfile {

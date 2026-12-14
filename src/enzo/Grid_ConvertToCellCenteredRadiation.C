@@ -80,9 +80,8 @@ Eint grid::ConvertToCellCenteredRadiation() {
   /* Clean up :: these are defined in ComputeCellCenteredField */
 
   if (BaryonField[NumberOfBaryonFields] != NULL) {
-    delete[] BaryonField[NumberOfBaryonFields];
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
     delete[] InterpolatedField[NumberOfBaryonFields];
-    BaryonField[NumberOfBaryonFields] = NULL;
     InterpolatedField[NumberOfBaryonFields] = NULL;
   }
 

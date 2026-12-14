@@ -31,7 +31,7 @@ ProblemType_Python::~ProblemType_Python() {}
 
 void ProblemType_Python::SetField(PythonGrid *grid, Eint FieldIndex, Real *data, Eint FieldType) {
   if (grid->BaryonField[FieldIndex] != NULL) {
-    delete grid->BaryonField[FieldIndex];
+    grid->FreeBaryonFieldSlot(FieldIndex);
   } else {
     /* We may not want to do this once we move to more types
            of field generation */

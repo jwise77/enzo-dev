@@ -67,8 +67,7 @@ Eint grid::FinalizeTemperatureFieldForH2Shield() {
   TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
 
   if (BaryonField[TemperatureField] != NULL) {
-    delete[] BaryonField[TemperatureField];
-    BaryonField[TemperatureField] = NULL;
+    this->FreeBaryonFieldSlot(TemperatureField);
   }
 
   return SUCCESS;

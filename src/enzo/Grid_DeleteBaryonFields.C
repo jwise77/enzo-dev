@@ -25,10 +25,5 @@
 /* function prototypes */
 
 void grid::DeleteBaryonFields() {
-  Eint i;
-
-  for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete[] BaryonField[i];
-    BaryonField[i] = NULL;
-  }
+  this->ReleaseBaryonSlab();
 }

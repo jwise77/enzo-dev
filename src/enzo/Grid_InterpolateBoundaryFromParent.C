@@ -728,18 +728,9 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         delete MHDChildTemp[field];
 
         if (ParentGrid->ProcessorNumber != MyProcessorNumber) {
-          if (ParentGrid->MagneticField[field] != NULL) {
-            delete ParentGrid->MagneticField[field];
-            ParentGrid->MagneticField[field] = NULL;
-          }
-          if (ParentGrid->OldMagneticField[field] != NULL) {
-            delete ParentGrid->OldMagneticField[field];
-            ParentGrid->OldMagneticField[field] = NULL;
-          }
-          if (ParentGrid->ElectricField[field] != NULL) {
-            delete ParentGrid->ElectricField[field];
-            ParentGrid->ElectricField[field] = NULL;
-          }
+          ParentGrid->FreeMagneticFieldSlot(field);
+          ParentGrid->FreeOldMagneticFieldSlot(field);
+          ParentGrid->FreeElectricFieldSlot(field);
         }  //ParentProc
       }  //field
       this->MHD_ProlongFree();

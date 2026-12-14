@@ -133,8 +133,7 @@ Eint grid::RadiationComputeDensities(Eint level) {
   /* Clean up */
 
   delete[] temperature;
-  delete[] BaryonField[NumberOfBaryonFields];
-  BaryonField[NumberOfBaryonFields] = NULL;
+  this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
   return SUCCESS;
 }

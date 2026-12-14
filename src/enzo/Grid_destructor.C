@@ -102,11 +102,11 @@ grid::~grid() {
     }
   }
 
-  delete ParticleAcceleration[MAX_DIMENSION];
+  delete[] ParticleAcceleration[MAX_DIMENSION];
 
+  this->ReleaseBaryonSlab();
+  this->ReleaseOldBaryonSlab();
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete[] BaryonField[i];
-    delete[] OldBaryonField[i];
     delete[] InterpolatedField[i];
   }
 
@@ -149,28 +149,9 @@ grid::~grid() {
   }
 */
 
-  //MHD stuff
-
-  if (UseMHDCT) {
-    for (i = 0; i < 3; i++) {
-      if (MagneticField[i] != NULL) {
-        delete MagneticField[i];
-        MagneticField[i] = NULL;
-      }
-      if (OldMagneticField[i] != NULL) {
-        delete OldMagneticField[i];
-        OldMagneticField[i] = NULL;
-      }
-
-      if (ElectricField[i] != NULL) {
-        delete ElectricField[i];
-        ElectricField[i] = NULL;
-      }
-
-      if (AvgElectricField[i] != NULL) {
-        delete AvgElectricField[i];
-        AvgElectricField[i] = NULL;
-      }
-    }
-  }
+  // MHD stuff (unconditionally release slabs/slots even if UseMHDCT was toggled off)
+  this->ReleaseMHDSlab();
+  this->ReleaseOldMHDSlab();
+  delete[] MHDCT_temp_conserved_energy;
+  MHDCT_temp_conserved_energy = NULL;
 }

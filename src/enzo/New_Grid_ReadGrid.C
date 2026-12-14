@@ -310,11 +310,12 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
     /* loop over fields, reading each one */
 
-    for (field = 0; field < NumberOfBaryonFields; field++) {
-      BaryonField[field] = new Real[size];
-      for (i = 0; i < size; i++)
-        BaryonField[field][i] = 0;
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+    if (ReadOnlyActive == FALSE) {
+      this->AllocateOldBaryonSlab(NumberOfBaryonFields, size, true);
+    }
 
+    for (field = 0; field < NumberOfBaryonFields; field++) {
       if (ReadOnlyActive == TRUE) {
         this->read_dataset(GridRank, OutDims, DataLabel[field], group_id,
                            enzo::hdf5_mem_type<Real>(), (void *)temp, TRUE, BaryonField[field],
@@ -322,10 +323,6 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
       } else {
         this->read_dataset(GridRank, FullOutDims, DataLabel[field], group_id,
                            enzo::hdf5_mem_type<Real>(), BaryonField[field], FALSE, NULL, NULL);
-
-        OldBaryonField[field] = new Real[size];
-        for (i = 0; i < size; i++)
-          OldBaryonField[field][i] = 0;
 
         if (ReadEverything == TRUE)
           this->read_dataset(GridRank, OutDims, DataLabel[field], old_fields,
@@ -344,6 +341,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
         Eint BiggieSize = (GridDimension[0] + 1) * (GridDimension[1] + 1) * (GridDimension[2] + 1);
         Real *MHDtmp = new Real[BiggieSize];
 
+        this->AllocateMHDSlab(true);
+
         //
         // Read Magnetic Field.
         //
@@ -354,12 +353,9 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
           for (Eint dim = 0; dim < GridRank; dim++)
             MHDOutDims[GridRank - dim - 1] = MHDActive[dim];
 
-          MagneticField[field] = new Real[MagneticSize[field]];
           if (MagneticField[field] == NULL) {
             ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
           }
-          for (i = 0; i < MagneticSize[field]; i++)
-            MagneticField[field][i] = 0.0;
 
           this->read_dataset(GridRank, MHDOutDims, MHDLabel[field], group_id,
                              enzo::hdf5_mem_type<Real>(), (void *)MHDtmp, TRUE,
@@ -371,9 +367,6 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
         if (this->CenterMagneticField() == FAIL)
           ENZO_FAIL("error with CenterMagneticField , second call.");
-
-        for (field = 0; field < 3; field++)
-          ElectricField[field] = new Real[ElectricSize[field]];
 
         delete[] MHDtmp;
 
@@ -806,8 +799,9 @@ Eint grid::ReadExtraFields(hid_t group_id) {
     Real *temp = new Real[size];
     for (dim = 0; dim < GridRank; dim++) {
       if (this->AccelerationField[dim] != NULL) {
-        delete this->AccelerationField[dim];
+        delete[] this->AccelerationField[dim];
       }
+      this->AccelerationField[dim] = new Real[size];
       enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
       this->read_dataset(GridRank, FullOutDims, acc_name, acc_node, enzo::hdf5_mem_type<Real>(),
                          (void *)AccelerationField[dim], FALSE, NULL, NULL);
@@ -828,7 +822,7 @@ Eint grid::ReadExtraFields(hid_t group_id) {
       GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
     }
     if (this->GravitatingMassField != NULL)
-      delete this->GravitatingMassField;
+      delete[] this->GravitatingMassField;
     //fprintf(stderr, "ALLOCATING %" ISYM" for GMF\n", size);
     this->GravitatingMassField = new Real[size];
     this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField", group_id,
@@ -847,7 +841,7 @@ Eint grid::ReadExtraFields(hid_t group_id) {
       GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
     }
     if (this->PotentialField != NULL)
-      delete this->PotentialField;
+      delete[] this->PotentialField;
     //fprintf(stderr, "ALLOCATING %" ISYM" for PF\n", size);
     this->PotentialField = new Real[size];
     this->read_dataset(GridRank, GMFOutDims, "PotentialField", group_id,

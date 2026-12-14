@@ -242,6 +242,8 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
     }
 
     if (MyProcessorNumber == ProcessorNumber) {
+      this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
+
       /* 2a) Set HDF file dimensions (use FORTRAN ordering). */
 
       for (dim = 0; dim < GridRank; dim++)

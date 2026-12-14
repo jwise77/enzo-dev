@@ -60,6 +60,10 @@ Eint grid::WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, 
 
   Real *SavedBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
 
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
+  }
+
   if (coef2 != 1 && MyProcessorNumber == ProcessorNumber)
     for (field = 0; field < NumberOfBaryonFields; field++) {
       SavedBaryonField[field] = BaryonField[field];

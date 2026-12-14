@@ -174,8 +174,7 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid *ToGrids[], Eint
 
     this->CleanUpMovedParticles();
 
-    delete[] BaryonField[NumberOfBaryonFields];
-    BaryonField[NumberOfBaryonFields] = NULL;
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
   }  // end: if (MyProcessorNumber)
 

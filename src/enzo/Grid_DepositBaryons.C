@@ -315,8 +315,7 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   }  // end: if (ProcessorNumber != TargetGrid->ProcessorNumber)
 
   if (MyProcessorNumber == ProcessorNumber) {
-    delete[] BaryonField[NumberOfBaryonFields];
-    BaryonField[NumberOfBaryonFields] = NULL;
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
   }
 
   /* Return if this is not our concern. */

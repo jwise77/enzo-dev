@@ -47,10 +47,9 @@ Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, Real rho, 
   for (dim = 0; dim < GridRank; dim++)
     ;
 
-  Eint field;
-  for (field = 0; field < NumberOfBaryonFields; field++)
-    if (BaryonField[field] == NULL)
-      BaryonField[field] = new Real[size];
+  if (BaryonField[0] == NULL) {
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+  }
 
   Real etot, Ecr, Bx, By, Bz, B2, r2, r, phi, Rho;
   etot = pg;  // / ((Gamma-1.0)*rho) + 0.5*v2;

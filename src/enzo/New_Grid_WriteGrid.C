@@ -231,6 +231,8 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
+
   /* Open HDF file for writing. */
 
   group_id = H5Gcreate(file_id, name, 0);

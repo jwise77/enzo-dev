@@ -39,12 +39,8 @@ void grid::DeleteAllButParticles() {
   delete[] ParticleAcceleration[MAX_DIMENSION];
   ParticleAcceleration[MAX_DIMENSION] = NULL;
 
-  for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete[] BaryonField[i];
-    delete[] OldBaryonField[i];
-    BaryonField[i] = NULL;
-    OldBaryonField[i] = NULL;
-  }
+  this->ReleaseBaryonSlab();
+  this->ReleaseOldBaryonSlab();
 
 #ifdef SAB
   for (i = 0; i < MAX_DIMENSION; i++)
@@ -53,6 +49,9 @@ void grid::DeleteAllButParticles() {
       OldAccelerationField[i] = NULL;
     }
 #endif
+
+  this->ReleaseMHDSlab();
+  this->ReleaseOldMHDSlab();
 
   delete[] PotentialField;
   delete[] GravitatingMassField;

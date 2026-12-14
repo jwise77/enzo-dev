@@ -19,6 +19,7 @@
 #include "region.h"
 #include "StarParticleData.h"
 #include "ActiveParticleList.h"
+#include "GridDeviceState.h"
 #include "hydro_rk/SuperNova.h"
 #ifdef ECUDA
 #include "hydro_rk/CudaMHD.h"
@@ -115,6 +116,27 @@ class grid {
   Real *InterpolatedField[MAX_NUMBER_OF_BARYON_FIELDS];  // For RT and movies
   Real *RandomForcingField[MAX_DIMENSION];               // pointers to arrays //AK
   Eint FieldType[MAX_NUMBER_OF_BARYON_FIELDS];
+
+  // Contiguous 128-byte-padded slab backing & host/device residency state
+  Real *BaryonSlab_;
+  Real *BaryonSlabEnd_;
+  std::size_t BaryonSlabBytes_;
+  Eint BaryonFieldStride_;
+  Eint BaryonSlabCapacityFields_;
+  Real *OldBaryonSlab_;
+  Real *OldBaryonSlabEnd_;
+  std::size_t OldBaryonSlabBytes_;
+  Eint OldBaryonFieldStride_;
+  Eint OldBaryonSlabCapacityFields_;
+  Real *MHDFieldSlab_;
+  Real *MHDFieldSlabEnd_;
+  std::size_t MHDFieldSlabBytes_;
+  Eint MHDFieldOffsets_[9];
+  Real *OldMHDFieldSlab_;
+  Real *OldMHDFieldSlabEnd_;
+  std::size_t OldMHDFieldSlabBytes_;
+  Eint OldMHDFieldOffsets_[3];
+  enzo::GridDeviceState DeviceState_;
   FLOAT *CellLeftEdge[MAX_DIMENSION];
   FLOAT *CellWidth[MAX_DIMENSION];
   Real grid_BoundaryMassFluxContainer
@@ -2288,13 +2310,76 @@ iveParticles;
       return FAIL;
 
     Eint size = this->GetGridSize();
-
-    for (Eint field = 0; field < NumberOfBaryonFields; field++) {
-      BaryonField[field] = new Real[size]();
-    }
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
 
     return SUCCESS;
   };
+
+  /* Contiguous 128-byte-padded slab allocation, safe slot frees, and device residency API. */
+  static Eint ComputePaddedFieldStride(Eint grid_size) noexcept;
+  void AllocateBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init = true);
+  void AllocateOldBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init = false);
+  void EnsureOldBaryonSlab(Eint num_fields, Eint grid_size);
+  void EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
+                                Eint active_fields_to_preserve = -1);
+  void RepackBaryonSlab(Eint active_fields, Eint grid_size);
+  void AllocateMHDSlab(bool zero_init = true);
+  void EnsureOldMHDSlab();
+
+  bool IsSlabOwnedBaryonPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && BaryonSlab_ != NULL && ptr >= BaryonSlab_ && ptr < BaryonSlabEnd_;
+  }
+  bool IsSlabOwnedOldBaryonPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && OldBaryonSlab_ != NULL && ptr >= OldBaryonSlab_ &&
+           ptr < OldBaryonSlabEnd_;
+  }
+  bool IsSlabOwnedMHDPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && MHDFieldSlab_ != NULL && ptr >= MHDFieldSlab_ && ptr < MHDFieldSlabEnd_;
+  }
+  bool IsSlabOwnedOldMHDPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && OldMHDFieldSlab_ != NULL && ptr >= OldMHDFieldSlab_ &&
+           ptr < OldMHDFieldSlabEnd_;
+  }
+  bool IsRandomForcingAlias(const Real *ptr) const noexcept {
+    if (ptr == NULL)
+      return false;
+    for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+      if (RandomForcingField[d] == ptr)
+        return true;
+    }
+    return false;
+  }
+
+  void FreeBaryonFieldSlot(Eint slot) noexcept;
+  void FreeOldBaryonFieldSlot(Eint slot) noexcept;
+  void FreeMagneticFieldSlot(Eint slot) noexcept;
+  void FreeOldMagneticFieldSlot(Eint slot) noexcept;
+  void FreeElectricFieldSlot(Eint slot) noexcept;
+  void FreeAvgElectricFieldSlot(Eint slot) noexcept;
+  void ReleaseBaryonSlab() noexcept;
+  void ReleaseOldBaryonSlab() noexcept;
+  void ReleaseMHDSlab() noexcept;
+  void ReleaseOldMHDSlab() noexcept;
+
+  void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
+  void RequireOnHost(std::uint32_t group_mask,
+                     enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
+
+  Eint GetBaryonFieldStride() const noexcept { return BaryonFieldStride_; }
+  Eint GetOldBaryonFieldStride() const noexcept { return OldBaryonFieldStride_; }
+  Real *GetBaryonSlabHost() const noexcept { return BaryonSlab_; }
+  Real *GetOldBaryonSlabHost() const noexcept { return OldBaryonSlab_; }
+  Real *GetMHDSlabHost() const noexcept { return MHDFieldSlab_; }
+  Real *GetDeviceBaryonSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons));
+  }
+  Real *GetDeviceOldBaryonSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kOldBaryons));
+  }
+  Real *GetDeviceMHDSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kMhdCt));
+  }
+  const enzo::GridDeviceState &GetDeviceState() const noexcept { return DeviceState_; }
   Eint AddRandomForcing(Real *norm, Real dtTopGrid);
   Eint PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum);
   Eint ReadRandomForcingFields(FILE *main_file_pointer, char DataFilename[]);

@@ -18,6 +18,7 @@
 ************************************************************************/
 
 #include "preincludes.h"
+#include "EnzoDevicePool.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -36,11 +37,30 @@ Eint grid::ClearAvgElectricField() {
   if (UseMHDCT != TRUE)
     return SUCCESS;
 
-  for (Eint field = 0; field < 3; field++) {
-    if (AvgElectricField[field] != NULL)
-      delete AvgElectricField[field];
+  if (MHDFieldSlab_ != NULL && DeviceState_.residency(enzo::target::FieldGroupIndex::kMhdCt) ==
+                                   enzo::target::Residency::kDeviceValid) {
+    Real *d_mhd =
+        static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kMhdCt));
+    if (d_mhd != nullptr) {
+      const std::size_t avg_offset_bytes =
+          static_cast<std::size_t>(MHDFieldOffsets_[6]) * sizeof(Real);
+      if (MHDFieldSlabBytes_ > avg_offset_bytes) {
+        enzo::device_pool::zero_device_slab(
+            static_cast<unsigned char *>(static_cast<void *>(d_mhd)) + avg_offset_bytes,
+            MHDFieldSlabBytes_ - avg_offset_bytes);
+        DeviceState_.mark_device_dirty(enzo::target::FieldGroupIndex::kMhdCt);
+        return SUCCESS;
+      }
+    }
+  }
+  if (MHDFieldSlab_ != NULL) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  }
 
-    AvgElectricField[field] = new Real[ElectricSize[field]];
+  for (Eint field = 0; field < 3; field++) {
+    if (AvgElectricField[field] == NULL) {
+      AvgElectricField[field] = new Real[ElectricSize[field]];
+    }
 
     for (Eint i = 0; i < ElectricSize[field]; i++)
       AvgElectricField[field][i] = 0.0;

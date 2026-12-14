@@ -39,7 +39,7 @@ Eint grid::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteField
         /* Delete field */
 
         if (MyProcessorNumber == ProcessorNumber)
-          delete[] BaryonField[i];
+          this->FreeBaryonFieldSlot(i);
 
         /* Shift FieldType and BaryonField back */
 
@@ -68,6 +68,9 @@ Eint grid::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteField
       }  // ENDIF matching field
 
   NumberOfBaryonFields -= NumberOfDeletions;
+  if (MyProcessorNumber == ProcessorNumber && NumberOfDeletions > 0 && BaryonSlab_ != NULL) {
+    this->RepackBaryonSlab(NumberOfBaryonFields, this->GetGridSize());
+  }
   FirstTime = false;
 
   return SUCCESS;

@@ -372,13 +372,11 @@ Eint grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   // set "OffProcessorHasRegion = TRUE "
   if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      delete OldFineGrid->BaryonField[field];
-      OldFineGrid->BaryonField[field] = NULL;
+      OldFineGrid->FreeBaryonFieldSlot(field);
     }
 
     for (field = 0; field < 3; field++) {
-      delete OldFineGrid->MagneticField[field];
-      OldFineGrid->MagneticField[field] = NULL;
+      OldFineGrid->FreeMagneticFieldSlot(field);
     }
   }
 

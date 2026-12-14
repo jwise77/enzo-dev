@@ -58,10 +58,9 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
     return SUCCESS;
   }
 
-  Eint field;
-  for (field = 0; field < NumberOfBaryonFields; field++)
-    if (BaryonField[field] == NULL)
-      BaryonField[field] = new Real[size];
+  if (BaryonField[0] == NULL) {
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+  }
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 

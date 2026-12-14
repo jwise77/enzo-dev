@@ -89,6 +89,8 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
+
   /* Exit if last timestep, but not called from WriteDataHierarchy */
   if (!lastMovieStep && Time >= StopTime)
     return SUCCESS;
@@ -541,8 +543,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
   if (NeedTemperature == TRUE) {
     delete[] temperature;
     if (BaryonField[TemperatureField] != NULL) {
-      delete[] BaryonField[TemperatureField];
-      BaryonField[TemperatureField] = NULL;
+      this->FreeBaryonFieldSlot(TemperatureField);
     }
   }
 

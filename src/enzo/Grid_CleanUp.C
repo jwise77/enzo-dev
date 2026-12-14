@@ -37,10 +37,7 @@ void grid::CleanUp() {
   delete[] ParticleAcceleration[MAX_DIMENSION];
   ParticleAcceleration[MAX_DIMENSION] = NULL;
 
-  for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    delete[] OldBaryonField[i];
-    OldBaryonField[i] = NULL;
-  }
+  this->ReleaseOldBaryonSlab();
 
   delete[] GravitatingMassField;
   delete[] GravitatingMassFieldParticles;
@@ -57,11 +54,6 @@ void grid::CleanUp() {
 #endif
 
   if (UseMHDCT) {
-    for (i = 0; i < 3; i++) {
-      if (OldMagneticField[i] != NULL) {
-        delete[] OldMagneticField[i];
-        OldMagneticField[i] = NULL;
-      }
-    }
+    this->ReleaseOldMHDSlab();
   }
 }

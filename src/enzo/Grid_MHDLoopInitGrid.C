@@ -153,12 +153,7 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
 
   if (HydroMethod == MHD_RK) {
     UseMHDCT = FALSE;
-    for (field = 0; field < 3; field++) {
-      delete MagneticField[field];
-      MagneticField[field] = NULL;
-      delete ElectricField[field];
-      ElectricField[field] = NULL;
-    }
+    this->ReleaseMHDSlab();
     for (Eint field = 0; field < 3; field++) {
       MagneticSize[field] = 0;
       ElectricSize[field] = 0;

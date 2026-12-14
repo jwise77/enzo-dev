@@ -57,7 +57,7 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
 
     CellVolume *= enzo::pow(LengthUnits, 3.0);
 
-    BaryonField[EtaNum] = new Real[size];
+    this->EnsureBaryonSlabCapacity(NumberOfBaryonFields, size, EtaNum);
     for (i = 0; i < size; i++)
       BaryonField[EtaNum][i] = 0.0;
 

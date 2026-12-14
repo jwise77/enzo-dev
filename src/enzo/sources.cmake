@@ -160,6 +160,7 @@ set(ENZO_CORE_SOURCES
     ealFloat.C
     ealInt.C
     Enzo_Dims_create.C
+    EnzoDevicePool.C
     EnzoVector.C
     EnzoVector_Exchange.C
     EnzoVector_ExchangeStart.C
@@ -342,6 +343,7 @@ set(ENZO_CORE_SOURCES
     Grid_AddRandomForcing.C
     Grid_AddToBoundaryFluxes.C
     Grid_AllocateGrids.C
+    Grid_SlabManagement.C
     Grid_AnalyzeTrackPeaks.C
     Grid_AppendActiveParticlesToList.C
     Grid_AppendForcingToBaryonFields.C
@@ -1217,6 +1219,14 @@ set(ENZO_TRANSFER_SOURCES
     TemperatureFieldToolsH2Shielding.C
     TestRadiatingStarParticleInitialize.C
     WritePhotonSources.C
+)
+
+# Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
+set(ENZO_OMP_OFFLOAD_SOURCES
+    CommunicationInitialize.C
+    EnzoDevicePool.C
+    Grid_CopyBaryonFieldToOldBaryonField.C
+    Grid_SlabManagement.C
 )
 
 set(ENZO_CUDA_SOURCES

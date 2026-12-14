@@ -47,7 +47,7 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       size *= GridDimension[dim];
 
-    delete[] BaryonField[NumberOfBaryonFields];
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
     if ((Unigrid == 1) &&
         ((ProblemType == 30) || (ProblemType == 60) || (ProblemType >= 400)))  //AK

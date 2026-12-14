@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake)
 
 add_executable(enzohop ${ENZOHOP_SOURCES})
 
-target_compile_definitions(enzohop PRIVATE ${ENZO_COMPILE_DEFINITIONS})
+target_compile_definitions(enzohop PRIVATE ${ENZO_COMPILE_DEFINITIONS} OMPI_SKIP_MPICXX=1)
 
 target_include_directories(enzohop PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

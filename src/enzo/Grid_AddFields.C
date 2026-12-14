@@ -31,15 +31,22 @@ Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields) {
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  for (i = 0; i < NumberOfFields; i++) {
-    n = NumberOfBaryonFields + i;
-    FieldType[n] = TypesToAdd[i];
-
-    if (ProcessorNumber == MyProcessorNumber) {
+  const Eint old_num_fields = NumberOfBaryonFields;
+  if (ProcessorNumber == MyProcessorNumber) {
+    for (i = 0; i < NumberOfFields; i++) {
+      n = old_num_fields + i;
       if (BaryonField[n] != NULL) {
         ENZO_VFAIL("BaryonField[{}] already assigned?\n", n)
       }
-      BaryonField[n] = new Real[size];
+    }
+    this->EnsureBaryonSlabCapacity(old_num_fields + NumberOfFields, size, old_num_fields);
+  }
+
+  for (i = 0; i < NumberOfFields; i++) {
+    n = old_num_fields + i;
+    FieldType[n] = TypesToAdd[i];
+
+    if (ProcessorNumber == MyProcessorNumber) {
       value = (TypesToAdd[i] == SNColour || TypesToAdd[i] == Metallicity ||
                TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i] == MetalSNIIDensity)
                   ? tiny_number

@@ -76,8 +76,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       // move the particles.  The active particle routine analog needs
       // this field.
       if (CountOnly == FALSE) {
-        delete[] BaryonField[NumberOfBaryonFields];
-        BaryonField[NumberOfBaryonFields] = NULL;
+        this->FreeBaryonFieldSlot(NumberOfBaryonFields);
       }
       return SUCCESS;
     }
@@ -373,8 +372,7 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
 
     }  // ENDIF particles to move
 
-    delete[] BaryonField[NumberOfBaryonFields];
-    BaryonField[NumberOfBaryonFields] = NULL;
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
   }  // end: if (COPY_OUT)
 

@@ -66,8 +66,7 @@ Eint grid::FinalizeTemperatureFieldForComptonHeating() {
   TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
 
   if (BaryonField[TemperatureField] != NULL) {
-    delete[] BaryonField[TemperatureField];
-    BaryonField[TemperatureField] = NULL;
+    this->FreeBaryonFieldSlot(TemperatureField);
   }
 
   return SUCCESS;

@@ -99,6 +99,29 @@ grid::grid() {
     FieldType[i] = FieldUndefined;
   }
 
+  BaryonSlab_ = NULL;
+  BaryonSlabEnd_ = NULL;
+  BaryonSlabBytes_ = 0;
+  BaryonFieldStride_ = 0;
+  BaryonSlabCapacityFields_ = 0;
+  OldBaryonSlab_ = NULL;
+  OldBaryonSlabEnd_ = NULL;
+  OldBaryonSlabBytes_ = 0;
+  OldBaryonFieldStride_ = 0;
+  OldBaryonSlabCapacityFields_ = 0;
+  MHDFieldSlab_ = NULL;
+  MHDFieldSlabEnd_ = NULL;
+  MHDFieldSlabBytes_ = 0;
+  for (i = 0; i < 9; i++) {
+    MHDFieldOffsets_[i] = 0;
+  }
+  OldMHDFieldSlab_ = NULL;
+  OldMHDFieldSlabEnd_ = NULL;
+  OldMHDFieldSlabBytes_ = 0;
+  for (i = 0; i < 3; i++) {
+    OldMHDFieldOffsets_[i] = 0;
+  }
+
   /*
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     for (j = 0; j < MAX_DIMENSION; j++ ) {
@@ -182,6 +205,7 @@ grid::grid() {
     OldElectricField[i] = NULL;
     MHDParentTemp[i] = NULL;
   }
+  MHDCT_temp_conserved_energy = NULL;
   dtParent = -1;
 
   DyBx = NULL;

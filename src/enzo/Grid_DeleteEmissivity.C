@@ -36,8 +36,7 @@ Eint grid::DeleteEmissivity(void) {
   for (field = FirstField; field < LastField; field++) {
     FieldNum = FindField(field, FieldType, NumberOfBaryonFields);
     if (MyProcessorNumber == ProcessorNumber) {
-      delete[] BaryonField[FieldNum];
-      BaryonField[FieldNum] = NULL;
+      this->FreeBaryonFieldSlot(FieldNum);
     }
 
     FieldType[FieldNum] = FieldUndefined;

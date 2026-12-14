@@ -97,8 +97,7 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
   enzo::InitsReal *tempbuffer = NULL;
 
   // Allocate Fields
-  for (Eint field = 0; field < NumberOfBaryonFields; field++)
-    BaryonField[field] = new Real[size];
+  this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
 
   if (FDMCollapseAbsorbingBoundary) {
     // Read Density, use it as the absorption coefficient on the boundary

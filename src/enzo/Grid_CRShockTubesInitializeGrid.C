@@ -49,10 +49,9 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, R
   for (dim = 0; dim < GridRank; dim++)
     ;
 
-  Eint field;
-  for (field = 0; field < NumberOfBaryonFields; field++)
-    if (BaryonField[field] == NULL)
-      BaryonField[field] = new Real[size];
+  if (BaryonField[0] == NULL) {
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+  }
 
   /* transform pressure to total energy */
 
@@ -147,10 +146,9 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Re
   for (dim = 0; dim < GridRank; dim++)
     ;
 
-  Eint field;
-  for (field = 0; field < NumberOfBaryonFields; field++)
-    if (BaryonField[field] == NULL)
-      BaryonField[field] = new Real[size];
+  if (BaryonField[0] == NULL) {
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+  }
 
   /* transform pressure to total energy */
 

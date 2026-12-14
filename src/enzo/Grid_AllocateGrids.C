@@ -29,29 +29,17 @@
 void grid::AllocateGrids() {
   /* Compute grid size. */
 
-  Eint size = 1, i, field;
+  Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Allocate room and clear it. */
+  /* Allocate contiguous 128-byte-padded baryon slab and zero-initialize it. */
 
-  for (field = 0; field < NumberOfBaryonFields; field++) {
-    BaryonField[field] = new Real[size];
-    for (i = 0; i < size; i++)
-      BaryonField[field][i] = 0.0;
-  }
+  this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
 
   if (UseMHDCT) {
-    for (field = 0; field < 3; field++) {
-      MagneticField[field] = new Real[MagneticSize[field]];
-      ElectricField[field] = new Real[ElectricSize[field]];
-      AvgElectricField[field] = new Real[ElectricSize[field]];
-
-      for (i = 0; i < ElectricSize[field]; i++)
-        ElectricField[field][i] = 0.0;
-      for (i = 0; i < MagneticSize[field]; i++)
-        MagneticField[field][i] = 0.0;
-
+    this->AllocateMHDSlab(true);
+    for (Eint field = 0; field < 3; field++) {
       MHDParentTemp[field] = NULL;
     }
 

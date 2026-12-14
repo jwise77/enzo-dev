@@ -78,11 +78,18 @@ int main() {
   long double intpart = 0.0L;
   long double frac = enzo::modf(1.0L + 1e-17L, &intpart);
   REQUIRE(intpart == 1.0L);
-  REQUIRE(std::fabsl(frac - 1e-17L) < 1e-18L);
+  REQUIRE(std::fabs(frac - 1e-17L) < 1e-18L);
 
   long double base = 1.0L + 1e-17L;
   long double p = enzo::pow(base, 2);
   REQUIRE(p > 1.0L + 1.5e-17L);
+
+  static_assert(std::is_same_v<decltype(enzo::pow(2.0f, 3.0f)), float>);
+  static_assert(std::is_same_v<decltype(enzo::pow(2, 3)), double>);
+  static_assert(std::is_same_v<decltype(enzo::sqrt(9.0f)), float>);
+  static_assert(std::is_same_v<decltype(enzo::sqrt(9)), double>);
+  REQUIRE(enzo::pow(2.0f, 3.0f) == 8.0f);
+  REQUIRE(enzo::sqrt(9.0f) == 3.0f);
 
   // 3. Verify MPI datatype traits
 #ifdef USE_MPI

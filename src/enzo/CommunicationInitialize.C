@@ -26,6 +26,8 @@
 #include <unistd.h>
 
 #include "ErrorExceptions.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -80,12 +82,35 @@ Eint CommunicationInitialize(int *argc, char **argv[]) {
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("MPI_Init: NumberOfProcessors = {}\n", NumberOfProcessors);
 
+  int local_mpi_rank = 0;
+  {
+    MPI_Comm shared_comm = MPI_COMM_NULL;
+    if (MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, mpi_rank, MPI_INFO_NULL,
+                            &shared_comm) == MPI_SUCCESS &&
+        shared_comm != MPI_COMM_NULL) {
+      MPI_Comm_rank(shared_comm, &local_mpi_rank);
+      MPI_Comm_free(&shared_comm);
+    }
+  }
+
 #else /* USE_MPI */
 
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
+  int local_mpi_rank = 0;
 
 #endif /* USE_MPI */
+
+  enzo::target::initialize_device_runtime(local_mpi_rank);
+  const bool device_warmed =
+      enzo::target::gpu_active() ? enzo::device_pool::warmup_device() : false;
+  if (MyProcessorNumber == ROOT_PROCESSOR && enzo::target::offload_compiled()) {
+    enzo::print(
+        "OpenMP Target: mode={}, gpu_active={}, warmed={}, device={}, num_devices={}, usm={}\n",
+        enzo::target::device_mode_name(), enzo::target::gpu_active() ? 1 : 0, device_warmed ? 1 : 0,
+        enzo::target::target_device(), enzo::target::num_devices(),
+        enzo::target::unified_memory_compiled() ? 1 : 0);
+  }
 
 #ifdef _OPENMP
   Eint CoresPerProcessor = 1;
@@ -136,6 +161,7 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
 #endif /* USE_MPI */
 
 Eint CommunicationFinalize() {
+  enzo::device_pool::shutdown();
 #ifdef USE_MPI
   MPI_Errhandler_free(&CommunicationErrorHandler);
   MPI_Finalize();

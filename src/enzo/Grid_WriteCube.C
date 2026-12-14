@@ -116,6 +116,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
   ndims = GridRank;
 
   if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
     enzo::format_to_buf(id, 16, "{:04d}", grid_id);
 
     strcpy(LogName, base_name);

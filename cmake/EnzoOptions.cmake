@@ -18,6 +18,15 @@ set(ENZO_IO_PRECISION "32" CACHE STRING "IO precision (32, 64)")
 # Feature Flags
 option(ENZO_USE_MPI "Enable MPI support" ON)
 option(ENZO_USE_OPENMP "Enable OpenMP multithreading" OFF)
+option(ENZO_OMP_OFFLOAD "Enable portable OpenMP 5.1/5.2 GPU target offloading" OFF)
+set(ENZO_OMP_TARGET_BACKEND "AUTO" CACHE STRING
+    "OpenMP target offload backend (AUTO, NVIDIA, AMD, INTEL, HOST_FALLBACK)")
+set_property(CACHE ENZO_OMP_TARGET_BACKEND PROPERTY STRINGS AUTO NVIDIA AMD INTEL HOST_FALLBACK)
+set(ENZO_OMP_TARGET_ARCH "" CACHE STRING
+    "OpenMP target accelerator architecture (e.g., sm_80, sm_90, gfx90a, gfx942, spir64, native)")
+option(ENZO_OMP_UNIFIED_MEMORY
+    "Enable OpenMP unified shared memory mode (GH200, MI300A, Xe APU)" OFF)
+option(ENZO_GPU_AWARE_MPI "Enable direct GPU device-pointer MPI exchanges" OFF)
 option(ENZO_TASKMAP "Enable taskmap" OFF)
 option(ENZO_PACKED_AMR "Enable packed AMR" ON)
 option(ENZO_PACKED_MEM "Enable packed memory with packed AMR" OFF)
@@ -216,4 +225,28 @@ endif()
 
 if (ENZO_USE_UUID)
     list(APPEND ENZO_COMPILE_DEFINITIONS USE_UUID)
+endif()
+
+if (ENZO_OMP_OFFLOAD)
+    if (NOT ENZO_USE_OPENMP)
+        message(FATAL_ERROR "ENZO_OMP_OFFLOAD=ON requires ENZO_USE_OPENMP=ON.")
+    endif()
+    if (ENZO_PARTICLES EQUAL 128)
+        message(FATAL_ERROR
+            "ENZO_OMP_OFFLOAD=ON is incompatible with ENZO_PARTICLES=128 "
+            "(accelerators lack native 128-bit/80-bit long double execution units; "
+            "use ENZO_PARTICLES=64 or 32).")
+    endif()
+    list(APPEND ENZO_COMPILE_DEFINITIONS ENZO_OMP_OFFLOAD)
+    if (ENZO_OMP_UNIFIED_MEMORY)
+        list(APPEND ENZO_COMPILE_DEFINITIONS ENZO_OMP_UNIFIED_MEMORY)
+    endif()
+    if (ENZO_GPU_AWARE_MPI)
+        list(APPEND ENZO_COMPILE_DEFINITIONS ENZO_GPU_AWARE_MPI)
+    endif()
+else()
+    if (ENZO_OMP_UNIFIED_MEMORY OR ENZO_GPU_AWARE_MPI)
+        message(FATAL_ERROR
+            "ENZO_OMP_UNIFIED_MEMORY and ENZO_GPU_AWARE_MPI require ENZO_OMP_OFFLOAD=ON.")
+    endif()
 endif()

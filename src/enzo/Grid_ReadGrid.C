@@ -358,6 +358,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
 #endif
       /* loop over fields, reading each one */
 
+      this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+
       for (field = 0; field < NumberOfBaryonFields; field++) {
         /* get data into temporary array */
 #ifdef USE_HDF4
@@ -407,11 +409,6 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
         }
 
         /* copy active region into whole grid */
-
-        BaryonField[field] = new Real[size];
-
-        for (i = 0; i < size; i++)
-          BaryonField[field][i] = 0;
 
         for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
           for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)

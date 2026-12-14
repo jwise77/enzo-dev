@@ -2,6 +2,7 @@
 #define ENZO_INCLUDE_ENZO_TRAITS_H_
 
 #include "EnzoTypes.h"
+#include "EnzoTarget.h"
 
 #include <algorithm>
 #include <cassert>
@@ -199,6 +200,8 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
 #define ENZO_HOST_DEVICE
 #endif
 
+ENZO_BEGIN_DECLARE_TARGET
+
 template <typename A, typename B>
 ENZO_HOST_DEVICE constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
@@ -240,12 +243,24 @@ inline T modf(T x, T *iptr) noexcept {
   return std::modf(x, iptr);
 }
 
+template <typename T>
+inline auto sqrt(T x) noexcept {
+  if constexpr (std::is_integral_v<T>) {
+    return std::sqrt(static_cast<double>(x));
+  } else {
+    return std::sqrt(x);
+  }
+}
+
 template <typename X, typename Y>
 inline auto pow(X x, Y y) noexcept {
-  using F = std::conditional_t<std::is_same_v<std::common_type_t<X, Y>, long double>, long double,
-                               double>;
+  using Common = std::common_type_t<X, Y>;
+  using F = std::conditional_t<std::is_same_v<Common, long double>, long double,
+                               std::conditional_t<std::is_same_v<Common, float>, float, double>>;
   return std::pow(static_cast<F>(x), static_cast<F>(y));
 }
+
+ENZO_END_DECLARE_TARGET
 
 #undef ENZO_HOST_DEVICE
 

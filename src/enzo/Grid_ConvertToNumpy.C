@@ -52,6 +52,7 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
   /* Only set up baryonfields if it's on our proc */
 
   if (ProcessorNumber == MyProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadWrite);
     Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
         HDINum;

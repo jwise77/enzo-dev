@@ -37,6 +37,7 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Rea
 void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Eint level,
                           yt_grid &GridInfo) {
   this->DebugCheck("Converting to libyt arrays");
+  this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadWrite);
 
   /* Declarations */
 

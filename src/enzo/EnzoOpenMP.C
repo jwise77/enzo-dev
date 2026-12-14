@@ -8,6 +8,7 @@
 #include <cstdio>
 #include "macros_and_parameters.h"
 #include "fortran.def"
+#include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
 
 double ReturnWallTime(void);
@@ -18,6 +19,7 @@ int g_inner_threads = 1;
 static constexpr int kProfMaxLevels = 12;
 static double g_prof_time[PROF_COUNT][kProfMaxLevels];
 static long long g_prof_calls[PROF_COUNT][kProfMaxLevels];
+static unsigned long long g_prof_bytes[PROF_COUNT];
 static int g_prof_enabled = -1;
 
 static const char *kProfNames[PROF_COUNT] = {
@@ -27,7 +29,7 @@ static const char *kProfNames[PROF_COUNT] = {
     "EL_Other",    "RH_MoveUp",  "RH_Collect", "RH_FlagDep", "RH_FindSub",   "RH_Interp",
     "RH_CopyOld",  "RH_Other",   "INIT_TOTAL", "IO_DUMP",    "EL_Dt",        "EL_Sib",
     "EL_StarIF",   "EL_Flux",    "RT_Restart", "RT_Total",   "RT_Transport", "RT_LW",
-    "RT_Coupled",  "Grackle"};
+    "RT_Coupled",  "Grackle",    "DEV_H2D",    "DEV_D2H",    "DEV_Alloc"};
 
 bool profile_enabled() {
   if (g_prof_enabled < 0) {
@@ -56,6 +58,23 @@ void profile_add(ProfSection sec, Eint level, double dt) {
 #pragma omp atomic
 #endif
   g_prof_calls[sec][lv] += 1;
+}
+
+void profile_add_bytes(ProfSection sec, std::size_t bytes) {
+  if (sec < 0 || sec >= PROF_COUNT) {
+    return;
+  }
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+  g_prof_bytes[sec] += static_cast<unsigned long long>(bytes);
+}
+
+std::size_t profile_bytes(ProfSection sec) {
+  if (sec < 0 || sec >= PROF_COUNT) {
+    return 0;
+  }
+  return static_cast<std::size_t>(g_prof_bytes[sec]);
 }
 
 void profile_report() {
@@ -92,6 +111,22 @@ void profile_report() {
   std::printf("[OMP_PROF] %-14s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f\n", "SUM_SECTIONS",
               grand_tot, lvl_tot[0], lvl_tot[1], lvl_tot[2], lvl_tot[3], lvl_tot[4], lvl_tot[5],
               lvl_tot[6]);
+  long long h2d_calls = 0, d2h_calls = 0, alloc_calls = 0;
+  for (int lv = 0; lv < kProfMaxLevels; lv++) {
+    h2d_calls += g_prof_calls[PROF_DEV_H2D][lv];
+    d2h_calls += g_prof_calls[PROF_DEV_D2H][lv];
+    alloc_calls += g_prof_calls[PROF_DEV_ALLOC][lv];
+  }
+  if (h2d_calls > 0 || d2h_calls > 0 || alloc_calls > 0) {
+    constexpr double kInvMiB = 1.0 / (1024.0 * 1024.0);
+    std::printf(
+        "[OMP_PROF_XFER] H2D: %.3f MiB (%lld calls), D2H: %.3f MiB (%lld calls), "
+        "DevAlloc: %.3f MiB (%lld calls)\n",
+        static_cast<double>(g_prof_bytes[PROF_DEV_H2D]) * kInvMiB, h2d_calls,
+        static_cast<double>(g_prof_bytes[PROF_DEV_D2H]) * kInvMiB, d2h_calls,
+        static_cast<double>(g_prof_bytes[PROF_DEV_ALLOC]) * kInvMiB, alloc_calls);
+  }
+  enzo::device_pool::print_transfer_report(grand_tot);
   std::fflush(stdout);
 }
 }  // namespace enzo_omp

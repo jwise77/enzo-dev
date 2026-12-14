@@ -244,8 +244,7 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
-    delete[] BaryonField[FieldNum];
-    BaryonField[FieldNum] = NULL;
+    this->FreeBaryonFieldSlot(FieldNum);
   }
 
   return SUCCESS;

@@ -52,14 +52,32 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
     size *= GridDimension[dim];
   }
 
-  /* Pre-check and pre-allocate OldBaryonField / OldAccelerationField before parallel copy. */
+  /* Pre-check baryon fields and ensure contiguous OldBaryonSlab before copy. */
 
   for (field = 0; field < NumberOfBaryonFields; field++) {
     if (BaryonField[field] == NULL) {
       ENZO_FAIL("BaryonField missing.\n");
     }
-    if (OldBaryonField[field] == NULL)
-      OldBaryonField[field] = new Real[size];
+  }
+  this->EnsureOldBaryonSlab(NumberOfBaryonFields, size);
+
+  /* Device-to-device fast path when BaryonSlab resides exclusively on device. */
+  const bool d2d_baryons = enzo::target::gpu_active() &&
+                           DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+                           !DeviceState_.is_host_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+                           BaryonSlab_ != NULL && OldBaryonSlab_ != NULL &&
+                           BaryonFieldStride_ == OldBaryonFieldStride_ &&
+                           BaryonFieldStride_ == ComputePaddedFieldStride(size);
+
+  if (d2d_baryons) {
+    this->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+    const std::size_t copy_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
+                                   static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
+    enzo::device_pool::memcpy_d2d(this->GetDeviceOldBaryonSlab(), this->GetDeviceBaryonSlab(),
+                                  copy_bytes);
+  } else {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
   }
 
 #ifdef SAB
@@ -78,8 +96,9 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   }
 #endif /* SAB */
 
+  const Eint host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  const Eint total_fields = NumberOfBaryonFields
+  const Eint total_fields = host_baryon_fields
 #ifdef SAB
                             + (copy_sab ? GridRank : 0)
 #endif
@@ -88,12 +107,12 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
 #pragma omp parallel for if (inner_nt > 1 && size >= 16384 && total_fields > 1) schedule(static)
 #endif
   for (Eint f = 0; f < total_fields; f++) {
-    if (f < NumberOfBaryonFields) {
+    if (f < host_baryon_fields) {
       memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
     }
 #ifdef SAB
     else {
-      const Eint af = f - NumberOfBaryonFields;
+      const Eint af = f - host_baryon_fields;
       memcpy(OldAccelerationField[af], AccelerationField[af],
              static_cast<std::size_t>(size) * sizeof(Real));
     }
@@ -101,13 +120,12 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   }
 
   if (UseMHDCT) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    this->EnsureOldMHDSlab();
+    this->RequireOnHost(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
     for (field = 0; field < 3; field++) {
       if (MagneticField[field] == NULL)
         ENZO_FAIL("MagneticField mising in CopyBaryonFieldToOldBaryonField");
-
-      if (OldMagneticField[field] == NULL) {
-        OldMagneticField[field] = new Real[MagneticSize[field]];
-      }
 
       for (i = 0; i < MagneticSize[field]; i++) {
         OldMagneticField[field][i] = MagneticField[field][i];

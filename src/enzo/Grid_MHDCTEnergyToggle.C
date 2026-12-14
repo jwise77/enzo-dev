@@ -100,16 +100,22 @@ Eint grid::MHDCT_ConvertEnergyToConservedC() {
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  //Conversion to specific uses a copied temporary variable.
-  delete[] BaryonField[TENum];
-  BaryonField[TENum] = MHDCT_temp_conserved_energy;
-  MHDCT_temp_conserved_energy = NULL;
+  for (Eint dim = 0; dim < GridRank; dim++)
+    size *= GridDimension[dim];
+
+  // Restore conserved total energy in place so BaryonField[TENum] stays slab-owned.
+  if (MHDCT_temp_conserved_energy != NULL) {
+    for (Eint i = 0; i < size; i++)
+      BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i];
+    delete[] MHDCT_temp_conserved_energy;
+    MHDCT_temp_conserved_energy = NULL;
+  }
 
   return SUCCESS;
 }
@@ -130,10 +136,14 @@ Eint grid::MHDCT_ConvertEnergyToSpecificC() {
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  MHDCT_temp_conserved_energy = BaryonField[TENum];
-  BaryonField[TENum] = new Real[size];
-  for (Eint i = 0; i < size; i++)
+  if (MHDCT_temp_conserved_energy != NULL) {
+    delete[] MHDCT_temp_conserved_energy;
+  }
+  MHDCT_temp_conserved_energy = new Real[size];
+  for (Eint i = 0; i < size; i++) {
+    MHDCT_temp_conserved_energy[i] = BaryonField[TENum][i];
     BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i] / BaryonField[DensNum][i];
+  }
 
   return SUCCESS;
 }

@@ -35,17 +35,84 @@ set(ENZO_CXX_COMPAT_C_SOURCES
 )
 set_source_files_properties(${ENZO_CXX_COMPAT_C_SOURCES} PROPERTIES LANGUAGE CXX)
 
+# Shared dependency interface for enzo_lib and OpenMP target offload objects
+add_library(enzo_lib_deps INTERFACE)
+target_link_libraries(enzo_lib_deps INTERFACE enzo_core)
+target_compile_definitions(enzo_lib_deps INTERFACE ${ENZO_COMPILE_DEFINITIONS})
+target_include_directories(enzo_lib_deps INTERFACE
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+if (ENZO_USE_HDF4)
+    target_link_libraries(enzo_lib_deps INTERFACE HDF4::HDF4)
+else()
+    target_link_libraries(enzo_lib_deps INTERFACE ${HDF5_LIBRARIES})
+    target_include_directories(enzo_lib_deps INTERFACE ${HDF5_INCLUDE_DIRS})
+endif()
+
+if (ENZO_USE_MPI)
+    target_link_libraries(enzo_lib_deps INTERFACE MPI::MPI_CXX MPI::MPI_Fortran)
+endif()
+
+if (ENZO_USE_OPENMP)
+    target_link_libraries(enzo_lib_deps INTERFACE
+        OpenMP::OpenMP_C
+        OpenMP::OpenMP_CXX
+        OpenMP::OpenMP_Fortran
+    )
+endif()
+
+if (ENZO_OMP_OFFLOAD)
+    target_link_libraries(enzo_lib_deps INTERFACE enzo_omp_offload)
+endif()
+
+if (ENZO_USE_GRACKLE AND TARGET Grackle::Grackle)
+    target_link_libraries(enzo_lib_deps INTERFACE Grackle::Grackle)
+elseif (ENZO_USE_GRACKLE)
+    target_link_libraries(enzo_lib_deps INTERFACE ${GRACKLE_LIBRARIES})
+    target_include_directories(enzo_lib_deps INTERFACE ${GRACKLE_INCLUDE_DIRS})
+endif()
+
+if (ENZO_USE_HYPRE AND TARGET HYPRE::HYPRE)
+    target_link_libraries(enzo_lib_deps INTERFACE HYPRE::HYPRE)
+elseif (ENZO_USE_HYPRE)
+    target_link_libraries(enzo_lib_deps INTERFACE ${HYPRE_LIBRARIES})
+    target_include_directories(enzo_lib_deps INTERFACE ${HYPRE_INCLUDE_DIRS})
+endif()
+
+if (ENZO_USE_UUID)
+    target_link_libraries(enzo_lib_deps INTERFACE ${UUID_LIBRARIES})
+    if (UUID_INCLUDE_DIRS)
+        target_include_directories(enzo_lib_deps INTERFACE ${UUID_INCLUDE_DIRS})
+    endif()
+endif()
+
+target_link_libraries(enzo_lib_deps INTERFACE m dl)
+
+if (ENZO_OMP_OFFLOAD)
+    # Compile OpenMP target translation units once as an OBJECT library.
+    # - Wrap in a static archive for enzo_lib so auxiliary tools (e.g., enzohop) only
+    #   pull referenced members and do not inherit DEFINE_STORAGE globals.
+    # - Attach raw $<TARGET_OBJECTS:enzo_omp_offload_objs> directly to enzo (and GPU
+    #   unit tests) so clang-linker-wrapper always links .llvm.offloading device images
+    #   and emits __tgt_register_lib rather than skipping static archive members.
+    list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES ${ENZO_OMP_OFFLOAD_SOURCES})
+    add_library(enzo_omp_offload_objs OBJECT ${ENZO_OMP_OFFLOAD_SOURCES})
+    add_dependencies(enzo_omp_offload_objs enzo_version)
+    target_link_libraries(enzo_omp_offload_objs PRIVATE enzo_lib_deps)
+    enzo_mark_offload_sources(${ENZO_OMP_OFFLOAD_SOURCES})
+    add_library(enzo_omp_offload_lib STATIC $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_link_libraries(enzo_omp_offload_lib PUBLIC enzo_lib_deps)
+endif()
+
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
 add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
 add_dependencies(enzo_lib enzo_version)
-target_link_libraries(enzo_lib PUBLIC enzo_core)
-
-target_compile_definitions(enzo_lib PUBLIC ${ENZO_COMPILE_DEFINITIONS})
-
-target_include_directories(enzo_lib PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_BINARY_DIR}
-)
+target_link_libraries(enzo_lib PUBLIC enzo_lib_deps)
+if (ENZO_OMP_OFFLOAD)
+    target_link_libraries(enzo_lib PUBLIC enzo_omp_offload_lib)
+endif()
 
 # Compiler flags for Fortran
 if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
@@ -54,49 +121,6 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     set_source_files_properties(ffte4X.F90
         PROPERTIES COMPILE_FLAGS "-w")
 endif()
-
-# Dependencies & Linking for enzo_lib
-if (ENZO_USE_HDF4)
-    target_link_libraries(enzo_lib PUBLIC HDF4::HDF4)
-else()
-    target_link_libraries(enzo_lib PUBLIC ${HDF5_LIBRARIES})
-    target_include_directories(enzo_lib PUBLIC ${HDF5_INCLUDE_DIRS})
-endif()
-
-if (ENZO_USE_MPI)
-    target_link_libraries(enzo_lib PUBLIC MPI::MPI_CXX MPI::MPI_Fortran)
-endif()
-
-if (ENZO_USE_OPENMP)
-    target_link_libraries(enzo_lib PUBLIC
-        OpenMP::OpenMP_C
-        OpenMP::OpenMP_CXX
-        OpenMP::OpenMP_Fortran
-    )
-endif()
-
-if (ENZO_USE_GRACKLE AND TARGET Grackle::Grackle)
-    target_link_libraries(enzo_lib PUBLIC Grackle::Grackle)
-elseif (ENZO_USE_GRACKLE)
-    target_link_libraries(enzo_lib PUBLIC ${GRACKLE_LIBRARIES})
-    target_include_directories(enzo_lib PUBLIC ${GRACKLE_INCLUDE_DIRS})
-endif()
-
-if (ENZO_USE_HYPRE AND TARGET HYPRE::HYPRE)
-    target_link_libraries(enzo_lib PUBLIC HYPRE::HYPRE)
-elseif (ENZO_USE_HYPRE)
-    target_link_libraries(enzo_lib PUBLIC ${HYPRE_LIBRARIES})
-    target_include_directories(enzo_lib PUBLIC ${HYPRE_INCLUDE_DIRS})
-endif()
-
-if (ENZO_USE_UUID)
-    target_link_libraries(enzo_lib PUBLIC ${UUID_LIBRARIES})
-    if (UUID_INCLUDE_DIRS)
-        target_include_directories(enzo_lib PUBLIC ${UUID_INCLUDE_DIRS})
-    endif()
-endif()
-
-target_link_libraries(enzo_lib PUBLIC m dl)
 
 # Precompile standard C/C++, MPI, and enzo_core precision/format headers on host C++ builds.
 # Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per translation unit.
@@ -116,6 +140,7 @@ if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
 #include <exception>
 #include <vector>
 #include \"EnzoTypes.h\"
+#include \"EnzoTarget.h\"
 #include \"EnzoTraits.h\"
 #include \"EnzoFormat.h\"
 ")
@@ -149,3 +174,6 @@ endif()
 # Build main enzo executable
 add_executable(enzo enzo.C)
 target_link_libraries(enzo PRIVATE enzo_lib)
+if (ENZO_OMP_OFFLOAD)
+    target_sources(enzo PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+endif()

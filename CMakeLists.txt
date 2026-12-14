@@ -4,6 +4,12 @@ if (POLICY CMP0144)
     cmake_policy(SET CMP0144 NEW)
 endif()
 
+# When OpenMP target offloading is requested without an explicit compiler,
+# prefer LLVM/Clang (libomptarget) over GCC before project() locks compilers.
+if (ENZO_OMP_OFFLOAD)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/EnzoSelectOffloadCompiler.cmake")
+endif()
+
 project(Enzo LANGUAGES C CXX Fortran)
 
 # C++ standard and formatting backend detection (<format> in C++20, {fmt} fallback in C++17)
@@ -53,11 +59,13 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 # Set build output directories
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+if (NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+endif()
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+file(MAKE_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 
 # Configure compiler flags for Fortran
 if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
@@ -128,8 +136,8 @@ elseif (DEFINED CMAKE_CXX_COMPILER_LAUNCHER
 endif()
 
 # Auto-select a fast linker (mold -> lld -> gold) on non-Apple Unix platforms
-# when no explicit -fuse-ld= flag was provided.
-if (ENZO_USE_FAST_LINKER AND UNIX AND NOT APPLE
+# when no explicit -fuse-ld= flag was provided and OpenMP target offloading is inactive.
+if (ENZO_USE_FAST_LINKER AND UNIX AND NOT APPLE AND NOT ENZO_OMP_OFFLOAD
     AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-fuse-ld=")
     include(CheckLinkerFlag)
     foreach(_enzo_ld IN ITEMS mold lld gold)
@@ -149,6 +157,11 @@ endif()
 
 # Include dependency search
 include(FindDependencies)
+
+# Portable OpenMP GPU target offloading toolchain configuration
+if (ENZO_OMP_OFFLOAD)
+    include(EnzoOpenMPOffload)
+endif()
 
 # Include metadata generator
 include(AutoShowConfig)

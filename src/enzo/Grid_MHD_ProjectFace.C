@@ -315,7 +315,7 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
 
               if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
                 if (ParentGrid.ElectricField[field] != NULL) {
-                  delete[] ParentGrid.ElectricField[field];
+                  ParentGrid.FreeElectricFieldSlot(field);
                 }
                 ParentGrid.ElectricField[field] = new Real[MHDeParentSize[field]];
                 for (i = 0; i < MHDeParentSize[field]; i++)
@@ -411,7 +411,7 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
 
               //allocate new (if different procs)
               if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-                delete[] ParentGrid.MagneticField[field];
+                ParentGrid.FreeMagneticFieldSlot(field);
                 ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
               }
 
@@ -479,16 +479,8 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         if (MyProcessorNumber != ParentGrid.ProcessorNumber &&
             ProcessorNumber != ParentGrid.ProcessorNumber) {
           for (field = 0; field < 3; field++) {
-            if (ParentGrid.ElectricField[field] != NULL) {
-              delete[] ParentGrid.ElectricField[field];
-              ParentGrid.ElectricField[field] = NULL;
-            }
-
-            if (ParentGrid.MagneticField[field] != NULL) {
-              delete[] ParentGrid.MagneticField[field];
-              ParentGrid.MagneticField[field] = NULL;
-            }
-
+            ParentGrid.FreeElectricFieldSlot(field);
+            ParentGrid.FreeMagneticFieldSlot(field);
           }  //field
         }
       }  //shift[] loops.

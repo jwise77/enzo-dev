@@ -522,8 +522,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         }
       }
       if (!has_active_feedback_star) {
-        delete[] BaryonField[NumberOfBaryonFields];
-        BaryonField[NumberOfBaryonFields] = NULL;
+        this->FreeBaryonFieldSlot(NumberOfBaryonFields);
         LCAPERF_STOP("grid_StarParticleHandler");
         return SUCCESS;
       }
@@ -1695,8 +1694,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   delete[] h2field;
   delete[] TotalMetals;
-  delete[] BaryonField[NumberOfBaryonFields];  // refinement flag field
-  BaryonField[NumberOfBaryonFields] = NULL;
+  this->FreeBaryonFieldSlot(NumberOfBaryonFields);  // refinement flag field
 
   //if (debug) printf("StarParticle: end\n");
 
