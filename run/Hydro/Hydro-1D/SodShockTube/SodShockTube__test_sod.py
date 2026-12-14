@@ -1,24 +1,21 @@
 import os
-from yt.funcs import *
-from yt.testing import *
-from yt.frontends.enzo.answer_testing_support import \
-    requires_outputlog, \
-    ShockTubeTest
+import sys
 
-_data_file = 'DD0001/data0001'
-_solution_file = 'SodShockTube_t=0.25_exact.txt'
-_fields = [
-    ('gas', 'density'), 
-    ('gas', 'specific_thermal_energy')
-    ]
-_les = [0.25, 0.85]
-_res = [0.4, 0.9]
-_rtol = 1.0e-2
-_atol = 1.0e-7
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
 
-# Verifies that OutputLog exists
-@requires_outputlog(os.path.dirname(__file__), "SodShockTube.enzo")
-def test_sod():
-    test = ShockTubeTest(_data_file, _solution_file, _fields, 
-                         _les, _res, _rtol, _atol)
-    return test()
+from enzo_test_utils.factories import make_shock_tube_test
+
+test_sod = make_shock_tube_test(
+    __file__,
+    data_file="DD0001/data0001",
+    solution_file="SodShockTube_t=0.25_exact.txt",
+    fields=[("gas", "density"), ("gas", "specific_thermal_energy")],
+    les=[0.25, 0.85],
+    res=[0.4, 0.9],
+    rtol=0.01,
+    atol=1e-07,
+    func_name="test_sod",
+    module_name=__name__,
+)
