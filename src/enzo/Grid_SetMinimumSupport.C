@@ -22,6 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -35,13 +36,11 @@ Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient) {
       if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
         ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
       }
-    Real CosmoFactor = 1.0 / a;
-
     /* Calculate scaling factor for minimum pressure */
 
     MinimumSupportEnergyCoefficient =
-        GravitationalConstant / (4.0 * pi) / (pi * (Gamma * (Gamma - 1.0))) * CosmoFactor *
-        MinimumPressureSupportParameter * CellWidth[0][0] * CellWidth[0][0];
+        enzo::eos::minimum_support_energy_coeff(GravitationalConstant, Gamma, static_cast<Real>(a),
+                                                MinimumPressureSupportParameter, CellWidth[0][0]);
 
   }  // end: if (NumberOfBaryonFields > 0)
 

@@ -27,6 +27,7 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 /* Set the mean molecular mass. */
 
@@ -118,8 +119,9 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
   if (ProblemType == 31 &&
       this->_GalaxySimulationInitialization == 1) {  // hardcode mu=0.6 for ICs only
     for (i = 0; i < size; i++)
-      temperature[i] = enzo::max((TemperatureUnits * temperature[i] * 0.6 /
-                                  enzo::max(BaryonField[DensNum][i], tiny_number)),
+      temperature[i] =
+          enzo::eos::apply_floor(TemperatureUnits * temperature[i] * Real(0.6) /
+                                     enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
                                  min_temperature);
     if (debug)
       enzo::print("GalaxySimulation: Overriding mean molecular weight to be 0.6\n");
@@ -132,8 +134,9 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
        Compute temperature T = p/d and assume mu = Mu (global data). */
 
     for (i = 0; i < size; i++)
-      temperature[i] = enzo::max((TemperatureUnits * temperature[i] * mol_weight /
-                                  enzo::max(BaryonField[DensNum][i], tiny_number)),
+      temperature[i] =
+          enzo::eos::apply_floor(TemperatureUnits * temperature[i] * mol_weight /
+                                     enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
                                  min_temperature);
   else {
     /* Find Multi-species fields. */
@@ -159,8 +162,9 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
       /* Ignore deuterium. */
 
-      temperature[i] *= TemperatureUnits / enzo::max(number_density, tiny_number);
-      temperature[i] = enzo::max(temperature[i], MINIMUM_TEMPERATURE);
+      temperature[i] *= TemperatureUnits / enzo::eos::apply_floor(number_density, tiny_number);
+      temperature[i] =
+          enzo::eos::apply_floor(temperature[i], static_cast<Real>(MINIMUM_TEMPERATURE));
     }
   }
 

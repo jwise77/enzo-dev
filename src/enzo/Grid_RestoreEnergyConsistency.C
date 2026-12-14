@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 /* function prototypes */
 
@@ -45,7 +46,7 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
 
   /* If there is no work, we're done. */
 
-  if (NumberOfBaryonFields <= 0 || DualEnergyFormalism == 0 || HydroMethod == Zeus_Hydro)
+  if (NumberOfBaryonFields <= 0 || DualEnergyFormalism == 0 || enzo::eos::is_zeus_hydro())
     return SUCCESS;
 
   /* Find fields: density, total energy, velocity1-3, magnetic fields. */
@@ -58,32 +59,27 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
     ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
   }
 
-  const bool is_mhd =
-      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool is_mhd = enzo::eos::is_mhd_active();
+  auto restore_cell = [&](Eint idx) {
+    const Real vx = BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
+    const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? BaryonField[B3Num][idx] : Real(0);
+    BaryonField[TENum][idx] = enzo::eos::compose_total_energy(
+        BaryonField[GENum][idx], BaryonField[DensNum][idx], vx, vy, vz, bx, by, bz, is_mhd);
+  };
 
   /* a) Correct the entire field. */
 
   if (Region == ENTIRE_REGION) {
-    /* Compute size of field. */
-
     Eint size = 1;
     for (Eint dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 
-    /* Perform correction:  E = e + 1/2*v^2 + 1/2*B^2/rho. */
-
     for (i = 0; i < size; i++) {
-      Real vx = BaryonField[Vel1Num][i];
-      Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][i] : Real(0);
-      Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][i] : Real(0);
-      Real te = BaryonField[GENum][i] + Real(0.5) * (vx * vx + vy * vy + vz * vz);
-      if (is_mhd) {
-        Real B2 = BaryonField[B1Num][i] * BaryonField[B1Num][i] +
-                  BaryonField[B2Num][i] * BaryonField[B2Num][i] +
-                  BaryonField[B3Num][i] * BaryonField[B3Num][i];
-        te += Real(0.5) * B2 / BaryonField[DensNum][i];
-      }
-      BaryonField[TENum][i] = te;
+      restore_cell(i);
     }
 
   }  // end: Region == ENTIRE_FIELD
@@ -97,20 +93,7 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
           if (i < GridStartIndex[0] || i > GridEndIndex[0] || j < GridStartIndex[1] ||
               j > GridEndIndex[1] || k < GridStartIndex[2] || k > GridEndIndex[2]) {
             n = k * GridDimension[0] * GridDimension[1] + j * GridDimension[0] + i;
-
-            /* Perform correction:  E = e + 1/2*v^2 + 1/2*B^2/rho. */
-
-            Real vx = BaryonField[Vel1Num][n];
-            Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][n] : Real(0);
-            Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][n] : Real(0);
-            Real te = BaryonField[GENum][n] + Real(0.5) * (vx * vx + vy * vy + vz * vz);
-            if (is_mhd) {
-              Real B2 = BaryonField[B1Num][n] * BaryonField[B1Num][n] +
-                        BaryonField[B2Num][n] * BaryonField[B2Num][n] +
-                        BaryonField[B3Num][n] * BaryonField[B3Num][n];
-              te += Real(0.5) * B2 / BaryonField[DensNum][n];
-            }
-            BaryonField[TENum][n] = te;
+            restore_cell(n);
           }
 
   }  // end: Region == BOUNDARY_ONLY

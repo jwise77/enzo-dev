@@ -23,7 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -102,10 +102,13 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
   const FLOAT jl_cs2_factor = (double(pi) / (double(GravConst) * double(DensityUnits))) *
                               (double(VelocityUnits) * double(VelocityUnits)) /
                               (double(LengthUnits) * double(LengthUnits) * double(safety_sq));
-  const bool is_mhd =
-      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
-  const bool is_zeus = (HydroMethod == Zeus_Hydro);
-  const bool is_barotropic_eos = (EOSType >= 1 && EOSType <= 5) || (EOSType == 7);
+  const bool is_mhd = enzo::eos::is_mhd_active();
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_barotropic_eos = enzo::eos::is_barotropic(EOSType);
+  const bool use_dual = (DualEnergyFormalism != 0);
+  const enzo::eos::Params eos_params = enzo::eos::make_params(
+      EOSType,
+      enzo::eos::UnitScale{static_cast<double>(DensityUnits), static_cast<double>(VelocityUnits)});
 
   /* printf("jl: JL, dx, t, d = %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", sqrt(JLSquared), CellWidth[0][3],
      temperature[(3 + 3*GridDimension[1])*GridDimension[0]+3],
@@ -134,30 +137,22 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
       }
     } else {
       // Isothermal, polytropic, and EOS=6 sound speed evaluated per cell at cell density.
-      Real rho_eval = rho_cell;
       Real p = Real(0), eint = Real(0), h = Real(0), cs = Real(0), dpdrho = Real(0), dpde = Real(0);
       if (is_barotropic_eos) {
-        EOS(p, rho_eval, eint, h, cs, dpdrho, dpde, EOSType, 0, Time);
+        enzo::eos::eval(p, rho_cell, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic,
+                        eos_params);
       } else {
-        if (is_zeus) {
-          eint = BaryonField[TENum][i];
-        } else if (DualEnergyFormalism) {
-          eint = BaryonField[GENum][i];
-        } else {
-          const Real vx = BaryonField[Vel1Num][i];
-          const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][i] : Real(0);
-          const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][i] : Real(0);
-          Real b2_over_rho = Real(0);
-          if (is_mhd) {
-            b2_over_rho = (BaryonField[B1Num][i] * BaryonField[B1Num][i] +
-                           BaryonField[B2Num][i] * BaryonField[B2Num][i] +
-                           BaryonField[B3Num][i] * BaryonField[B3Num][i]) /
-                          rho_cell;
-          }
-          eint = BaryonField[TENum][i] - Real(0.5) * (vx * vx + vy * vy + vz * vz) -
-                 Real(0.5) * b2_over_rho;
-        }
-        EOS(p, rho_eval, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
+        const Real vx = BaryonField[Vel1Num][i];
+        const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][i] : Real(0);
+        const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][i] : Real(0);
+        const Real bx = is_mhd ? BaryonField[B1Num][i] : Real(0);
+        const Real by = is_mhd ? BaryonField[B2Num][i] : Real(0);
+        const Real bz = is_mhd ? BaryonField[B3Num][i] : Real(0);
+        const Real ge_field = use_dual ? BaryonField[GENum][i] : Real(0);
+        eint = enzo::eos::extract_internal_energy(BaryonField[TENum][i], ge_field, rho_cell, vx, vy,
+                                                  vz, bx, by, bz, use_dual, is_mhd, is_zeus);
+        enzo::eos::eval(p, rho_cell, eint, h, cs, dpdrho, dpde,
+                        enzo::eos::Mode::FromInternalEnergyRho, eos_params);
       }
       if (CellWidthSquared > (jl_cs2_factor * cs * cs) / rho_cell)
         FlaggingField[i]++;

@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
@@ -43,10 +44,25 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   if (ClusterSMBHCalculateGasMass != 0 && ClusterSMBHFeedbackSwitch == FALSE)
     return SUCCESS;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-      FAIL)  ///this or thisgrid
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL)  ///this or thisgrid
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_mhd = enzo::eos::is_mhd_active();
+  const bool use_dual = (DualEnergyFormalism != 0);
+  auto update_jet_cell_energy = [&](Eint idx, Real rho_new, Real ratio, Real e_add) {
+    const Real ge_new = BaryonField[TENum][idx] * (Real(1.0) - ratio) + e_add / rho_new;
+    const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? BaryonField[B3Num][idx] : Real(0);
+    Real *ge_ptr = use_dual ? &BaryonField[GENum][idx] : nullptr;
+    enzo::eos::update_mass_and_thermal_at_fixed_B(
+        rho_new, BaryonField[Vel1Num][idx], BaryonField[Vel2Num][idx], BaryonField[Vel3Num][idx],
+        bx, by, bz, ge_new, BaryonField[TENum][idx], ge_ptr, use_dual, is_mhd, is_zeus);
+  };
 
   /* Compute the jet launching region and the disk region
      (assume jet launched from PointSourceGravityPosition) */
@@ -253,9 +269,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
                 density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
                     sin(ClusterSMBHJetAnglePhi * pi + pi) +
                 (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
 
             /* If Using Zeus, shift the index for z-velocity */
 
@@ -290,9 +306,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
                 density_ratio * JetVelocity_z +
                 (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
           }  //end top jet
         }
       }
@@ -345,9 +361,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
                 density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
                     sin(ClusterSMBHJetAnglePhi * pi + pi) +
                 (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
 
             /* If Using Zeus, shift the index for z-velocity */
 
@@ -382,9 +398,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
                 density_ratio * JetVelocity_x +
                 (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
           }  //end top jet
         }
       }
@@ -437,9 +453,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
                 density_ratio * JetVelocity_x * sin(ClusterSMBHJetAngleTheta * pi) *
                     sin(ClusterSMBHJetAnglePhi * pi + pi) +
                 (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
 
             /* If Using Zeus, shift the index for z-velocity */
 
@@ -474,9 +490,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
                 density_ratio * JetVelocity_y +
                 (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] =
-                BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] * (1.0 - density_ratio) +
-                energy_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
+            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
+                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
+                                   energy_add);
           }  //end top jet
         }
       }

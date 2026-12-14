@@ -35,3 +35,5 @@ enzo_add_unit_test(test_phys_constants_and_geometry
 if (ENZO_USE_MPI)
     target_link_libraries(test_phys_constants_and_geometry PRIVATE MPI::MPI_Fortran)
 endif()
+
+enzo_add_unit_test(test_enzo_eos unit/test_enzo_eos.C)

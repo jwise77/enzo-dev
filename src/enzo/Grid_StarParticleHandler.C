@@ -30,6 +30,7 @@
 #include "Hierarchy.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
+#include "EnzoEOS.h"
 
 #include "phys_constants.h"
 
@@ -405,9 +406,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
      restored unconditionally after all star_maker* and star_feedback* calls
      so density updates keep volumetric 0.5*B^2 fixed. */
 
-  const bool is_mhd =
-      (HydroMethod != Zeus_Hydro) &&
-      ((UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li));
+  const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
   Real *Bfieldx = NULL, *Bfieldy = NULL, *Bfieldz = NULL;
   if (is_mhd) {
     Bfieldx = BaryonField[B1Num];
@@ -418,12 +417,9 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   auto strip_mhd_energy = [&]() {
     if (is_mhd && !mhd_energy_stripped) {
       for (Eint n = 0; n < size; n++) {
-        Real den = BaryonField[DensNum][n];
-        Real Bx = BaryonField[B1Num][n];
-        Real By = BaryonField[B2Num][n];
-        Real Bz = BaryonField[B3Num][n];
-        Real B2 = Bx * Bx + By * By + Bz * Bz;
-        BaryonField[TENum][n] -= Real(0.5) * B2 / den;
+        BaryonField[TENum][n] -=
+            enzo::eos::magnetic_specific(BaryonField[DensNum][n], BaryonField[B1Num][n],
+                                         BaryonField[B2Num][n], BaryonField[B3Num][n], true);
       }
       mhd_energy_stripped = true;
     }
@@ -1578,12 +1574,9 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
      so volumetric magnetic energy 0.5*B^2 remains invariant under gas mass changes. */
   if (mhd_energy_stripped) {
     for (Eint n = 0; n < size; n++) {
-      Real den = BaryonField[DensNum][n];
-      Real Bx = BaryonField[B1Num][n];
-      Real By = BaryonField[B2Num][n];
-      Real Bz = BaryonField[B3Num][n];
-      Real B2 = Bx * Bx + By * By + Bz * Bz;
-      BaryonField[TENum][n] += Real(0.5) * B2 / den;
+      BaryonField[TENum][n] +=
+          enzo::eos::magnetic_specific(BaryonField[DensNum][n], BaryonField[B1Num][n],
+                                       BaryonField[B2Num][n], BaryonField[B3Num][n], true);
     }
   }
 

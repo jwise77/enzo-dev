@@ -31,7 +31,7 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 #include "RadiativeTransferParameters.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -201,9 +201,11 @@ Real grid::ComputeTimeStep() {
     FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
+    const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, Time);
+    const bool use_dual = (DualEnergyFormalism != 0);
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde, v_signal_x, v_signal_y,
-        v_signal_z;
+    Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, dpdrho = 0, dpde = 0, v_signal_x, v_signal_y,
+              v_signal_z;
     Eint n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -213,15 +215,12 @@ Real grid::ComputeTimeStep() {
           vy = BaryonField[Vel2Num][n];
           vz = BaryonField[Vel3Num][n];
 
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][n];
-          } else {
-            etot = BaryonField[TENum][n];
-            v2 = vx * vx + vy * vy + vz * vz;
-            eint = etot - 0.5 * v2;
-          }
+          const Real ge_field = use_dual ? BaryonField[GENum][n] : Real(0);
+          eint = enzo::eos::extract_internal_energy(BaryonField[TENum][n], ge_field, rho, vx, vy,
+                                                    vz, Real(0), Real(0), Real(0), use_dual, false);
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
+                          eos_params);
 
           v_signal_y = v_signal_z = 0;
 
@@ -262,9 +261,11 @@ Real grid::ComputeTimeStep() {
     FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
+    const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, Time);
+    const bool use_dual = (DualEnergyFormalism != 0);
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde, v_signal_x, v_signal_y,
-        v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
+    Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, cs2, dpdrho = 0, dpde = 0, v_signal_x,
+              v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
     Eint n = 0;
     Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
@@ -281,17 +282,14 @@ Real grid::ComputeTimeStep() {
             Pcr = (CRgamma - 1.0) * BaryonField[CRNum][n];
 
           B2 = Bx * Bx + By * By + Bz * Bz;
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][n];
-          } else {
-            etot = BaryonField[TENum][n];
-            v2 = vx * vx + vy * vy + vz * vz;
-            eint = etot - 0.5 * v2 - 0.5 * B2 / rho;
-          }
+          const Real ge_field = use_dual ? BaryonField[GENum][n] : Real(0);
+          eint = enzo::eos::extract_internal_energy(BaryonField[TENum][n], ge_field, rho, vx, vy,
+                                                    vz, Bx, By, Bz, use_dual, true);
 
           v_signal_y = v_signal_z = 0;
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
+                          eos_params);
           cs2 = cs * cs;
           if (CRModel) {
             cs2 += CRgamma * Pcr / rho;

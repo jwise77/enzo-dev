@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 #include "Star.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
@@ -85,47 +86,31 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
-  const bool is_zeus = (HydroMethod == Zeus_Hydro);
-  const bool is_mhd =
-      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_mhd = enzo::eos::is_mhd_active();
   const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
   auto cell_old_ge = [&](Eint idx, Real rho_old) -> Real {
-    if (is_zeus)
-      return BaryonField[TENum][idx];
-    if (use_dual)
-      return BaryonField[GENum][idx];
     const Real vx = BaryonField[Vel1Num][idx];
     const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
     const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
-    Real b2_over_rho = Real(0);
-    if (is_mhd) {
-      b2_over_rho = (BaryonField[B1Num][idx] * BaryonField[B1Num][idx] +
-                     BaryonField[B2Num][idx] * BaryonField[B2Num][idx] +
-                     BaryonField[B3Num][idx] * BaryonField[B3Num][idx]) /
-                    rho_old;
-    }
-    return BaryonField[TENum][idx] - Real(0.5) * (vx * vx + vy * vy + vz * vz) -
-           Real(0.5) * b2_over_rho;
+    const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? BaryonField[B3Num][idx] : Real(0);
+    const Real ge_field = use_dual ? BaryonField[GENum][idx] : Real(0);
+    return enzo::eos::extract_internal_energy(BaryonField[TENum][idx], ge_field, rho_old, vx, vy,
+                                              vz, bx, by, bz, use_dual, is_mhd, is_zeus);
   };
   auto cell_write_energy = [&](Eint idx, Real rho_new, Real ge_val) {
-    if (use_dual)
-      BaryonField[GENum][idx] = ge_val;
-    if (is_zeus) {
-      BaryonField[TENum][idx] = ge_val;
-      return;
-    }
     const Real vx = BaryonField[Vel1Num][idx];
     const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
     const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
-    Real te = ge_val + Real(0.5) * (vx * vx + vy * vy + vz * vz);
-    if (is_mhd) {
-      te += Real(0.5) *
-            (BaryonField[B1Num][idx] * BaryonField[B1Num][idx] +
-             BaryonField[B2Num][idx] * BaryonField[B2Num][idx] +
-             BaryonField[B3Num][idx] * BaryonField[B3Num][idx]) /
-            rho_new;
-    }
-    BaryonField[TENum][idx] = te;
+    const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? BaryonField[B3Num][idx] : Real(0);
+    Real *ge_ptr = use_dual ? &BaryonField[GENum][idx] : nullptr;
+    enzo::eos::update_mass_and_thermal_at_fixed_B(rho_new, vx, vy, vz, bx, by, bz, ge_val,
+                                                  BaryonField[TENum][idx], ge_ptr, use_dual, is_mhd,
+                                                  is_zeus);
   };
 
   /* Find Multi-species fields. */
