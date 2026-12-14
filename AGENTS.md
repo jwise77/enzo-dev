@@ -68,7 +68,48 @@ Standard C/C++ and external library headers (`<stdio.h>`, `<hdf5.h>`, `<mpi.h>`,
 
 ---
 
-## 3. Build & Verification Checklist
+## 3. Code Deduplication & Shared Architecture Rules
+
+Enzo has accumulated substantial copy-pasted code across hydro/MHD solvers, `Grid_*.C` methods, star makers, problem initializers, and test scripts. All new code and refactoring must follow a single-source-of-truth design across C/C++, Fortran, optional CUDA, and Python:
+
+### Single-Source Pointwise Physics, Directional Sweeps, & Multi-Path Solvers
+- Never copy-paste 1D/2D/3D directional blocks (`x`, `y`, `z`), Hydro vs. MHD reconstruction/flux routines (`src/enzo/hydro_rk/`, PLM/PPM/WENO, HLL/HLLC/HLLD), or serial vs. OpenMP (`src/enzo/EnzoOpenMP.h`) vs. batched (`MultigridSolver` / `MultigridSolverBatch`) vs. optional CUDA (`*.cu`) solver equations.
+- Factor repeated directional, stencil, flux, and matrix-row arithmetic into shared `inline` C++ helpers, axis/stride-parameterized templates, or local lambdas operating on lightweight non-owning pointer/span views so every execution path shares one mathematical implementation.
+
+### Centralized EOS, Dual-Energy (`DualEnergyFormalism`), & MHD Energy Primitives
+- Do not hand-roll ad-hoc `if (DualEnergyFormalism)` or `TotalEnergy - 0.5*v^2 - 0.5*B^2` branches across `Grid_*.C` source terms, cooling, pressure floors, star/sink routines, or AMR flagging.
+- Route sound-speed queries, internal-energy extraction, and heating/cooling/floor updates through shared `inline` helpers (or `EOS` in `src/enzo/hydro_rk/EOS.h` and `Grid` helper methods) that consistently handle non-adiabatic/isothermal `EOSType` (`Gamma == 1` safety), MHD magnetic energy (`UseMHD`, `UseMHDCT`, `HydroMethod == MHD_RK`), co-updates of `GasEnergy` and `TotalEnergy` under `DualEnergyFormalism`, and NaN-safe floor comparisons (`!(val >= floor_val)`).
+- When draining or adding gas mass at fixed magnetic field (e.g., star formation or sink accretion), scale only the hydrodynamic portion of `TotalEnergy` rather than scaling `0.5 * B^2`.
+
+### Pre-Loop Grid Contexts, Field-Index Bundles, & Shared `SolverParams`
+- Eliminate repeated 30–60 line setup blocks calling `IdentifyPhysicalQuantities`, `IdentifySpeciesFields`, `IdentifyMHDQuantities`, `CosmologyComputeExpansionFactor`, and `GetUnits` across sibling entry points (such as time integration vs. `Grid::ComputeCoolingTime` vs. AMR flagging/diagnostics), which cause subtle `Time` vs. `Time + 0.5*dtFixed` and species-subset drift.
+- Group field indices, CGS/comoving unit factors, and cosmological expansion state into reusable POD context structs and helper builders, paired with shared cell load/store helpers and a single POD `SolverParams` struct whenever multiple per-cell or per-grid solver backends share scalar parameters.
+
+### Core Shared Utilities (`src/include/`), Single-Source Constants (`phys_constants.h`), & Zero Dead Code
+- Reuse cross-target utilities in `src/include/` (`EnzoTypes.h`, `EnzoTraits.h`, `EnzoFormat.h`, `EnzoParamIO.h`), OpenMP thread budgeting (`src/enzo/EnzoOpenMP.h`), HDF5 helpers (`src/enzo/h5utilities.h`), and existing math/quadrature/interpolation/root-finding helpers across `enzo` and auxiliary targets (`inits`, `enzohop`, `ring`, `anyl`, `P-GroupFinder`) instead of reinventing module-local `my_MIN`/`my_MAX`, binary search, or table lookups.
+- Source all physical and astronomical constants from `src/enzo/phys_constants.h` (and shared Fortran `.def` headers); never hardcode magic CGS literals (`1.67e-24`, `1.38e-16`, `6.674e-8`, `1.989e33`, `3.0857e24`, or competing solar metallicities) inside physics routines or problem initializers.
+- Declare shared C++ header constants `inline constexpr` so split translation units never emit `-Wunused-variable` under `-Wall`. Extend existing utility overload families coherently rather than adding parallel naming conventions, and verify every new utility has at least one active call site (no dead code).
+
+### Single-Point Configuration & Validated Parameter Structs
+- Do not duplicate parameter parsing or scatter loose configuration globals across `*Initialize.C`, `SetDefaultGlobalValues.C`, `ReadParameterFile.C`, and `WriteParameterFile.C`.
+- Group related module or problem parameters into a cohesive struct (like `TestProblemData`, `RadiativeTransferParameters`, or `CoolData`), parse and serialize once via `EnzoParamIO.h` (`enzo::read_param`, `enzo::write_param`), validate physical positivity/ordering invariants once at startup (`ENZO_FAIL` / `ENZO_VFAIL`), avoid speculative unimplemented parameter keys, and never apply silent narrower clamps inside `Grid_*` inner loops that contradict documented parameter bounds.
+
+### Subgrid Star & Active-Particle Reuse Over File Cloning (`ActiveParticle_*`, `Star`, `star_maker*.F`)
+- Never clone an existing `star_maker*.F` or `ActiveParticle_*.C` file to add a star-formation, accretion, or feedback variant, and avoid scattering `if (ParticleType == ...)` cascades across candidate selection, lifetimes, luminosities, and feedback.
+- Share Jeans/virial/converging-flow checks, periodic minimum-image displacements, CIC/spherical deposition kernels, stoichiometric metal/species yields, and IMF/lifetime/SED formulas through `ActiveParticleType` base helpers, shared C++ kernel functions, or `constexpr` descriptor tables.
+
+### Shared Hierarchy Communication, Rank-0 Table Broadcasts, & Pooled Scratch Buffers
+- Reuse `FastSiblingLocator`, ghost-zone exchanges (`SetBoundaryConditions` / `CommunicationReceiveHandler`), and particle/active-particle mass-deposition exchanges rather than hand-rolling local neighbor searches that break across MPI ranks or periodic/AMR seams; coalesce redundant back-to-back boundary syncs and `DepositParticlePositions` calls within `EvolveLevel`.
+- Centralize external HDF5/ASCII table loading (cooling, Cloudy/Grackle, opacity, SED/yields): read and validate on `MyProcessorNumber == ROOT_PROCESSOR` only and broadcast metadata + contiguous arrays via `MPI_Bcast` (`enzo::mpi_type<T>()`).
+- Reuse persistent or thread-local pooled scratch buffers across grid loops instead of per-grid/per-step `new[]`/`delete[]` heap churn, sizing sparse event/candidate worklists to actual counted work items rather than total cell or particle counts.
+
+### Test Suite & Verification Script Deduplication (`tests/unit/` & `run/`)
+- Factor common dataset loading, analytical solutions, and assertion logic in `run/` (`*.enzotest`, `scripts.py`, `*__test_*.py`) into shared Python helper modules imported by sibling hydro/MHD/AMR test variants rather than copy-pasting verification scripts.
+- Cover newly extracted C++ utilities with unit tests in `tests/unit/` (CTest) and verify distributed features in both serial (1 rank) and multi-rank MPI modes.
+
+---
+
+## 4. Build & Verification Checklist
 
 Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never unconstrained `-j`).
 
@@ -95,7 +136,7 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
 
 ---
 
-## 4. Code Formatting & Linting Policy (C/C++/CUDA & Fortran)
+## 5. Code Formatting & Linting Policy (C/C++/CUDA & Fortran)
 
 Enzo enforces consistent formatting with a **100-character line limit** across all first-party C/C++/CUDA and Fortran sources (preserving fixed-form layout for `.F` files).
 
