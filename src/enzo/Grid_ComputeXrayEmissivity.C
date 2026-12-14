@@ -30,6 +30,7 @@
 #include "fortran.def"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -42,10 +43,10 @@
    temp1, temp2 are log10(K) of the first and last temperature bins. */
 
 static Eint FirstTimeCalled = TRUE;
-static Real *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
-static Eint NumberOfSpectralBins;
-static Eint NumberOfTemperatureBins;
-static Real temp1, temp2;
+static Real *SpectrumEnergykeV = NULL, *SpectrumEmissivity = NULL;
+static Eint NumberOfSpectralBins = 0;
+static Eint NumberOfTemperatureBins = 0;
+static Real temp1 = 0.0, temp2 = 0.0;
 
 Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
                                  char *XrayTableFileName) {
@@ -128,24 +129,27 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
     for (i = 0; i < NumberOfTemperatureBins; i++)
       for (j = 0; j < NumberOfSpectralBins; j++, n++) {
         if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
+          fclose(fptr);
+          delete[] dummy;
           ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
         }
       }
 
-    /* Create a single look-up table (to speed integration over bins). */
-
-    Real keV1_shifted = keV1 * (1.0 + CurrentRedshift),
-         keV2_shifted = keV2 * (1.0 + CurrentRedshift);
-    TotalEmissivity = new Real[NumberOfTemperatureBins];
-    for (i = 0; i < NumberOfTemperatureBins; i++) {
-      TotalEmissivity[i] = 0;
-      for (j = 0; j < NumberOfSpectralBins; j++)
-        if (SpectrumEnergykeV[j] > keV1_shifted && SpectrumEnergykeV[j] < keV2_shifted)
-          TotalEmissivity[i] += SpectrumEmissivity[i * NumberOfSpectralBins + j];
-    }
-
+    fclose(fptr);
     FirstTimeCalled = FALSE;
     delete[] dummy;
+  }
+
+  /* Create a single look-up table for the current redshift and energy band. */
+
+  enzo::ScratchScope scratch;
+  Real *TotalEmissivity = scratch.alloc<Real>(static_cast<std::size_t>(NumberOfTemperatureBins));
+  Real keV1_shifted = keV1 * (1.0 + CurrentRedshift), keV2_shifted = keV2 * (1.0 + CurrentRedshift);
+  for (i = 0; i < NumberOfTemperatureBins; i++) {
+    TotalEmissivity[i] = 0;
+    for (j = 0; j < NumberOfSpectralBins; j++)
+      if (SpectrumEnergykeV[j] > keV1_shifted && SpectrumEnergykeV[j] < keV2_shifted)
+        TotalEmissivity[i] += SpectrumEmissivity[i * NumberOfSpectralBins + j];
   }
 
   /* Loop over grid and compute emissivity

@@ -24,7 +24,7 @@
 #include "RadiationSource.h"
 
 #define APDEBUG 0
-#define NUMPARAMS 4
+#define NUMPARAMS 5
 #define RadiationSourceLifeTime 1e10  //i.e. infinite
 
 /* We need to make sure that we can operate on the grid, so this dance is
@@ -419,39 +419,43 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
       Root = node;
     pnode = node;
   }
+  /* Open the file once and read the radiation source locations and redshifts */
+  if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
+    enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
+    while (Root != NULL) {
+      InitData *next = Root->next;
+      delete Root;
+      Root = next;
+    }
+    return FAIL;
+  }
+
   cnode = Root;
   i = 0;
-  while (i < RadiationNumSources) {
-    /* Open the file and read in the MBH masses and locations */
-    if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
-      enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
-      delete Root;
-      return FAIL;
-    } else {
-      /* Now read the files line by line */
-      while (fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
-        if (line[0] != '#' && strlen(line) > 1) {
-          /* order: Position[3], Creation redshift, Deletion Redshift */
-          enzo::print(stdout, "line = {}\n", line);
-          if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
-                                cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
-            enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
-                        RadiationSourcesFileName);
-            enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
-            continue;
-          } else {
-            enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0],
-                        cnode->Position[1], cnode->Position[2]);
-            enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
-            enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
-          }
-        }
+  while (cnode != NULL && i < RadiationNumSources && fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
+    if (line[0] != '#' && strlen(line) > 1) {
+      /* order: Position[3], Creation redshift, Deletion Redshift */
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stdout, "line = {}\n", line);
+      }
+      if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
+                            cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
+        enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
+                    RadiationSourcesFileName);
+        enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
+        continue;
+      }
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0],
+                    cnode->Position[1], cnode->Position[2]);
+        enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
+        enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
       }
       cnode = cnode->next;
-      if (cnode == NULL)
-        break;
+      i++;
     }
   }
+  fclose(fd);
   return SUCCESS;
 }
 

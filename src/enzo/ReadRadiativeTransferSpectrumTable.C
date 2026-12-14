@@ -74,18 +74,18 @@ Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits,
 #ifdef OUTPUT_SPECTRUM_FOR_CHECK
   // Write out the spectrum table for check
 
-  FILE *fptr2;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    FILE *fptr2 = fopen("spectrum_table.out", "w");
+    for (i = 0; i < RadiativeTransferSpectrumTable.NumberOfColumnDensityBins; i++)
+      enzo::print(fptr2, "{:g}  {:f}  {:f}  {:f}  {:f}\n",
+                  RadiativeTransferSpectrumTable.columndensity_table[i],
+                  RadiativeTransferSpectrumTable.fractionphotons_table[0][i],
+                  RadiativeTransferSpectrumTable.fractionphotons_table[1][i],
+                  RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
+                  RadiativeTransferSpectrumTable.meanenergy_table[i]);
 
-  fptr2 = fopen("spectrum_table.out", "w");
-  for (i = 0; i < RadiativeTransferSpectrumTable.NumberOfColumnDensityBins; i++)
-    enzo::print(fptr2, "{:g}  {:f}  {:f}  {:f}  {:f}\n",
-                RadiativeTransferSpectrumTable.columndensity_table[i],
-                RadiativeTransferSpectrumTable.fractionphotons_table[0][i],
-                RadiativeTransferSpectrumTable.fractionphotons_table[1][i],
-                RadiativeTransferSpectrumTable.fractionphotons_table[2][i],
-                RadiativeTransferSpectrumTable.meanenergy_table[i]);
-
-  fclose(fptr2);
+    fclose(fptr2);
+  }
 #endif
 
   return SUCCESS;

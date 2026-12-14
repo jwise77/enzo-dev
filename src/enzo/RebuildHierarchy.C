@@ -173,7 +173,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
   /* Calculate number of cells on each level */
 
-  std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY];
+  std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY] = {0};
   if (SubgridSizeAutoAdjust == TRUE) {
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
       NumberOfCells[i] = 0;

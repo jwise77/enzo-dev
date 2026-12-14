@@ -41,9 +41,9 @@
 
 /* function prototypes */
 
-static Eint TableRead = FALSE;
-static Real *LookupTable, *TableDensity, *TableTemperature;
-static Eint TableSize[2];
+static Eint Type6TableRead = FALSE;
+static Real *Type6LookupTable = NULL, *Type6TableDensity = NULL, *Type6TableTemperature = NULL;
+static Eint Type6TableSize[2] = {0, 0};
 
 /* Look-up table for collisional ionization; the first column is log T, in K,
    the second is fraction abundance, in log. */
@@ -127,24 +127,27 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
   /* Set lookup table pointer and size. */
 
+  const Real *table1d = NULL;
+  Eint npts1d = 0;
+
   switch (Type) {
     case 0:
-      LookupTable = OVIILookupTable;
+      table1d = OVIILookupTable;
       break;
     case 1:
-      LookupTable = OVIIILookupTable;
+      table1d = OVIIILookupTable;
       break;
     case 2:
-      LookupTable = SiXIIILookupTable;
+      table1d = SiXIIILookupTable;
       break;
     case 3:
-      LookupTable = SiXIVLookupTable;
+      table1d = SiXIVLookupTable;
       break;
     case 4:
-      LookupTable = FeXXVLookupTable;
+      table1d = FeXXVLookupTable;
       break;
     case 5:
-      LookupTable = FeXXVILookupTable;
+      table1d = FeXXVILookupTable;
       break;
     case 6:
       break; /* general Oxygen */
@@ -153,16 +156,11 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
   }
 
   if (Type < 6) {
-    /* Set up for a table which is already there. */
-
-    TableSize[0] = ElementalTableSizes[Type];
-    TableSize[1] = 1;
-    TableRead = FALSE;
-
+    npts1d = ElementalTableSizes[Type];
   } else {
     /* Read in general table if not done so already. */
 
-    if (TableRead == FALSE) {
+    if (Type6TableRead == FALSE) {
       char filename[] = "fraction_data.out";
       FILE *fptr;
       Real DummyFloat;
@@ -171,25 +169,28 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
       if ((fptr = fopen(filename, "r")) == NULL) {
         ENZO_VFAIL("Erroring opening {}.\n", filename)
       }
-      if (enzo::fscan_param_line(fptr, "NumberOfDensityPoints", TableSize[0]) != 1) {
+      if (enzo::fscan_param_line(fptr, "NumberOfDensityPoints", Type6TableSize[0]) != 1) {
+        fclose(fptr);
         ENZO_FAIL("Erroring reading number of density points\n");
       }
-      if (enzo::fscan_param_line(fptr, "NumberOfTemperaturePoints", TableSize[1]) != 1) {
+      if (enzo::fscan_param_line(fptr, "NumberOfTemperaturePoints", Type6TableSize[1]) != 1) {
+        fclose(fptr);
         ENZO_FAIL("Erroring reading number of temperature points\n");
       }
-      enzo::print("NumberOfBins (temp,dens) = {},{}\n", TableSize[0], TableSize[1]);
+      enzo::print("NumberOfBins (temp,dens) = {},{}\n", Type6TableSize[0], Type6TableSize[1]);
 
-      TableDensity = new Real[TableSize[0]];
-      TableTemperature = new Real[TableSize[1]];
-      LookupTable = new Real[TableSize[0] * TableSize[1]];
-      for (n = 0, j = 0; j < TableSize[1]; j++)
-        for (i = 0; i < TableSize[0]; i++, n++)
-          if (enzo::fscan_values(fptr, TableDensity[i], TableTemperature[j], LookupTable[n],
-                                 DummyFloat) != 4) {
+      Type6TableDensity = new Real[Type6TableSize[0]];
+      Type6TableTemperature = new Real[Type6TableSize[1]];
+      Type6LookupTable = new Real[Type6TableSize[0] * Type6TableSize[1]];
+      for (n = 0, j = 0; j < Type6TableSize[1]; j++)
+        for (i = 0; i < Type6TableSize[0]; i++, n++)
+          if (enzo::fscan_values(fptr, Type6TableDensity[i], Type6TableTemperature[j],
+                                 Type6LookupTable[n], DummyFloat) != 4) {
+            fclose(fptr);
             ENZO_VFAIL("Error reading table {} {}\n", i, j)
           }
       fclose(fptr);
-      TableRead = TRUE;
+      Type6TableRead = TRUE;
     }
   }
 
@@ -197,11 +198,15 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
      (fh is hydrogen fraction by mass; mh is proton mass). */
 
   Real fh = 0.76, ConvertToNumberDensity = DensityUnits / mh;
-  Real nElement, nH, LogFraction, Metallicity, Fraction, deld, delt, logd, logt, dd, dt;
+  Real nElement, nH, LogFraction, Metallicity, Fraction, deld = 0.0, delt = 0.0, logd, logt, dd, dt;
   Eint ilogd, ilogt;
 
-  deld = (TableDensity[1] - TableDensity[0]);
-  delt = (TableTemperature[1] - TableTemperature[0]);
+  if (Type < 6) {
+    delt = table1d[2] - table1d[0];
+  } else {
+    deld = (Type6TableDensity[1] - Type6TableDensity[0]);
+    delt = (Type6TableTemperature[1] - Type6TableTemperature[0]);
+  }
 
   for (i = 0; i < size; i++)
 
@@ -231,35 +236,45 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
       /* Convert log(temperature.) into an integer in the table */
 
       logt = log10(enzo::max(temperature[i], 1));
-      logt = enzo::min(enzo::max(logt, TableTemperature[0]), TableTemperature[TableSize[1] - 1]);
 
-      ilogt = Eint((logt - TableTemperature[0]) / delt);
-      ilogt = enzo::min(ilogt, TableSize[1] - 1);
+      if (Type == 6) {
+        logt = enzo::min(enzo::max(logt, Type6TableTemperature[0]),
+                         Type6TableTemperature[Type6TableSize[1] - 1]);
 
-      dt = (logt - TableTemperature[ilogt]) / delt;
+        ilogt = Eint((logt - Type6TableTemperature[0]) / delt);
+        ilogt = enzo::max(Eint(0), enzo::min(ilogt, Type6TableSize[1] - 2));
 
-      if (TableSize[1] > 1) {
+        dt = (logt - Type6TableTemperature[ilogt]) / delt;
+
         /* Convert log(densit) into an integer in the table */
 
         logd = log10(enzo::max(nH, tiny_number));
-        logd = enzo::min(enzo::max(logd, TableDensity[0]), TableDensity[TableSize[0] - 1]);
+        logd = enzo::min(enzo::max(logd, Type6TableDensity[0]),
+                         Type6TableDensity[Type6TableSize[0] - 1]);
 
-        ilogd = Eint((logd - TableDensity[0]) / deld);
-        ilogd = enzo::min(ilogd, TableSize[0] - 1);
+        ilogd = Eint((logd - Type6TableDensity[0]) / deld);
+        ilogd = enzo::max(Eint(0), enzo::min(ilogd, Type6TableSize[0] - 2));
 
-        dd = (logd - TableDensity[ilogd]) / deld;
+        dd = (logd - Type6TableDensity[ilogd]) / deld;
 
         /* Lookup in 2-dimensional table (linear fraction). */
 
-        Fraction = LookupTable[ilogt * TableSize[0] + ilogd] * (1.0 - dd) * (1.0 - dt) +
-                   LookupTable[ilogt * TableSize[0] + ilogd + 1] * dd * (1.0 - dt) +
-                   LookupTable[(ilogt + 1) * TableSize[0] + ilogd] * (1.0 - dd) * dt +
-                   LookupTable[(ilogt + 1) * TableSize[0] + ilogd + 1] * dd * dt;
+        Fraction = Type6LookupTable[ilogt * Type6TableSize[0] + ilogd] * (1.0 - dd) * (1.0 - dt) +
+                   Type6LookupTable[ilogt * Type6TableSize[0] + ilogd + 1] * dd * (1.0 - dt) +
+                   Type6LookupTable[(ilogt + 1) * Type6TableSize[0] + ilogd] * (1.0 - dd) * dt +
+                   Type6LookupTable[(ilogt + 1) * Type6TableSize[0] + ilogd + 1] * dd * dt;
 
       } else {
-        /* Lookup in 1-dimensional (temperature only) table (log fraction). */
+        /* Lookup in 1-dimensional interleaved (logT, -logFrac) table. */
 
-        LogFraction = LookupTable[ilogt] * (1.0 - dt) + LookupTable[ilogt + 1] * dt;
+        logt = enzo::min(enzo::max(logt, table1d[0]), table1d[2 * (npts1d - 1)]);
+
+        ilogt = Eint((logt - table1d[0]) / delt);
+        ilogt = enzo::max(Eint(0), enzo::min(ilogt, npts1d - 2));
+
+        dt = (logt - table1d[2 * ilogt]) / delt;
+
+        LogFraction = table1d[2 * ilogt + 1] * (1.0 - dt) + table1d[2 * (ilogt + 1) + 1] * dt;
 
         Fraction = enzo::pow(10, -LogFraction);
       }

@@ -44,13 +44,11 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
 
   /* declarations */
 
-  Eint i, j, k, dim, index, pindex, gzsize;
-  Eint pi, pj, pk, buffer_index, marker_level;
+  Eint i, j, k, dim, index, pindex;
+  Eint pi, pj, pk;
   Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
   Eint ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
-  Eint Refinement[MAX_DIMENSION], MarkerRefinement;
-  std::int32_t *buffer = NULL;
-  grid *marker;
+  Eint Refinement[MAX_DIMENSION];
 
   /* check if the field has been allocated.  It should have been
      earlier! */
@@ -127,6 +125,9 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
 #ifdef USE_MPI
   // Different processors
   else {
+    Eint gzsize, buffer_index, marker_level, MarkerRefinement;
+    std::int32_t *buffer = NULL;
+    grid *marker = NULL;
 
     // Calculate sizes of the ghost zones including overlap next to
     // the edges

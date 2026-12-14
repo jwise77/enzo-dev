@@ -230,7 +230,6 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //    set fluid energy correction "typical" value (since ec0=0)
   UTypVals[1] = 0.0;
   UMaxVals[1] = 0.0;
-  Real dtmp;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
     UTypVals[1] += eh[i] * eh[i];
     UMaxVals[1] = enzo::max(UMaxVals[1], eh[i] * eh[i]);
@@ -238,7 +237,8 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  Real dtmp = 0.0;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int one = 1;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   UMaxVals[1] = dtmp;

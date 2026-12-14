@@ -216,6 +216,10 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
                   ICMVelocityZTable = new double[ICMTableSize];
                 }
                 if (line[0] != '#' && line[0] != 'N') {
+                  if (ICMTimeTable == NULL || f_index >= ICMTableSize) {
+                    fclose(fptr);
+                    ENZO_FAIL("ICMinflow_data.in missing NumberOfSteps or has extra rows.\n");
+                  }
                   // read values
                   enzo::scan_values(line, ICMTimeTable[f_index], ICMDensityTable[f_index],
                                     temperature, ICMVelocityXTable[f_index],
@@ -230,10 +234,10 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
                   ICMTotalEnergyTable[f_index] =
                       temperature / TemperatureUnits / ((Gamma - 1.0) * 0.6);
 
-                  if (HydroMethod != 2) {
-                    ICMTotalEnergyTable[f_index] +=
-                        0.5 * (pow(ICMVelocityXTable[0], 2) + pow(ICMVelocityYTable[1], 2) +
-                               pow(ICMVelocityZTable[2], 2));
+                  if (HydroMethod != Zeus_Hydro) {
+                    ICMTotalEnergyTable[f_index] += 0.5 * (pow(ICMVelocityXTable[f_index], 2) +
+                                                           pow(ICMVelocityYTable[f_index], 2) +
+                                                           pow(ICMVelocityZTable[f_index], 2));
                   }
 
                   f_index++;

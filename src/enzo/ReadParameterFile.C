@@ -43,8 +43,6 @@
 /* function prototypes */
 
 void my_exit(Eint status);
-Eint ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
-Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime);
 Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime);
 Eint GrackleSetDefaultParameters(FILE *fptr);
@@ -1402,10 +1400,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   if ((HydroMethod != MHD_RK) && (UseGasDrag != 0)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HM=MHD_RK \n");
+      enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HydroMethod != MHD_RK \n");
       enzo::print(stderr, "WARNING:  setting UseGasDrag = 0. I.e no Gas drag included. \n");
-      UseGasDrag = 0;
     }
+    UseGasDrag = 0;
   }
 
   /* Count static nested grids since this isn't written in the

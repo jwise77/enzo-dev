@@ -78,6 +78,7 @@ Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real 
         if (enzo::scan_values(line, dummy_float[0], dummy_double[0], dummy_double[1],
                               dummy_double[2], dummy_float[1]) != 5) {
           enzo::print(stderr, "mbh_maker: File structure wrong in {}\n", MBHInsertLocationFilename);
+          fclose(fptr);
           return FAIL;
         }
 
@@ -111,6 +112,7 @@ Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real 
               enzo::print(stderr,
                           "mbh_maker: creation time should be given w.r.t the current time (only + "
                           "possible)\n");
+              fclose(fptr);
               return FAIL;
             } else
               tcp[ii] = (Real)((*t) + dummy_float[1]);
@@ -134,6 +136,7 @@ Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real 
                           "mbh_maker: check the MBH position; not dense enough for your MBH mass. "
                           "(mp[]={:g}, d[]={:g})\n",
                           mp[ii], d[index]);
+              fclose(fptr);
               return FAIL;
             }
 #endif

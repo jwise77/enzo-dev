@@ -115,21 +115,21 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits,
 #ifdef OUTPUT_METAL_COOLING
   /* Output cooling rate in code units. */
 
-  FILE *fptr2;
-
-  fptr2 = fopen("metal_cool_rates.out", "w");
-  for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++) {
-    enzo::print(fptr2, "{:g}\t",
-                log10(CoolData.TemperatureStart) +
-                    (log10(CoolData.TemperatureEnd) - log10(CoolData.TemperatureStart)) *
-                        Real(itemp) / Real(CoolData.NumberOfTemperatureBins - 1));
-    for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
-      index = ixe * CoolData.NumberOfTemperatureBins + itemp;
-      enzo::print(fptr2, "{:g}\t", CoolData.metals[index]);
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    FILE *fptr2 = fopen("metal_cool_rates.out", "w");
+    for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++) {
+      enzo::print(fptr2, "{:g}\t",
+                  log10(CoolData.TemperatureStart) +
+                      (log10(CoolData.TemperatureEnd) - log10(CoolData.TemperatureStart)) *
+                          Real(itemp) / Real(CoolData.NumberOfTemperatureBins - 1));
+      for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
+        index = ixe * CoolData.NumberOfTemperatureBins + itemp;
+        enzo::print(fptr2, "{:g}\t", CoolData.metals[index]);
+      }
+      enzo::print(fptr2, "\n");
     }
-    enzo::print(fptr2, "\n");
+    fclose(fptr2);
   }
-  fclose(fptr2);
 #endif
 
   return SUCCESS;

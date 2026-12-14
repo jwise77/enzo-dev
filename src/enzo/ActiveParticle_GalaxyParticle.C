@@ -96,8 +96,10 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
                 data.GridID, x, y, z, dens, radius);
 
     // If no more room for particles, throw an ENZO_FAIL
-    if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles)
+    if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles) {
+      fclose(fptr);
       return FAIL;
+    }
 
     ActiveParticleType_GalaxyParticle *np = new ActiveParticleType_GalaxyParticle();
     data.NumberOfNewParticles++;
@@ -151,6 +153,7 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
     //delete [] tvel;
   }  // end while fgets...
 
+  fclose(fptr);
   return SUCCESS;
 }
 

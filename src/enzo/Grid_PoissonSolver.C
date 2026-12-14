@@ -123,6 +123,7 @@ Eint grid::PoissonSolver(Eint level)
     if (debug)
       enzo::print("Monopole Density {:g} < {:g}\n", monopoleDensity,
                   PoissonDivergenceCleaningThreshold);
+    delete[] divB_p;
     return SUCCESS;
   }
   //  else
