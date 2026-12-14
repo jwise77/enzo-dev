@@ -1,30 +1,16 @@
-from matplotlib import use; use('Agg')
-import matplotlib.pyplot as plt
-from yt.mods import *
+import os
+import sys
 
-pf = load('DD0001/data0001')
-ray = pf.h.ortho_ray(0,(0,0))
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
 
-plt.subplot(411)
-plt.semilogy(ray['x'], ray['enzo','Density'], c='k', ls='-', marker='.', ms=5)
-plt.ylabel(r'Density')
-plt.xlim(0.42,0.58)
+from enzo_test_utils.plotting import plot_zeldovich_pancake
 
-plt.subplot(412)
-plt.semilogy(ray['x'], ray['Temperature'], c='k', ls='-', marker='.', ms=5)
-plt.ylabel('Temperature')
-plt.xlim(0.42,0.58)
-
-plt.subplot(413)
-plt.plot(ray['x'], ray['x-velocity'], c='k', ls='-', marker='.', ms=5)
-plt.ylabel('Velocity')
-plt.xlabel('x')
-plt.xlim(0.42,0.58)
-
-plt.subplot(414)
-plt.semilogy(ray['x'], ray['By'], c='k', ls='-', marker='.', ms=5)
-plt.ylabel('By')
-plt.xlabel('x')
-plt.xlim(0.42,0.58)
-
-plt.savefig('ZeldovichPancake.png')
+if __name__ == "__main__":
+    plot_zeldovich_pancake(
+        "ZeldovichPancake.png",
+        include_by=True,
+        xlim=(0.42, 0.58),
+        velocity_km_s=False,
+    )

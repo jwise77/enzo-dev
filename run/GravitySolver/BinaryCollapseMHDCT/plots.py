@@ -1,6 +1,11 @@
-from yt.mods import *
+import os
+import sys
 
-for i in range(8):
-    ds = load("DD%04d/data%04d" % (i,i))
-    for ax in 'xyz':
-        p = ProjectionPlot(ds, ax, 'Density', width=0.3).save()
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
+
+from enzo_test_utils.plotting import plot_binary_collapse_projections
+
+if __name__ == "__main__":
+    plot_binary_collapse_projections()

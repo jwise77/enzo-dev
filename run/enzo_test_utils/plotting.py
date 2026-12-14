@@ -354,19 +354,45 @@ def tube(
 
 
 def plot_mhd_metal_advection(
-    dumps=("DD0000/data0000", "DD0001/data0001"),
+    frames=(0, 1),
     fields=("density", "Metal_Density"),
-    filename="advection.png",
+    filename="tube.pdf",
 ):
     """Plot MHD metal advection initial vs final profiles."""
+    import matplotlib
+
+    matplotlib.use("Agg")
     import yt
 
-    ds_list = [yt.load(path) for path in dumps]
-    tube(ds_list, fields=list(fields), filename=filename, legend=True)
+    ds_list = [yt.load(f"DD{frame:04d}/data{frame:04d}") for frame in frames]
+    labels = [f"DD{frame:04d}" for frame in frames]
+    tube(
+        ds_list,
+        fields=list(fields),
+        filename=filename,
+        legend=True,
+        delta=False,
+        labels=labels,
+    )
+
+
+def plot_kelvin_helmholtz(annotate_grids=False):
+    """Plot z-slices of linear Density across DD*/*.hierarchy for KH tests."""
+    import yt
+
+    ts = yt.load("DD*/*.hierarchy")
+    for ds in ts:
+        num = ds.basename[-4:]
+        slc = yt.SlicePlot(ds, "z", "Density")
+        slc.set_log("Density", False)
+        slc.set_zlim("Density", 1, 2)
+        if annotate_grids:
+            slc.annotate_grids()
+        slc.save(f"plot_{num}.png")
 
 
 # ---------------------------------------------------------------------------
-# Simple multi-field SlicePlot helpers (MHD 2D Sedov, KelvinHelmholtz, BinaryCollapse)
+# Simple multi-field SlicePlot helpers (MHD 2D Sedov, BinaryCollapse)
 # ---------------------------------------------------------------------------
 
 
@@ -404,12 +430,11 @@ def plot_mhd_sedov_2d(problem_name, dumpid, fields, center, add_ray=False):
             plt.savefig(f"./{problem_name}_ray_{field}.png")
 
 
-def plot_binary_collapse_projections(pattern="DD????/data????", field="Density"):
-    """Create z-projections for BinaryCollapse series."""
-    import glob
+def plot_binary_collapse_projections(n_dumps=8, field="Density", width=0.3):
+    """Create x/y/z projections for BinaryCollapse series."""
     import yt
 
-    for fn in sorted(glob.glob(pattern)):
-        ds = yt.load(fn)
-        p = yt.ProjectionPlot(ds, "z", field)
-        p.save()
+    for i in range(n_dumps):
+        ds = yt.load(f"DD{i:04d}/data{i:04d}")
+        for ax in "xyz":
+            yt.ProjectionPlot(ds, ax, field, width=width).save()
