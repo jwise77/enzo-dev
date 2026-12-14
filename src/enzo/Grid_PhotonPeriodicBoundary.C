@@ -5,12 +5,10 @@
 /
 /  written by: John Wise
 /  date:       May, 2010
-/  modified1:
+/  modified1:  December, 2026 (PhotonRaySlot SoA refactor)
 /
-/  PURPOSE: 
-/
-/  RETURNS: TRUE  = photon belongs here
-/           FALSE = photon should be moved
+/  RETURNS: TRUE  = photon belongs here (possibly after periodic wrap)
+/           FALSE = photon left isolated domain and should be deleted
 /
 ************************************************************************/
 #include <stdio.h>
@@ -26,53 +24,57 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s,
-                                  PhotonPackageEntry *&PP, grid *&MoveToGrid,
-                                  const Real *DomainWidth, Eint &DeleteMe) {
-  Eint dim;
-  bool InsideDomain;
-
-  /* Only check for root-level grids. Done outside the routine now. */
-
-  //  if (GravityBoundaryType == SubGridIsolated)
-  //    return TRUE;
-
-  /* Check if the photon is inside the domain */
-
-  for (dim = 0, InsideDomain = true; dim < MAX_DIMENSION; dim++)
+Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, PhotonRaySlot &ray,
+                                  grid *&MoveToGrid, const Real *DomainWidth, Eint &DeleteMe) {
+  bool InsideDomain = true;
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
     InsideDomain &= (r[dim] >= DomainLeftEdge[dim] && r[dim] <= DomainRightEdge[dim]);
-
-  /* Return if inside the domain */
 
   if (InsideDomain)
     return TRUE;
 
-  /* If no periodic boundaries, delete */
-
   if (!RadiativeTransferPeriodicBoundary) {
-    PP->Photons = -1;
+    ray.Photons = Real(-1.0);
     MoveToGrid = NULL;
     DeleteMe = TRUE;
     return FALSE;
   }
 
-  /* Now all that's left are photons that have left the domain and
-     need to be wrapped around the boundary.  Note that all of these
-     photons will remain in the same grid.  This only happens when a
-     grid fills the whole domain in one dimension. */
+  if (r[0] < DomainLeftEdge[0]) {
+    ray.SourcePositionX += DomainWidth[0];
+    r[0] += DomainWidth[0];
+    s[0] += DomainWidth[0];
+    g[0] += GridEndIndex[0] - GridStartIndex[0] + 1;
+  } else if (r[0] > DomainRightEdge[0]) {
+    ray.SourcePositionX -= DomainWidth[0];
+    r[0] -= DomainWidth[0];
+    s[0] -= DomainWidth[0];
+    g[0] -= GridEndIndex[0] - GridStartIndex[0] + 1;
+  }
 
-  for (dim = 0; dim < 3; dim++)
-    if (r[dim] < DomainLeftEdge[dim]) {
-      PP->SourcePosition[dim] += DomainWidth[dim];
-      r[dim] += DomainWidth[dim];
-      s[dim] += DomainWidth[dim];
-      g[dim] += GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    } else if (r[dim] > DomainRightEdge[dim]) {
-      PP->SourcePosition[dim] -= DomainWidth[dim];
-      r[dim] -= DomainWidth[dim];
-      s[dim] -= DomainWidth[dim];
-      g[dim] -= GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    }
+  if (r[1] < DomainLeftEdge[1]) {
+    ray.SourcePositionY += DomainWidth[1];
+    r[1] += DomainWidth[1];
+    s[1] += DomainWidth[1];
+    g[1] += GridEndIndex[1] - GridStartIndex[1] + 1;
+  } else if (r[1] > DomainRightEdge[1]) {
+    ray.SourcePositionY -= DomainWidth[1];
+    r[1] -= DomainWidth[1];
+    s[1] -= DomainWidth[1];
+    g[1] -= GridEndIndex[1] - GridStartIndex[1] + 1;
+  }
+
+  if (r[2] < DomainLeftEdge[2]) {
+    ray.SourcePositionZ += DomainWidth[2];
+    r[2] += DomainWidth[2];
+    s[2] += DomainWidth[2];
+    g[2] += GridEndIndex[2] - GridStartIndex[2] + 1;
+  } else if (r[2] > DomainRightEdge[2]) {
+    ray.SourcePositionZ -= DomainWidth[2];
+    r[2] -= DomainWidth[2];
+    s[2] -= DomainWidth[2];
+    g[2] -= GridEndIndex[2] - GridStartIndex[2] + 1;
+  }
 
   cindex = GRIDINDEX_NOGHOST(g[0], g[1], g[2]);
   MoveToGrid = SubgridMarker[cindex];

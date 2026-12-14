@@ -54,7 +54,7 @@ Eint grid::CommunicationMoveGrid2(Eint ToProcessor, Eint MoveParticles) {
 #ifdef TRANSFER
     if (NumberOfPhotonPackages > 0)
       this->CommunicationSendPhotonPackages(this, ToProcessor, NumberOfPhotonPackages,
-                                            NumberOfPhotonPackages, &PhotonPackages);
+                                            NumberOfPhotonPackages);
 #endif /* TRANSFER */
 
     /* Delete fields on old grid. */

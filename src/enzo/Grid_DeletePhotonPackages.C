@@ -4,9 +4,9 @@
 /
 /  written by: John H. Wise
 /  date:       November, 2005
-/  modified1:
+/  modified1:  December, 2026 (PhotonPackageSoA refactor)
 /
-/  PURPOSE:  
+/  PURPOSE: Clear or release all photon SoA arrays on this grid.
 /
 ************************************************************************/
 
@@ -22,28 +22,15 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
-
 Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
-  PhotonPackageEntry *PP;
-
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    PP = DeletePhotonPackage(PP);
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    PP = DeletePhotonPackage(PP);
-
   if (DeleteHeadPointer) {
-    delete PhotonPackages;
-    delete FinishedPhotonPackages;
-    delete PausedPhotonPackages;
-    PhotonPackages = NULL;
-    FinishedPhotonPackages = NULL;
-    PausedPhotonPackages = NULL;
+    PhotonPackages.free_arrays();
+    FinishedPhotonPackages.free_arrays();
+    PausedPhotonPackages.free_arrays();
   } else {
-    PhotonPackages->NextPackage = NULL;
-    PhotonPackages->PreviousPackage = NULL;
-    FinishedPhotonPackages->NextPackage = NULL;
-    FinishedPhotonPackages->PreviousPackage = NULL;
+    PhotonPackages.clear();
+    FinishedPhotonPackages.clear();
+    PausedPhotonPackages.clear();
   }
 
   this->NumberOfPhotonPackages = 0;

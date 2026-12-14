@@ -1143,11 +1143,9 @@ set(ENZO_CORE_SOURCES
 set(ENZO_TRANSFER_SOURCES
     CommunicationLoadBalancePhotonGrids.C
     CommunicationNonblockingRoutines.C
-    CommunicationReceiverPhotons.C
     CommunicationSyncNumberOfPhotons.C
     CommunicationTransferPhotons.C
     CreateSourceClusteringTree.C
-    DeletePhotonPackage.C
     DeleteRadiationSource.C
     EvolvePhotons.C
     FindCrossSection.C
@@ -1197,9 +1195,7 @@ set(ENZO_TRANSFER_SOURCES
     Grid_SubgridMarkerPostParallel.C
     Grid_Shine.C
     Grid_TestRadiatingStarParticleInitializeGrid.C
-    Grid_TransportPhotonPackages.C
     Grid_WalkPhotonPackage.C
-    LinkedListRoutines.C
     PhotonPackageRoutines.C
     PhotonTestInitialize.C
     PhotonTestRestartInitialize.C
@@ -1209,22 +1205,15 @@ set(ENZO_TRANSFER_SOURCES
     RadiativeTransferLoadBalanceRevert.C
     RadiativeTransferInitialize.C
     RadiativeTransferPrepare.C
+    RadiativeTransferRayTables.C
     RadiativeTransferReadParameters.C
     RadiativeTransferWriteParameters.C
-    RadiativeTransferMoveLocalPhotons.C
-    RadiativeTransferLW.C
-    RadiativeTransferLWShielding.C
-    RadiativeTransferH2II.C
-    RadiativeTransferIR.C
-    RadiativeTransferIonization.C
-    RadiativeTransferXRays.C
     ReadPhotonSources.C
     ReadRadiativeTransferSpectrumTable.C
     ReassignSuperSources.C
     RestartPhotons.C
     ReturnValuesFromSpectrumTable.C
     SetSubgridMarker.C
-    SplitPhotonPackage.C
     StarParticleRadTransfer.C
     TemperatureFieldToolsForComptonHeating.C
     TemperatureFieldToolsH2Shielding.C

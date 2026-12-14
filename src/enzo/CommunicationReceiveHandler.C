@@ -135,9 +135,8 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
     case 15: {
       const Eint ToNumber = CommunicationReceiveArgumentInt[0][index];
       const Eint FromNumber = CommunicationReceiveArgumentInt[1][index];
-      PhotonPackageEntry *PP = grid_one->ReturnPhotonPackagePointer();
       errcode = grid_one->CommunicationSendPhotonPackages(grid_two, MyProcessorNumber, ToNumber,
-                                                          FromNumber, &PP);
+                                                          FromNumber);
       break;
     }
 #endif /* TRANSFER */

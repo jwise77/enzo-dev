@@ -90,10 +90,9 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[], FLOAT LeftEdge[], FLOAT RightE
 
 #ifdef TRANSFER
   SubgridMarker = NULL;
-  if (PhotonPackages == NULL) {
-    PhotonPackages = new PhotonPackageEntry;
-    PhotonPackages->NextPackage = NULL;
-    PhotonPackages->PreviousPackage = NULL;
-  }
+  PhotonPackages.clear();
+  FinishedPhotonPackages.clear();
+  PausedPhotonPackages.clear();
+  NumberOfPhotonPackages = 0;
 #endif
 }

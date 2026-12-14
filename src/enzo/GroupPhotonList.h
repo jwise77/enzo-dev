@@ -1,3 +1,8 @@
+#ifndef __GROUP_PHOTON_LIST_H
+#define __GROUP_PHOTON_LIST_H
+
+#include <cstdint>
+
 struct PhotonBuffer {
   Real Photons;
   Eint Type;
@@ -8,18 +13,23 @@ struct PhotonBuffer {
   FLOAT EmissionTime;
   FLOAT CurrentTime;
   FLOAT Radius;
-  long ipix;
-  Eint level;
+  std::int64_t ipix;
+  std::int32_t level;
   FLOAT SourcePosition[3];
   Real SourcePositionDiff;
-  Eint SuperSourceID;
+  std::int32_t SuperSourceID;
 };
 
 struct GroupPhotonList {
   char PausedPhoton;
   Eint ToLevel;
   Eint ToGrid;
-  //  int FromLevel;
-  //  int FromGrid;
   PhotonBuffer buffer;
 };
+
+struct RemotePhotonPacket {
+  Eint ToProcessor;
+  GroupPhotonList pkt;
+};
+
+#endif /* __GROUP_PHOTON_LIST_H */

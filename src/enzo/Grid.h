@@ -50,9 +50,11 @@ class EnzoArray;
 //#endif
 
 #ifdef TRANSFER
-class PhotonPackageEntry;
-struct ListOfPhotonsToMove;
+#include "PhotonPackage.h"
 struct RadiationSourceEntry;
+namespace enzo_rt {
+class SuperSourceTable;
+}
 #endif /* TRANSFER */
 
 #ifdef NEW_PROBLEM_TYPES

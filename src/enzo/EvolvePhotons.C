@@ -40,7 +40,6 @@
 #include "Grid.h"
 #include "RadiationSource.h"
 #include "PhotonPackage.h"
-#include "ListOfPhotonsToMove.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
@@ -51,25 +50,11 @@
 /* function prototypes */
 void my_exit(Eint status);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint CommunicationReceiverPhotons(LevelHierarchyEntry *LevelArray[], bool local_transport,
-                                  Eint &keep_transporting);
-Eint CommunicationTransferPhotons(LevelHierarchyEntry *LevelArray[],
-                                  ListOfPhotonsToMove **AllPhotons, char *kt_global,
-                                  Eint &keep_transporting);
 Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOfGrids);
 Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
                                          Eint FirstTimeAfterRestart);
-Eint RadiativeTransferMoveLocalPhotons(ListOfPhotonsToMove **AllPhotons, Eint &keep_transporting);
 Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint InitializePhotonMessages(void);
-Eint InitializePhotonCommunication(void);
-Eint FinalizePhotonCommunication(void);
-Eint KeepTransportingInitialize(char *&kt_global, bool initial_call);
-Eint KeepTransportingFinalize(char *&kt_global, Eint keep_transporting);
-Eint KeepTransportingCheck(char *&kt_global, Eint &keep_transporting);
-Eint KeepTransportingSend(Eint keep_transporting);
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
-PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
 Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
                                 LevelHierarchyEntry *LevelArray[]);
 Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
@@ -82,17 +67,8 @@ void PrintMemoryUsage(const char *str);
 void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
 void EnzoSetGrackleRTIntermediateStep(Eint step);
-void MergePhotonMoveLists(ListOfPhotonsToMove *&Node1, ListOfPhotonsToMove *&Node2);
 
-#ifdef USE_MPI
-Eint InitializePhotonReceive(Eint max_size, bool local_transport, MPI_Datatype MPI_PhotonType);
-static Eint FirstTimeCalled = TRUE;
-static MPI_Datatype MPI_PhotonList;
-#endif
-
-//#define NONBLOCKING_RT_OFF  // moved to a compile-time define
 #define REPORT_PERF
-#define MAX_ITERATIONS 5
 
 #ifdef REPORT_PERF
 #define START_PERF() tt0 = ReturnWallTime();
@@ -143,14 +119,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
   enzo_omp::ScopedProfile prof_rt_total(enzo_omp::PROF_RT_TOTAL, level);
 
   /* Declarations */
-
-#ifdef USE_MPI
-  if (FirstTimeCalled) {
-    MPI_Type_contiguous(sizeof(GroupPhotonList), MPI_BYTE, &MPI_PhotonList);
-    MPI_Type_commit(&MPI_PhotonList);
-    FirstTimeCalled = FALSE;
-  }
-#endif
 
   /* For early termination with a background, calculate background
      intensities */
@@ -415,15 +383,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     //	  ENZO_FAIL("Error in grid->AllocateInterpolatedRadiation.\n");
     //	}
 
-    /* Evolve all photons by fixed timestep. */
-
-    ListOfPhotonsToMove *PhotonsToMove = new ListOfPhotonsToMove;
-    PhotonsToMove->NextPackageToMove = NULL;
-
-    Eint keep_transporting = 1;
-    Eint local_keep_transporting = 1;
-    Eint secondary_kt_check = TRUE, iteration = 0;
-    char *kt_global = NULL;
+    /* Evolve all photons via unified SoA + Amanatides-Woo 3D DDA engine. */
 
     HierarchyEntry **Temp0;
     Eint nGrids0 = GenerateGridArray(LevelArray, 0, &Temp0);
@@ -431,228 +391,18 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     for (i = 0; i < nGrids0; i++)
       Grids0[i] = Temp0[i]->GridData;
 
-    /* Initialize nonblocking communication */
-
-    START_PERF();
-    InitializePhotonCommunication();
-    END_PERF(3);
-
-    /* Transport the rays! */
-
     PrintMemoryUsage("EvolvePhotons -- before loop");
 
-    const bool use_unified_local_rt =
-        (NumberOfProcessors == 1 && !RadiativeTransferInterpolateField &&
-         !RadiativeTransferLoadBalance && !RadiationXRayComptonHeating &&
-         RadiativeTransferH2ShieldType != 1
-#if USE_H2II_LOOKUP
-         && RadiativeTransferH2IIDiss != TRUE
-#endif
-        );
-
-    if (use_unified_local_rt) {
-      START_PERF();
-      TIMER_START("RayTracing");
-      {
-        enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
-        Eint unified_merges = 0;
-        if (grid::EvolvePhotonsUnifiedLocal(Grids, nGrids, Grids0, nGrids0, unified_merges) ==
-            FAIL) {
-          ENZO_FAIL("Error in grid::EvolvePhotonsUnifiedLocal.\n");
-        }
+    START_PERF();
+    TIMER_START("RayTracing");
+    {
+      enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
+      if (grid::EvolvePhotonsSoADDA(Grids, nGrids, Grids0, nGrids0, LevelArray, level) == FAIL) {
+        ENZO_FAIL("Error in grid::EvolvePhotonsSoADDA.\n");
       }
-      TIMER_STOP("RayTracing");
-      END_PERF(4);
-      secondary_kt_check = FALSE;
     }
-
-    while (secondary_kt_check == TRUE && iteration++ < MAX_ITERATIONS) {
-#ifdef NONBLOCKING_RT
-      KeepTransportingInitialize(kt_global, initial_call);
-      initial_call = false;
-#endif
-
-      while (keep_transporting != NO_TRANSPORT && keep_transporting != HALT_TRANSPORT) {
-#ifndef NONBLOCKING_RT
-        InitializePhotonMessages();
-#endif
-        keep_transporting = 0;
-        PhotonsToMove->NextPackageToMove = NULL;
-        START_PERF();
-#ifndef NONBLOCKING_RT
-        keep_transporting = 1;
-#endif /* !NONBLOCKING_RT */
-
-        TIMER_START("RayTracing");
-        {
-          enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
-          if (local_keep_transporting) {
-            const int rt_max_t = enzo_omp::max_threads();
-            struct ActiveRTGrid {
-              grid *g;
-              grid *parent;
-              Eint gnum;
-              Eint npkg;
-            };
-            std::vector<ActiveRTGrid> act_grids;
-            for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-              if (nGrids[lvl] == 0)
-                continue;
-              act_grids.clear();
-              Eint total_lvl_pkgs = 0;
-              for (Eint gnum = 0; gnum < nGrids[lvl]; gnum++) {
-                grid *g = Grids[lvl][gnum]->GridData;
-                if (g->ReturnProcessorNumber() != MyProcessorNumber)
-                  continue;
-                PhotonPackageEntry *head = g->ReturnPhotonPackagePointer();
-                if (head == NULL || head->NextPackage == NULL)
-                  continue;
-                const Eint npkg = g->ReturnNumberOfPhotonPackages();
-                grid *pgrid = (Grids[lvl][gnum]->ParentGrid != NULL)
-                                  ? Grids[lvl][gnum]->ParentGrid->GridData
-                                  : NULL;
-                act_grids.push_back({g, pgrid, gnum, npkg});
-                total_lvl_pkgs += npkg;
-              }
-              const Eint n_act = static_cast<Eint>(act_grids.size());
-              if (n_act == 0)
-                continue;
-              if (n_act > 1) {
-                std::sort(
-                    act_grids.begin(), act_grids.end(),
-                    [](const ActiveRTGrid &a, const ActiveRTGrid &b) { return a.npkg > b.npkg; });
-              }
-
-              std::vector<ActiveRTGrid> heavy_rt;
-              std::vector<ActiveRTGrid> light_rt;
-              for (const ActiveRTGrid &ag : act_grids) {
-                if (rt_max_t > 1 &&
-                    (n_act == 1 || (ag.npkg >= 48 && ag.npkg * 2 > total_lvl_pkgs))) {
-                  heavy_rt.push_back(ag);
-                } else {
-                  light_rt.push_back(ag);
-                }
-              }
-
-              if (!heavy_rt.empty()) {
-                enzo_omp::ScopedNestedGuard heavy_rt_guard(1, rt_max_t);
-                for (const ActiveRTGrid &ag : heavy_rt) {
-#ifdef BITWISE_IDENTICALITY
-                  ag.g->PhotonSortLinkedLists();
-#endif
-                  ag.g->TransportPhotonPackages(lvl, level, &PhotonsToMove, ag.gnum, Grids0,
-                                                nGrids0, ag.parent, ag.g);
-                }
-              }
-
-              const Eint n_light = static_cast<Eint>(light_rt.size());
-              if (n_light == 1) {
-                enzo_omp::ScopedNestedGuard single_rt_guard(1, rt_max_t);
-                const ActiveRTGrid &ag = light_rt[0];
-#ifdef BITWISE_IDENTICALITY
-                ag.g->PhotonSortLinkedLists();
-#endif
-                ag.g->TransportPhotonPackages(lvl, level, &PhotonsToMove, ag.gnum, Grids0, nGrids0,
-                                              ag.parent, ag.g);
-              } else if (n_light > 1) {
-                enzo_omp::ScopedNestedGuard light_rt_guard(rt_max_t, 1);
-#ifdef _OPENMP
-#pragma omp parallel if (rt_max_t > 1)
-#endif
-                {
-                  ListOfPhotonsToMove ThrMoveHead;
-                  ThrMoveHead.NextPackageToMove = NULL;
-                  ThrMoveHead.PhotonPackage = NULL;
-                  ThrMoveHead.FromGrid = NULL;
-                  ThrMoveHead.ToGrid = NULL;
-                  ListOfPhotonsToMove *ThrMovePtr = &ThrMoveHead;
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 1)
-#endif
-                  for (Eint li = 0; li < n_light; li++) {
-                    const ActiveRTGrid &ag = light_rt[li];
-#ifdef BITWISE_IDENTICALITY
-                    ag.g->PhotonSortLinkedLists();
-#endif
-                    ag.g->TransportPhotonPackages(lvl, level, &ThrMovePtr, ag.gnum, Grids0, nGrids0,
-                                                  ag.parent, ag.g);
-                  }
-                  if (ThrMoveHead.NextPackageToMove != NULL) {
-#ifdef _OPENMP
-#pragma omp critical(ep_move_merge)
-#endif
-                    {
-                      MergePhotonMoveLists(PhotonsToMove, ThrMoveHead.NextPackageToMove);
-                    }
-                  }
-                }
-              }
-            }  // loop over levels
-          }
-        }
-        TIMER_STOP("RayTracing");
-        END_PERF(4);
-
-        if (PhotonsToMove->NextPackageToMove != NULL)
-          keep_transporting = 1;
-        else
-          keep_transporting = 0;
-
-        //    printf("EvoPH[P%" ISYM"]: keep_transporting = %" ISYM", PhotonsToMove = %x\n",
-        //	     MyProcessorNumber, keep_transporting, PhotonsToMove->NextPackageToMove);
-
-        /* Check if there are any photons leaving this grid.  If so, move them. */
-
-        START_PERF();
-        TIMER_START("RayCommunication");
-        CommunicationTransferPhotons(LevelArray, &PhotonsToMove, kt_global, keep_transporting);
-        TIMER_STOP("RayCommunication");
-        END_PERF(5);
-
-        /* When all photons have been traced, all of the paused (to be
-	 merged) photons are in their correct grid, merge them */
-
-        Eint nmerges = 0;
-        if (RadiativeTransferSourceClustering && keep_transporting == 0) {
-          for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
-            for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel) {
-              nmerges += Temp->GridData->MergePausedPhotonPackages();
-            }  // ENDFOR grids
-          if (nmerges > 0)
-            keep_transporting = TRUE;
-        }
-
-        /* Receive keep_transporting messages and take the MAX */
-
-        START_PERF();
-        TIMER_START("RayCommunication");
-        local_keep_transporting = keep_transporting;
-#ifdef NONBLOCKING_RT
-        if (keep_transporting != last_keep_transporting)
-          KeepTransportingSend(keep_transporting);
-        KeepTransportingCheck(kt_global, keep_transporting);
-#else /* NONBLOCKING_RT */
-        keep_transporting = CommunicationMaxValue(keep_transporting);
-#endif
-        TIMER_STOP("RayCommunication");
-        END_PERF(6);
-
-      }  //  end while keep_transporting
-
-#ifdef NONBLOCKING_RT
-      KeepTransportingFinalize(kt_global, keep_transporting);
-#ifdef USE_MPI
-      InitializePhotonReceive(PHOTON_BUFFER_SIZE, true, MPI_PhotonList);
-#endif
-      CommunicationReceiverPhotons(LevelArray, false, local_keep_transporting);
-      secondary_kt_check = CommunicationMaxValue(local_keep_transporting);
-#else /* NONBLOCKING_RT */
-      secondary_kt_check = FALSE;
-#endif
-
-    }  // ENDWHILE secondary keep_transporting check
-
-    FinalizePhotonCommunication();
+    TIMER_STOP("RayTracing");
+    END_PERF(4);
 
     /* Move all finished photon packages back to their original place,
        PhotonPackages.  For the adaptive timestep, we don't carryover
@@ -713,7 +463,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     PhotonTime += dtPhoton;
 
-    delete PhotonsToMove;
     delete[] Grids0;
     delete[] Temp0;
 
@@ -901,27 +650,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     FirstTime = false;
 
   }  // ENDWHILE GridTime >= PhotonTime
-
-  /* Cleanup photon memory pool if we're deleting all photons between
-     timesteps, i.e. no need to save photons */
-
-  START_PERF();
-#ifdef MEMORY_POOL
-  const Eint PhotonMemorySize = MEMORY_POOL_SIZE;
-  Eint PhotonSize = sizeof(PhotonPackageEntry);
-  if (RadiativeTransferAdaptiveTimestep) {
-    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-        Temp->GridData->DeletePhotonPackages(TRUE);
-    delete PhotonMemoryPool;
-    PhotonMemoryPool = new MPool::MemoryPool(PhotonMemorySize * PhotonSize, PhotonSize,
-                                             PhotonMemorySize * PhotonSize / 4);
-    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-        Temp->GridData->InitializePhotonPackages();
-  }
-#endif
-  END_PERF(13);
 
 #ifdef REPORT_PERF
   if (debug)

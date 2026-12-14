@@ -35,13 +35,21 @@ Eint ReturnNumberOfPhotonPackages(void) {
   return NumberOfPhotonPackages;
 };
 
-/* Photons: return PhotonPackage pointer. */
+/* Photons: return PhotonPackageSoA containers. */
 
-PhotonPackageEntry *ReturnPhotonPackagePointer(void) {
+PhotonPackageSoA &ReturnPhotonPackages(void) {
   return PhotonPackages;
 };
 
-PhotonPackageEntry *ReturnPausedPackagePointer(void) {
+const PhotonPackageSoA &ReturnPhotonPackages(void) const {
+  return PhotonPackages;
+};
+
+PhotonPackageSoA &ReturnFinishedPhotonPackages(void) {
+  return FinishedPhotonPackages;
+};
+
+PhotonPackageSoA &ReturnPausedPhotonPackages(void) {
   return PausedPhotonPackages;
 };
 
@@ -82,34 +90,6 @@ Eint ReturnSubgridMarker(Eint &cindex, FLOAT x, FLOAT y, FLOAT z);
 Eint InitializeRadiativeTransferFields(void);
 Eint AllocateInterpolatedRadiation(void);
 
-/* Function that handle the dissociation/ionization effects of photons */
-Eint RadiativeTransferLWShielding(PhotonPackageEntry **PP, FLOAT &dP, FLOAT thisDensity, FLOAT ddr,
-                                  Eint cellindex, Real LengthUnits, Eint kdissH2INum,
-                                  Eint TemperatureField, Real geo_correction);
-
-Eint RadiativeTransferLW(PhotonPackageEntry **PP, FLOAT &dP, Eint cellindex, Real tau,
-                         FLOAT photonrate, Real geo_correction, Eint kdissH2INum);
-
-Eint RadiativeTransferH2II(PhotonPackageEntry **PP, Eint cellindex, Real tau, FLOAT photonrate,
-                           Real geo_correction, Eint kdissH2IINum);
-
-Eint RadiativeTransferIR(PhotonPackageEntry **PP, FLOAT &dP, Eint cellindex, Real tau,
-                         FLOAT photonrate, FLOAT *excessrate, Real geo_correction, Eint kphHMNum,
-                         Eint gammaNum);
-
-Eint RadiativeTransferIonization(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, Eint species,
-                                 Real tau, FLOAT photonrate, FLOAT *excessrate, Real geo_correction,
-                                 const Eint *kphNum, Eint gammaNum);
-
-Eint RadiativeTransferXRays(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex, Eint species,
-                            FLOAT ddr, Real tau, FLOAT geo_correction, FLOAT photonrate,
-                            FLOAT *excessrate, Real *ion_factor2, Real heat_factor,
-                            const Eint *kphNum, Eint gammaNum);
-
-Eint RadiativeTransferComptonHeating(PhotonPackageEntry **PP, FLOAT *dPi, Eint cellindex,
-                                     Real LengthUnits, FLOAT photonrate, Eint TemperatureField,
-                                     FLOAT ddr, double dN, Real geo_correction, Eint gammaNum);
-
 /* Functions to calculate the H2II cross section */
 Real LookUpCrossSectionH2II(Real hnu, Real T);
 
@@ -145,16 +125,10 @@ Eint InitializeSource(RadiationSourceEntry *RS);
 
 /* Communicate photon packages when rebuilding hierarchy */
 
-Eint CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint ToNumber, Eint FromNumber,
-                                     PhotonPackageEntry **ToPP);
+Eint CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint ToNumber,
+                                     Eint FromNumber);
 
 Eint CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor);
-
-/* Transport Photon Packages */
-
-Eint TransportPhotonPackages(Eint level, Eint finest_level, ListOfPhotonsToMove **PhotonsToMove,
-                             Eint GridNum, grid **Grids0, Eint nGrids0, grid *ParentGrid,
-                             grid *CurrentGrid);
 
 Eint ElectronFractionEstimate(Real dt);
 Eint RadiationPresent(void) {
@@ -190,8 +164,9 @@ Eint GetRTGridFlatID(void) const {
 void SetRTGridFlatID(Eint id) {
   RTGridFlatID = id;
 }
-static Eint EvolvePhotonsUnifiedLocal(HierarchyEntry **Grids[], Eint *nGrids, grid **Grids0,
-                                      Eint nGrids0, Eint &nmerges_out);
+static Eint EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids, grid **Grids0, Eint nGrids0,
+                                LevelHierarchyEntry *LevelArray[], Eint finest_level,
+                                int local_stack_limit = -1);
 
 void InitializePhotonPackages(void);
 void ResetPhotonPackagePointer(void);
@@ -319,32 +294,25 @@ Eint DetectIonizationFrontApprox(Real TemperatureUnits);
 /* Merge any paused photons that have been stopped at the merging
    radius */
 
-Eint MergePausedPhotonPackages(void);
+Eint MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table = nullptr);
 
 /* Regrid a paused photon into its new spherical (HEALPix) grid
    point in preparation for merging. */
 
-Eint RegridPausedPhotonPackage(PhotonPackageEntry **PP, grid *ParentGrid, grid **MoveToGrid,
-                               Eint &DeltaLevel, Eint &DeleteMe, const Real *DomainWidth,
-                               const Real LightSpeed);
+Eint RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
+                               grid *ParentGrid, grid **MoveToGrid, Eint &DeltaLevel,
+                               Eint &DeleteMe, const Real *DomainWidth, const Real LightSpeed);
 
 /* Trace a line thorugh the grid */
 
 Eint TraceRay(Eint NumberOfSegments, FLOAT r, FLOAT x, FLOAT y, FLOAT z, FLOAT ux, FLOAT uy,
               FLOAT uz, FLOAT dr[], long cindex[], Eint ci[], Eint cj[], Eint ck[]);
 
-/* Walk Photon Package one by one */
-
-Eint WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *ParentGrid,
-                       grid *CurrentGrid, grid **Grids0, Eint nGrids0, Eint &DeleteMe,
-                       Eint &PauseMe, Eint &DeltaLevel, Real LightCrossingTime, Real LightSpeed,
-                       Eint level, Real MinimumPhotonFlux);
-
-Eint FindPhotonNewGrid(Eint cindex, FLOAT *r, double *u, Eint *g, PhotonPackageEntry *&PP,
+Eint FindPhotonNewGrid(Eint cindex, FLOAT *r, const FLOAT *u, Eint *g, PhotonRaySlot &ray,
                        grid *&MoveToGrid, Eint &DeltaLevel, const Real *DomainWidth, Eint &DeleteMe,
                        grid *ParentGrid);
 
-Eint PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, PhotonPackageEntry *&PP,
+Eint PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, PhotonRaySlot &ray,
                             grid *&MoveToGrid, const Real *DomainWidth, Eint &DeleteMe);
 
 /* Create PhotonPackages for a given radiation sources   */

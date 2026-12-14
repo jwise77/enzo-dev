@@ -75,7 +75,7 @@ Eint grid::CommunicationMoveGrid(Eint ToProcessor, Eint MoveParticles, Eint Dele
 #ifdef TRANSFER
     if (NumberOfPhotonPackages > 0)
       this->CommunicationSendPhotonPackages(this, ToProcessor, NumberOfPhotonPackages,
-                                            NumberOfPhotonPackages, &PhotonPackages);
+                                            NumberOfPhotonPackages);
     if (MoveSubgridMarker == TRUE)
       this->CommunicationSendSubgridMarker(this, ToProcessor);
 #endif /* TRANSFER */

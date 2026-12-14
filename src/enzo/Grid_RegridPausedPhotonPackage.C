@@ -1,16 +1,12 @@
 #define DEBUG 0
 /***********************************************************************
 /
-/  GRID CLASS (RE-GRID PAUSED PHOTON PACKAGES AND MOVE TO OTHER GRID 
+/  GRID CLASS (RE-GRID PAUSED PHOTON PACKAGE AND MOVE TO OTHER GRID
 /              IF NECESSARY)
 /
 /  written by: John Wise
 /  date:       May, 2011
-/  modified1:
-/
-/  PURPOSE:
-/
-/  RETURNS: FAIL or SUCCESS
+/  modified1:  December, 2026 (SoA PhotonRaySlot + flat SuperSourceTable)
 /
 ************************************************************************/
 #include <stdio.h>
@@ -25,89 +21,87 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
-#include "SortCompareFunctions.h"
+#include "PhotonPackage.h"
+#include "RadiativeTransferRayTables.h"
 #include "RadiativeTransferHealpixRoutines64.h"
+
 #define MAX_HEALPIX_LEVEL 29
 
-Eint grid::RegridPausedPhotonPackage(PhotonPackageEntry **PP, grid *ParentGrid, grid **MoveToGrid,
-                                     Eint &DeltaLevel, Eint &DeleteMe, const Real *DomainWidth,
+Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
+                                     grid *ParentGrid, grid **MoveToGrid, Eint &DeltaLevel,
+                                     Eint &DeleteMe, const Real *DomainWidth,
                                      const Real LightSpeed) {
-  if ((*PP) == NULL) {
-    ENZO_VFAIL(
-        "Called grid::RegridPausedPhotonPackage with an invalid pointer.\n\t {:p} {:p} {:p} {:p}\n",
-        static_cast<const void *>((*PP)), static_cast<const void *>((*PP)->PreviousPackage),
-        static_cast<const void *>((*PP)->PreviousPackage->NextPackage),
-        static_cast<const void *>(PhotonPackages))
+  if (!ss_table.Valid(ray.SuperSourceID)) {
+    return FAIL;
   }
 
-  /* Reassign source position and recalculate HEALPix pixel number
-     based on the normal vector between the ray and new super
-     source.  Assign super source to the parent. */
+  const std::int32_t sid = ray.SuperSourceID;
+  const Real dx_inv = Real(1.0) / this->CellWidth[0][0];
+  const Real dx2_inv = dx_inv * dx_inv;
+  const Real ln2_inv = Real(1.0) / Real(M_LN2);
 
-  Eint dim, index;
-  Eint int_pos[MAX_DIMENSION];
-  FLOAT length, length2, length_inv;
-  FLOAT new_pos[MAX_DIMENSION];
-  double original_vec[MAX_DIMENSION], vec[MAX_DIMENSION], new_vec[MAX_DIMENSION];
-  Real dx_inv = 1.0 / this->CellWidth[0][0];
-  Real dx2_inv = dx_inv * dx_inv;
-  const Real ln2_inv = 1.0 / M_LN2;
+  const enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
+  enzo_rt::RayDirData orig_rd;
+  ray_table.GetRayDir(ray.level, ray.ipix, orig_rd);
 
-  // Calculate original unit directional vector
-  pix2vec_nest64((int64_t)(1 << (*PP)->level), (*PP)->ipix, original_vec);
-  for (dim = 0; dim < MAX_DIMENSION; dim++)
-    new_pos[dim] = (*PP)->SourcePosition[dim] + original_vec[dim] * (*PP)->Radius;
+  const FLOAT ss_pos[3] = {ss_table.PosX[sid], ss_table.PosY[sid], ss_table.PosZ[sid]};
+  double vec[3];
+  vec[0] = (ray.SourcePositionX + ray.Radius * orig_rd.dir_vec[0]) - ss_pos[0];
+  vec[1] = (ray.SourcePositionY + ray.Radius * orig_rd.dir_vec[1]) - ss_pos[1];
+  vec[2] = (ray.SourcePositionZ + ray.Radius * orig_rd.dir_vec[2]) - ss_pos[2];
 
-  length2 = 0.0;
-  for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    // Unnormalized vector from super source to this package
-    vec[dim] = ((*PP)->SourcePosition[dim] + (*PP)->Radius * original_vec[dim]) -
-               (*PP)->CurrentSource->Position[dim];
-    length2 += vec[dim] * vec[dim];
+  ray.SourcePositionX = ss_pos[0];
+  ray.SourcePositionY = ss_pos[1];
+  ray.SourcePositionZ = ss_pos[2];
+  ray.SourcePositionDiff = Real(0.0);
 
-    // Change source to super source.
-    (*PP)->SourcePosition[dim] = (*PP)->CurrentSource->Position[dim];
-  }  // ENDFOR dim
-  (*PP)->SourcePositionDiff = 0.0;
+  const FLOAT length2 = vec[0] * vec[0] + vec[1] * vec[1] + vec[2] * vec[2];
+  const FLOAT length = std::sqrt(length2);
+  const double length_inv = (length > FLOAT(0.0)) ? (1.0 / static_cast<double>(length)) : 0.0;
+  vec[0] *= length_inv;
+  vec[1] *= length_inv;
+  vec[2] *= length_inv;
 
-  //  printf("before %p: lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
-  //	 "x=%" GSYM" %" GSYM" %" GSYM"\n",
-  //	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
-  //	 new_pos[0], new_pos[1], new_pos[2]);
+  ray.Radius = length;
+  Eint new_lvl = static_cast<Eint>(
+      0.5 * ln2_inv * std::log(3.0 * M_1_PI * static_cast<double>(length * length * dx2_inv)));
+  new_lvl = enzo::min(enzo::max(new_lvl, Eint(0)), Eint(MAX_HEALPIX_LEVEL));
+  ray.level = static_cast<std::int32_t>(new_lvl);
 
-  length = sqrt(length2);
-  length_inv = 1.0 / length;
-  for (dim = 0; dim < MAX_DIMENSION; dim++)
-    vec[dim] *= length_inv;
+  ray.CurrentTime = PhotonTime + length / LightSpeed;
 
-  // With the new radius, calculate new HEALPix level
-  (*PP)->Radius = length;
-  (*PP)->level =
-      (Eint)(0.5 * ln2_inv * logf(3 * M_1_PI * ((*PP)->Radius * (*PP)->Radius * dx2_inv)));
-  (*PP)->level = enzo::min(enzo::max((*PP)->level, 0), MAX_HEALPIX_LEVEL);
+  int64_t new_ipix = 0;
+  vec2pix_nest64(static_cast<int64_t>(1LL << ray.level), vec, &new_ipix);
+  ray.ipix = static_cast<std::int64_t>(new_ipix);
 
-  // Adjust CurrentTime to equal (Radius / c)
-  (*PP)->CurrentTime = PhotonTime + length / LightSpeed;
+  enzo_rt::RayDirData new_rd;
+  ray_table.GetRayDir(ray.level, ray.ipix, new_rd);
 
-  // Calculate new pixel number with the super source
-  vec2pix_nest64((int64_t)(1 << (*PP)->level), vec, &((*PP)->ipix));
-
-  pix2vec_nest64((int64_t)(1 << (*PP)->level), (*PP)->ipix, new_vec);
-
-  // Calculate new photon package and see if it needs to be moved.
-  for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    new_pos[dim] = (*PP)->SourcePosition[dim] + new_vec[dim] * (*PP)->Radius;
-    int_pos[dim] = (Eint)((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv + GridStartIndex[dim]);
+  FLOAT new_pos[3] = {ray.SourcePositionX + new_rd.u[0] * ray.Radius,
+                      ray.SourcePositionY + new_rd.u[1] * ray.Radius,
+                      ray.SourcePositionZ + new_rd.u[2] * ray.Radius};
+  Eint int_pos[3];
+  bool out_of_ghost = false;
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    int_pos[dim] = static_cast<Eint>(std::floor((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv) +
+                                     GridStartIndex[dim]);
+    if (int_pos[dim] < 0 || int_pos[dim] >= GridDimension[dim])
+      out_of_ghost = true;
   }
-  //  printf("after %p:  lvl %" ISYM" pix %" ISYM" :: r=%" GSYM", "
-  //	 "x=%" GSYM" %" GSYM" %" GSYM"\n",
-  //	 (*PP), (*PP)->level, (*PP)->ipix, (*PP)->Radius,
-  //	 new_pos[0], new_pos[1], new_pos[2]);
 
-  index = GRIDINDEX_NOGHOST(int_pos[0], int_pos[1], int_pos[2]);
-  if (SubgridMarker[index] != this)
-    this->FindPhotonNewGrid(index, new_pos, new_vec, int_pos, *PP, *MoveToGrid, DeltaLevel,
+  if (out_of_ghost) {
+    DeltaLevel = -1;
+    *MoveToGrid = ParentGrid;
+    if (ParentGrid == NULL)
+      DeleteMe = TRUE;
+    return SUCCESS;
+  }
+
+  const Eint index = GRIDINDEX_NOGHOST(int_pos[0], int_pos[1], int_pos[2]);
+  if (SubgridMarker[index] != this) {
+    this->FindPhotonNewGrid(index, new_pos, new_rd.u, int_pos, ray, *MoveToGrid, DeltaLevel,
                             DomainWidth, DeleteMe, ParentGrid);
+  }
 
   return SUCCESS;
 }

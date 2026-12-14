@@ -62,34 +62,3 @@ struct cmp_proc1 {
       return false;
   }
 };
-
-#ifdef TRANSFER
-#include "PhotonPackage.h"
-struct cmp_ss {
-  bool operator()(PhotonPackageEntry const &a, PhotonPackageEntry const &b) const {
-    if (a.CurrentSource < b.CurrentSource)
-      return true;
-    else if (a.CurrentSource > b.CurrentSource)
-      return false;
-    else {
-      if (a.level < b.level)
-        return true;
-      else if (a.level > b.level)
-        return false;
-      else {
-        if (a.ipix < b.ipix)
-          return true;
-        else if (a.ipix > b.ipix)
-          return false;
-        else {
-          if (a.Type < b.Type)
-            return true;
-          else if (a.Type > b.Type)
-            return false;
-        }
-      }
-    }  // ENDELSE (top)
-    return true;
-  }  // END bool operator()
-};
-#endif /* TRANSFER */

@@ -115,7 +115,7 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   }
 
   NumberOfPhotonPackages = 0;
-  PhotonPackages->NextPackage = NULL;
+  PhotonPackages.clear();
 
   /* Return if this doesn't concern us. */
 

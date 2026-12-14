@@ -10,58 +10,55 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
+#include "RadiativeTransferRayTables.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint FindSuperSource(PhotonPackageEntry **PP, Eint &LeafID, Eint SearchNewTree);
-Eint FindSuperSourceByPosition(PhotonPackageEntry **PP);
+Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                               std::int32_t &OutLeafID);
 
 Eint grid::ReassignSuperSources(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  if (PhotonPackages->NextPackage == NULL)
+  if (PhotonPackages.empty())
     return SUCCESS;
 
-  bool outside = false;
-  PhotonPackageEntry *PP;
-  Eint dim, LeafID;
-  Real radius2, dx;
-  FLOAT OldPosition[MAX_DIMENSION];
+  enzo_rt::SuperSourceTable old_tbl;
+  enzo_rt::SuperSourceTable new_tbl;
+  old_tbl.Build(OldSourceClusteringTree);
+  new_tbl.Build(SourceClusteringTree);
 
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-    if (PP->CurrentSource == NULL)
+  PhotonSoAView v = PhotonPackages.view();
+  const std::size_t n = PhotonPackages.size();
+
+  for (std::size_t i = 0; i < n; i++) {
+    const std::int32_t old_id = v.SuperSourceID[i];
+    if (old_id < 0)
       continue;
 
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      OldPosition[dim] = PP->CurrentSource->Position[dim];
-
-    // Reassign super source by leaf ID
-    LeafID = PP->CurrentSource->LeafID;
-    FindSuperSource(&PP, LeafID, TRUE);
-
-    radius2 = 0;
-    if (PP->CurrentSource != NULL) {
-      for (dim = 0; dim < MAX_DIMENSION; dim++) {
-        dx = PP->CurrentSource->Position[dim] - OldPosition[dim];
-        radius2 += dx * dx;
-      }
-      outside =
-          (radius2 > PP->CurrentSource->ClusteringRadius * PP->CurrentSource->ClusteringRadius);
+    bool outside = false;
+    bool found_new = new_tbl.Valid(old_id);
+    if (found_new && old_tbl.Valid(old_id)) {
+      const Real dx0 = static_cast<Real>(new_tbl.PosX[old_id] - old_tbl.PosX[old_id]);
+      const Real dx1 = static_cast<Real>(new_tbl.PosY[old_id] - old_tbl.PosY[old_id]);
+      const Real dx2 = static_cast<Real>(new_tbl.PosZ[old_id] - old_tbl.PosZ[old_id]);
+      const Real r2 = dx0 * dx0 + dx1 * dx1 + dx2 * dx2;
+      const Real cr = new_tbl.ClusteringRadius[old_id];
+      outside = (r2 > cr * cr);
     }
 
-    /* In the case where the leaf ID has changed (check by change in
-       position), find super source by position.  If LeafID is
-       undefined, then FindSuperSource couldn't locate the leaf by its
-       ID, so we search by position. */
-
-    if (outside || LeafID == INT_UNDEFINED || PP->CurrentSource == NULL)
-      if (FindSuperSourceByPosition(&PP) == FAIL) {
+    if (outside || !found_new) {
+      FLOAT spos[MAX_DIMENSION] = {v.SourcePositionX[i], v.SourcePositionY[i],
+                                   v.SourcePositionZ[i]};
+      std::int32_t new_id = -1;
+      if (FindSuperSourceByPosition(spos, v.Radius[i], new_id) == FAIL) {
         ENZO_FAIL("Error in FindSuperSourceByPosition.\n");
       }
-
-  }  // ENDFOR photons
+      v.SuperSourceID[i] = new_id;
+    }
+  }
 
   return SUCCESS;
 }

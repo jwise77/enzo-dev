@@ -94,7 +94,7 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
     FieldType[RPresNum3 = NumberOfBaryonFields++] = RadPressure2;
   }
   NumberOfPhotonPackages = 0;
-  PhotonPackages->NextPackage = NULL;
+  PhotonPackages.clear();
 #endif
 
   Real rhou, lenu, tempu, tu, velu;

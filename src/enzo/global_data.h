@@ -1014,9 +1014,6 @@ struct SuperSourceEntry;
 EXTERN RadiationSourceEntry *GlobalRadiationSources;
 EXTERN SuperSourceEntry *SourceClusteringTree;
 EXTERN SuperSourceEntry *OldSourceClusteringTree;
-#ifdef MEMORY_POOL
-EXTERN MPool::MemoryPool *PhotonMemoryPool;
-#endif
 
 /* [0]: Emitted photons
    [1]: escaped past 0.5 RadiativeTransferPhotonEscapeRadius

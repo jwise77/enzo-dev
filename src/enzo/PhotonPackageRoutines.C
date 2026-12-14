@@ -1,12 +1,12 @@
 /***********************************************************************
 /
-/  PHOTON PACKAGE ROUTINES
+/  PHOTON PACKAGE ROUTINES (SOA IMPLEMENTATION)
 /
 /  written by: John Wise
 /  date:       February, 2010
-/  modified1:  
+/  modified1:  December, 2026 (Pointer-free PhotonPackageSoA refactor)
 /
-/  PURPOSE: Constructs a Linked List of Photon Packages including data
+/  PURPOSE: Lifecycle and diagnostic helpers for grid photon SoAs.
 /
 ************************************************************************/
 #include <stdlib.h>
@@ -18,157 +18,68 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#ifdef MEMORY_POOL
-#include "MemoryPool.h"
-#endif
 #include "PhotonPackage.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 
-PhotonPackageEntry::PhotonPackageEntry(void) {
-  NextPackage = NULL;
-  PreviousPackage = NULL;
-  CurrentSource = NULL;
-  Photons = 0.0;
-  Type = 0;
-  Energy = 0.0;
-  CrossSection = 0.0;
-  EmissionTimeInterval = 0.0;
-  EmissionTime = 0.0;
-  CurrentTime = 0.0;
-  Radius = 0.0;
-  ColumnDensity = 0.0;
-  ipix = 0;
-  level = 0;
-  SourcePosition[0] = 0.0;
-  SourcePosition[1] = 0.0;
-  SourcePosition[2] = 0.0;
-  SourcePositionDiff = 0.0;
-}
-
-/**********************************************************************/
-
-#ifdef MEMORY_POOL
-void *PhotonPackageEntry::operator new(size_t object_size) {
-  void *ptr = NULL;
-#ifdef _OPENMP
-#pragma omp critical(photon_mempool)
-#endif
-  {
-    ptr = PhotonMemoryPool->GetMemory(object_size);
-  }
-  return ptr;
-}
-
-void PhotonPackageEntry::operator delete(void *object) {
-#ifdef _OPENMP
-#pragma omp critical(photon_mempool)
-#endif
-  {
-    PhotonMemoryPool->FreeMemory(object);
-  }
-}
-#endif
-
-/**********************************************************************/
-
-void PhotonPackageEntry::PrintInfo(void) {
+void PrintPhotonRayInfo(const PhotonRaySlot &ray) {
   FLOAT r[3];
   double u[3];
-  pix2vec_nest64((int64_t)(1 << level), ipix, u);
-  for (Eint dim = 0; dim < 3; dim++)
-    r[dim] = SourcePosition[dim] + u[dim] * Radius;
-  enzo::print("Photons = {:g}, Type = {}, Radius = {:f}\n", Photons, Type, Radius);
-  enzo::print("ipix = {}, level = {}\n", ipix, level);
+  pix2vec_nest64(static_cast<int64_t>(1LL << ray.level), static_cast<int64_t>(ray.ipix), u);
+  r[0] = ray.SourcePositionX + u[0] * ray.Radius;
+  r[1] = ray.SourcePositionY + u[1] * ray.Radius;
+  r[2] = ray.SourcePositionZ + u[2] * ray.Radius;
+  enzo::print("Photons = {:g}, Type = {}, Radius = {:f}\n", ray.Photons, ray.Type, ray.Radius);
+  enzo::print("ipix = {}, level = {}\n", ray.ipix, ray.level);
   enzo::print("normal = {:f} {:f} {:f}\n", u[0], u[1], u[2]);
-  enzo::print("SourcePosition = {:f} {:f} {:f}\n", SourcePosition[0], SourcePosition[1],
-              SourcePosition[2]);
+  enzo::print("SourcePosition = {:f} {:f} {:f}\n", ray.SourcePositionX, ray.SourcePositionY,
+              ray.SourcePositionZ);
   enzo::print("RayPosition = {:f} {:f} {:f}\n", r[0], r[1], r[2]);
 }
 
 /**********************************************************************/
 
 void grid::InitializePhotonPackages(void) {
-  if (PhotonPackages == NULL) {
-    PhotonPackages = new PhotonPackageEntry;
-    PhotonPackages->NextPackage = NULL;
-    PhotonPackages->PreviousPackage = NULL;
-  }
-  if (FinishedPhotonPackages == NULL) {
-    FinishedPhotonPackages = new PhotonPackageEntry;
-    FinishedPhotonPackages->NextPackage = NULL;
-    FinishedPhotonPackages->PreviousPackage = NULL;
-  }
-  if (PausedPhotonPackages == NULL) {
-    PausedPhotonPackages = new PhotonPackageEntry;
-    PausedPhotonPackages->NextPackage = NULL;
-    PausedPhotonPackages->PreviousPackage = NULL;
-  }
+  PhotonPackages.clear();
+  FinishedPhotonPackages.clear();
+  PausedPhotonPackages.clear();
+  NumberOfPhotonPackages = 0;
 }
 
 void grid::ResetPhotonPackagePointer(void) {
-  PhotonPackages->NextPackage = NULL;
-  PhotonPackages->PreviousPackage = NULL;
-  PhotonPackages->Photons = 1.;
-  PhotonPackages->Type = 0;
-  PhotonPackages->Energy = 0.;
-  PhotonPackages->EmissionTimeInterval = 0.;
-  PhotonPackages->EmissionTime = 0.;
-  PhotonPackages->CurrentTime = 0.;
-  PhotonPackages->Radius = 0.;
-  PhotonPackages->ipix = 0;
-  PhotonPackages->level = 0;
+  PhotonPackages.clear();
+  NumberOfPhotonPackages = static_cast<Eint>(FinishedPhotonPackages.size());
 }
 
 Eint grid::MoveFinishedPhotonsBack(void) {
-  PhotonPackageEntry *FPP = FinishedPhotonPackages->NextPackage;
-
-  if (FPP != NULL) {
-    PhotonPackageEntry *PP = PhotonPackages;
-    while (PP->NextPackage != NULL)
-      PP = PP->NextPackage;
-
-    FPP->PreviousPackage = PP;
-    PP->NextPackage = FPP;
+  if (!FinishedPhotonPackages.empty()) {
+    PhotonPackages.append_all(FinishedPhotonPackages);
+    FinishedPhotonPackages.clear();
   }
-
-  FinishedPhotonPackages->PreviousPackage = NULL;
-  FinishedPhotonPackages->NextPackage = NULL;
-
+  NumberOfPhotonPackages = static_cast<Eint>(PhotonPackages.size());
   return SUCCESS;
 }
 
 Eint grid::CountPhotonNumber(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
-
-  Eint nphotons = 0;
-  PhotonPackageEntry *PP = PhotonPackages->NextPackage;
-  while (PP != NULL) {
-    nphotons++;
-    PP = PP->NextPackage;
-  }
-
-  return nphotons;
+  return static_cast<Eint>(PhotonPackages.size());
 }
 
 Eint grid::ErrorCheckSource(void) {
-  PhotonPackageEntry *PP;
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-    if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 || PP->CurrentSource->LeafID > 10000) &&
-          PP->CurrentSource->LeafID != INT_UNDEFINED) {
-        enzo::print("Bad merge...\n");
-        return FAIL;
-      }
+  const std::size_t n_act = PhotonPackages.size();
+  for (std::size_t i = 0; i < n_act; i++) {
+    const std::int32_t sid = PhotonPackages.SuperSourceID[i];
+    if (sid != -1 && (sid < 0 || sid > 1000000) && sid != INT_UNDEFINED) {
+      enzo::print("Bad merge (active SuperSourceID = {})...\n", sid);
+      return FAIL;
     }
   }
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage) {
-    if (PP->CurrentSource != NULL) {
-      if ((PP->CurrentSource->LeafID < 0 || PP->CurrentSource->LeafID > 10000) &&
-          PP->CurrentSource->LeafID != INT_UNDEFINED) {
-        enzo::print("Bad merge...\n");
-        return FAIL;
-      }
+  const std::size_t n_fin = FinishedPhotonPackages.size();
+  for (std::size_t i = 0; i < n_fin; i++) {
+    const std::int32_t sid = FinishedPhotonPackages.SuperSourceID[i];
+    if (sid != -1 && (sid < 0 || sid > 1000000) && sid != INT_UNDEFINED) {
+      enzo::print("Bad merge (finished SuperSourceID = {})...\n", sid);
+      return FAIL;
     }
   }
   return SUCCESS;
@@ -177,12 +88,8 @@ Eint grid::ErrorCheckSource(void) {
 Eint grid::ErrorCheckPhotonNumber(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  Eint count = 0, fcount = 0;
-  PhotonPackageEntry *PP;
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    count++;
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    fcount++;
+  const Eint count = static_cast<Eint>(PhotonPackages.size());
+  const Eint fcount = static_cast<Eint>(FinishedPhotonPackages.size());
   if (count + fcount != NumberOfPhotonPackages) {
     enzo::print("level {}, grid {} ({:p})\n", level, this->ID, static_cast<const void *>(this));
     enzo::print("-> Mismatch between photon count ({}, {}) and NumberOfPhotonPackages ({})\n",
@@ -193,30 +100,13 @@ Eint grid::ErrorCheckPhotonNumber(Eint level) {
 }
 
 Eint grid::ReturnFinishedPhotonCount(void) {
-  Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
-    return result;
-  PhotonPackageEntry *PP = FinishedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  return result;
+    return 0;
+  return static_cast<Eint>(FinishedPhotonPackages.size());
 }
 
 Eint grid::ReturnRealPhotonCount(void) {
-  Eint result = 0;
   if (MyProcessorNumber != ProcessorNumber)
-    return result;
-  PhotonPackageEntry *PP = PhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  PP = FinishedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    result++;
-    PP = PP->NextPackage;
-  }
-  return result;
+    return 0;
+  return static_cast<Eint>(PhotonPackages.size() + FinishedPhotonPackages.size());
 }

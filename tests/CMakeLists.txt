@@ -26,3 +26,14 @@ enzo_add_unit_test(test_fortran_abi
 if (ENZO_USE_MPI)
     target_link_libraries(test_fortran_abi PRIVATE MPI::MPI_Fortran)
 endif()
+
+if (ENZO_TRANSFER)
+    enzo_add_unit_test(test_photon_soa_dda
+        unit/test_photon_soa_dda.C
+        "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferRayTables.C"
+        "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferHealpixRoutines64.C"
+    )
+    if (ENZO_USE_OPENMP)
+        target_link_libraries(test_photon_soa_dda PRIVATE OpenMP::OpenMP_CXX)
+    endif()
+endif()

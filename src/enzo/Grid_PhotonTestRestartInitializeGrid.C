@@ -73,7 +73,7 @@ Eint grid::PhotonTestRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
   //   }
 
   NumberOfPhotonPackages = 0;
-  PhotonPackages->NextPackage = NULL;
+  PhotonPackages.clear();
 
   /* Initialize radiation fields - not needed in restart?? */
 

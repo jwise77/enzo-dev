@@ -1,17 +1,18 @@
 /***********************************************************************
 /
-/  GRID CLASS (SORT LINKED LISTS OF PHOTONS)
+/  GRID CLASS (SORT PHOTON SOA BUFFERS)
 /
 /  written by: Stephen Skory
 /  date:       June, 2011
-/  modified1:
-/
-/  PURPOSE:  Sorts the linked lists of arrays.
+/  modified1:  December, 2026 (Index-permuted PhotonPackageSoA sort)
 /
 ************************************************************************/
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <algorithm>
+#include <numeric>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -22,160 +23,46 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-std::int32_t compare_ss(const void *a, const void *b);
-PhotonPackageEntry *LinkedListToArray(PhotonPackageEntry *Node, Eint n);
-PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
-void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
+namespace {
+
+void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
+  const std::size_t n = soa.size();
+  if (n <= 1)
+    return;
+
+  const PhotonSoAConstView v = soa.const_view();
+  std::vector<std::int32_t> perm(n);
+  std::iota(perm.begin(), perm.end(), std::int32_t(0));
+  std::sort(perm.begin(), perm.end(), [&](std::int32_t a, std::int32_t b) {
+    if (v.SuperSourceID[a] != v.SuperSourceID[b])
+      return v.SuperSourceID[a] < v.SuperSourceID[b];
+    if (v.level[a] != v.level[b])
+      return v.level[a] < v.level[b];
+    if (v.ipix[a] != v.ipix[b])
+      return v.ipix[a] < v.ipix[b];
+    return v.Type[a] < v.Type[b];
+  });
+
+  PhotonPackageSoA sorted;
+  sorted.resize_uninit(n);
+  PhotonSoAView dst = sorted.view();
+  for (std::size_t i = 0; i < n; i++) {
+    PhotonRaySlot slot;
+    slot.load(v, static_cast<std::size_t>(perm[i]));
+    slot.store(dst, i);
+  }
+  soa.swap(sorted);
+}
+
+}  // namespace
 
 Eint grid::PhotonSortLinkedLists(void) {
-  // Photons of all three types are sorted following the method used
-  // in Grid_MergePausedPhotonPackages.
-
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint nphotons, dim, count;
-  PhotonPackageEntry *PP, *TempPP, *NewPack;
-
-  // PhotonPackages
-  nphotons = 0;
-  PP = PhotonPackages->NextPackage;
-  while (PP != NULL) {
-    PP = PP->NextPackage;
-    nphotons++;
-  }
-
-  PP = PhotonPackages->NextPackage;
-  TempPP = LinkedListToArray(PP, nphotons);
-  // Sort the list.
-  qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-
-  // Now we need to clear out PhotonPackages before we fill it back up again.
-  for (PP = PhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    PP = DeletePhotonPackage(PP);
-  PhotonPackages->NextPackage = NULL;
-  PhotonPackages->PreviousPackage = NULL;
-
-  // Fill it back in from the sorted list.
-  PP = PhotonPackages;
-  for (count = 0; count < nphotons; count++) {
-    NewPack = new PhotonPackageEntry;
-    NewPack->CurrentSource = TempPP[count].CurrentSource;
-    NewPack->Photons = TempPP[count].Photons;
-    NewPack->Type = TempPP[count].Type;
-    NewPack->Energy = TempPP[count].Energy;
-    NewPack->CrossSection = TempPP[count].CrossSection;
-    NewPack->EmissionTimeInterval = TempPP[count].EmissionTimeInterval;
-    NewPack->EmissionTime = TempPP[count].EmissionTime;
-    NewPack->CurrentTime = TempPP[count].CurrentTime;
-    NewPack->Radius = TempPP[count].Radius;
-    NewPack->ColumnDensity = TempPP[count].ColumnDensity;
-    NewPack->ipix = TempPP[count].ipix;
-    NewPack->level = TempPP[count].level;
-    NewPack->SourcePositionDiff = TempPP[count].SourcePositionDiff;
-    for (dim = 0; dim < 3; dim++) {
-      NewPack->SourcePosition[dim] = TempPP[count].SourcePosition[dim];
-    }
-    InsertPhotonAfter(PP, NewPack);
-    PP = PP->NextPackage;
-  }
-
-  // clean up
-  delete[] TempPP;
-
-  // FinishedPhotonPackages
-  nphotons = 0;
-  PP = FinishedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    PP = PP->NextPackage;
-    nphotons++;
-  }
-
-  PP = FinishedPhotonPackages->NextPackage;
-  TempPP = LinkedListToArray(PP, nphotons);
-  // Sort the list.
-  qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-
-  // Now we need to clear out FinishedPhotonPackages
-  // before we fill it back up again.
-  for (PP = FinishedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    PP = DeletePhotonPackage(PP);
-  FinishedPhotonPackages->NextPackage = NULL;
-  FinishedPhotonPackages->PreviousPackage = NULL;
-
-  // Fill it back in from the sorted list.
-  PP = FinishedPhotonPackages;
-  for (count = 0; count < nphotons; count++) {
-    NewPack = new PhotonPackageEntry;
-    NewPack->CurrentSource = TempPP[count].CurrentSource;
-    NewPack->Photons = TempPP[count].Photons;
-    NewPack->Type = TempPP[count].Type;
-    NewPack->Energy = TempPP[count].Energy;
-    NewPack->CrossSection = TempPP[count].CrossSection;
-    NewPack->EmissionTimeInterval = TempPP[count].EmissionTimeInterval;
-    NewPack->EmissionTime = TempPP[count].EmissionTime;
-    NewPack->CurrentTime = TempPP[count].CurrentTime;
-    NewPack->Radius = TempPP[count].Radius;
-    NewPack->ColumnDensity = TempPP[count].ColumnDensity;
-    NewPack->ipix = TempPP[count].ipix;
-    NewPack->level = TempPP[count].level;
-    NewPack->SourcePositionDiff = TempPP[count].SourcePositionDiff;
-    for (dim = 0; dim < 3; dim++) {
-      NewPack->SourcePosition[dim] = TempPP[count].SourcePosition[dim];
-    }
-    InsertPhotonAfter(PP, NewPack);
-    PP = PP->NextPackage;
-  }
-
-  // clean up
-  delete[] TempPP;
-
-  // PausedPhotonPackages
-  nphotons = 0;
-  PP = PausedPhotonPackages->NextPackage;
-  while (PP != NULL) {
-    PP = PP->NextPackage;
-    nphotons++;
-  }
-
-  PP = PausedPhotonPackages->NextPackage;
-  TempPP = LinkedListToArray(PP, nphotons);
-  // Sort the list.
-  qsort(TempPP, nphotons, sizeof(PhotonPackageEntry), compare_ss);
-
-  // Now we need to clear out PausedPhotonPackages
-  // before we fill it back up again.
-  for (PP = PausedPhotonPackages->NextPackage; PP; PP = PP->NextPackage)
-    PP = DeletePhotonPackage(PP);
-  PausedPhotonPackages->NextPackage = NULL;
-  PausedPhotonPackages->PreviousPackage = NULL;
-
-  // Fill it back in from the sorted list.
-  PP = PausedPhotonPackages;
-  for (count = 0; count < nphotons; count++) {
-    NewPack = new PhotonPackageEntry;
-    NewPack->CurrentSource = TempPP[count].CurrentSource;
-    NewPack->Photons = TempPP[count].Photons;
-    NewPack->Type = TempPP[count].Type;
-    NewPack->Energy = TempPP[count].Energy;
-    NewPack->CrossSection = TempPP[count].CrossSection;
-    NewPack->EmissionTimeInterval = TempPP[count].EmissionTimeInterval;
-    NewPack->EmissionTime = TempPP[count].EmissionTime;
-    NewPack->CurrentTime = TempPP[count].CurrentTime;
-    NewPack->Radius = TempPP[count].Radius;
-    NewPack->ColumnDensity = TempPP[count].ColumnDensity;
-    NewPack->ipix = TempPP[count].ipix;
-    NewPack->level = TempPP[count].level;
-    NewPack->SourcePositionDiff = TempPP[count].SourcePositionDiff;
-    for (dim = 0; dim < 3; dim++) {
-      NewPack->SourcePosition[dim] = TempPP[count].SourcePosition[dim];
-    }
-    InsertPhotonAfter(PP, NewPack);
-    PP = PP->NextPackage;
-  }
-
-  // clean up
-  delete[] TempPP;
+  SortPhotonSoAInPlace(PhotonPackages);
+  SortPhotonSoAInPlace(FinishedPhotonPackages);
+  SortPhotonSoAInPlace(PausedPhotonPackages);
 
   return SUCCESS;
 }

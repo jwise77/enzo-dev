@@ -113,7 +113,7 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     }
 
     NumberOfPhotonPackages = 0;
-    PhotonPackages->NextPackage = NULL;
+    PhotonPackages.clear();
   }
 #endif
 

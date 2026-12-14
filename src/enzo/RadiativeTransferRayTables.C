@@ -1,0 +1,140 @@
+/***********************************************************************
+/
+/  RADIATIVE TRANSFER RAY TABLES (HEALPIX + FLAT SUPERSOURCE TABLE)
+/
+/  PURPOSE:
+/    Precompute multi-level HEALPix NESTED directions and inverse-direction
+/    DDA coefficients (levels 0..6) plus flat LeafID-indexed SuperSource
+/    clustering arrays.
+/
+************************************************************************/
+#include "RadiativeTransferRayTables.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "macros_and_parameters.h"
+#include "RadiationSource.h"
+
+namespace enzo_rt {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+void ScanMaxLeafID(const SuperSourceEntry *node, std::int32_t &max_id) {
+  if (node == nullptr)
+    return;
+  if (node->LeafID >= 0 && static_cast<std::int32_t>(node->LeafID) > max_id) {
+    max_id = static_cast<std::int32_t>(node->LeafID);
+  }
+  for (int c = 0; c < MAX_LEAF; c++) {
+    if (node->ChildSource[c] != nullptr)
+      ScanMaxLeafID(node->ChildSource[c], max_id);
+  }
+}
+
+void FillSuperSourceTable(SuperSourceEntry *node, SuperSourceTable &tbl) {
+  if (node == nullptr)
+    return;
+  const std::int32_t id = static_cast<std::int32_t>(node->LeafID);
+  if (id >= 0 && id < static_cast<std::int32_t>(tbl.LeafPtr.size())) {
+    tbl.PosX[id] = node->Position[0];
+    tbl.PosY[id] = node->Position[1];
+    tbl.PosZ[id] = node->Position[2];
+    tbl.ClusteringRadius[id] = node->ClusteringRadius;
+    tbl.ParentID[id] = (node->ParentSource != nullptr)
+                           ? static_cast<std::int32_t>(node->ParentSource->LeafID)
+                           : -1;
+    tbl.LeafPtr[id] = node;
+  }
+  for (int c = 0; c < MAX_LEAF; c++) {
+    if (node->ChildSource[c] != nullptr)
+      FillSuperSourceTable(node->ChildSource[c], tbl);
+  }
+}
+
+}  // namespace
+
+HealpixRayTable &HealpixRayTable::Instance() {
+  static HealpixRayTable table;
+  return table;
+}
+
+void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
+  if (!built_) {
+    std::size_t off = 0;
+    for (std::int32_t lvl = 0; lvl <= kMaxCachedHealpixLevel; lvl++) {
+      level_offset[lvl] = off;
+      off += static_cast<std::size_t>(12ULL << (2ULL * static_cast<unsigned>(lvl)));
+    }
+    for (std::int32_t lvl = 0; lvl <= kMaxHealpixLevel; lvl++) {
+      const double n_on_lvl = static_cast<double>(12ULL << (2ULL * static_cast<unsigned>(lvl)));
+      omega[lvl] = 4.0 * kPi / n_on_lvl;
+      dtheta[lvl] = std::sqrt(omega[lvl]);
+    }
+
+    entries_.resize(off);
+
+    const enzo::Coord dtol = DirZeroTol();
+
+    for (std::int32_t lvl = 0; lvl <= kMaxCachedHealpixLevel; lvl++) {
+      const int64_t nside = static_cast<int64_t>(1LL << lvl);
+      const int64_t npix = 12LL * nside * nside;
+      const std::size_t base = level_offset[lvl];
+#ifdef _OPENMP
+#pragma omp parallel for if (npix >= 768) schedule(static)
+#endif
+      for (int64_t pix = 0; pix < npix; pix++) {
+        double vec[3];
+        pix2vec_nest64(nside, pix, vec);
+        CachedRayDir &e = entries_[base + static_cast<std::size_t>(pix)];
+        e.dir[3] = 0;
+        for (int d = 0; d < 3; d++) {
+          e.dir_vec[d] = vec[d];
+          const enzo::Coord ud = static_cast<enzo::Coord>(vec[d]);
+          if (ud > dtol) {
+            e.dir[d] = 1;
+            e.inv_u[d] = enzo::Coord(1.0) / ud;
+          } else if (ud < -dtol) {
+            e.dir[d] = -1;
+            e.inv_u[d] = enzo::Coord(1.0) / ud;
+          } else {
+            e.dir[d] = 0;
+            e.inv_u[d] = enzo::Coord(0.0);
+          }
+        }
+      }
+    }
+    built_ = true;
+  }
+
+  if (rays_per_cell > enzo::Real(0.0) && rays_per_cell != cached_rays_per_cell_) {
+    const double base_factor = std::sqrt(3.0 / (kPi * static_cast<double>(rays_per_cell)));
+    for (std::int32_t lvl = 0; lvl <= kMaxHealpixLevel; lvl++) {
+      const double nside_d = static_cast<double>(1ULL << static_cast<unsigned>(lvl));
+      split_unit_factor[lvl] = static_cast<enzo::Coord>(nside_d * base_factor);
+    }
+    cached_rays_per_cell_ = rays_per_cell;
+  }
+}
+
+void SuperSourceTable::Build(SuperSourceEntry *root) {
+  Clear();
+  if (root == nullptr)
+    return;
+  std::int32_t max_id = -1;
+  ScanMaxLeafID(root, max_id);
+  if (max_id < 0)
+    return;
+  const std::size_t n = static_cast<std::size_t>(max_id) + 1;
+  PosX.assign(n, enzo::Coord(0.0));
+  PosY.assign(n, enzo::Coord(0.0));
+  PosZ.assign(n, enzo::Coord(0.0));
+  ClusteringRadius.assign(n, enzo::Real(0.0));
+  ParentID.assign(n, -1);
+  LeafPtr.assign(n, nullptr);
+  FillSuperSourceTable(root, *this);
+}
+
+}  // namespace enzo_rt

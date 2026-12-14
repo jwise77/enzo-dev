@@ -10,6 +10,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "RadiationSource.h"
 #include "PhotonPackage.h"
 
 /* Find super source leaf in the binary tree, given a photon package.
@@ -20,45 +21,41 @@
 
 /* ONLY VALID FOR MAX_LEAF=2! (i.e. binary tree) */
 
-Eint FindSuperSourceByPosition(PhotonPackageEntry **PP) {
+Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                               std::int32_t &OutLeafID) {
   Eint dim_search;
   SuperSourceEntry *temp = OldSourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
-  SearchRadius = 0.5 * (*PP)->Radius / RadiativeTransferPhotonMergeRadius;
+  SearchRadius = 0.5 * Radius / RadiativeTransferPhotonMergeRadius;
 
   while (1) {
     if (temp == NULL) {
-      ENZO_VFAIL(
-          "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID "
-          "= {}\n",
-          temp->LeafID)
+      ENZO_FAIL(
+          "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen.\n")
     }
 
-    //dim_search = loop_count % MAX_DIMENSION;
     dim_search = temp->LeafID % MAX_DIMENSION;
 
     // Left leaf
-    if ((*PP)->SourcePosition[dim_search] < temp->Position[dim_search]) {
+    if (SourcePosition[dim_search] < temp->Position[dim_search]) {
       if (temp->ChildSource[0] == NULL)
         break;
       if (temp->ChildSource[0]->ClusteringRadius < SearchRadius)
         break;
       temp = temp->ChildSource[0];
-    }  // ENDIF left leaf
+    }
 
     // Right leaf
     else {
       if (temp->ChildSource[1] == NULL)
         break;
       if (temp->ChildSource[1]->ClusteringRadius < SearchRadius)
-
         break;
       temp = temp->ChildSource[1];
-    }  // ENDELSE right left
+    }
+  }
 
-  }  // ENDWHILE
-
-  (*PP)->CurrentSource = temp;
+  OutLeafID = static_cast<std::int32_t>(temp->LeafID);
 
   return SUCCESS;
 }
