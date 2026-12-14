@@ -1,0 +1,388 @@
+# Portable OpenMP CPU & GPU Offloading Architecture for Enzo
+
+## 1. Overview & Constraints
+
+This document defines the architecture and phased stacked-PR implementation plan for adding **portable OpenMP 5.1/5.2 GPU target offloading** (`ENZO_OMP_OFFLOAD`) to Enzo while **preserving or improving multicore CPU OpenMP performance**.
+
+- **Branch Stack**: Stacked on `rt-soa-dda` (which builds directly on `openmp_merge`), starting from `perf/gpu-offload`. Implementation proceeds through sequential stacked PRs (Phase 0 through Phase 4).
+- **Target Hardware Portability**:
+  - **NVIDIA GPUs** (`nvptx64` via Clang/LLVM `libomptarget`, NVIDIA HPC SDK `nvc++ -mp=gpu`, or GCC `-foffload`)
+  - **AMD Instinct GPUs** (`amdgcn` via Clang/LLVM, ROCm `amdclang++`, or HPE Cray `CC`)
+  - **Intel Data Center GPUs** (`spir64` via Intel `icpx -fiopenmp -fopenmp-targets=spir64`)
+  - **Coherent Unified-Memory APUs / Superchips** (NVIDIA Grace-Hopper GH200, AMD MI300A, integrated Xe) via `ENZO_OMP_UNIFIED_MEMORY=ON`
+  - **Multicore CPUs** (x86-64 AVX2/AVX-512, ARMv9 SVE/Neon, Power) with or without an accelerator present
+- **Zero CPU Regression Mandate**:
+  - Pure CPU OpenMP builds (`ENZO_USE_OPENMP=ON, ENZO_OMP_OFFLOAD=OFF`) and Serial builds (`ENZO_USE_OPENMP=OFF`) must retain zero offload overhead and match or exceed `openmp_merge` CPU performance.
+  - A GPU-enabled binary (`ENZO_OMP_OFFLOAD=ON`) launched on a CPU-only node (`omp_get_num_devices() == 0` or `ENZO_DEVICE_MODE=cpu`) must dispatch natively to CPU OpenMP + SIMD rather than relying on slow compiler host-emulation of `omp target teams`.
+- **Strict Decoupling from Legacy `ECUDA`**:
+  - Legacy CUDA solvers (`ENZO_CUDA_SOURCES`: `src/enzo/cuPPM.cu`, `src/enzo/hydro_rk/CudaMHD.cu`, `src/enzo/CUDAUtil.cu`, and `#ifdef ECUDA` blocks) are being deprecated in a parallel development branch. This effort must **never modify or depend on** any `ECUDA` file or code path so both branches merge with zero conflicts.
+- **Repository Policy Compliance (`AGENTS.md`)**:
+  - **Zero Compiler Warnings**: Every target must compile cleanly under `-O3 -Wall` across C, C++, and Fortran, including `-DENZO_ENABLE_PCH=OFF`.
+  - **Precision Types**: Use `src/include/EnzoTypes.h` (`Real`, `Coord`/`FLOAT`, `Eint`, `Euint`, `PINT`) and `src/include/EnzoTraits.h`. Because NVIDIA, AMD, and Intel GPUs lack native 128-bit/80-bit `long double` execution units (leading to silent host/device struct ABI mismatches or compile failures), CMake must reject `ENZO_OMP_OFFLOAD=ON` combined with `ENZO_PARTICLES=128`.
+  - **Single-Source Physics & Deduplication**: Share one C++ mathematical implementation across Serial CPU, Multicore CPU OpenMP, and OpenMP GPU target paths. Route EOS, `DualEnergyFormalism`, and MHD magnetic-energy operations through centralized inline helpers.
+  - **Pragma & Exception Hygiene**: Guard every `#pragma omp` directive with `#ifdef _OPENMP` (and target directives with `#ifdef ENZO_OMP_OFFLOAD`) so non-OpenMP builds emit zero `-Wunknown-pragmas`. Never throw C++ exceptions (`ENZO_FAIL` / `ENZO_VFAIL`) inside OpenMP or target regions; record errors via atomic error latches and report on host after synchronization.
+
+---
+
+## 2. Why Naive "Single-Pragma" Offloading Regresses on CPU or GPU
+
+Replacing CPU OpenMP loops with bare `#pragma omp target teams distribute parallel for collapse(3)` and relying on `OMP_TARGET_OFFLOAD=DISABLED` for CPUs fails on one side or both due to five fundamental architectural divergences:
+
+1. **`target teams` Host-Fallback Emulation Overhead**: When an offload binary falls back to host execution via `OMP_TARGET_OFFLOAD=DISABLED` or `if(target: false)`, several runtimes emulate multiple `teams` sequentially or spawn oversubscribed nested host thread pools, destroying NUMA affinity and suppressing `#pragma omp simd` vectorization.
+2. **Cache-Resident Fusion vs. Global HBM Streaming**:
+   - On CPUs (large L1/L2/L3 caches, ~200–400 GB/s DRAM), writing intermediate reconstruction/flux 3D arrays out to DRAM between stages spills L3 cache.
+   - On GPUs (1.5–8 TB/s HBM, tiny per-thread cache), `openmp_merge`'s current CPU PPM pattern—allocating `71 * NN` `thread_local std::vector<Real>` workspaces in `src/enzo/Grid_inteuler.C` and copying 3D fields into 2D `dslice`/`eslice` planes in `src/enzo/Grid_xEulerSweep.C`—is illegal inside target regions (`thread_local` / dynamic heap allocation) and wastes HBM bandwidth.
+3. **Transverse (`y` / `z`) Sweep Strides**: 1D line sweeps along `y` (stride `nx`) and `z` (stride `nx * ny`) suffer severe cache/HBM stride penalties on **both** CPU SIMD and GPU SIMT warps unless loaded in 2D/3D tiles with on-chip corner-turn transposition.
+4. **Scatter Contention (CIC Particle Deposit & Moray RT)**: On 16–128 CPU cores, `openmp_merge`'s zero-atomic thread-privatized tile buffers beat contended cache-line atomics. On 100,000+ GPU threads, per-thread grid copies blow up memory by orders of magnitude, whereas hardware L2 / team-shared `#pragma omp atomic update` runs at ~1 TB/s.
+5. **Multigrid Barrier Latency**: On CPUs, `src/enzo/MultigridSolver.C` achieves high performance by keeping **one persistent `#pragma omp parallel` team** open across the entire V-cycle (~0.2 us barriers) and dropping to `#pragma omp single` below 2048 cells. Standard OpenMP GPU kernels cannot synchronize globally across all `teams` inside one launch, requiring batched fine-level launches plus a single-team shared-memory coarse solve.
+6. **Cross-Language C++ / Fortran Device Linking**: Calling Fortran `omp declare target` subroutines from C++ `omp target` regions fails device LTO linking across mixed toolchains (most notably `clang++` + `gfortran`, where `gfortran` cannot emit LLVM device bitcode for `clang-linker-wrapper`). All GPU-offloaded kernels must therefore be **pure single-source C++17/20**.
+
+---
+
+## 3. Four-Layer Unified CPU & GPU Parallel Architecture
+
+To run at peak speed on any architecture without duplicating physics math, Enzo separates **memory layout & residency**, **parallel dispatch**, **tile/brick decomposition**, and **single-source physics functors**:
+
+```text
++-----------------------------------------------------------------------------+
+| Layer 4: Single-Source C++ Physics Functors (TriviallyCopyable POD)         |
+|          PPM_DE, Hydro_RK, MHD_RK, MHDCT, Zeus, RB-MG, Rate/Cool, CIC, DDA  |
++-----------------------------------------------------------------------------+
+| Layer 3: Uniform Halo-Overlapped 3D Brick / Tile Decomposition (BrickBatch) |
+|          Splits 1x 256^3 or 500x 16^3 AMR grids into uniform 64x4x4 bricks  |
++--------------------------------------+--------------------------------------+
+| Layer 2A: Native CPU OpenMP / Serial | Layer 2B: OpenMP GPU Target Dispatch |
+| - omp parallel for (dynamic/LPT)     | - omp target teams distribute        |
+| - 64B-aligned L1 stack scratch       | - Team shared scratch + parallel for |
+| - Inner #pragma omp simd along x     | - Coalesced SIMT warp lanes along x  |
+| - Thread-private scatter tiles       | - Hardware L2 / team-shared atomics  |
+| - Persistent-team MG V-cycle         | - Async fine MG + 1-team coarse MG   |
++--------------------------------------+--------------------------------------+
+| Layer 1: 128B-Padded Contiguous Slabs & 3 Hardware Residency Modes          |
+| BaryonField[f] = BaryonSlab + f * field_stride                              |
+|   1. Host NUMA Parallel First-Touch  (CPU-only / runtime no-GPU fallback)   |
+|   2. Unified Shared Memory (USM)     (Grace-Hopper GH200, MI300A, Xe APU)   |
+|   3. Pooled Dirty-Bit Device Mirror  (Discrete PCIe/NVLink NVIDIA/AMD/Intel)|
++-----------------------------------------------------------------------------+
+```
+
+### Layer 1: 128-Byte Padded Contiguous Slabs & Three Residency Modes
+
+Currently, `grid::AllocateGrids()` (`src/enzo/Grid_AllocateGrids.C`) executes up to 30 separate `new Real[size]` heap allocations per grid (plus separate allocations for `OldBaryonField`, `AccelerationField`, `MagneticField`, `ElectricField`, and particle arrays). Because AMR dimensions include `+ 2 * NumberOfGhostZones` (`+6`), `GridSize` is frequently not a multiple of 64 or 128 bytes.
+
+- **Contiguous 128-Byte Padded Slabs**:
+  - Compute `field_stride = align_up(GridSize, 128 / sizeof(Real))` (16 `double`s or 32 `float`s).
+  - Allocate one contiguous field-major slab `BaryonSlab` of `CapacityFields * field_stride` elements from `EnzoDevicePool`, and set `BaryonField[f] = BaryonSlab + f * field_stride`.
+  - **Backward Compatibility**: Every existing C++ and Fortran routine in Enzo indexes `BaryonField[f][idx]` (`0 <= idx < GridSize`) and continues working untouched, while every field start is simultaneously **64-byte aligned for CPU AVX-512/SVE** and **128-byte aligned for GPU HBM sector coalescing**.
+  - **Zero `libomptarget` Lookup Churn**: Offloaded kernels pass a single `Real *d_baryon_slab` base pointer via `is_device_ptr` plus `field_stride`, avoiding `O(N_grids * N_fields)` pointer-table lookups per launch.
+  - Apply the same slab layout to `OldBaryonSlab`, `MHDFieldSlab` (`MagneticField[3]`, `ElectricField[3]`, `AvgElectricField[3]`), `GravitySlab` (`PotentialField`, `GravitatingMassField`, `AccelerationField[3]`), and `ParticleSlab` (with geometric growth capacity).
+
+- **Three Hardware Residency Backends (`EnzoDevicePool` + `GridDeviceState`)**:
+  1. **Host NUMA First-Touch Mode** (`ENZO_OMP_OFFLOAD=OFF`, or runtime `gpu_active() == false`): Allocates only 128-byte-aligned host slabs. Large grids (`GridSize >= 16384`) are zero-initialized via a parallel OpenMP static loop matching worker thread domains so physical pages fault on local NUMA sockets (dual-socket EPYC/Xeon/Grace). `RequireOnDevice` / `RequireOnHost` compile to no-ops.
+  2. **Unified Shared Memory Mode** (`ENZO_OMP_UNIFIED_MEMORY=ON`): Enables `#pragma omp requires unified_shared_memory`. A single coherent slab pointer satisfies `d_BaryonSlab == BaryonSlab`, eliminating all H2D/D2H transfers permanently and enabling zero-copy CPU+GPU co-execution on GH200 / MI300A / integrated APUs.
+  3. **Pooled Discrete Device Mirror Mode** (`ENZO_OMP_OFFLOAD=ON`, discrete GPU):
+     - `EnzoDevicePool` manages size-binned device slabs (`omp_target_alloc` / `omp_target_free`) and pinned host mirrors to prevent `cudaMalloc`/`hipMalloc` stalls during `RebuildHierarchy`.
+     - `GridDeviceState` tracks a 2-bit residency state (`UNALLOCATED`, `HOST_VALID`, `DEVICE_VALID`, `BOTH_VALID`) per field group (`kBaryons`, `kOldBaryons`, `kMhdCt`, `kPotential`, `kAccel`, `kGravMass`, `kParticles`, `kFluxes`, `kRtFields`, `kFlagging`).
+     - `grid::RequireOnDevice(mask, AccessMode)` supports `kReadOnly`, `kReadWrite`, and `kWriteOverwrite`. `kWriteOverwrite` (e.g., before device-to-device `CopyBaryonFieldToOldBaryonField` or fresh `AccelerationField`) claims pooled device memory **without** copying stale host data over PCIe.
+     - `grid::RequireOnHost(mask, AccessMode)` is placed at HDF5 I/O (`New_Grid_WriteGrid.C`), `libyt` (`ExposeHierarchyToLibyt.C`), Python (`CallPython.C`), and unported host hooks, triggering lazy D2H syncs **only if `!HOST_VALID`** and **only for the requested field group**.
+     - `EnzoDevicePool` records H2D/D2H call counts and byte volumes into `enzo_omp::ProfSection` (`PROF_DEV_H2D`, `PROF_DEV_D2H`, `PROF_DEV_ALLOC`) so any accidental transfer regression appears immediately in `ENZO_OMP_PROFILE=1` reports.
+
+#### Mandatory Phase 0 Audit: `BaryonField` Deletion & Temporary Scratch Slots
+
+A codebase audit reveals two legacy patterns in Enzo that would corrupt the heap (`free(): invalid pointer`) if a slab-owned pointer inside `BaryonSlab` were passed to `delete[]`:
+
+1. **Temporary scratch field attached at `BaryonField[NumberOfBaryonFields]`** (one past the last active field) and subsequently freed with `delete[] BaryonField[NumberOfBaryonFields]`:
+   - `src/enzo/Grid_DepositBaryons.C`
+   - `src/enzo/Grid_ZeroSolutionUnderSubgrid.C`
+   - `src/enzo/Grid_StarParticleHandler.C`
+   - `src/enzo/Grid_TransferSubgridParticles.C`
+   - `src/enzo/Grid_MoveSubgridParticlesFast.C`
+   - `src/enzo/Grid_ConvertToCellCenteredRadiation.C`
+   - `src/enzo/Grid_RadiationComputeDensities.C`
+2. **Whole-grid or individual-slot `delete[] BaryonField[f]` / `OldBaryonField[f]` sites**:
+   - Whole-grid teardown: `src/enzo/Grid_destructor.C`, `src/enzo/Grid_CleanUp.C`, `src/enzo/Grid_DeleteBaryonFields.C`, `src/enzo/Grid_DeleteAllFields.C`, `src/enzo/Grid_DeleteAllButParticles.C`
+   - Individual field removal/replacement: `src/enzo/Grid_MHDCTEnergyToggle.C`, `src/enzo/Grid_DeleteObsoleteFields.C`, `src/enzo/Grid_DeleteEmissivity.C`, `src/enzo/Grid_InterpolateRadiationFromParent.C`, `src/enzo/TemperatureFieldToolsForComptonHeating.C`, `src/enzo/TemperatureFieldToolsH2Shielding.C`, `src/enzo/ProblemType_Python.C`
+   - Temporary communication / projection / interpolation grids: `src/enzo/Grid_CommunicationSendRegion.C`, `src/enzo/Grid_ProjectSolutionToParentGrid.C`, `src/enzo/Grid_MHD_CID.C`, `src/enzo/Grid_WriteGridInterpolate.C`, `src/enzo/Grid_Group_WriteGridInterpolate.C`, `src/enzo/Grid_WriteCubeInterpolate.C`, `src/enzo/Grid_WriteNewMovieData.C`
+
+**Safe Ownership Rule**:
+- `grid` tracks `[BaryonSlab_, BaryonSlabEnd_)` and `[OldBaryonSlab_, OldBaryonSlabEnd_)`.
+- Add `grid::IsSlabOwnedBaryonPtr(const Real *ptr) const` and `grid::FreeBaryonFieldSlot(Eint slot)` / `grid::AllocBaryonFieldSlot(Eint slot, Eint size)`:
+  - Whole-grid teardown routines free any out-of-slab standalone pointers with `delete[]` and return the slab once to `EnzoDevicePool`.
+  - `FreeBaryonFieldSlot(slot)` calls `delete[]` **only** if the pointer lies outside `[BaryonSlab_, BaryonSlabEnd_)` and clears `BaryonField[slot] = NULL`.
+  - Dynamic field-append paths (e.g., `Grid_InitializeRadiativeTransferFields.C`, `ExternalBoundary_AppendForcingToBaryonFields.C`) grow/repack `BaryonSlab_` cleanly when adding permanent fields, while temporary `BaryonField[NumberOfBaryonFields]` scratch allocations remain safely isolated outside the slab range (or use a dedicated scratch helper).
+  - `Grid_MHDCTEnergyToggle.C` updates `BaryonField[TENum]` in place rather than freeing and reallocating a single field slot.
+
+---
+
+### Layer 2: Dual-Dispatch Execution Engine (`EnzoTarget.h` & `EnzoExec.h`)
+
+To guarantee peak native CPU performance even from an offload-compiled binary, `src/include/EnzoExec.h` branches **once outside the kernel launch** (at compile time when `ENZO_OMP_OFFLOAD=OFF`, or via a cached `enzo::exec::gpu_active()` flag at runtime when `ENZO_OMP_OFFLOAD=ON`, controlled by `OpenMPDeviceMode = auto | gpu | cpu` or `ENZO_DEVICE_MODE`):
+
+```cpp
+// src/include/EnzoTarget.h
+#ifndef ENZO_TARGET_H_
+#define ENZO_TARGET_H_
+
+#include <cstdint>
+#include <type_traits>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#define ENZO_OMP_PRAGMA(x) _Pragma(#x)
+#define ENZO_BEGIN_DECLARE_TARGET ENZO_OMP_PRAGMA(omp declare target)
+#define ENZO_END_DECLARE_TARGET ENZO_OMP_PRAGMA(omp end declare target)
+#else
+#define ENZO_OMP_PRAGMA(x)
+#define ENZO_BEGIN_DECLARE_TARGET
+#define ENZO_END_DECLARE_TARGET
+#endif
+
+namespace enzo::target {
+
+enum FieldGroup : std::uint32_t {
+  kNone       = 0u,
+  kBaryons    = 1u << 0,
+  kOldBaryons = 1u << 1,
+  kMhdCt      = 1u << 2,
+  kPotential  = 1u << 3,
+  kAccel      = 1u << 4,
+  kGravMass   = 1u << 5,
+  kParticles  = 1u << 6,
+  kFluxes     = 1u << 7,
+  kRtFields   = 1u << 8,
+  kFlagging   = 1u << 9,
+  kAllFields  = 0xFFFFFFFFu
+};
+
+enum class AccessMode : std::uint8_t {
+  kReadOnly,
+  kReadWrite,
+  kWriteOverwrite
+};
+
+bool offload_compiled() noexcept;
+bool gpu_active() noexcept;
+int default_device() noexcept;
+void initialize_device_runtime(int local_mpi_rank) noexcept;
+
+}  // namespace enzo::target
+#endif
+```
+
+```cpp
+// src/include/EnzoExec.h (conceptual blueprint)
+namespace enzo::exec {
+
+template <typename BrickKernelT, typename ScratchT>
+void for_each_brick(const BrickBatch &batch, ExecPolicy policy, BrickKernelT kernel) {
+  static_assert(std::is_trivially_copyable_v<BrickKernelT>,
+                "Offloadable kernels must capture only POD structs and raw pointers");
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active() && policy.allow_gpu) {
+    const Eint n_bricks = batch.num_bricks;
+    const BrickDescriptor *d_bricks = batch.d_bricks;
+    std::int32_t *d_err = batch.d_err_flag;
+    #pragma omp target teams distribute is_device_ptr(d_bricks, d_err)
+    for (Eint b = 0; b < n_bricks; ++b) {
+      ScratchT scratch;  // Team-shared / cgroup scratch on GPU
+      kernel.exec_team(d_bricks[b], scratch, d_err);
+    }
+    return;
+  }
+#endif
+
+  // Native CPU OpenMP / Serial path: zero libomptarget overhead, L1 stack scratch, SIMD inner loop
+  const Eint n_bricks = batch.num_bricks;
+  std::int32_t *h_err = batch.h_err_flag;
+#ifdef _OPENMP
+  #pragma omp parallel if (n_bricks > 1 || batch.total_cells >= 4096)
+#endif
+  {
+    alignas(64) ScratchT scratch;  // Hot in each core's L1d cache
+#ifdef _OPENMP
+    #pragma omp for schedule(dynamic, 1)
+#endif
+    for (Eint b = 0; b < n_bricks; ++b) {
+      kernel.exec_cpu_simd(batch.h_bricks[b], scratch, h_err);
+    }
+  }
+}
+
+}  // namespace enzo::exec
+```
+
+#### Strict Portable OpenMP 5.1/5.2 Subset Rules
+- **Named POD Functors Over Generic Lambdas**: `static_assert(std::is_trivially_copyable_v<KernelT>)` prevents accidental capture of `grid *this`, `std::vector`, host references, or virtual pointers across all compilers (Clang/LLVM, NVHPC, ROCm, Intel `icpx`, Cray `CC`, GCC).
+- **Explicit Loop Constructs**: Use `#pragma omp target teams distribute` + `#pragma omp parallel for` (or combined `target teams distribute parallel for`), avoiding compiler-divergent `omp loop bind(...)` where older GCC/ROCm toolchains lag.
+- **Precision-Preserving Device Math**: Annotate `enzo::min`, `enzo::max`, `enzo::abs`, `enzo::sign`, `enzo::pow`, `enzo::exp`, and `enzo::nint` in `src/include/EnzoTraits.h` with `ENZO_BEGIN_DECLARE_TARGET` / `ENZO_END_DECLARE_TARGET`.
+- **Atomic Error Reporting**: Target kernels record non-zero failure codes into `d_err_flag` via `#pragma omp atomic write` and raise `ENZO_VFAIL(...)` on the host after kernel completion.
+
+---
+
+### Layer 3: Uniform Halo-Overlapped 3D Bricks (`BrickBatch`)
+
+Extending `openmp_merge`'s `FlatPPMGrid` (`src/enzo/EvolveLevel.C`) and `SolveForPotentialBatch` (`src/enzo/MultigridSolver.C`), every local AMR grid on a level—whether one $256^3$ root grid or 500 small $16^3$ subgrids—is partitioned into uniform **Halo-Overlapped 3D Bricks** (`BrickDescriptor { patch_id, i0, j0, k0, ni, nj, nk }`) uploaded once per level stage (<64 KB H2D):
+
+- **Automatic Load Balancing Across Irregular AMR Levels**: Eliminates `HeavyGrids` vs. `LightGrids` special-case loops. Both CPU OpenMP cores (`schedule(dynamic, 1)`) and GPU SMs (`teams distribute`) saturate cleanly across mixed patch sizes.
+- **Compile-Time Bounded Scratch for Directional Hydro/MHD Sweeps (`PPM_DE`, `Hydro_RK`, `MHD_RK`, `MHDCT`)**:
+  - Explicit finite-volume fluxes over an active 64-cell segment `[i0, i0 + 64)` depend only on read-only input states in `[i0 - 4, i0 + 68)` at the start of the sweep (reading from an immutable input slab / `OldBaryonSlab` or ping-pong sweep buffer and writing updated states to `BaryonSlab`).
+  - All intermediate PPM/RK arrays (`qL[72]`, `qR[72]`, `dq[72]`, `flatten[72]`, `flux[65]`) have **fixed compile-time size (~16–24 KB)**, fitting in **64B-aligned L1d stack memory on CPU** (eliminating `71 * NN` heap vectors and 2D slice copies) and **team shared memory on GPU** (eliminating global HBM flux buffers).
+- **In-Tile Corner-Turn Transpose for `y` and `z` Sweeps**:
+  - Loading an `8 x 64` `(x, y)` or `(x, z)` tile into L1/shared scratch transposes strided `y`/`z` lines on-chip so **DRAM/HBM loads & stores are always contiguous along `x`** while **inner stencil loops vectorize/coalesce contiguously along the sweep axis** on both CPUs and GPUs.
+
+---
+
+### Layer 4: Architecture-Adapted Policies for Irregular Patterns
+
+| Algorithmic Pattern | Native CPU OpenMP Policy | Accelerator Target Policy | Shared Single-Source Core |
+| :--- | :--- | :--- | :--- |
+| **1. Scatter-Accumulate** (CIC Deposit, Moray RT Rates) | Per-thread privatized tile buffers + parallel reduction (zero CPU cache-line atomic contention, preserving `openmp_merge`) | Hardware L2 or team-shared `#pragma omp atomic update` (zero memory blowup across 100k+ GPU threads) | Shared C++ CIC weight & Amanatides-Woo 3D DDA cell-step math |
+| **2. Stream Compaction** (Migrating Particles, Split/Exit Rays, Star Candidates) | 2-pass per-thread count -> prefix offset -> contiguous write (zero atomics) | Hierarchical team atomic-offset + intra-team prefix scan into compact device buffer | Shared boundary predicate, ray-split, & Jeans-criterion functors |
+| **3. Multigrid V-Cycle** (`MultigridSolver.C`) | Single persistent `#pragma omp parallel` team across entire V-cycle + `#pragma omp single` below 2048 cells | Batched async `target teams` for fine levels ($\ge 16^3$) + 1-team-per-patch shared-memory loop for coarse bottom levels ($< 16^3$) | Shared Red-Black GS, defect, restrict, and prolong stencil functors |
+| **4. Stiff Variable-Step ODEs** (6/9/12-Species Rate & Cooling) | `schedule(dynamic, 1)` over 64-cell bricks with fast 1-step `#pragma omp simd` path | Fast 1-step bulk pass first, then compacted subcycling launch over stiff cells (prevents SIMT warp divergence at shocks / I-fronts) | Shared C++ rate interpolation & BDF/subcycle ODE integrator |
+
+---
+
+## 4. End-to-End `EvolveLevel` Residency, Halo-Only MPI, & Solver Matrix
+
+```mermaid
+flowchart TD
+    subgraph Host["Host (CPU + MPI + AMR Hierarchy Control)"]
+        H_AMR["Hierarchy Metadata & FastSiblingLocator"]
+        H_MPI["MPI Non-Blocking Exchange (Pinned Host or GPU-Aware RDMA)"]
+        H_IO["HDF5 Output / libyt / Unported Legacy Hooks"]
+        H_StarOO["Star & ActiveParticle OO Lifecycle (0-50 Candidates)"]
+    end
+
+    subgraph Device["Accelerator HBM (Persistent Pooled Slabs)"]
+        D_Slab["128B-Aligned Grid Slabs: Baryon, OldBaryon, MHD_CT, Gravity, Particles"]
+        D_BC["1. Batched Ghost Prolong / Sibling Copy & O(N^2) Halo Pack/Unpack"]
+        D_DT["2. Batched CFL ComputeTimeStep Min-Reduction"]
+        D_RT["3. Moray SoA + 3D DDA Ray Stream & Atomic Photo-Rates"]
+        D_Grav["4. CIC Deposit + Batched Red-Black Multigrid + Fused CIC Accel"]
+        D_Hydro["5. Tiled 3D Hydro/MHD (PPM_DE, Hydro_RK, MHD_RK, MHDCT, Zeus)"]
+        D_Cool["6. Two-Regime Cell-Local Rate & Cooling ODEs"]
+        D_Part["7. KDK Particle Push + Sparse Star Filter & Sphere Feedback"]
+        D_UFG["8. D2D Fine-to-Coarse Projection & Subgrid Flux Correction"]
+    end
+
+    D_Slab --> D_BC --> D_DT --> D_RT --> D_Grav --> D_Hydro --> D_Cool --> D_Part --> D_UFG --> D_Slab
+    D_BC <-->|"O(N^2) Off-Rank Ghost Faces Only"| H_MPI
+    D_Part <-->|"Compact Candidate/Sphere Structs (<4 KB)"| H_StarOO
+    D_Slab -.->|"Lazy D2H ONLY on Checkpoint / CPU Fallback"| H_IO
+    H_AMR -->|"POD BrickBatch Descriptor Table (<64 KB)"| D_BC
+```
+
+### Solver-by-Solver Offload & Transfer Budget Matrix
+
+| Subsystem | Current State (`rt-soa-dda` / `openmp_merge`) | Offload & CPU/GPU Strategy | Steady-State H2D / D2H Traffic |
+| :--- | :--- | :--- | :--- |
+| **`Grid` Field Memory** | 30x `new Real[size]` in `Grid_AllocateGrids.C` | 128B-padded contiguous slabs in `EnzoDevicePool` + `GridDeviceState` dirty bits | **0 B** inside pure-GPU subcycle |
+| **AMR Boundaries & `UpdateFromFinerGrids`** | C++ OpenMP (`SetBoundaryConditions.C`, `UpdateFromFinerGrids.C`) | D2D local prolong/copy/project/flux; GPU pack/unpack for MPI halos (`ENZO_GPU_AWARE_MPI` optional) | **Off-rank $O(N^2)$ ghost faces only** (0 B w/ GPU-aware MPI) |
+| **CFL `ComputeTimeStep`** | `Grid_ComputeTimeStep.C` + `calc_dt.F` / `calc_dt_c.c` | Batched C++ `reduction(min:...)` across all local grids | **32 B** (4 scalar `Real` values) |
+| **Subgrid Gravity (`Multigrid`)** | C++ Red-Black GS + `SolveForPotentialBatch` (`MultigridSolver.C`) | Dual-policy: CPU persistent team vs. GPU async fine + 1-team coarse solve | **8 B** (defect norm scalar) |
+| **Root Gravity (`Level 0 FFT`)** | `ComputePotentialFieldLevelZero.C` + `ffte4X.F90` | Phase 1: Stage single scalar `GravitatingMassField` on Level 0; Phase 4: Optional `EnzoDeviceFFT` (`cuFFT`/`rocFFT`/`oneMKL`) via `omp_target_use_device_ptr` | 1 scalar field on Level 0 only (0 B w/ Device FFT) |
+| **Particles (CIC & KDK Push)** | C++ fused CIC accel (`Grid_ComputeAccelerations.C`) + F90 deposit (`Grid_DepositPositions.C`) | Dual-policy C++ CIC deposit + fused CIC accel + KDK push + device compaction of migrating particles | **Migrating particles only** (<1–3%) |
+| **`PPM_DE` Hydrodynamics** | C++ `Grid_inteuler.C` + 2D slice copies (`Grid_x/y/zEulerSweep.C`) + F77 Riemann/Euler | Single axis-templated 3D tiled C++ sweep (`TwoShock`, `HLL`, `HLLC`, `Conservative`/`Positive`, `DualEnergyFormalism`, device `SubgridFluxes`) | **0 B** |
+| **Native 6/9/12-Species Cooling** | Fortran 90 `solve_rate_cool.F90` + `solve_cool.F` | Single-source C++ two-regime cell ODE kernel + persistent device `RateData`/`CoolData`/Cloudy tables | **0 B** |
+| **External `Grackle` Library** | Multi-threaded C++ prep (`Grid_GrackleWrapper.C`) | Async pinned host staging of *only* dirty density/energy/species fields for CPU Grackle + direct device-pointer hook for GPU Grackle | Chemistry/energy subset *only* when CPU Grackle is enabled |
+| **Moray RT (`TRANSFER`)** | C++ SoA + Amanatides-Woo 3D DDA (`rt-soa-dda`) | Dual-policy batched 3D DDA ray stream (CPU tile privatization vs. GPU atomics + prefix-sum split/merge/exit compaction) | **Off-rank boundary-crossing rays only** |
+| **Stars & `ActiveParticles`** | Polymorphic C++ `ActiveParticle_*` + `Star_*` + `star_maker*.F` | Hybrid: GPU candidate filter -> host OO lifecycle on compact candidates -> batched GPU sphere feedback deposition (scaling hydro `TotalEnergy` at fixed $\frac{1}{2}B^2$) | **<4 KB** (4-byte zero count on quiet steps) |
+| **`Hydro_RK`, `MHD_RK`, `MHDCT`, `Zeus`, Diffusion** | C++ (`hydro_rk/`, `Zeus*.C`) + F77 (`mhd_li.F`, `pde1dsolver_mhd*.F`) | Axis-templated 3D tiled C++ sweeps, CT electric-field/curl kernels on `MHDFieldSlab`, `ConductHeat`, `CRDiffusion` | **0 B** |
+| **`RebuildHierarchy` & HDF5 I/O** | C++ (`RebuildHierarchy.C`, `New_Grid_WriteGrid.C`) | GPU `SetFlaggingField` + D2D `CopyZonesFromOldGrids`; lazy D2H for HDF5 / `libyt` | Flagging masks on regrid; full D2H only on disk dump |
+
+---
+
+## 5. CMake Toolchain Matrix (`cmake/EnzoOpenMPOffload.cmake`)
+
+Add CMake options in `cmake/EnzoOptions.cmake`:
+- `ENZO_OMP_OFFLOAD` (`OFF` by default; requires `ENZO_USE_OPENMP=ON`)
+- `ENZO_OMP_TARGET_BACKEND` (`AUTO`, `NVIDIA`, `AMD`, `INTEL`, `HOST_FALLBACK`)
+- `ENZO_OMP_TARGET_ARCH` (e.g., `sm_80`, `sm_90`, `gfx90a`, `gfx942`, `spir64`, or `native`)
+- `ENZO_OMP_UNIFIED_MEMORY` (`OFF` by default; enables `#pragma omp requires unified_shared_memory`)
+- `ENZO_GPU_AWARE_MPI` (`OFF` by default; enables direct device-pointer MPI exchanges)
+
+| Compiler Toolchain | Target Accelerators | Offload Compile / Link Flags |
+| :--- | :--- | :--- |
+| **LLVM / Clang 17–20+** | NVIDIA (`nvptx64`), AMD (`amdgcn`) | `-fopenmp -fopenmp-targets=<triple> -Xopenmp-target=<triple> -march=<arch>` |
+| **ROCm `amdclang++`** | AMD Instinct (`gfx90a`, `gfx942`) | `-fopenmp --offload-arch=<arch>` |
+| **NVIDIA HPC SDK `nvc++`** | NVIDIA (`cc70`–`cc100`) | `-mp=gpu -gpu=<arch>` |
+| **Intel LLVM `icpx`** | Intel Data Center GPU (`spir64`) | `-fiopenmp -fopenmp-targets=spir64` |
+| **HPE Cray `CC`** | NVIDIA & AMD (Frontier, Perlmutter, El Capitan) | `-fopenmp` (with `craype-accel-*` module) |
+| **GCC `g++` 13/14+** | NVIDIA (`nvptx-none`), AMD (`amdgcn-amdhsa`) | `-fopenmp -foffload=<target>` |
+
+Configure-time guards:
+- Fatal error if `ENZO_OMP_OFFLOAD=ON` and `ENZO_PARTICLES EQUAL 128`.
+- Automatic host PCH disable when multi-target bundling is incompatible with CMake PCH.
+- Configure-time `check_cxx_source_compiles` probe verifying a minimal `#pragma omp target` kernel compiles and links.
+- MPI-to-GPU binding in `src/enzo/CommunicationInitialize.C`: query node-local rank via `MPI_Comm_split_type(..., MPI_COMM_TYPE_SHARED, ...)` and call `omp_set_default_device(local_rank % num_devices)`.
+
+---
+
+## 6. Stacked PR Roadmap (Phases 0–4)
+
+Each phase corresponds to a self-contained, reviewable, zero-warning PR stacked on `perf/gpu-offload`:
+
+### PR 1 (Phase 0): Unified Memory/Execution Foundation & Contiguous `Grid` Slabs
+- **Files**: `cmake/EnzoOptions.cmake`, new `cmake/EnzoOpenMPOffload.cmake`, `src/enzo/CMakeLists.txt`, `src/include/EnzoTarget.h`, `src/include/EnzoExec.h`, `src/include/EnzoTraits.h`, `src/enzo/EnzoOpenMP.h/.C`, `src/enzo/EnzoDevicePool.h/.C`, `src/enzo/GridDeviceState.h`, `src/enzo/Grid.h`, `src/enzo/Grid_AllocateGrids.C`, `src/enzo/Grid_destructor.C`, audited `Grid_Delete*.C` / `Grid_CleanUp.C` / `Grid_MHDCTEnergyToggle.C`, `src/enzo/CommunicationInitialize.C`, `New_Grid_WriteGrid.C`, `tests/unit/test_omp_target_pool_residency.C`.
+- **Deliverables**: CMake offload module, runtime `ENZO_DEVICE_MODE=auto|gpu|cpu` selector, 128B-padded contiguous slabs with NUMA first-touch / USM / discrete dirty-bit pool, slab-safe slot deallocation across all audited `delete[] BaryonField[...]` sites, H2D/D2H profiling counters, and residency unit tests.
+
+### PR 2 (Phase 1): `BrickBatch` Engine, AMR Ghost/Projection/Flux Spine, Gravity, & Particles
+- **Files**: new `src/enzo/BrickBatch.h/.C`, `SetBoundaryConditions.C`, `Grid_CopyZonesFromGrid.C`, `Grid_InterpolateBoundaryFromParent.C`, `UpdateFromFinerGrids.C`, `Grid_ProjectSolutionToParentGrid.C`, `Grid_CorrectForRefinedFluxes.C`, `CommunicationReceiveHandler.C`, `Grid_ComputeTimeStep.C`, `SetLevelTimeStep.C`, `MultigridSolver.C`, `PrepareDensityField.C`, `Grid_DepositPositions.C`, `Grid_ComputeAccelerations.C`, `Grid_UpdateParticlePosition.C`, `Grid_UpdateParticleVelocity.C`, `CopyZonesFromOldGrids.C`, `Grid_SetFlaggingField.C`, `tests/unit/test_multigrid_cic_device.C`.
+- **Deliverables**: Halo-overlapped 3D `BrickBatch` dispatcher, D2D local AMR operations, $O(N^2)$ halo-only MPI staging, batched CFL reduction, dual-policy `MultigridSolver`/`Batch`, dual-policy C++ CIC deposit + fused CIC accel + KDK push + device migrating-particle compaction.
+
+### PR 3 (Phase 2): L1/Shared-Tiled 3D `PPM_DE` Hydro & Two-Regime C++ Rate/Cooling
+- **Files**: new `src/enzo/ppm/PpmKernels.h`, `src/enzo/ppm/Grid_SolvePPM_DE_Tiled.C`, `src/enzo/Grid_SolvePPM_DE.C`, `src/enzo/EvolveLevel.C`, new `src/enzo/cooling/RateCoolKernels.h`, `src/enzo/Grid_SolveRateAndCoolEquations.C`, `src/enzo/Grid_SolveRadiativeCooling.C`, `src/enzo/Grid_GrackleWrapper.C`, `tests/unit/test_ppm_single_source_parity.C`, `tests/unit/test_rate_cool_device.C`.
+- **Deliverables**: Single-source axis-templated 3D tiled `PPM_DE` (with on-chip `y`/`z` transpose, `TwoShock`/`HLL`/`HLLC`, `Conservative`/`Positive` reconstruction, centralized EOS/`DualEnergyFormalism`, and device `SubgridFluxes`), single-source C++ 6/9/12-species rate & cooling ODE kernel with persistent device rate tables, and dirty-subset async `Grackle` staging.
+
+### PR 4 (Phase 3): Moray RT (`rt-soa-dda`) & Hybrid Star / `ActiveParticle` Offload
+- **Files**: `src/enzo/EvolvePhotons.C`, `src/enzo/Grid_WalkPhotonPackage.C`, `src/enzo/RadiativeTransferRayTables.C`, `src/enzo/Grid_StarParticleHandler.C`, `src/enzo/ActiveParticle_*.C`, `tests/unit/test_photon_soa_dda.C`.
+- **Deliverables**: Dual-policy Moray SoA + 3D DDA ray streaming (CPU zero-atomic tile buffers vs. GPU hardware/team atomics + prefix-sum split/merge/exit compaction) and hybrid GPU candidate-filter + host OO star lifecycle + batched GPU spherical/CIC feedback deposition.
+
+### PR 5 (Phase 4): Tiled `Hydro_RK`, `MHD_RK`, `MHDCT`, `Zeus`, Diffusion, & Optional Device FFT
+- **Files**: `src/enzo/hydro_rk/` (`Grid_Hydro3D.C`, `Grid_MHD3D.C`, `HydroSweep*.C`, `MHDSweep*.C`, `EOS.h`), `Grid_MHD_UpdateMagneticField.C`, `Grid_ComputeElectricField.C`, `Grid_MHD_Curl.C`, `Grid_CenterMagneticField.C`, `Zeus_*Transport.C`, `ZeusSource.C`, `ConductHeat`, `CRDiffusion`, and optional `src/enzo/EnzoDeviceFFT.h/.C` (`cuFFT` / `rocFFT` / `oneMKL`).
+- **Deliverables**: Full multi-solver parity across Enzo's hydro/MHD/diffusion suite on the unified `BrickBatch` architecture without touching legacy `ECUDA`.
+
+---
+
+## 7. Verification & Acceptance Criteria
+
+### 1. Zero-Warning Build & Formatting Matrix
+Every PR must pass `./scripts/enzo-lint.sh format-check --base rt-soa-dda` and compile with **0 warnings** (`-Wall -O3`) across:
+
+```bash
+# Serial CPU (verifies zero -Wunknown-pragmas & no PCH-masked missing includes)
+cmake -S . -B build_serial -G Ninja -DCMAKE_BUILD_TYPE=Release -DENZO_ENABLE_PCH=OFF
+cmake --build build_serial --parallel 12 > /tmp/build_serial.log 2>&1
+grep -iE "warning:" /tmp/build_serial.log
+
+# Multicore CPU OpenMP (verifies native Layer 2A CPU+SIMD performance & zero regressions)
+cmake -S . -B build_omp_cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DENZO_USE_OPENMP=ON
+cmake --build build_omp_cpu --parallel 12 > /tmp/build_omp_cpu.log 2>&1
+
+# Portable GPU Offload (tested with both OMP_TARGET_OFFLOAD=MANDATORY and ENZO_DEVICE_MODE=cpu)
+cmake -S . -B build_omp_gpu -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DENZO_USE_OPENMP=ON -DENZO_OMP_OFFLOAD=ON -DENZO_OMP_TARGET_ARCH=<arch>
+cmake --build build_omp_gpu --parallel 12 > /tmp/build_omp_gpu.log 2>&1
+
+# FP32 + 32-bit Ints Precision Matrix
+cmake -S . -B build_omp_gpu_fp32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DENZO_USE_OPENMP=ON -DENZO_OMP_OFFLOAD=ON \
+  -DENZO_PRECISION=32 -DENZO_PARTICLES=32 -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32
+```
+
+### 2. Automated CTest Unit & Parity Suite (`tests/unit/`)
+- `test_omp_target_pool_residency`: Validates 128-byte slab alignment, slab-safe `FreeBaryonFieldSlot`, `GridDeviceState` dirty-bit transitions, `kWriteOverwrite` zero-transfer allocation, and exact expected H2D/D2H byte counts under both GPU and CPU runtime modes.
+- `test_ppm_single_source_parity`: Verifies CPU tiled, GPU tiled, and legacy Fortran `PPM_DE` match to `< 1e-12` relative L2/Linf in FP64 (`< 1e-5` in FP32) across `TwoShock`, `HLL`, `HLLC`, `DualEnergyFormalism`, passive colours, and `SubgridFluxes`.
+- `test_multigrid_cic_device`: Verifies batched GPU `MultigridSolverBatch`, C++ CIC mass conservation, and fused CIC acceleration parity against CPU OpenMP.
+- `test_rate_cool_device`: Verifies 6-, 9-, and 12-species stiff ODE trajectories across $T \in [10, 10^9]\,\mathrm{K}$ and $n \in [10^{-6}, 10^{12}]\,\mathrm{cm}^{-3}$ against `solve_rate_cool.F90`.
+- `test_photon_soa_dda`: Extends `tests/unit/test_photon_soa_dda.C` to validate GPU DDA ray stepping, atomic rate deposition, and ray split/exit compaction.
+
+### 3. End-to-End Physics, MPI, CPU Speedup, & Transfer Budget Checks
+- **Physics & Multi-Rank MPI Parity** (sequential 1-rank and 2-rank runs with `env -u OMP_PLACES OMP_PROC_BIND=false mpirun --bind-to none`): `ShockTube`, `DoubleMach`, `Hydro3DCollapse`, `TestGravitySphere`, `CosmologySimulation/dm_only`, `CosmologySimulation/amr_cosmology`, `PhotonTest`, `MHDOrszagTang`.
+- **CPU Non-Regression Gate**: Benchmark `CosmologySimulation/amr_cosmology` on CPU OpenMP (`ENZO_OMP_OFFLOAD=OFF` and offload binary with `ENZO_DEVICE_MODE=cpu`) against `rt-soa-dda` baseline to confirm equal or faster wall time.
+- **GPU Residency Gate**: Confirm via `ENZO_OMP_PROFILE=1` (`PROF_DEV_H2D` / `PROF_DEV_D2H`) and `nsys` / `rocprof` / `LIBOMPTARGET_PROFILE` that steady-state pure-GPU AMR subcycles execute **zero full-grid `BaryonSlab` transfers** and spend **< 5% of step wall time** in host-device data movement.
