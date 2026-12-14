@@ -70,6 +70,25 @@ Eint MHDSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
     colors[field] = new Real[Xactivesize + 1];
   }
 
+  auto cleanup = [&]() {
+    for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
+      delete[] FluxLine[field];
+    }
+    for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor - idual; field++) {
+      delete[] Prim1[field];
+    }
+    for (Eint field = 0; field < NEQ_MHD - idual; field++) {
+      delete[] priml[field];
+      delete[] primr[field];
+    }
+    for (Eint field = 0; field < NSpecies; field++) {
+      delete[] species[field];
+    }
+    for (Eint field = 0; field < NColor; field++) {
+      delete[] colors[field];
+    }
+  };
+
   Real etot, vx, vy, vz, v2, p = 0.0, Bx, By, Bz, B2, rho;
 
   for (k = 0; k < Zactivesize; k++) {
@@ -130,6 +149,7 @@ Eint MHDSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
       if (MHDLine(Prim1, priml, primr, species, colors, FluxLine, Xactivesize, dtdx, 'x', j, k,
                   fallback) == FAIL) {
         enzo::print("MHDSweepX: MHDLine failed.\n");
+        cleanup();
         return FAIL;
       }
 
@@ -143,26 +163,7 @@ Eint MHDSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
     }
   }
 
-  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
-    delete[] FluxLine[field];
-  }
-  //+icons may be needed for ConservativeReconstruction implementation
-  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor - idual; field++) {
-    delete[] Prim1[field];
-  }
-
-  for (Eint field = 0; field < NEQ_MHD - idual; field++) {
-    delete[] priml[field];
-    delete[] primr[field];
-  }
-
-  for (Eint field = 0; field < NSpecies; field++) {
-    delete[] species[field];
-  }
-
-  for (Eint field = 0; field < NColor; field++) {
-    delete[] colors[field];
-  }
+  cleanup();
 
   return SUCCESS;
 }

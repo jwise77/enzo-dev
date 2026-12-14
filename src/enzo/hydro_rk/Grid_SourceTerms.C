@@ -84,7 +84,7 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
       Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
       FLOAT xl, xc, xr, yl, yc, yr;
       FLOAT dx = CellWidth[0][0], dy = (GridRank > 1) ? CellWidth[1][0] : 1.0,
-            dz = (GridRank > 1) ? CellWidth[2][0] : 1.0;
+            dz = (GridRank > 2) ? CellWidth[2][0] : 1.0;
       FLOAT dtdx = 0.5 * dtFixed / dx, dtdy = (GridRank > 1) ? 0.5 * dtFixed / dy : 0.0,
             dtdz = (GridRank > 2) ? 0.5 * dtFixed / dz : 0.0;
       Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
@@ -332,9 +332,9 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           rho = BaryonField[iden][igrid];
           xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
-          xPos[1] = CellLeftEdge[1][i] + 0.5 * CellWidth[1][i] - lengthy / 2.0;
+          xPos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0;
           if (GridRank == 3)
-            xPos[2] = CellLeftEdge[2][i] + 0.5 * CellWidth[2][i] - lengthz / 2.0;
+            xPos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0;
           else
             xPos[2] = 0;
 

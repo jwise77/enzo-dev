@@ -206,7 +206,7 @@ Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint 
                       k, ie, je, ke, dx[i], dt);
           enzo::print("               : u,d,d={:g},{:g}{:g}\n", u[IDX(i, j, k)], d[IDX(i, j, k)],
                       d[IDX(i - 1, j, k)]);
-          for (i1 = 1; i1 <= in; i1++)
+          for (i1 = 1; i1 < in; i1++)
             enzo::print(
                 "{} d,u,v,e,w,d-1,f2,u*,f1,uav={:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g}\n",
                 i1, d[IDX(i1, j, k)], u[IDX(i1, j, k)], v[IDX(i1, j, k)], e[IDX(i1, j, k)],

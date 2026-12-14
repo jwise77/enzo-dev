@@ -486,7 +486,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
                 gravity_line[kk] = AccelerationField[2][index_bf];
             }
             //DO diffusion term
-            for (kk = 1; kk < GridDimension[1]; kk++) {
+            for (kk = 1; kk < GridDimension[2]; kk++) {
               diffusion_line[kk] = 0.0;
             }
 

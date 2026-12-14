@@ -69,6 +69,25 @@ Eint HydroSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStar
     colors[field] = new Real[Xactivesize + 1];
   }
 
+  auto cleanup = [&]() {
+    for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
+      delete[] FluxLine[field];
+    }
+    for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor - idual; field++) {
+      delete[] Prim1[field];
+    }
+    for (Eint field = 0; field < NEQ_HYDRO - idual; field++) {
+      delete[] priml[field];
+      delete[] primr[field];
+    }
+    for (Eint field = 0; field < NSpecies; field++) {
+      delete[] species[field];
+    }
+    for (Eint field = 0; field < NColor; field++) {
+      delete[] colors[field];
+    }
+  };
+
   Real etot, vx, vy, vz, v2, p = 0.0;
   for (k = 0; k < Zactivesize; k++) {
     for (j = 0; j < Yactivesize; j++) {
@@ -117,7 +136,8 @@ Eint HydroSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStar
       if (HydroLine(Prim1, priml, primr, species, colors, FluxLine, Xactivesize, dtdx, 'x', j, k,
                     fallback) == FAIL) {
         enzo::print("grid::HydroSweepX: HydroLine failed.\n");
-        ENZO_FAIL("");
+        cleanup();
+        return FAIL;
       }
 
       // copy FluxLine to the corresponding part of Flux3D
@@ -130,26 +150,7 @@ Eint HydroSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStar
     }
   }
 
-  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
-    delete[] FluxLine[field];
-  }
-
-  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor - idual; field++) {
-    delete[] Prim1[field];
-  }
-
-  for (Eint field = 0; field < NEQ_HYDRO - idual; field++) {
-    delete[] priml[field];
-    delete[] primr[field];
-  }
-
-  for (Eint field = 0; field < NSpecies; field++) {
-    delete[] species[field];
-  }
-
-  for (Eint field = 0; field < NColor; field++) {
-    delete[] colors[field];
-  }
+  cleanup();
 
   return SUCCESS;
 }

@@ -67,6 +67,25 @@ Eint MHDSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
     colors[field] = new Real[Yactivesize + 1];
   }
 
+  auto cleanup = [&]() {
+    for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
+      delete[] FluxLine[field];
+    }
+    for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor - idual; field++) {
+      delete[] Prim1[field];
+    }
+    for (Eint field = 0; field < NEQ_MHD - idual; field++) {
+      delete[] priml[field];
+      delete[] primr[field];
+    }
+    for (Eint field = 0; field < NSpecies; field++) {
+      delete[] species[field];
+    }
+    for (Eint field = 0; field < NColor; field++) {
+      delete[] colors[field];
+    }
+  };
+
   Real etot, vx, vy, vz, v2, p = 0.0, Bx, By, Bz, B2, rho;
   for (k = 0; k < Zactivesize; k++) {
     for (i = 0; i < Xactivesize; i++) {
@@ -124,6 +143,7 @@ Eint MHDSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
       if (MHDLine(Prim1, priml, primr, species, colors, FluxLine, Yactivesize, dtdx, 'y', i, k,
                   fallback) == FAIL) {
         enzo::print("MHDLine failed.\n");
+        cleanup();
         return FAIL;
       }
 
@@ -152,24 +172,7 @@ Eint MHDSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
     }
   }
 
-  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
-    delete[] FluxLine[field];
-  }
-  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor - idual; field++) {
-    delete[] Prim1[field];
-  }
-  for (Eint field = 0; field < NEQ_MHD - idual; field++) {
-    delete[] priml[field];
-    delete[] primr[field];
-  }
-
-  for (Eint field = 0; field < NSpecies; field++) {
-    delete[] species[field];
-  }
-
-  for (Eint field = 0; field < NColor; field++) {
-    delete[] colors[field];
-  }
+  cleanup();
 
   return SUCCESS;
 }

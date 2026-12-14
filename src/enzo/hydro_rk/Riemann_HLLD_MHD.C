@@ -24,7 +24,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
   Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD], Us[NEQ_MHD], Uss[NEQ_MHD];
   Real etot_l, etot_r, eint_l, eint_r, h, dpdrho, dpde, rho_l, rho_r, vx_l, vy_l, vz_l, vx_r, vy_r,
       vz_r, Bx_l, Bx_r, Bx, By_l, Bz_l, By_r, Bz_r, Phi_l, Phi_r, v2, B2, Bv_l, Bv_r, p_l, p_r,
-      cs_l, cs_r, pt_l, pt_r;
+      cs_l, cs_r, pt_l, pt_r, Ecr_l = 0.0, Ecr_r = 0.0, Pcr_l = 0.0, Pcr_r = 0.0;
   Real rho_ls, rho_rs, vy_ls, vy_rs, vz_ls, vz_rs, vv_ls, vv_rs, By_ls, By_rs, Bz_ls, Bz_rs, Bv_ls,
       Bv_rs, bb_ls, bb_rs, eint_ls = 0.0, eint_rs = 0.0, etot_ls, etot_rs, pt_s;
   Real vy_ss, vz_ss, By_ss, Bz_ss, Bv_ss, eint_lss = 0.0, eint_rss = 0.0, etot_lss, etot_rss,
@@ -43,15 +43,19 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     By_l = priml[6][n];
     Bz_l = priml[7][n];
     Phi_l = priml[8][n];
+    if (CRModel) {
+      Ecr_l = priml[9][n];
+      Pcr_l = Ecr_l * (CRgamma - 1.0);
+    }
     B2 = Bx_l * Bx_l + By_l * By_l + Bz_l * Bz_l;
     Bv_l = Bx_l * vx_l + By_l * vy_l + Bz_l * vz_l;
 
     v2 = vx_l * vx_l + vy_l * vy_l + vz_l * vz_l;
     etot_l = rho_l * (eint_l + 0.5 * v2) + 0.5 * B2;
     EOS(p_l, rho_l, eint_l, h, cs_l, dpdrho, dpde, EOSType, 2);
-    pt_l = p_l + 0.5 * B2;
-    cf_l = sqrt((Gamma * p_l + B2 +
-                 sqrt((Gamma * p_l + B2) * (Gamma * p_l + B2) - 4. * Gamma * p_l * Bx_l * Bx_l)) /
+    pt_l = p_l + 0.5 * B2 + (CRModel ? Pcr_l : Real(0.0));
+    Real gp_l = Gamma * p_l + (CRModel ? CRgamma * Pcr_l : Real(0.0));
+    cf_l = sqrt((gp_l + B2 + sqrt((gp_l + B2) * (gp_l + B2) - 4. * gp_l * Bx_l * Bx_l)) /
                 (2. * rho_l));
 
     Ul[iD] = rho_l;
@@ -66,6 +70,9 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     Ul[iBy] = By_l;
     Ul[iBz] = Bz_l;
     Ul[iPhi] = Phi_l;
+    if (CRModel) {
+      Ul[iCR] = Ecr_l;
+    }
 
     Fl[iD] = rho_l * vx_l;
     Fl[iS1] = Ul[iS1] * vx_l + pt_l - Bx_l * Bx_l;
@@ -78,6 +85,9 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     Fl[iBx] = 0.0;
     Fl[iBy] = vx_l * By_l - vy_l * Bx_l;
     Fl[iBz] = -vz_l * Bx_l + vx_l * Bz_l;
+    if (CRModel) {
+      Fl[iCR] = (Ecr_l + Pcr_l) * vx_l;
+    }
 
     //compute Ur and Fr
     rho_r = primr[0][n];
@@ -89,15 +99,19 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     By_r = primr[6][n];
     Bz_r = primr[7][n];
     Phi_r = primr[8][n];
+    if (CRModel) {
+      Ecr_r = primr[9][n];
+      Pcr_r = Ecr_r * (CRgamma - 1.0);
+    }
     B2 = Bx_r * Bx_r + By_r * By_r + Bz_r * Bz_r;
     Bv_r = Bx_r * vx_r + By_r * vy_r + Bz_r * vz_r;
 
     v2 = vx_r * vx_r + vy_r * vy_r + vz_r * vz_r;
     etot_r = rho_r * (eint_r + 0.5 * v2) + 0.5 * B2;
     EOS(p_r, rho_r, eint_r, h, cs_r, dpdrho, dpde, EOSType, 2);
-    pt_r = p_r + 0.5 * B2;
-    cf_r = sqrt((Gamma * p_r + B2 +
-                 sqrt((Gamma * p_r + B2) * (Gamma * p_r + B2) - 4. * Gamma * p_r * Bx_r * Bx_r)) /
+    pt_r = p_r + 0.5 * B2 + (CRModel ? Pcr_r : Real(0.0));
+    Real gp_r = Gamma * p_r + (CRModel ? CRgamma * Pcr_r : Real(0.0));
+    cf_r = sqrt((gp_r + B2 + sqrt((gp_r + B2) * (gp_r + B2) - 4. * gp_r * Bx_r * Bx_r)) /
                 (2. * rho_r));
 
     Ur[iD] = rho_r;
@@ -112,6 +126,9 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     Ur[iBy] = By_r;
     Ur[iBz] = Bz_r;
     Ur[iPhi] = Phi_r;
+    if (CRModel) {
+      Ur[iCR] = Ecr_r;
+    }
 
     Fr[iD] = rho_r * vx_r;
     Fr[iS1] = Ur[iS1] * vx_r + pt_r - Bx_r * Bx_r;
@@ -119,11 +136,14 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     Fr[iS3] = Ur[iS3] * vx_r - Bx_r * Bz_r;
     Fr[iEtot] = (etot_r + pt_r) * vx_r - Bx_r * Bv_r;
     if (DualEnergyFormalism) {
-      Fr[iEint] = Ur[iEint] * vx_l;
+      Fr[iEint] = Ur[iEint] * vx_r;
     }
     Fr[iBx] = 0.0;
     Fr[iBy] = vx_r * By_r - vy_r * Bx_r;
     Fr[iBz] = -vz_r * Bx_r + vx_r * Bz_r;
+    if (CRModel) {
+      Fr[iCR] = (Ecr_r + Pcr_r) * vx_r;
+    }
 
     //
     //wave speeds
@@ -136,7 +156,9 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
     S_r = enzo::max(vx_l, vx_r) + enzo::max(cf_l, cf_r);
 
     if (S_l > 0) {
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] = Fl[field];
       }
       FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
@@ -146,7 +168,9 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       continue;
     }
     if (S_r < 0) {
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] = Fr[field];
       }
       FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
@@ -237,8 +261,12 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Us[iBy] = By_ls;
       Us[iBz] = Bz_ls;
       Us[iPhi] = Phi_l;
+      if (CRModel)
+        Us[iCR] = Ecr_l * (S_l - vx_l) / (S_l - S_M);
 
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] = Fl[field] + S_l * (Us[field] - Ul[field]);
       }
       FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
@@ -260,8 +288,12 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Us[iBy] = By_rs;
       Us[iBz] = Bz_rs;
       Us[iPhi] = Phi_r;
+      if (CRModel)
+        Us[iCR] = Ecr_r * (S_r - vx_r) / (S_r - S_M);
 
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] = Fr[field] + S_r * (Us[field] - Ur[field]);
       }
       FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
@@ -300,6 +332,8 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Us[iBy] = By_ls;
       Us[iBz] = Bz_ls;
       Us[iPhi] = Phi_l;
+      if (CRModel)
+        Us[iCR] = Ecr_l * (S_l - vx_l) / (S_l - S_M);
 
       Uss[iD] = rho_ls;
       Uss[iS1] = rho_ls * S_M;
@@ -312,8 +346,12 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Uss[iBy] = By_ss;
       Uss[iBz] = Bz_ss;
       Uss[iPhi] = Phi_l;
+      if (CRModel)
+        Uss[iCR] = Us[iCR];
 
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] =
             Fl[field] + S_ls * Uss[field] - (S_ls - S_l) * Us[field] - S_l * Ul[field];
       }
@@ -335,6 +373,8 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Us[iBy] = By_rs;
       Us[iBz] = Bz_rs;
       Us[iPhi] = Phi_r;
+      if (CRModel)
+        Us[iCR] = Ecr_r * (S_r - vx_r) / (S_r - S_M);
 
       Uss[iD] = rho_rs;
       Uss[iS1] = rho_rs * S_M;
@@ -347,8 +387,12 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Act
       Uss[iBy] = By_ss;
       Uss[iBz] = Bz_ss;
       Uss[iPhi] = Phi_r;
+      if (CRModel)
+        Uss[iCR] = Us[iCR];
 
-      for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+      for (Eint field = 0; field < NEQ_MHD; field++) {
+        if (field == iPhi)
+          continue;
         FluxLine[field][n] =
             Fr[field] + S_rs * Uss[field] - (S_rs - S_r) * Us[field] - S_r * Ur[field];
       }

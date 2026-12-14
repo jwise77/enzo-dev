@@ -231,7 +231,7 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
         if (etot < 0 && EOSType == 0) {
           v2 = vx * vx + vy * vy + vz * vz;
           Real v2_old = vx_old * vx_old + vy_old * vy_old + vz_old * vz_old;
-          Real B2_old = Bx_old * vx_old + By_old * By_old + Bz_old * Bz_old;
+          Real B2_old = Bx_old * Bx_old + By_old * By_old + Bz_old * Bz_old;
           enzo::print(
               "UpdateMHDPrim: tau < 0. etot_old={:g}, etot={:g}, etot_new={:g}, v2={:g}, "
               "v2old={:g}, dU[iTau] = {}, dtFixed = {:g}\n",

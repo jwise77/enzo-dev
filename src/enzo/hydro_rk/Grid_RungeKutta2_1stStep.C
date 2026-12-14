@@ -40,6 +40,8 @@ Eint grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, E
   }
 
   /* allocate space for fluxes */
+  this->SubgridFluxStorage = SubgridFluxes;
+  this->NumberOfSubgrids = NumberOfSubgrids;
   Eint fluxsize;
   for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
     for (Eint flux = 0; flux < GridRank; flux++) {

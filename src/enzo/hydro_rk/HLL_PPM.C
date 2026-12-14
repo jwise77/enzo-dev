@@ -39,11 +39,13 @@ Eint HLL_PPM(Real **prim, Real **priml, Real **primr, Real **species, Real **col
   // 					   i, prim[iden][i+NumberOfGhostZones],
   // 					   priml[iden][i], primr[iden][i]);
 
-  if (ppm(prim, priml, primr, ActiveSize, NEQ_HYDRO) == FAIL) {
+  Eint idual = (DualEnergyFormalism) ? 1 : 0;
+  Eint neq_prim = NEQ_HYDRO - idual;
+  if (ppm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
     return FAIL;
   }
 
-  for (Eint field = 0; field < NEQ_HYDRO; field++)
+  for (Eint field = 0; field < neq_prim; field++)
     for (Eint i = 0; i < ActiveSize + 1; i++) {
       priml[field][i] = priml[field][i + 1];
       primr[field][i] = primr[field][i + 1];
@@ -59,7 +61,7 @@ Eint HLL_PPM(Real **prim, Real **priml, Real **primr, Real **species, Real **col
   }
 
   if (NSpecies > 0) {
-    plm_species(prim, 5, species, FluxLine[iD], ActiveSize);
+    plm_species(prim, neq_prim, species, FluxLine[iD], ActiveSize);
     for (Eint field = NEQ_HYDRO; field < NEQ_HYDRO + NSpecies; field++) {
       for (Eint i = 0; i < ActiveSize + 1; i++) {
         FluxLine[field][i] = FluxLine[iD][i] * species[field - NEQ_HYDRO][i];
@@ -68,7 +70,7 @@ Eint HLL_PPM(Real **prim, Real **priml, Real **primr, Real **species, Real **col
   }
 
   if (NColor > 0) {
-    plm_color(prim, 5, colors, FluxLine[iD], ActiveSize);
+    plm_color(prim, neq_prim, colors, FluxLine[iD], ActiveSize);
     for (Eint field = NEQ_HYDRO + NSpecies; field < NEQ_HYDRO + NSpecies + NColor; field++) {
       for (Eint i = 0; i < ActiveSize + 1; i++) {
         FluxLine[field][i] = FluxLine[iD][i] * colors[field - NEQ_HYDRO - NSpecies][i];

@@ -32,12 +32,14 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
 
 Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real **colors,
                  Real **FluxLine, Eint ActiveSize, char direc, Eint jj, Eint kk) {
+  Eint idual = (DualEnergyFormalism) ? 1 : 0;
+  Eint neq_prim = NEQ_MHD - idual;
   // compute priml and primr
-  if (ppm(prim, priml, primr, ActiveSize, NEQ_MHD) == FAIL) {
+  if (ppm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
     return FAIL;
   }
 
-  for (Eint field = 0; field < NEQ_MHD; field++)
+  for (Eint field = 0; field < neq_prim; field++)
     for (Eint i = 0; i < ActiveSize + 1; i++) {
       priml[field][i] = priml[field][i + 1];
       primr[field][i] = primr[field][i + 1];
@@ -49,7 +51,7 @@ Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real *
   }
 
   if (NSpecies > 0) {
-    plm_species(prim, 9, species, FluxLine[iD], ActiveSize);
+    plm_species(prim, neq_prim, species, FluxLine[iD], ActiveSize);
     for (Eint field = NEQ_MHD; field < NEQ_MHD + NSpecies; field++) {
       for (Eint i = 0; i < ActiveSize + 1; i++) {
         FluxLine[field][i] = FluxLine[iD][i] * species[field - NEQ_MHD][i];
@@ -58,7 +60,7 @@ Eint HLL_PPM_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real *
   }
 
   if (NColor > 0) {
-    plm_color(prim, 9, colors, FluxLine[iD], ActiveSize);
+    plm_color(prim, neq_prim, colors, FluxLine[iD], ActiveSize);
     for (Eint field = NEQ_MHD + NSpecies; field < NEQ_MHD + NSpecies + NColor; field++) {
       for (Eint i = 0; i < ActiveSize + 1; i++) {
         FluxLine[field][i] = FluxLine[iD][i] * colors[field - NEQ_MHD - NSpecies][i];

@@ -331,7 +331,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             JetVelocity_x = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
             JetVelocity_z = JetVelocity;  // mutiplied by sincos later
             JetVelocity_y = JetVelocity;  // mutiplied by sincos later
-            if (ClusterSMBHJetPrecessionPeriod > 0.00001)
+            if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
+                ClusterSMBHJetPrecessionPeriod < -0.00001)
               ClusterSMBHJetAnglePhi =
                   Time * 2.0 /
                   (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s /
@@ -423,7 +424,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             JetVelocity_y = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
             JetVelocity_z = JetVelocity;  // mutiplied by sincos later
             JetVelocity_x = JetVelocity;  // mutiplied by sincos later
-            if (ClusterSMBHJetPrecessionPeriod > 0.00001)
+            if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
+                ClusterSMBHJetPrecessionPeriod < -0.00001)
               ClusterSMBHJetAnglePhi =
                   Time * 2.0 /
                   (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s /

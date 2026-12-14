@@ -21,6 +21,7 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 double ReturnWallTime();
 Eint MHDTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], Eint GridStartIndex[],
@@ -73,12 +74,20 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
     dU[field] = new Real[activesize];
   }
 
+  auto free_dU = [&]() {
+    for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
+      delete[] dU[field];
+    }
+  };
+
   this->ReturnHydroRKPointers(Prim,
                               true);  //##### added! because Hydro3D needs fractions for species
 
   Real MinimumSupportEnergyCoefficient = 0;
   if (UseMinimumPressureSupport && level == MaximumRefinementLevel)
     if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
+      free_dU();
+      TIMER_STOP("MHDRK2");
       ENZO_FAIL("Error in grid->SetMinimumSupport");
     }
 
@@ -87,6 +96,8 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
   Eint fallback = 0;
   if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
                   MinimumSupportEnergyCoefficient, fallback) == FAIL) {
+    free_dU();
+    TIMER_STOP("MHDRK2");
     return FAIL;
   }
 
@@ -112,29 +123,51 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
     fallback = 1;
     if (this->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
                     MinimumSupportEnergyCoefficient, fallback) == FAIL) {
+      free_dU();
+      TIMER_STOP("MHDRK2");
       return FAIL;
     }
     this->MHDSourceTerms(dU, MinimumSupportEnergyCoefficient);
     if (this->UpdateMHDPrim(dU, 0.5, 0.5) == FAIL) {
       enzo::print(stderr, "Grid_MHDRK2_2ndStep: Fallback failed, give up...\n");
+      free_dU();
+      TIMER_STOP("MHDRK2");
       return FAIL;
     }
-    return FAIL;
   }
 
-  for (Eint field = 0; field < NEQ_MHD + NSpecies + NColor; field++) {
-    delete[] dU[field];
-  }
+  free_dU();
 
   TIMER_STOP("MHDRK2");
 
   /* If we're supposed to be outputting on Density, we need to update
   the current maximum value of that Density. */
 
-  if (OutputOnDensity == 1) {
+  if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
+      StopFirstTimeAtMetalEnrichedDensity > 0.) {
     Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-    for (Eint i = 0; i < size; i++)
+    Real *MetalPointer = NULL;
+    enzo::ScratchScope diag_scratch;
+
+    if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
+      enzo::ctx::ColourFieldIndices colours;
+      colours.Metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+      colours.SNColour = FindField(SNColour, FieldType, NumberOfBaryonFields);
+      Eint MetalFieldPresent = FALSE;
+      MetalPointer = this->ResolveTotalMetalField(size, colours, diag_scratch, MetalFieldPresent);
+      if (MetalFieldPresent == FALSE) {
+        ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
+      }
+    }
+
+    for (Eint i = 0; i < size; i++) {
       CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
+      if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
+          (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
+        CurrentMaximumMetalEnrichedDensity =
+            enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
+      }
+    }
   }
 
   return SUCCESS;

@@ -30,7 +30,9 @@ Eint HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real
                    Real **FluxLine, Eint ActiveSize, char direc, Eint ij, Eint ik) {
   // compute priml and primr
   Eint iprim;
-  for (Eint field = 0; field < NEQ_MHD; field++) {
+  Eint idual = (DualEnergyFormalism) ? 1 : 0;
+  Eint neq_prim = NEQ_MHD - idual;
+  for (Eint field = 0; field < neq_prim; field++) {
     for (Eint i = 0; i < ActiveSize + 1; i++) {
       iprim = i + NumberOfGhostZones - 1;
       priml[field][i] = prim[field][iprim];
@@ -49,9 +51,9 @@ Eint HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real
       iprim = i + NumberOfGhostZones - 1;
       for (Eint field = 0; field < NSpecies; field++) {
         if (FluxLine[iD][i] >= 0) {
-          species[field][i] = prim[field + 5][iprim];
+          species[field][i] = prim[field + neq_prim][iprim];
         } else {
-          species[field][i] = prim[field + 5][iprim + 1];
+          species[field][i] = prim[field + neq_prim][iprim + 1];
         }
       }
       sum = 0;
@@ -72,9 +74,9 @@ Eint HLLD_Zero_MHD(Real **prim, Real **priml, Real **primr, Real **species, Real
       iprim = i + NumberOfGhostZones - 1;
       for (Eint field = 0; field < NColor; field++) {
         if (FluxLine[iD][i] >= 0) {
-          colors[field][i] = prim[field + 5 + NSpecies][iprim];
+          colors[field][i] = prim[field + neq_prim + NSpecies][iprim];
         } else {
-          colors[field][i] = prim[field + 5 + NSpecies][iprim + 1];
+          colors[field][i] = prim[field + neq_prim + NSpecies][iprim + 1];
         }
       }
       for (Eint field = 0; field < NColor; field++) {

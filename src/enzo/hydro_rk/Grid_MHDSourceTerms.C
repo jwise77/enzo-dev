@@ -166,7 +166,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
           By = BaryonField[B2Num][igrid];
           Bz = BaryonField[B3Num][igrid];
           if (DualEnergyFormalism) {
-            eint = BaryonField[ieint][igrid];
+            eint = BaryonField[GENum][igrid];
           } else {
             etot = BaryonField[TENum][igrid];
             v2 = vx * vx + vy * vy + vz * vz;
@@ -434,9 +434,9 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           rho = BaryonField[iden][igrid];
           xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
-          xPos[1] = CellLeftEdge[1][i] + 0.5 * CellWidth[1][i] - lengthy / 2.0;
+          xPos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0;
           if (GridRank == 3)
-            xPos[2] = CellLeftEdge[2][i] + 0.5 * CellWidth[2][i] - lengthz / 2.0;
+            xPos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0;
           else
             xPos[2] = 0;
 

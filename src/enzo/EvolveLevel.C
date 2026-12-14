@@ -599,6 +599,10 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
             Grids[grid1]->GridData->ComputeAccelerationFieldExternal();
 
+#ifdef TRANSFER
+            Grids[grid1]->GridData->AddRadiationPressureAcceleration();
+#endif /* TRANSFER */
+
           }  // End of loop over grids
 
 #ifdef SAB

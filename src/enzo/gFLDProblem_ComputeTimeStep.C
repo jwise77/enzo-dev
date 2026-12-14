@@ -73,7 +73,8 @@ Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint NewtI
   Real dt_est = huge_number;
   Real test = dtfac[0];
   Eint i;
-  for (i = 0; i < 2 + Nchem; i++)
+  const Eint ndtfac = (Nchem > 0) ? 3 : 2;
+  for (i = 0; i < ndtfac; i++)
     test = enzo::min(dtfac[i], test);
   if (test != huge_number) {
     // initialize variables

@@ -23,7 +23,7 @@
 Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize) {
   Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD];
   Real etot, eint, h, dpdrho, dpde, ap, am, cs, cs2, ca2, cf, cf2, v2, vx, vy, vz, rho, p, lm_l,
-      lp_l, lm_r, lp_r, Bx, By, Bz, Phi, B2, Bv;
+      lp_l, lm_r, lp_r, Bx, By, Bz, Phi, B2, Bv, Ecr = 0.0, Pcr = 0.0;
   Real Zero = 0.0;
   Real temp1;
 
@@ -38,6 +38,10 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     By = priml[6][n];
     Bz = priml[7][n];
     Phi = priml[8][n];
+    if (CRModel) {
+      Ecr = priml[9][n];
+      Pcr = Ecr * (CRgamma - 1.0);
+    }
 
     B2 = Bx * Bx + By * By + Bz * Bz;
     Bv = Bx * vx + By * vy + Bz * vz;
@@ -64,6 +68,9 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     Ul[iBy] = By;
     Ul[iBz] = Bz;
     Ul[iPhi] = Phi;
+    if (CRModel) {
+      Ul[iCR] = Ecr;
+    }
 
     Fl[iD] = rho * vx;
     Fl[iS1] = Ul[iS1] * vx + p + 0.5 * B2 - Bx * Bx;
@@ -76,9 +83,16 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     Fl[iBx] = 0.0;
     Fl[iBy] = vx * By - vy * Bx;
     Fl[iBz] = -vz * Bx + vx * Bz;
+    if (CRModel) {
+      Fl[iS1] += Pcr;
+      Fl[iEtot] += Pcr * vx;
+      Fl[iCR] = (Ecr + Pcr) * vx;
+    }
     //Fl[iPhi] = C_h*C_h*Bx;
 
     /* largest and smallest eigenvectors */
+    if (CRModel)
+      cs2 += CRgamma * Pcr / rho;
     ca2 = Bx * Bx / rho;
     temp1 = cs2 + B2 / rho;
     cf2 = 0.5 * (temp1 + sqrt(fabs(temp1 * temp1 - 4.0 * cs2 * ca2)));
@@ -97,6 +111,10 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     By = primr[6][n];
     Bz = primr[7][n];
     Phi = primr[8][n];
+    if (CRModel) {
+      Ecr = primr[9][n];
+      Pcr = Ecr * (CRgamma - 1.0);
+    }
 
     B2 = Bx * Bx + By * By + Bz * Bz;
     Bv = Bx * vx + By * vy + Bz * vz;
@@ -123,6 +141,9 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     Ur[iBy] = By;
     Ur[iBz] = Bz;
     Ur[iPhi] = Phi;
+    if (CRModel) {
+      Ur[iCR] = Ecr;
+    }
 
     Fr[iD] = rho * vx;
     Fr[iS1] = Ur[iS1] * vx + p + 0.5 * B2 - Bx * Bx;
@@ -135,9 +156,16 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     Fr[iBx] = 0.0;
     Fr[iBy] = vx * By - vy * Bx;
     Fr[iBz] = -vz * Bx + vx * Bz;
+    if (CRModel) {
+      Fr[iS1] += Pcr;
+      Fr[iEtot] += Pcr * vx;
+      Fr[iCR] = (Ecr + Pcr) * vx;
+    }
     //Fr[iPhi] = C_h*C_h*Bx;
 
     // largest and smallest eigenvectors
+    if (CRModel)
+      cs2 += CRgamma * Pcr / rho;
     ca2 = Bx * Bx / rho;
     temp1 = cs2 + B2 / rho;
     cf2 = 0.5 * (temp1 + sqrt(fabs(temp1 * temp1 - 4.0 * cs2 * ca2)));
@@ -149,7 +177,9 @@ Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
     ap = Max(Zero, lp_l, lp_r);
     am = Max(Zero, -lm_l, -lm_r);
 
-    for (Eint field = 0; field < NEQ_MHD - 1; field++) {
+    for (Eint field = 0; field < NEQ_MHD; field++) {
+      if (field == iPhi)
+        continue;
       FluxLine[field][n] =
           (ap * Fl[field] + am * Fr[field] - ap * am * (Ur[field] - Ul[field])) / (ap + am);
     }

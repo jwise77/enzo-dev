@@ -84,7 +84,7 @@ Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint 
         f1[IDX(i, j, k)] = dstar[k] * ueff[k];
         if (fabs(w[IDX(i, j, k)]) > 0.5 * dz[k] / dt) {
           enzo::print("zt problem 1: w={:g},{:g},{:g}  dstar={:g},{:g},{:g}  i,j,k={},{},{}\n",
-                      w[IDX(i, j - 1, k)], w[IDX(i, j, k)], w[IDX(i, j + 1, k)], dstar[k - 1],
+                      w[IDX(i, j, k - 1)], w[IDX(i, j, k)], w[IDX(i, j, k + 1)], dstar[k - 1],
                       dstar[k], dstar[k + 1], i, j, k);
           enzo::print("  d={:g},{:g},{:g}  dz={:g},{:g}   dt={:g}\n", d[IDX(i, j, k - 1)],
                       d[IDX(i, j, k)], d[IDX(i, j, k + 1)], dz[k], dz[k + 1], dt);
@@ -195,7 +195,7 @@ Eint Zeus_zTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint 
                       k, ie, je, ke, dz[k], dt);
           enzo::print("               : w,d,d={:g},{:g}{:g}\n", w[IDX(i, j, k)], d[IDX(i, j, k)],
                       d[IDX(i, j, k - 1)]);
-          for (k1 = 0; k1 < kn; k1++)
+          for (k1 = 1; k1 < kn; k1++)
             enzo::print(
                 "{} d,u,v,e,w,d-1,f2,u*,f1,uav={:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g},{:g}\n",
                 k1, d[IDX(i, j, k1)], u[IDX(i, j, k1)], v[IDX(i, j, k1)], e[IDX(i, j, k1)],
