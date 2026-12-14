@@ -1,6 +1,8 @@
 #ifndef ENZO_HYDRO_RK_HYDRO_MHD_LINE_TEMPLATES_H_
 #define ENZO_HYDRO_RK_HYDRO_MHD_LINE_TEMPLATES_H_
 
+#include <cstdint>
+
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -26,7 +28,7 @@ Eint llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint Acti
 namespace enzo {
 namespace rk {
 
-enum class ReconKind {
+enum class ReconKind : std::uint8_t {
   kZero,
   kPLM,
   kPPM,
@@ -48,24 +50,26 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
       }
     }
   } else if constexpr (Recon == ReconKind::kPLM) {
-    if constexpr (AllowCudaPLM) {
+    bool did_cuda_plm = false;
 #ifdef ECUDA
+    if constexpr (AllowCudaPLM) {
       if (UseCUDA) {
         cuda_plm(prim, priml, primr, ActiveSize, 9, Theta_Limiter);
-      } else
+        did_cuda_plm = true;
+      }
+    }
 #endif
-          if (plm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
-        return FAIL;
-      }
-    } else if constexpr (AllowConsPLM) {
-      if (ConservativeReconstruction == 1) {
-        cons_plm(prim, priml, primr, ActiveSize, neq_prim, direc);
+    if (!did_cuda_plm) {
+      if constexpr (AllowConsPLM) {
+        if (ConservativeReconstruction == 1) {
+          cons_plm(prim, priml, primr, ActiveSize, neq_prim, direc);
+        } else {
+          plm(prim, priml, primr, ActiveSize, neq_prim);
+        }
       } else {
-        plm(prim, priml, primr, ActiveSize, neq_prim);
-      }
-    } else {
-      if (plm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
-        return FAIL;
+        if (plm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
+          return FAIL;
+        }
       }
     }
   } else {

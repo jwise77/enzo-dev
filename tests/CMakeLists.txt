@@ -38,6 +38,13 @@ endif()
 
 enzo_add_unit_test(test_enzo_eos unit/test_enzo_eos.C)
 enzo_add_unit_test(test_grid_context_and_scratch unit/test_grid_context_and_scratch.C)
+enzo_add_unit_test(test_directional_sweeps_and_mg
+    unit/test_directional_sweeps_and_mg.C
+    "${CMAKE_SOURCE_DIR}/src/enzo/mg_prolong.F"
+)
+if (ENZO_USE_MPI)
+    target_link_libraries(test_directional_sweeps_and_mg PRIVATE MPI::MPI_Fortran)
+endif()
 enzo_add_unit_test(test_table_bcast_and_param_roundtrip
     unit/test_table_bcast_and_param_roundtrip.C
 )

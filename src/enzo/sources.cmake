@@ -732,7 +732,6 @@ set(ENZO_CORE_SOURCES
     MemoryPoolRoutines.C
     MersenneTwister.C
     mg_calc_defect.F
-    mg_prolong2.F
     mg_prolong.F
     mg_relax.F
     mg_restrict.F

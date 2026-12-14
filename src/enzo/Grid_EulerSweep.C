@@ -275,10 +275,12 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
   for (Eint n = 0; n < NumberOfSubgrids; ++n) {
     const Eint fistart =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][idim] - GridGlobalStart[idim];
-    const Eint fiend = SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][idim] - GridGlobalStart[idim];
+    const Eint fiend =
+        SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][idim] - GridGlobalStart[idim];
     const Eint fjstart =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
-    const Eint fjend = SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
+    const Eint fjend =
+        SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
 
     const bool in_slice = (Axis == 1) ? (slice_idx >= fistart && slice_idx <= fiend)
                                       : (slice_idx >= fjstart && slice_idx <= fjend);
@@ -289,7 +291,8 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
     const Eint nfi = fiend - fistart + 1;
     const Eint s1_start = (Axis == 1) ? fjstart : fistart;
     const Eint s1_end = (Axis == 1) ? fjend : fiend;
-    const Eint lface = SubgridFluxes[n]->LeftFluxStartGlobalIndex[Axis][Axis] - GridGlobalStart[Axis];
+    const Eint lface =
+        SubgridFluxes[n]->LeftFluxStartGlobalIndex[Axis][Axis] - GridGlobalStart[Axis];
     const Eint rface =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][Axis] - GridGlobalStart[Axis] + 1;
 

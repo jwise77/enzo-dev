@@ -50,8 +50,8 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
     }
   }
 
-  const Real c1 = IsSecondStep ? Real(0.5) : Real(1.0);
-  const Real c2 = IsSecondStep ? Real(0.5) : Real(1.0);
+  const Real c1 = IsSecondStep ? static_cast<Real>(0.5) : static_cast<Real>(1.0);
+  const Real c2 = IsSecondStep ? static_cast<Real>(0.5) : static_cast<Real>(1.0);
 
   auto eval_step = [&](Eint fallback) -> Eint {
     if constexpr (IsMHD) {
@@ -242,8 +242,8 @@ inline void AddGravitySourceTerms(Real *BaryonField[], Real *AccelerationField[]
         const Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         const Real rho = BaryonField[DensNum][igrid];
         const Real gx = AccelerationField[0][igrid];
-        const Real gy = (GridRank > 1) ? AccelerationField[1][igrid] : Real(0);
-        const Real gz = (GridRank > 2) ? AccelerationField[2][igrid] : Real(0);
+        const Real gy = (GridRank > 1) ? AccelerationField[1][igrid] : static_cast<Real>(0);
+        const Real gz = (GridRank > 2) ? AccelerationField[2][igrid] : static_cast<Real>(0);
         const Real vx = BaryonField[Vel1Num][igrid];
         const Real vy = BaryonField[Vel2Num][igrid];
         const Real vz = BaryonField[Vel3Num][igrid];
@@ -303,7 +303,8 @@ inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
 
   const Real lengthx = DomainRightEdge[0] - DomainLeftEdge[0];
   const Real lengthy = DomainRightEdge[1] - DomainLeftEdge[1];
-  const Real lengthz = (GridRank == 3) ? (DomainRightEdge[2] - DomainLeftEdge[2]) : Real(0.0);
+  const Real lengthz =
+      (GridRank == 3) ? (DomainRightEdge[2] - DomainLeftEdge[2]) : static_cast<Real>(0.0);
 
   Eint n = 0;
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
@@ -315,12 +316,12 @@ inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
         xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
         xPos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0;
         xPos[2] = (GridRank == 3) ? (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0)
-                                  : FLOAT(0);
+                                  : static_cast<FLOAT>(0);
 
         Real vels[3];
         vels[0] = BaryonField[ivx_field][igrid];
         vels[1] = BaryonField[ivy_field][igrid];
-        vels[2] = (GridRank == 3) ? BaryonField[ivz_field][igrid] : Real(0);
+        vels[2] = (GridRank == 3) ? BaryonField[ivz_field][igrid] : static_cast<Real>(0);
 
         dU[indexNumbers[0]][n] -= dtFixed * 2.0 * rho * (A[1] * vels[2] - A[2] * vels[1]);
         dU[indexNumbers[1]][n] -= dtFixed * 2.0 * rho * (A[2] * vels[0] - A[0] * vels[2]);

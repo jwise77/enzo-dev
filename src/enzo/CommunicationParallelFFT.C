@@ -33,12 +33,56 @@ Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Di
                           Eint direction, Eint type);
 void PrintMemoryUsage(const char *str);
 
+namespace {
+
+inline Eint RunSliceRealToComplexFFT(region &local_strip, Eint Rank, Eint LastIndex,
+                                     Eint direction) {
+  Eint TempInts[] = {1, 1, 1};
+  Eint slice_size = 1;
+  for (Eint k = 0; k < Rank; ++k) {
+    TempInts[k] = local_strip.RegionDim[k] - ((k == 0) ? 2 : 0);
+    if (k != LastIndex) {
+      slice_size *= local_strip.RegionDim[k];
+    }
+  }
+
+  for (Eint i = 0, offset = 0; i < local_strip.RegionDim[LastIndex]; ++i) {
+    if (local_strip.Data != NULL) {
+      if (FastFourierTransform(local_strip.Data + offset, LastIndex, local_strip.RegionDim,
+                               TempInts, direction, REAL_TO_COMPLEX) == FAIL) {
+        ENZO_FAIL("Error in ParallelFFT real-to-complex slice transform.\n");
+      }
+      offset += slice_size;
+    }
+  }
+  return SUCCESS;
+}
+
+inline Eint RunPencilComplexFFT(region &local_strip, Eint Rank, Eint LastIndex, Eint direction) {
+  Eint nffts = 1;
+  Eint fft_size = local_strip.RegionDim[LastIndex];
+  for (Eint j = 0; j < Rank - 1; ++j) {
+    nffts *= local_strip.RegionDim[j];
+  }
+  nffts /= 2;  // complex FFTs
+
+  for (Eint j = 0; j < nffts; ++j) {
+    if (FastFourierTransform(local_strip.Data + j * fft_size * 2, 1, &fft_size, &fft_size,
+                             direction, COMPLEX_TO_COMPLEX) == FAIL) {
+      ENZO_FAIL("Error in ParallelFFT complex-to-complex pencil transform.\n");
+    }
+  }
+  return SUCCESS;
+}
+
+}  // namespace
+
 Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region **OutRegion,
                               Eint *NumberOfOutRegions, Eint DomainDim[], Eint Rank, Eint direction,
                               Eint TransposeOnCompletion) {
   /* Definitions. */
 
-  Eint i, j, k, dim, size;
+  Eint i, dim;
   Real x, DomainCellSize[MAX_DIMENSION];
 
   PrintMemoryUsage("Enter FFT");
@@ -93,52 +137,21 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region *
       ENZO_FAIL("Error in CommunicationTranspose.\n");
     }
 
-    /* Compute the size of the each FFT 'slice', and the actual dimensions,
-       here we assume that it is 2 less than the declared dimension. */
-
-    Eint TempInts[] = {1, 1, 1};
-    for (k = 0, size = 1; k < Rank; k++) {
-      TempInts[k] = strip1[MyProcessorNumber].RegionDim[k] - ((k == 0) ? 2 : 0);
-      if (k != LastIndex)
-        size *= strip1[MyProcessorNumber].RegionDim[k];
-    }
-
     /* FFT all dims except last (real to complex). */
 
-    //    fprintf(stderr, "FFT(%" ISYM"): FFT strip1\n", MyProcessorNumber);
-    for (i = 0, j = 0; i < strip1[MyProcessorNumber].RegionDim[LastIndex]; i++)
-      if (strip1[MyProcessorNumber].Data != NULL) {
-        if (FastFourierTransform(strip1[MyProcessorNumber].Data + j, LastIndex,
-                                 strip1[MyProcessorNumber].RegionDim, TempInts, direction,
-                                 REAL_TO_COMPLEX) == FAIL) {
-          ENZO_FAIL("Error in forward ParallelFFT call.\n");
-        }
-        j += size;
-      }  // end: loop over last dims
+    RunSliceRealToComplexFFT(strip1[MyProcessorNumber], Rank, LastIndex, direction);
 
     if (Rank > 1) {
       /* Transpose to striped0 regions (reverse order within blocks). */
 
-      //      fprintf(stderr, "FFT(%" ISYM"): strip1 -> strip0\n", MyProcessorNumber);
       if (CommunicationTranspose(strip1, NumberOfProcessors, strip0, NumberOfProcessors,
                                  TRANSPOSE_FORWARD) == FAIL) {
         ENZO_FAIL("Error in CommunicationTranspose (forward).\n");
       }
 
-      /* FFT last dim (complex to complex).  Note that the data has been
-         transposed so that the last dimension has the most rapidly changing
-	 index. */
+      /* FFT last dim (complex to complex). */
 
-      Eint nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
-      for (j = 0; j < Rank - 1; j++)
-        nffts *= strip0[MyProcessorNumber].RegionDim[j];
-      nffts /= 2;  // since these are complex ffts
-                   //      fprintf(stderr, "FFT(%" ISYM"): FFT strip0\n", MyProcessorNumber);
-      for (j = 0; j < nffts; j++)
-        if (FastFourierTransform(strip0[MyProcessorNumber].Data + j * fft_size * 2, 1, &fft_size,
-                                 &fft_size, direction, COMPLEX_TO_COMPLEX) == FAIL) {
-          ENZO_FAIL("Error in forward ParallelFFT call.\n");
-        }
+      RunPencilComplexFFT(strip0[MyProcessorNumber], Rank, LastIndex, direction);
 
     }  // end: if (Rank > 1)
 
@@ -188,15 +201,7 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region *
     if (Rank > 1) {
       /* FFT last dim (complex to complex). */
 
-      Eint nffts = 1, fft_size = strip0[MyProcessorNumber].RegionDim[LastIndex];
-      for (j = 0; j < Rank - 1; j++)
-        nffts *= strip0[MyProcessorNumber].RegionDim[j];
-      nffts /= 2;  //  since these are complex ffts
-      for (j = 0; j < nffts; j++)
-        if (FastFourierTransform(strip0[MyProcessorNumber].Data + j * fft_size * 2, 1, &fft_size,
-                                 &fft_size, direction, COMPLEX_TO_COMPLEX) == FAIL) {
-          ENZO_FAIL("Error in forward ParallelFFT call.\n");
-        }
+      RunPencilComplexFFT(strip0[MyProcessorNumber], Rank, LastIndex, direction);
 
       /* Transpose to striped0 regions (reverse order within blocks). */
 
@@ -209,21 +214,7 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region *
 
     /* FFT all dims except last (real to complex). */
 
-    Eint TempInts[] = {1, 1, 1};
-    for (k = 0, size = 1; k < Rank; k++) {
-      TempInts[k] = strip1[MyProcessorNumber].RegionDim[k] - ((k == 0) ? 2 : 0);
-      if (k != LastIndex)
-        size *= strip1[MyProcessorNumber].RegionDim[k];
-    }
-    for (i = 0, j = 0; i < strip1[MyProcessorNumber].RegionDim[LastIndex]; i++)
-      if (strip1[MyProcessorNumber].Data != NULL) {
-        if (FastFourierTransform(strip1[MyProcessorNumber].Data + j, LastIndex,
-                                 strip1[MyProcessorNumber].RegionDim, TempInts, direction,
-                                 REAL_TO_COMPLEX) == FAIL) {
-          ENZO_FAIL("Error in forward ParallelFFT call.\n");
-        }
-        j += size;
-      }  // end: loop over last dims
+    RunSliceRealToComplexFFT(strip1[MyProcessorNumber], Rank, LastIndex, direction);
 
     /* Copy initial regions to striped1 regions. */
 

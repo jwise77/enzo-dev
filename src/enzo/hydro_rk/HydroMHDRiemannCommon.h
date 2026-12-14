@@ -190,8 +190,8 @@ inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[]
 
   Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
   EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
-  s.pt = s.p + 0.5 * s.B2 + (CRModel ? s.Pcr : Real(0.0));
-  const Real gp = Gamma * s.p + (CRModel ? CRgamma * s.Pcr : Real(0.0));
+  s.pt = s.p + 0.5 * s.B2 + (CRModel ? s.Pcr : static_cast<Real>(0.0));
+  const Real gp = Gamma * s.p + (CRModel ? CRgamma * s.Pcr : static_cast<Real>(0.0));
   s.cf = std::sqrt((gp + s.B2 + std::sqrt((gp + s.B2) * (gp + s.B2) - 4.0 * gp * s.Bx * s.Bx)) /
                    (2.0 * s.rho));
 
