@@ -24,176 +24,146 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include "EnzoTableBroadcast.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
 
-Eint ReadEvolveRefineFile(void) {
-  FILE *fptr;
+namespace {
 
+Eint ReadEightColumnRefineRegionFile(const char *filename, const char *label, Eint time_type,
+                                     FLOAT times[], FLOAT left_edge[][MAX_DIMENSION],
+                                     FLOAT right_edge[][MAX_DIMENSION], Eint *min_level_out,
+                                     Eint &ntimes_out) {
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(filename, table_text)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Error opening {} region file {}.\n", label, filename);
+    }
+    return FAIL;
+  }
+
+  enzo::MemoryLineReader reader(table_text);
+  char line[MAX_LINE_LENGTH];
+  Eint i = 0;
+  ntimes_out = 0;
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
+    Eint dummy = 0;
+    Eint &level_target = (min_level_out != nullptr) ? min_level_out[i] : dummy;
+    const Eint nret =
+        enzo::scan_values(line, times[i], left_edge[i][0], left_edge[i][1], left_edge[i][2],
+                          right_edge[i][0], right_edge[i][1], right_edge[i][2], level_target);
+    if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Here is the line ({}): {} \n", label, line);
+      enzo::print(stderr, ". . . and here is the value ({}): {} \n", label, level_target);
+    }
+    if (nret != 8) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "WARNING: ReadEvolveRefineFile ({}) cannot interpret line {}", label,
+                    line);
+      }
+      continue;
+    }
+    i++;
+    ntimes_out++;
+  }
+
+  if (ntimes_out > MAX_REFINE_REGIONS) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr,
+                  "Too many Evolve{} times in your file!\nIncrease "
+                  "MAX_REFINE_REGIONS in macros_and_parameters.h!\n",
+                  label);
+    }
+    return FAIL;
+  }
+
+  if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print("ReadEvolveRefineFile: I have a {} with TimeType {} \n", label, time_type);
+    enzo::print(
+        "ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels "
+        "are:\n");
+    for (Eint j = 0; j < ntimes_out; j++) {
+      if (min_level_out != nullptr) {
+        enzo::print("ReadEvolveRefineFile ({}): {:f} {:f} {:f} {:f} {:f} {:f} {:f} {}\n", label,
+                    times[j], left_edge[j][0], left_edge[j][1], left_edge[j][2], right_edge[j][0],
+                    right_edge[j][1], right_edge[j][2], min_level_out[j]);
+      } else {
+        enzo::print("ReadEvolveRefineFile ({}): {:f} {:f} {:f} {:f} {:f} {:f} {:f}\n", label,
+                    times[j], left_edge[j][0], left_edge[j][1], left_edge[j][2], right_edge[j][0],
+                    right_edge[j][1], right_edge[j][2]);
+      }
+    }
+    fflush(stdout);
+  }
+
+  return SUCCESS;
+}
+
+}  // namespace
+
+Eint ReadEvolveRefineFile(void) {
   /* Read in data file for an evolving RefineRegion */
   if ((RefineRegionTimeType == 0) || (RefineRegionTimeType == 1)) {
-    if ((fptr = fopen(RefineRegionFile, "r")) == NULL) {
-      enzo::print(stderr, "Error opening refine region file {}.\n", RefineRegionFile);
+    std::string table_text;
+    if (!enzo::read_text_file_rank0_bcast(RefineRegionFile, table_text)) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Error opening refine region file {}.\n", RefineRegionFile);
+      }
       return FAIL;
     }
 
+    enzo::MemoryLineReader reader(table_text);
     char line[MAX_LINE_LENGTH];
     Eint nret, i = 0;
     EvolveRefineRegionNtimes = 0;
-    while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)) {
+    while (reader.getline(line, MAX_LINE_LENGTH)) {
       nret = enzo::scan_values(line, EvolveRefineRegionTime[i], EvolveRefineRegionLeftEdge[i][0],
                                EvolveRefineRegionLeftEdge[i][1], EvolveRefineRegionLeftEdge[i][2],
                                EvolveRefineRegionRightEdge[i][0], EvolveRefineRegionRightEdge[i][1],
                                EvolveRefineRegionRightEdge[i][2]);
       if (nret != 7) {
-        enzo::print(stderr, "WARNING: ReadEvolveRefineFile cannot interpret line {}", line);
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          enzo::print(stderr, "WARNING: ReadEvolveRefineFile cannot interpret line {}", line);
+        }
         continue;
       }
       i++;
       EvolveRefineRegionNtimes++;
     }
 
-    fclose(fptr);
-
     // Error check - are there too many input times?
     if (EvolveRefineRegionNtimes > MAX_REFINE_REGIONS) {
-      enzo::print(stderr,
-                  "Too many EvolveRefineRegion times in your file!\nIncrease MAX_REFINE_REGIONS in "
-                  "macros_and_parameters.h!\n");
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(
+            stderr,
+            "Too many EvolveRefineRegion times in your file!\nIncrease MAX_REFINE_REGIONS in "
+            "macros_and_parameters.h!\n");
+      }
       return FAIL;
     }
   }
 
-  /* Read in data file for an evolving MustRefineRegion  */
+  /* Read in data file for an evolving MustRefineRegion */
   if ((MustRefineRegionTimeType == 0) || (MustRefineRegionTimeType == 1)) {
-    if ((fptr = fopen(MustRefineRegionFile, "r")) == NULL) {
-      enzo::print(stderr, "Error opening MustRefine region file {}.\n", MustRefineRegionFile);
+    if (ReadEightColumnRefineRegionFile(
+            MustRefineRegionFile, "MustRefineRegion", MustRefineRegionTimeType,
+            EvolveMustRefineRegionTime, EvolveMustRefineRegionLeftEdge,
+            EvolveMustRefineRegionRightEdge, EvolveMustRefineRegionMinLevel,
+            EvolveMustRefineRegionNtimes) == FAIL) {
       return FAIL;
     }
+  }
 
-    char line[MAX_LINE_LENGTH];
-    Eint nret, i = 0;
-    EvolveMustRefineRegionNtimes = 0;
-    while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)) {
-      nret = enzo::scan_values(
-          line, EvolveMustRefineRegionTime[i], EvolveMustRefineRegionLeftEdge[i][0],
-          EvolveMustRefineRegionLeftEdge[i][1], EvolveMustRefineRegionLeftEdge[i][2],
-          EvolveMustRefineRegionRightEdge[i][0], EvolveMustRefineRegionRightEdge[i][1],
-          EvolveMustRefineRegionRightEdge[i][2], EvolveMustRefineRegionMinLevel[i]);
-      if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr, "Here is the line (MustRefineRegion): {} \n", line);
-        enzo::print(stderr, ". . . and here is the value (MustRefineRegion): {} \n",
-                    EvolveMustRefineRegionMinLevel[i]);
-      }
-      if (nret != 8) {
-        enzo::print(stderr,
-                    "WARNING: ReadEvolveRefineFile (MustRefineRegion) cannot interpret line {}",
-                    line);
-        continue;
-      }
-      i++;
-      EvolveMustRefineRegionNtimes++;
-    }
-
-    fclose(fptr);
-
-    // Error check - are there too many input times?
-    if (EvolveMustRefineRegionNtimes > MAX_REFINE_REGIONS) {
-      enzo::print(stderr,
-                  "Too many EvolveMustRefineRegion times in your file!\nIncrease "
-                  "MAX_REFINE_REGIONS in macros_and_parameters.h!\n");
-      return FAIL;
-    }
-
-    /* print out debugging information for evolving MustRefine region */
-    if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print("ReadEvolveMustRefineFile: I have a MustRefineRegion with TimeType {} \n",
-                  MustRefineRegionTimeType);
-
-      enzo::print(
-          "ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels "
-          "are:\n");
-
-      for (Eint i = 0; i < EvolveMustRefineRegionNtimes; i++) {
-        enzo::print(
-            "ReadEvolveRefineFile (MustRefineRegion): {:f} {:f} {:f} {:f} {:f} {:f} {:f} {}\n",
-            EvolveMustRefineRegionTime[i], EvolveMustRefineRegionLeftEdge[i][0],
-            EvolveMustRefineRegionLeftEdge[i][1], EvolveMustRefineRegionLeftEdge[i][2],
-            EvolveMustRefineRegionRightEdge[i][0], EvolveMustRefineRegionRightEdge[i][1],
-            EvolveMustRefineRegionRightEdge[i][2], EvolveMustRefineRegionMinLevel[i]);
-      }  // for loop
-
-      fflush(stdout);
-
-    }  // if(debug1 && MyProcessorNumber == ROOT_PROCESSOR)
-
-  }  // if((MustRefineRegionTimeType == 0) || (MustRefineRegionTimeType == 1))
-
-  /* Read in CoolingRefineRegion information.  Note that this requires a file that is 
-     EXACTLY like the MustRefineRegion file, which includes a level as the last entry in 
-     each row of the file.  This is NOT USED but must be there, and is done because we often use
-     the same file for both criteria.  */
+  /* Read in CoolingRefineRegion information (same 8-column format; level column unused). */
   if ((CoolingRefineRegionTimeType == 0) || (CoolingRefineRegionTimeType == 1)) {
-    if ((fptr = fopen(CoolingRefineRegionFile, "r")) == NULL) {
-      enzo::print(stderr, "Error opening CoolingRefine region file {}.\n", CoolingRefineRegionFile);
+    if (ReadEightColumnRefineRegionFile(
+            CoolingRefineRegionFile, "CoolingRefineRegion", CoolingRefineRegionTimeType,
+            EvolveCoolingRefineRegionTime, EvolveCoolingRefineRegionLeftEdge,
+            EvolveCoolingRefineRegionRightEdge, nullptr, EvolveCoolingRefineRegionNtimes) == FAIL) {
       return FAIL;
     }
-
-    char line[MAX_LINE_LENGTH];
-    Eint nret, i = 0, dummy = 0;
-    EvolveCoolingRefineRegionNtimes = 0;
-    while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL)) {
-      nret = enzo::scan_values(
-          line, EvolveCoolingRefineRegionTime[i], EvolveCoolingRefineRegionLeftEdge[i][0],
-          EvolveCoolingRefineRegionLeftEdge[i][1], EvolveCoolingRefineRegionLeftEdge[i][2],
-          EvolveCoolingRefineRegionRightEdge[i][0], EvolveCoolingRefineRegionRightEdge[i][1],
-          EvolveCoolingRefineRegionRightEdge[i][2], dummy);
-      if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr, "Here is the line (CoolingRefineRegion): {} \n", line);
-        enzo::print(stderr, ". . . and here is the value (CoolingRefineRegion): {} \n", dummy);
-      }
-      if (nret != 8) {
-        enzo::print(stderr, "WARNING: ReadEvolveRefineFile cannot interpret line {}", line);
-        continue;
-      }
-      i++;
-      EvolveCoolingRefineRegionNtimes++;
-    }
-
-    fclose(fptr);
-
-    // Error check - are there too many input times?
-    if (EvolveCoolingRefineRegionNtimes > MAX_REFINE_REGIONS) {
-      enzo::print(stderr,
-                  "Too many EvolveCoolingRefineRegion times in your file!\nIncrease "
-                  "MAX_REFINE_REGIONS in macros_and_parameters.h!\n");
-      return FAIL;
-    }
-
-    /* print out debugging information for evolving MustRefine region */
-    if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print("ReadEvolveRefineFile: I have a CoolingRefineRegion with TimeType {} \n",
-                  CoolingRefineRegionTimeType);
-
-      enzo::print(
-          "ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels "
-          "are:\n");
-
-      for (Eint i = 0; i < EvolveCoolingRefineRegionNtimes; i++) {
-        enzo::print(
-            "ReadEvolveRefineFile (CoolingRefineRegion): {:f} {:f} {:f} {:f} {:f} {:f} {:f}\n",
-            EvolveCoolingRefineRegionTime[i], EvolveCoolingRefineRegionLeftEdge[i][0],
-            EvolveCoolingRefineRegionLeftEdge[i][1], EvolveCoolingRefineRegionLeftEdge[i][2],
-            EvolveCoolingRefineRegionRightEdge[i][0], EvolveCoolingRefineRegionRightEdge[i][1],
-            EvolveCoolingRefineRegionRightEdge[i][2]);
-      }  // for loop
-
-      fflush(stdout);
-
-    }  // if(debug1 && MyProcessorNumber == ROOT_PROCESSOR)
-
-  }  // if((CoolingRefineRegionTimeType == 0) || (CoolingRefineRegionTimeType == 1))
+  }
 
   return SUCCESS;
 }

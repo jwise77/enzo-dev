@@ -10,7 +10,30 @@
 ************************************************************************/
 
 #include "ActiveParticle_GalaxyParticle.h"
+#include "EnzoTableBroadcast.h"
 #include "LevelHierarchy.h"
+
+namespace {
+struct GalaxyCandidateRow {
+  Real x = 0.0, y = 0.0, z = 0.0;
+  Real vx = 0.0, vy = 0.0, vz = 0.0;
+  Real dens = 0.0, radius = 0.0;
+};
+
+Eint g_galaxy_cached_cycle = -1;
+std::vector<GalaxyCandidateRow> g_galaxy_candidates;
+
+void ParseGalaxyCandidates(std::string_view text, std::vector<GalaxyCandidateRow> &out) {
+  out.clear();
+  enzo::MemoryLineReader reader(text);
+  char line[MAX_LINE_LENGTH];
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
+    GalaxyCandidateRow row;
+    enzo::scan_values(line, row.x, row.y, row.z, row.vx, row.vy, row.vz, row.dens, row.radius);
+    out.push_back(row);
+  }
+}
+}  // namespace
 
 /* We need to make sure that we can operate on the grid, so this dance is
  * necessary to make sure that grid is 'friend' to this particle type. */
@@ -54,35 +77,53 @@ Eint ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
   return SUCCESS;
 }
 
+Eint ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(Eint cycle) {
+  if (g_galaxy_cached_cycle == cycle) {
+    return SUCCESS;
+  }
+  g_galaxy_cached_cycle = cycle;
+  g_galaxy_candidates.clear();
+
+  char fname[32];
+  enzo::format_to_buf(fname, "gp{:04d}.txt", cycle);
+  if (!enzo::file_exists_rank0_bcast(fname)) {
+    return SUCCESS;
+  }
+  std::string table_text;
+  if (enzo::read_text_file_rank0_bcast(fname, table_text)) {
+    ParseGalaxyCandidates(table_text, g_galaxy_candidates);
+  }
+  return SUCCESS;
+}
+
 Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
                                                           ActiveParticleFormationData &data) {
   // We actually allow insertion where there isn't maximum refinement,
   // although it's probably the case already, because we care about halos
   // not gas properties.
-  //if (data.level != MaximumRefinementLevel) {
-  //  return SUCCESS;
-  //}
-  //fprintf(stderr, "Checking formation of galaxy particles.\n");
-  // Let's read in some galaxy particle data. This will be replaced by
-  // the Python interface someday.
-  FILE *fptr;
-  char line[MAX_LINE_LENGTH];
-  char fname[20];
-  enzo::format_to_buf(fname, "gp{:04d}.txt", LevelCycleCount[0]);
+  // Let's read in some galaxy particle data (collectively preloaded once per
+  // root-grid cycle in BeforeEvolveLevel; local fallback if called standalone).
+  if (g_galaxy_cached_cycle != LevelCycleCount[0]) {
+    g_galaxy_cached_cycle = LevelCycleCount[0];
+    g_galaxy_candidates.clear();
+    char fname[32];
+    enzo::format_to_buf(fname, "gp{:04d}.txt", LevelCycleCount[0]);
+    std::string table_text;
+    if (enzo::read_text_file_local(fname, table_text)) {
+      ParseGalaxyCandidates(table_text, g_galaxy_candidates);
+    }
+  }
 
-  if ((fptr = fopen(fname, "r")) == NULL) {
-    //fprintf(stderr, "galaxy particle text file not found for this cycle.\n");
+  if (g_galaxy_candidates.empty()) {
     return SUCCESS;
   }
 
-  Real x = 0.0, y = 0.0, z = 0.0, dens = 0.0, radius = 0.0, vx = 0.0, vy = 0.0, vz = 0.0;
-
   GalaxyParticleGrid *thisGrid = static_cast<GalaxyParticleGrid *>(thisgrid_orig);
 
-  //float *tvel;
-
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    enzo::scan_values(line, x, y, z, vx, vy, vz, dens, radius);
+  for (const GalaxyCandidateRow &row : g_galaxy_candidates) {
+    const Real x = row.x, y = row.y, z = row.z;
+    const Real vx = row.vx, vy = row.vy, vz = row.vz;
+    const Real dens = row.dens, radius = row.radius;
 
     // If this particle is outside this grid,
     // we don't do anything.
@@ -97,7 +138,6 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
 
     // If no more room for particles, throw an ENZO_FAIL
     if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles) {
-      fclose(fptr);
       return FAIL;
     }
 
@@ -119,27 +159,6 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
     // This particle is born with zero mass (density), we'll fix this
     // when we apply 'feedback' in EvaluateFeedback.
     np->Mass = 0.;
-    // For now, give it the velocity of the cell it lives in, but in the
-    // future we will either want this calculated in concert with the mass
-    // above, or have it be supplied by the halo finder.
-    // Find the closest cell to x, y, z.
-    //     dist = huge_number;
-    //     for (k = thisGrid->GridStartIndex[2]; k <= thisGrid->GridEndIndex[2]; k++) {
-    //       for (j = thisGrid->GridStartIndex[1]; j <= thisGrid->GridEndIndex[1]; j++) {
-    //         for (i = thisGrid->GridStartIndex[0]; i <= thisGrid->GridEndIndex[0]; i++) {
-    //           index = GRIDINDEX_NOGHOST(i, j, k);
-    //    	      xx = thisGrid->CellLeftEdge[0][i] + 0.5*thisGrid->CellWidth[0][i];
-    //           yy = thisGrid->CellLeftEdge[1][j] + 0.5*thisGrid->CellWidth[1][j];
-    //           zz = thisGrid->CellLeftEdge[2][k] + 0.5*thisGrid->CellWidth[2][k];
-    //           temp = (xx - x) * (xx - x) + (yy - y) * (yy - y) + (zz - z) * (zz - z);
-    //           if (temp < dist) {
-    //             dist = temp;
-    //              mark = index;
-    //           }
-    //         }
-    //       }
-    //     }
-    // 	tvel = thisGrid->AveragedVelocityAtCell(mark ,data.DensNum,data.Vel1Num);
 
     np->vel[0] = vx;
     np->vel[1] = vy;
@@ -148,12 +167,8 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
     np->Radius = radius;
     np->Metallicity = 0.0;
     np->initialized = 0;
+  }
 
-    // Clean up
-    //delete [] tvel;
-  }  // end while fgets...
-
-  fclose(fptr);
   return SUCCESS;
 }
 

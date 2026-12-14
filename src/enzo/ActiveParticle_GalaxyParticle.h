@@ -65,6 +65,7 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
                                    ActiveParticleList<ActiveParticleType> &ParticleList,
                                    LevelHierarchyEntry *LevelArray[], FLOAT dx, Eint ThisLevel);
   static Eint InitializeParticleType(void);
+  static Eint LoadCycleFormationTable(Eint cycle);
   static Eint GalaxyParticleFeedback(Eint nParticles,
                                      ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
                                      LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
@@ -94,7 +95,7 @@ Eint ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[
                                                           Eint ThisLevel, bool CallEvolvePhotons,
                                                           Eint TotalStarParticleCountPrevious[],
                                                           Eint GalaxyParticleID) {
-  return SUCCESS;
+  return LoadCycleFormationTable(LevelCycleCount[0]);
 }
 
 template <class active_particle_class>

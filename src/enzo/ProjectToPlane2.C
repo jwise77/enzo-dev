@@ -36,6 +36,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
+#include "EnzoTableBroadcast.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -159,14 +160,12 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &
   /* Check to see if a metal cooling rates (and ratios of line and total
      emission) tables exist */
 
-  FILE *fptr;
   const Eint NumberOfMetalLines = 11;
   Eint MetalLinesUseLookupTable = FALSE;
   char MetalLinesFilename[MAX_LINE_LENGTH] = "metal_cool_ratios.dat";
-  if ((fptr = fopen(MetalLinesFilename, "r")) != NULL) {
+  if (enzo::file_exists_rank0_bcast(MetalLinesFilename)) {
     NumberOfProjectedFields += NumberOfMetalLines;
     MetalLinesUseLookupTable = TRUE;
-    fclose(fptr);
     ReadMetalCoolingRatios(MetalLinesFilename);
   }
 

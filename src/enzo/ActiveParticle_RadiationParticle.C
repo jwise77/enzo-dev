@@ -18,6 +18,7 @@
 ***********************************************************************/
 
 #include "ActiveParticle_RadiationParticle.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 #include "LevelHierarchy.h"
@@ -399,7 +400,6 @@ bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time) {
 
 Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
   Eint i = 0;
-  FILE *fd = NULL;
   char line[MAX_LINE_LENGTH];
 
   InitData *node = NULL, *pnode = NULL, *cnode = NULL;
@@ -419,9 +419,12 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
       Root = node;
     pnode = node;
   }
-  /* Open the file once and read the radiation source locations and redshifts */
-  if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
-    enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
+  /* Read the file on rank 0 only and broadcast to all ranks */
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(RadiationSourcesFileName, table_text)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
+    }
     while (Root != NULL) {
       InitData *next = Root->next;
       delete Root;
@@ -430,9 +433,10 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
     return FAIL;
   }
 
+  enzo::MemoryLineReader reader(table_text);
   cnode = Root;
   i = 0;
-  while (cnode != NULL && i < RadiationNumSources && fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
+  while (cnode != NULL && i < RadiationNumSources && reader.getline(line, MAX_LINE_LENGTH)) {
     if (line[0] != '#' && strlen(line) > 1) {
       /* order: Position[3], Creation redshift, Deletion Redshift */
       if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -440,9 +444,11 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
       }
       if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
                             cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
-        enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
-                    RadiationSourcesFileName);
-        enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
+                      RadiationSourcesFileName);
+          enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
+        }
         continue;
       }
       if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -455,7 +461,6 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
       i++;
     }
   }
-  fclose(fd);
   return SUCCESS;
 }
 

@@ -155,6 +155,23 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
                            LevelHierarchyEntry *Level);
 #endif
 
+namespace {
+#ifdef FAST_SIB
+inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                        SiblingGridList SiblingList[], Eint level,
+                                        TopGridData *MetaData, ExternalBoundary *Exterior,
+                                        LevelHierarchyEntry *Level) {
+  return SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, Level);
+}
+#else
+inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                        SiblingGridList *, Eint level, TopGridData *MetaData,
+                                        ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
+  return SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level);
+}
+#endif
+}  // namespace
+
 #ifdef SAB
 #ifdef FAST_SIB
 Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
@@ -725,25 +742,26 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       EXTRA_OUTPUT_MACRO(2, "After SolveHydroEquations grid loop")
 
+      InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                  LevelArray[level]);
+
       if (UsePoissonDivergenceCleaning != 0) {
-#ifdef FAST_SIB
-        SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                              LevelArray[level]);
-#else
-        SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
-
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-          Grids[grid1]->GridData->PoissonSolver(level);
+        bool local_cleaned = false;
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          bool grid_cleaned = false;
+          Grids[grid1]->GridData->PoissonSolver(level, &grid_cleaned);
+          local_cleaned = local_cleaned || grid_cleaned;
+        }
+        Eint any_cleaned = local_cleaned ? 1 : 0;
+        CommunicationAllSumValues(&any_cleaned, 1);
+        EXTRA_OUTPUT_MACRO(25, "After SBC")
+        if (any_cleaned > 0) {
+          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      LevelArray[level]);
+        }
+      } else {
+        EXTRA_OUTPUT_MACRO(25, "After SBC")
       }
-      EXTRA_OUTPUT_MACRO(25, "After SBC")
-
-#ifdef FAST_SIB
-      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                            LevelArray[level]);
-#else
-      SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
       EXTRA_OUTPUT_MACRO(27, "After SBC")
 
       /* If cosmology, then compute grav. potential for output if needed. */
@@ -858,12 +876,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
      (Note: this must be done after CorrectForRefinedFluxes). */
 
     if (UseMHDCT) {
-#ifdef FAST_SIB
-      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                            LevelArray[level]);
-#else
-      SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
+      InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                  LevelArray[level]);
     }
 
     EXTRA_OUTPUT_MACRO(51, "After SBC")

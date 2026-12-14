@@ -37,6 +37,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -44,6 +45,53 @@
 static Eint Type6TableRead = FALSE;
 static Real *Type6LookupTable = NULL, *Type6TableDensity = NULL, *Type6TableTemperature = NULL;
 static Eint Type6TableSize[2] = {0, 0};
+
+namespace {
+Eint ParseElementalDensityTable(std::string_view text) {
+  enzo::MemoryLineReader reader(text);
+  Real DummyFloat = 0.0;
+
+  if (reader.scan_param_line("NumberOfDensityPoints", Type6TableSize[0]) != 1) {
+    ENZO_FAIL("Erroring reading number of density points\n");
+  }
+  if (reader.scan_param_line("NumberOfTemperaturePoints", Type6TableSize[1]) != 1) {
+    ENZO_FAIL("Erroring reading number of temperature points\n");
+  }
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print("NumberOfBins (temp,dens) = {},{}\n", Type6TableSize[0], Type6TableSize[1]);
+  }
+
+  delete[] Type6TableDensity;
+  delete[] Type6TableTemperature;
+  delete[] Type6LookupTable;
+  Type6TableDensity = new Real[Type6TableSize[0]];
+  Type6TableTemperature = new Real[Type6TableSize[1]];
+  Type6LookupTable = new Real[Type6TableSize[0] * Type6TableSize[1]];
+  for (Eint n = 0, j = 0; j < Type6TableSize[1]; j++)
+    for (Eint i = 0; i < Type6TableSize[0]; i++, n++)
+      if (reader.scan_tokens(Type6TableDensity[i], Type6TableTemperature[j], Type6LookupTable[n],
+                             DummyFloat) != 4) {
+        ENZO_VFAIL("Error reading table {} {}\n", i, j)
+      }
+  Type6TableRead = TRUE;
+  return SUCCESS;
+}
+}  // namespace
+
+Eint InitializeElementalDensityTable() {
+  if (Type6TableRead == TRUE) {
+    return SUCCESS;
+  }
+  const char filename[] = "fraction_data.out";
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print("reading {}\n", filename);
+  }
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(filename, table_text)) {
+    ENZO_VFAIL("Erroring opening {}.\n", filename)
+  }
+  return ParseElementalDensityTable(table_text);
+}
 
 /* Look-up table for collisional ionization; the first column is log T, in K,
    the second is fraction abundance, in log. */
@@ -98,7 +146,7 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
   /* Compute the size of the fields. */
 
-  Eint DensNum, i, j, n, size = 1;
+  Eint DensNum, i, size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -158,39 +206,16 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
   if (Type < 6) {
     npts1d = ElementalTableSizes[Type];
   } else {
-    /* Read in general table if not done so already. */
+    /* Local fallback if not preloaded collectively (e.g., standalone anyl). */
 
     if (Type6TableRead == FALSE) {
-      char filename[] = "fraction_data.out";
-      FILE *fptr;
-      Real DummyFloat;
-
+      const char filename[] = "fraction_data.out";
       enzo::print("reading {}\n", filename);
-      if ((fptr = fopen(filename, "r")) == NULL) {
+      std::string table_text;
+      if (!enzo::read_text_file_local(filename, table_text)) {
         ENZO_VFAIL("Erroring opening {}.\n", filename)
       }
-      if (enzo::fscan_param_line(fptr, "NumberOfDensityPoints", Type6TableSize[0]) != 1) {
-        fclose(fptr);
-        ENZO_FAIL("Erroring reading number of density points\n");
-      }
-      if (enzo::fscan_param_line(fptr, "NumberOfTemperaturePoints", Type6TableSize[1]) != 1) {
-        fclose(fptr);
-        ENZO_FAIL("Erroring reading number of temperature points\n");
-      }
-      enzo::print("NumberOfBins (temp,dens) = {},{}\n", Type6TableSize[0], Type6TableSize[1]);
-
-      Type6TableDensity = new Real[Type6TableSize[0]];
-      Type6TableTemperature = new Real[Type6TableSize[1]];
-      Type6LookupTable = new Real[Type6TableSize[0] * Type6TableSize[1]];
-      for (n = 0, j = 0; j < Type6TableSize[1]; j++)
-        for (i = 0; i < Type6TableSize[0]; i++, n++)
-          if (enzo::fscan_values(fptr, Type6TableDensity[i], Type6TableTemperature[j],
-                                 Type6LookupTable[n], DummyFloat) != 4) {
-            fclose(fptr);
-            ENZO_VFAIL("Error reading table {} {}\n", i, j)
-          }
-      fclose(fptr);
-      Type6TableRead = TRUE;
+      ParseElementalDensityTable(table_text);
     }
   }
 

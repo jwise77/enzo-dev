@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "ErrorExceptions.h"
+#include "EnzoScratchPool.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -31,7 +32,7 @@ Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Di
 Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[], Real &norm,
                      Real &mean, Eint start_depth, Real tolerance, Eint max_iter);
 
-Eint grid::PoissonSolver(Eint level)
+Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
 /* 
      Input: type: 
      1= SOR (Successive OverRelaxation)
@@ -46,6 +47,9 @@ Eint grid::PoissonSolver(Eint level)
      1, 5, and 6 are placeholders for further work.
   */
 {
+  if (cleaned_out != NULL) {
+    *cleaned_out = false;
+  }
   if (ProcessorNumber != MyProcessorNumber || UsePoissonDivergenceCleaning == 0 || UseMHD == 0) {
     return SUCCESS;
   }
@@ -73,16 +77,13 @@ Eint grid::PoissonSolver(Eint level)
 
   Real monopoleDensity = 0.0, current = 0.0, Bdiff;
 
-  double *divB_p = new double[size];
+  enzo::ScratchScope scratch;
+  double *divB_p = scratch.alloc_zeroed<double>(static_cast<std::size_t>(size));
 
   Eint igrid;
 
   Eint MatrixStartIndex[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
   Eint MatrixEndIndex[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
-
-  for (Eint igrid = 0; igrid < size; igrid++) {
-    divB_p[igrid] = 0.0;
-  }
 
   for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
     for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
@@ -123,7 +124,6 @@ Eint grid::PoissonSolver(Eint level)
     if (debug)
       enzo::print("Monopole Density {:g} < {:g}\n", monopoleDensity,
                   PoissonDivergenceCleaningThreshold);
-    delete[] divB_p;
     return SUCCESS;
   }
   //  else
@@ -157,8 +157,9 @@ Eint grid::PoissonSolver(Eint level)
     PoissonSolverMultigrid();
 
   PoissonCleanStep(level);
-
-  delete[] divB_p;
+  if (cleaned_out != NULL) {
+    *cleaned_out = true;
+  }
 
   return SUCCESS;
 }
@@ -257,7 +258,8 @@ Eint grid::PoissonCleanStep(Eint level) {
   }
 
   if (debug) {
-    double *divB_p = new double[size];
+    enzo::ScratchScope scratch;
+    double *divB_p = scratch.alloc_zeroed<double>(static_cast<std::size_t>(size));
 
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -276,8 +278,6 @@ Eint grid::PoissonCleanStep(Eint level) {
     }
 
     //  printf("End divB_p: %g (%g/%" ISYM ") \n", divSum/size, divSum, size);   //#####
-
-    delete[] divB_p;
   }
 
   return SUCCESS;

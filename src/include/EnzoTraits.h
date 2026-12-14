@@ -32,12 +32,16 @@ inline MPI_Datatype mpi_type() noexcept {
     return MPI_INT32_T;
   else if constexpr (std::is_same_v<U, std::int64_t>)
     return MPI_INT64_T;
+  else if constexpr (std::is_same_v<U, long>)
+    return (sizeof(long) == 4) ? MPI_INT32_T : MPI_INT64_T;
   else if constexpr (std::is_same_v<U, long long>)
     return MPI_LONG_LONG_INT;
   else if constexpr (std::is_same_v<U, std::uint32_t>)
     return MPI_UINT32_T;
   else if constexpr (std::is_same_v<U, std::uint64_t>)
     return MPI_UINT64_T;
+  else if constexpr (std::is_same_v<U, unsigned long>)
+    return (sizeof(unsigned long) == 4) ? MPI_UINT32_T : MPI_UINT64_T;
   else if constexpr (std::is_same_v<U, unsigned long long>)
     return MPI_UNSIGNED_LONG_LONG;
   else if constexpr (std::is_same_v<U, float>)

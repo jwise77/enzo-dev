@@ -151,4 +151,6 @@ class ExternalBoundary {
   Eint DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields);
 };
 
+Eint InitializeGalaxySimulationRPSWindTable();
+
 #endif

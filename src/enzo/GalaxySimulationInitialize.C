@@ -417,6 +417,12 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     GalaxySimulationPreWindVelocity[0] = 0.0;
     GalaxySimulationPreWindVelocity[1] = 0.0;
     GalaxySimulationPreWindVelocity[2] = 0.0;
+
+    if (GalaxySimulationRPSWind == 2) {
+      if (InitializeGalaxySimulationRPSWindTable() == FAIL) {
+        ENZO_FAIL("Error in InitializeGalaxySimulationRPSWindTable.\n");
+      }
+    }
   }
 
   // If we used the Equilibrium Table, delete it

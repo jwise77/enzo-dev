@@ -38,3 +38,31 @@ endif()
 
 enzo_add_unit_test(test_enzo_eos unit/test_enzo_eos.C)
 enzo_add_unit_test(test_grid_context_and_scratch unit/test_grid_context_and_scratch.C)
+enzo_add_unit_test(test_table_bcast_and_param_roundtrip
+    unit/test_table_bcast_and_param_roundtrip.C
+)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    set(_mpi_extra_flags "")
+    execute_process(
+        COMMAND "${MPIEXEC_EXECUTABLE}" --help
+        OUTPUT_VARIABLE _mpi_help_out
+        ERROR_VARIABLE _mpi_help_err
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    set(_mpi_help "${_mpi_help_out} ${_mpi_help_err}")
+    if (_mpi_help MATCHES "--bind-to")
+        list(APPEND _mpi_extra_flags --bind-to none)
+    endif()
+    if (_mpi_help MATCHES "--oversubscribe")
+        list(APPEND _mpi_extra_flags --oversubscribe)
+    endif()
+    add_test(
+        NAME test_table_bcast_and_param_roundtrip_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_table_bcast_and_param_roundtrip>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_table_bcast_and_param_roundtrip_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()

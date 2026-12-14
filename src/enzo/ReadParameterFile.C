@@ -1520,6 +1520,20 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
   }
 
+  /* Collectively preload optional external tables on rank 0 + broadcast so
+     per-grid routines (mbh_maker, ExternalBoundary_SetGalaxySimulationBoundary)
+     never open files on all MPI ranks or call MPI_Bcast non-collectively. */
+  if (STARMAKE_METHOD(MBH_PARTICLE) && MBHInsertLocationFilename != NULL) {
+    if (InitializeMBHInsertLocationTable() == FAIL) {
+      ENZO_FAIL("Error in InitializeMBHInsertLocationTable.");
+    }
+  }
+  if (GalaxySimulationRPSWind == 2) {
+    if (InitializeGalaxySimulationRPSWindTable() == FAIL) {
+      ENZO_FAIL("Error in InitializeGalaxySimulationRPSWindTable.");
+    }
+  }
+
   if (((RefineRegionTimeType == 1) || (MustRefineRegionTimeType == 1) ||
        (CoolingRefineRegionTimeType == 1)) &&
       (ComovingCoordinates == 0)) {

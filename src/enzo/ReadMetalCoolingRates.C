@@ -25,25 +25,27 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
-
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
                            Real TimeUnits, Real aye) {
-  FILE *fptr;
   char line[MAX_LINE_LENGTH];
   Eint i, NumberOfTemperatureBins;
   Real TemperatureRange[2];
 
-  if ((fptr = fopen(MetalCoolingTable, "r")) == NULL) {
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(MetalCoolingTable, table_text)) {
     ENZO_VFAIL("Error opening metal cooling table {}\n", MetalCoolingTable)
   }
+
+  enzo::MemoryLineReader reader(table_text);
 
   // The second and third lines have the number of bins and temp/x_e
   // ranges, respectively.
 
-  fgets(line, MAX_LINE_LENGTH, fptr);
-  fgets(line, MAX_LINE_LENGTH, fptr);
+  reader.getline(line, MAX_LINE_LENGTH);
+  reader.getline(line, MAX_LINE_LENGTH);
   if (line[0] != '#' || enzo::scan_values(line + 1, NumberOfTemperatureBins,
                                           CoolData.NumberOfElectronFracBins) != 2) {
     ENZO_FAIL("Error reading number of bins (line 2)\n");
@@ -56,7 +58,7 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits,
         NumberOfTemperatureBins, CoolData.NumberOfTemperatureBins)
   }
 
-  fgets(line, MAX_LINE_LENGTH, fptr);
+  reader.getline(line, MAX_LINE_LENGTH);
   if (line[0] != '#' ||
       enzo::scan_values(line + 1, TemperatureRange[0], TemperatureRange[1],
                         CoolData.ElectronFracStart, CoolData.ElectronFracEnd) != 4) {
@@ -72,31 +74,22 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits,
         CoolData.TemperatureEnd)
   }
 
-  long prev_pos = ftell(fptr);
   Eint ixe, itemp, index, nbins;
   nbins = CoolData.NumberOfTemperatureBins * CoolData.NumberOfElectronFracBins;
   CoolData.metals = new Real[nbins];
 
   // Pass comments
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    if (line[0] != '#') {
-      fseek(fptr, prev_pos, SEEK_SET);
-      break;
-    }  // ENDIF not comment
-    prev_pos = ftell(fptr);
-  }  // ENDWHILE file
+  reader.skip_comment_lines('#');
 
   // Read the rate table
   index = 0;
   for (itemp = 0; itemp < CoolData.NumberOfTemperatureBins; itemp++)
     for (ixe = 0; ixe < CoolData.NumberOfElectronFracBins; ixe++) {
       index = ixe * CoolData.NumberOfTemperatureBins + itemp;
-      if (enzo::fscan_values(fptr, CoolData.metals[index]) != 1) {
+      if (reader.scan_tokens(CoolData.metals[index]) != 1) {
         ENZO_VFAIL("EOF reached at itemp = {}, ixe = {}\n", itemp, ixe)
       }
     }
-
-  fclose(fptr);
 
   /* Convert to code units (a la calc_rates.src) */
 

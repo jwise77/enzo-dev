@@ -28,7 +28,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
-
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 #define SMALL_LOG_VALUE -99.0
@@ -93,200 +93,254 @@ Eint InitializeCloudyCooling(FLOAT Time) {
   double CoolUnit = (enzo::pow(aUnits, 5) * enzo::pow(xbase1, 2) * enzo::pow(mh, 2)) /
                     (enzo::pow(tbase1, 3) * dbase1);
 
-  // Read cooling data in from hdf5 file.
+  // Read cooling data from HDF5 file on rank 0 only and broadcast to all ranks.
 
-  hid_t file_id, dset_id, attr_id;
-  herr_t status;
-  herr_t h5_error = -1;
+  std::int32_t read_ok = 1;
+  if (enzo::is_mpi_root()) {
+    hid_t file_id = -1, dset_id = -1, attr_id = -1;
+    herr_t status = 0;
+    herr_t h5_error = -1;
 
-  if (debug)
-    enzo::print(stderr, "Reading Cloudy data from {}.\n", CloudyCoolingData.CloudyCoolingGridFile);
-  file_id = H5Fopen(CloudyCoolingData.CloudyCoolingGridFile, H5F_ACC_RDONLY, H5P_DEFAULT);
-
-  // Open cooling dataset and get grid dimensions.
-
-  dset_id = H5Dopen(file_id, "/Cooling");
-  if (dset_id == h5_error) {
-    enzo::print(stderr, "Can't open Cooling in {}.\n", CloudyCoolingData.CloudyCoolingGridFile);
-    return FAIL;
-  }
-
-  // Grid rank.
-  attr_id = H5Aopen_name(dset_id, "Rank");
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to open Rank attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-  status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), &temp_int);
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to read Rank attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-  CloudyCoolingData.CloudyCoolingGridRank = (Eint)temp_int;
-  if (debug)
-    enzo::print(stderr, "Cloudy cooling grid rank: {}.\n", CloudyCoolingData.CloudyCoolingGridRank);
-  status = H5Aclose(attr_id);
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to close Rank attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-
-  // Grid dimension.
-  temp_int_arr = new std::int64_t[CloudyCoolingData.CloudyCoolingGridRank];
-  attr_id = H5Aopen_name(dset_id, "Dimension");
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to open Dimension attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-  status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), temp_int_arr);
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to read Dimension attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-  if (debug)
-    enzo::print(stderr, "Cloudy cooling grid dimensions:");
-  for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
-    CloudyCoolingData.CloudyCoolingGridDimension[q] = (Eint)temp_int_arr[q];
-    if (debug)
-      enzo::print(stderr, " {}", CloudyCoolingData.CloudyCoolingGridDimension[q]);
-  }
-  if (debug)
-    enzo::print(stderr, ".\n");
-  status = H5Aclose(attr_id);
-  if (attr_id == h5_error) {
-    enzo::print(stderr, "Failed to close Dimension attribute in Cooling dataset.\n");
-    return FAIL;
-  }
-  delete[] temp_int_arr;
-
-  // Read Cooling data.
-  CloudyCoolingData.CloudyDataSize = 1;
-  for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
-    CloudyCoolingData.CloudyDataSize *= CloudyCoolingData.CloudyCoolingGridDimension[q];
-  }
-  temp_data = new double[CloudyCoolingData.CloudyDataSize];
-
-  status =
-      H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
-  if (debug)
-    enzo::print(stderr, "Reading Cloudy Cooling dataset.\n");
-  if (status == h5_error) {
-    enzo::print(stderr, "Failed to read Cooling dataset.\n");
-    return FAIL;
-  }
-
-  CloudyCoolingData.CloudyCooling = new Real[CloudyCoolingData.CloudyDataSize];
-  for (q = 0; q < CloudyCoolingData.CloudyDataSize; q++) {
-    CloudyCoolingData.CloudyCooling[q] =
-        temp_data[q] > 0 ? (Real)log10(temp_data[q]) : (Real)SMALL_LOG_VALUE;
-
-    // Convert to code units.
-    CloudyCoolingData.CloudyCooling[q] -= log10(CoolUnit);
-  }
-  delete[] temp_data;
-
-  status = H5Dclose(dset_id);
-  if (status == h5_error) {
-    enzo::print(stderr, "Failed to close Cooling dataset.\n");
-    return FAIL;
-  }
-
-  // Read Heating data.
-  if (CloudyCoolingData.IncludeCloudyHeating > 0) {
-    temp_data = new double[CloudyCoolingData.CloudyDataSize];
-
-    dset_id = H5Dopen(file_id, "/Heating");
-    if (dset_id == h5_error) {
-      enzo::print(stderr, "Can't open Heating in {}.\n", CloudyCoolingData.CloudyCoolingGridFile);
-      return FAIL;
-    }
-
-    status =
-        H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
-    if (debug)
-      enzo::print(stderr, "Reading Cloudy Heating dataset.\n");
-    if (status == h5_error) {
-      enzo::print(stderr, "Failed to read Heating dataset.\n");
-      return FAIL;
-    }
-
-    CloudyCoolingData.CloudyHeating = new Real[CloudyCoolingData.CloudyDataSize];
-    for (q = 0; q < CloudyCoolingData.CloudyDataSize; q++) {
-      CloudyCoolingData.CloudyHeating[q] =
-          temp_data[q] > 0 ? (Real)log10(temp_data[q]) : (Real)SMALL_LOG_VALUE;
-
-      // Convert to code units.
-      CloudyCoolingData.CloudyHeating[q] -= log10(CoolUnit);
-    }
-    delete[] temp_data;
-
-    status = H5Dclose(dset_id);
-    if (status == h5_error) {
-      enzo::print(stderr, "Failed to close Heating dataset.\n");
-      return FAIL;
-    }
-  }
-
-  // Read in grid parameters.
-  for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
-    if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
-      enzo::format_to_buf(parameter_name, "/Parameter{}", (q + 1));
-    } else {
-      enzo::format_to_buf(parameter_name, "/Temperature");
-    }
-
-    temp_data = new double[CloudyCoolingData.CloudyCoolingGridDimension[q]];
-
-    dset_id = H5Dopen(file_id, parameter_name);
-    if (dset_id == h5_error) {
-      enzo::print(stderr, "Can't open {} in {}.\n", parameter_name,
-                  CloudyCoolingData.CloudyCoolingGridFile);
-      return FAIL;
-    }
-
-    status =
-        H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
-    if (debug)
-      enzo::print(stderr, "Reading Cloudy {} dataset.\n", parameter_name);
-    if (status == h5_error) {
-      enzo::print(stderr, "Failed to read {} dataset.\n", parameter_name);
-      return FAIL;
-    }
-
-    CloudyCoolingData.CloudyCoolingGridParameters[q] =
-        new Real[CloudyCoolingData.CloudyCoolingGridDimension[q]];
-    for (w = 0; w < CloudyCoolingData.CloudyCoolingGridDimension[q]; w++) {
-      if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
-        CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real)temp_data[w];
-      } else {
-        // convert temeperature to log
-        CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real)log10(temp_data[w]);
+    auto read_root_hdf5 = [&]() -> bool {
+      if (debug)
+        enzo::print(stderr, "Reading Cloudy data from {}.\n",
+                    CloudyCoolingData.CloudyCoolingGridFile);
+      file_id = H5Fopen(CloudyCoolingData.CloudyCoolingGridFile, H5F_ACC_RDONLY, H5P_DEFAULT);
+      if (file_id == h5_error) {
+        enzo::print(stderr, "Can't open Cloudy file {}.\n",
+                    CloudyCoolingData.CloudyCoolingGridFile);
+        return false;
       }
-    }
-    delete[] temp_data;
 
-    status = H5Dclose(dset_id);
-    if (status == h5_error) {
-      enzo::print(stderr, "Failed to close {} dataset.\n", parameter_name);
-      return FAIL;
-    }
+      // Open cooling dataset and get grid dimensions.
+      dset_id = H5Dopen(file_id, "/Cooling");
+      if (dset_id == h5_error) {
+        enzo::print(stderr, "Can't open Cooling in {}.\n", CloudyCoolingData.CloudyCoolingGridFile);
+        H5Fclose(file_id);
+        return false;
+      }
 
-    if (debug)
-      enzo::print(
-          stderr, "{}: {:g} to {:g} ({} steps).\n", parameter_name,
-          CloudyCoolingData.CloudyCoolingGridParameters[q][0],
-          CloudyCoolingData
-              .CloudyCoolingGridParameters[q][CloudyCoolingData.CloudyCoolingGridDimension[q] - 1],
-          CloudyCoolingData.CloudyCoolingGridDimension[q]);
+      // Grid rank.
+      attr_id = H5Aopen_name(dset_id, "Rank");
+      if (attr_id == h5_error) {
+        enzo::print(stderr, "Failed to open Rank attribute in Cooling dataset.\n");
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+      status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), &temp_int);
+      H5Aclose(attr_id);
+      if (status == h5_error) {
+        enzo::print(stderr, "Failed to read Rank attribute in Cooling dataset.\n");
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+      CloudyCoolingData.CloudyCoolingGridRank = (Eint)temp_int;
+      if (CloudyCoolingData.CloudyCoolingGridRank > CLOUDY_COOLING_MAX_DIMENSION) {
+        enzo::print(stderr,
+                    "Error: rank of Cloudy cooling data must be less than or equal to {}.\n",
+                    CLOUDY_COOLING_MAX_DIMENSION);
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+      if (debug)
+        enzo::print(stderr, "Cloudy cooling grid rank: {}.\n",
+                    CloudyCoolingData.CloudyCoolingGridRank);
 
-  }  // for (q = 0;q < CloudyCoolingData.CloudyCoolingGridRank;q++)
+      // Grid dimension.
+      temp_int_arr = new std::int64_t[CloudyCoolingData.CloudyCoolingGridRank];
+      attr_id = H5Aopen_name(dset_id, "Dimension");
+      if (attr_id == h5_error) {
+        enzo::print(stderr, "Failed to open Dimension attribute in Cooling dataset.\n");
+        delete[] temp_int_arr;
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+      status = H5Aread(attr_id, enzo::hdf5_mem_type<std::int64_t>(), temp_int_arr);
+      H5Aclose(attr_id);
+      if (status == h5_error) {
+        enzo::print(stderr, "Failed to read Dimension attribute in Cooling dataset.\n");
+        delete[] temp_int_arr;
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+      if (debug)
+        enzo::print(stderr, "Cloudy cooling grid dimensions:");
+      for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
+        CloudyCoolingData.CloudyCoolingGridDimension[q] = (Eint)temp_int_arr[q];
+        if (debug)
+          enzo::print(stderr, " {}", CloudyCoolingData.CloudyCoolingGridDimension[q]);
+      }
+      if (debug)
+        enzo::print(stderr, ".\n");
+      delete[] temp_int_arr;
 
-  status = H5Fclose(file_id);
+      // Read Cooling data.
+      CloudyCoolingData.CloudyDataSize = 1;
+      for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
+        CloudyCoolingData.CloudyDataSize *= CloudyCoolingData.CloudyCoolingGridDimension[q];
+      }
+      temp_data = new double[CloudyCoolingData.CloudyDataSize];
 
-  if (CloudyCoolingData.CloudyCoolingGridRank > CLOUDY_COOLING_MAX_DIMENSION) {
-    enzo::print(stderr, "Error: rank of Cloudy cooling data must be less than or equal to {}.\n",
-                CLOUDY_COOLING_MAX_DIMENSION);
+      status =
+          H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, temp_data);
+      if (debug)
+        enzo::print(stderr, "Reading Cloudy Cooling dataset.\n");
+      if (status == h5_error) {
+        enzo::print(stderr, "Failed to read Cooling dataset.\n");
+        delete[] temp_data;
+        H5Dclose(dset_id);
+        H5Fclose(file_id);
+        return false;
+      }
+
+      CloudyCoolingData.CloudyCooling = new Real[CloudyCoolingData.CloudyDataSize];
+      for (q = 0; q < CloudyCoolingData.CloudyDataSize; q++) {
+        CloudyCoolingData.CloudyCooling[q] =
+            temp_data[q] > 0 ? (Real)log10(temp_data[q]) : (Real)SMALL_LOG_VALUE;
+        // Convert to code units.
+        CloudyCoolingData.CloudyCooling[q] -= log10(CoolUnit);
+      }
+      delete[] temp_data;
+
+      status = H5Dclose(dset_id);
+      if (status == h5_error) {
+        enzo::print(stderr, "Failed to close Cooling dataset.\n");
+        H5Fclose(file_id);
+        return false;
+      }
+
+      // Read Heating data.
+      if (CloudyCoolingData.IncludeCloudyHeating > 0) {
+        temp_data = new double[CloudyCoolingData.CloudyDataSize];
+
+        dset_id = H5Dopen(file_id, "/Heating");
+        if (dset_id == h5_error) {
+          enzo::print(stderr, "Can't open Heating in {}.\n",
+                      CloudyCoolingData.CloudyCoolingGridFile);
+          delete[] temp_data;
+          H5Fclose(file_id);
+          return false;
+        }
+
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         temp_data);
+        if (debug)
+          enzo::print(stderr, "Reading Cloudy Heating dataset.\n");
+        if (status == h5_error) {
+          enzo::print(stderr, "Failed to read Heating dataset.\n");
+          delete[] temp_data;
+          H5Dclose(dset_id);
+          H5Fclose(file_id);
+          return false;
+        }
+
+        CloudyCoolingData.CloudyHeating = new Real[CloudyCoolingData.CloudyDataSize];
+        for (q = 0; q < CloudyCoolingData.CloudyDataSize; q++) {
+          CloudyCoolingData.CloudyHeating[q] =
+              temp_data[q] > 0 ? (Real)log10(temp_data[q]) : (Real)SMALL_LOG_VALUE;
+          // Convert to code units.
+          CloudyCoolingData.CloudyHeating[q] -= log10(CoolUnit);
+        }
+        delete[] temp_data;
+
+        status = H5Dclose(dset_id);
+        if (status == h5_error) {
+          enzo::print(stderr, "Failed to close Heating dataset.\n");
+          H5Fclose(file_id);
+          return false;
+        }
+      }
+
+      // Read in grid parameters.
+      for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
+        if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
+          enzo::format_to_buf(parameter_name, "/Parameter{}", (q + 1));
+        } else {
+          enzo::format_to_buf(parameter_name, "/Temperature");
+        }
+
+        temp_data = new double[CloudyCoolingData.CloudyCoolingGridDimension[q]];
+
+        dset_id = H5Dopen(file_id, parameter_name);
+        if (dset_id == h5_error) {
+          enzo::print(stderr, "Can't open {} in {}.\n", parameter_name,
+                      CloudyCoolingData.CloudyCoolingGridFile);
+          delete[] temp_data;
+          H5Fclose(file_id);
+          return false;
+        }
+
+        status = H5Dread(dset_id, enzo::hdf5_mem_type<double>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                         temp_data);
+        if (debug)
+          enzo::print(stderr, "Reading Cloudy {} dataset.\n", parameter_name);
+        if (status == h5_error) {
+          enzo::print(stderr, "Failed to read {} dataset.\n", parameter_name);
+          delete[] temp_data;
+          H5Dclose(dset_id);
+          H5Fclose(file_id);
+          return false;
+        }
+
+        CloudyCoolingData.CloudyCoolingGridParameters[q] =
+            new Real[CloudyCoolingData.CloudyCoolingGridDimension[q]];
+        for (w = 0; w < CloudyCoolingData.CloudyCoolingGridDimension[q]; w++) {
+          if (q < CloudyCoolingData.CloudyCoolingGridRank - 1) {
+            CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real)temp_data[w];
+          } else {
+            // convert temperature to log
+            CloudyCoolingData.CloudyCoolingGridParameters[q][w] = (Real)log10(temp_data[w]);
+          }
+        }
+        delete[] temp_data;
+
+        status = H5Dclose(dset_id);
+        if (status == h5_error) {
+          enzo::print(stderr, "Failed to close {} dataset.\n", parameter_name);
+          H5Fclose(file_id);
+          return false;
+        }
+
+        if (debug)
+          enzo::print(
+              stderr, "{}: {:g} to {:g} ({} steps).\n", parameter_name,
+              CloudyCoolingData.CloudyCoolingGridParameters[q][0],
+              CloudyCoolingData
+                  .CloudyCoolingGridParameters[q]
+                                              [CloudyCoolingData.CloudyCoolingGridDimension[q] - 1],
+              CloudyCoolingData.CloudyCoolingGridDimension[q]);
+      }
+
+      H5Fclose(file_id);
+      return true;
+    };
+
+    read_ok = read_root_hdf5() ? 1 : 0;
+  }
+
+  enzo::bcast_value(read_ok);
+  if (read_ok == 0) {
     return FAIL;
+  }
+
+  enzo::bcast_value(CloudyCoolingData.CloudyCoolingGridRank);
+  enzo::bcast_array(CloudyCoolingData.CloudyCoolingGridDimension, CLOUDY_COOLING_MAX_DIMENSION);
+  enzo::bcast_value(CloudyCoolingData.CloudyDataSize);
+
+  const std::size_t data_size = static_cast<std::size_t>(CloudyCoolingData.CloudyDataSize);
+  enzo::bcast_alloc_array(CloudyCoolingData.CloudyCooling, data_size);
+  if (CloudyCoolingData.IncludeCloudyHeating > 0) {
+    enzo::bcast_alloc_array(CloudyCoolingData.CloudyHeating, data_size);
+  }
+  for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
+    enzo::bcast_alloc_array(
+        CloudyCoolingData.CloudyCoolingGridParameters[q],
+        static_cast<std::size_t>(CloudyCoolingData.CloudyCoolingGridDimension[q]));
   }
 
   return SUCCESS;

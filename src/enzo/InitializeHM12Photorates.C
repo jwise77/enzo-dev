@@ -20,25 +20,27 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 Eint InitializeHM12Photorates() {
   /* Open input file for data. */
 
-  FILE *fptr = fopen("hm12_photorates.dat", "r");
-  if (fptr == NULL) {
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast("hm12_photorates.dat", table_text)) {
     ENZO_FAIL("Error opening hm12_photorates.dat\n");
   }
 
-  /* Read rate data, skipping over comments (count first). 
+  /* Read rate data, skipping over comments (count first).
    Note that photoheating rates are per ion in eV/s */
 
+  enzo::MemoryLineReader reader(table_text);
   Eint index = 0;
   char line[MAX_LINE_LENGTH];
 
   RateData.HM12NumberOfRedshiftBins = 0;
 
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
     if (line[0] != '#')
       RateData.HM12NumberOfRedshiftBins++;
   }
@@ -52,8 +54,8 @@ Eint InitializeHM12Photorates() {
   RateData.HM12GhHe2 = new Real[RateData.HM12NumberOfRedshiftBins];
   RateData.HM12Compton = new Real[RateData.HM12NumberOfRedshiftBins];
 
-  rewind(fptr);
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+  reader.rewind();
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
     if (line[0] != '#')
       if (enzo::scan_values(line, RateData.HM12Redshifts[index], RateData.HM12GH1[index],
                             RateData.HM12GhH1[index], RateData.HM12GHe1[index],
@@ -73,8 +75,6 @@ Eint InitializeHM12Photorates() {
         index++;
       }
   }
-
-  fclose(fptr);
 
   RateData.HM12RedshiftLo = RateData.HM12Redshifts[0];
   RateData.HM12RedshiftHi = RateData.HM12Redshifts[RateData.HM12NumberOfRedshiftBins - 1];

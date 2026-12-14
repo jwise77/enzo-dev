@@ -98,6 +98,23 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
                            TopGridData *MetaData, ExternalBoundary *Exterior,
                            LevelHierarchyEntry *Level);
 #endif
+
+namespace {
+#ifdef FAST_SIB
+inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                        SiblingGridList SiblingList[], Eint level,
+                                        TopGridData *MetaData, ExternalBoundary *Exterior,
+                                        LevelHierarchyEntry *Level) {
+  return SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, Level);
+}
+#else
+inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                        SiblingGridList *, Eint level, TopGridData *MetaData,
+                                        ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
+  return SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level);
+}
+#endif
+}  // namespace
 Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
                            ExternalBoundary *Exterior, Eint OutputNow
 #ifdef TRANSFER
@@ -493,24 +510,23 @@ Eint EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], E
     StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
                          TotalStarParticleCountPrevious, OutputNow);
 
+    InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                LevelArray[level]);
+
     if (UsePoissonDivergenceCleaning != 0) {
-#ifdef FAST_SIB
-      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                            LevelArray[level]);
-#else
-      SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
-
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-        Grids[grid1]->GridData->PoissonSolver(level);
+      bool local_cleaned = false;
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        bool grid_cleaned = false;
+        Grids[grid1]->GridData->PoissonSolver(level, &grid_cleaned);
+        local_cleaned = local_cleaned || grid_cleaned;
+      }
+      Eint any_cleaned = local_cleaned ? 1 : 0;
+      CommunicationAllSumValues(&any_cleaned, 1);
+      if (any_cleaned > 0) {
+        InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level]);
+      }
     }
-
-#ifdef FAST_SIB
-    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                          LevelArray[level]);
-#else
-    SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
 
     OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
 #ifdef TRANSFER

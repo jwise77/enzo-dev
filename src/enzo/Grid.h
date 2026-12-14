@@ -2809,7 +2809,7 @@ iveParticles;
 
   /* Poisson clean routines */
 
-  Eint PoissonSolver(Eint level);
+  Eint PoissonSolver(Eint level, bool *cleaned_out = NULL);
 
   Eint PoissonSolverSOR();
   Eint PoissonSolverSOR2();
@@ -2981,6 +2981,10 @@ iveParticles;
   //List of SuperNova objects that each grid needs to keep track of
   std::vector<SuperNova> MagneticSupernovaList;
 };
+
+Eint InitializeMBHInsertLocationTable();
+Eint InitializeXrayEmissivityTable(const char *XrayTableFileName);
+Eint InitializeElementalDensityTable();
 
 // inline int grid::ReadRandomForcingFields (FILE *main_file_pointer);
 
