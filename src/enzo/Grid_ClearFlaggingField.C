@@ -14,6 +14,8 @@
 
 #include <stdio.h>
 #include "ErrorExceptions.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -32,7 +34,7 @@ void grid::ClearFlaggingField() {
 
   if (FlaggingField != NULL) {
     enzo::print(stderr, "ClearFlaggingField: Warning, field already present.\n");
-    delete[] FlaggingField;
+    this->ReleaseFlaggingSlab();
   }
 
   /* compute size and allocate */
@@ -41,10 +43,13 @@ void grid::ClearFlaggingField() {
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  FlaggingField = new Eint[size];
+  if (enzo::target::gpu_active()) {
+    this->AllocateFlaggingSlab(size, true);
+    this->RequireOnDevice(enzo::target::kFlagging, enzo::target::AccessMode::kWriteOverwrite);
+    enzo::device_pool::zero_device_slab(this->GetDeviceFlaggingField(),
+                                        static_cast<std::size_t>(size) * sizeof(Eint));
+    return;
+  }
 
-  /* Clear it */
-
-  for (Eint i = 0; i < size; i++)
-    FlaggingField[i] = 0;
+  this->AllocateFlaggingSlab(size, true);
 }

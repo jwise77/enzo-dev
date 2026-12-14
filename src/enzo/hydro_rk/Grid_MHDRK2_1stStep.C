@@ -39,6 +39,9 @@ Eint grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                      enzo::target::AccessMode::kReadWrite);
+
   TIMER_START("MHDRK2");
 #ifdef ECUDA
   if (UseCUDA) {

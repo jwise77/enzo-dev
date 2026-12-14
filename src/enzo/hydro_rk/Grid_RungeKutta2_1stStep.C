@@ -39,6 +39,9 @@ Eint grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, E
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                      enzo::target::AccessMode::kReadWrite);
+
   /* allocate space for fluxes */
   Eint fluxsize;
   for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {

@@ -25,7 +25,5 @@
 void grid::DeleteFlaggingField() {
   if (FlaggingField == NULL)
     enzo::print(stderr, "DeleteFlaggingField: Warning, field not present.\n");
-  else
-    delete[] FlaggingField;
-  FlaggingField = NULL;
+  this->ReleaseFlaggingSlab();
 }

@@ -17,12 +17,16 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+
+Eint FindField(Eint f, Eint farray[], Eint n);
 
 Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag) {
   /* Return if this grid is not on this processor. */
@@ -39,16 +43,6 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
     return -1;
   }
 
-  if (MassFlaggingField == NULL && ThisFlaggingMethod == 2) {
-    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
-    return -1;
-  }
-
-  if (ParticleMassFlaggingField == NULL && ThisFlaggingMethod == 4) {
-    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
-    return -1;
-  }
-
   /* compute size */
 
   Eint i, size = 1;
@@ -62,6 +56,54 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
       enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[method]);
   if (ProblemType == 28)
     ModifiedMinimumMassForRefinement = 0;
+
+  /* Direct device fast path for Method 2 (baryon mass) when MassFlaggingField is omitted. */
+  if (enzo::target::gpu_active() && ThisFlaggingMethod == 2 && MassFlaggingField == NULL &&
+      NumberOfBaryonFields > 0) {
+    const Eint DensField = FindField(Density, FieldType, NumberOfBaryonFields);
+    if (DensField < 0) {
+      ENZO_FAIL("Cannot find density.\n");
+    }
+    Real CellVolume = Real(1.0);
+    for (Eint dim = 0; dim < GridRank; dim++)
+      CellVolume *= static_cast<Real>(CellWidth[dim][0]);
+
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+    const Real *d_rho =
+        this->GetDeviceBaryonSlab() + static_cast<std::size_t>(DensField) *
+                                          static_cast<std::size_t>(this->GetBaryonFieldStride());
+    Eint *d_flag = this->GetDeviceFlaggingField();
+    const Real thresh = ModifiedMinimumMassForRefinement;
+    const bool restrict_flag = (RestrictFlag != 0);
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    const Eint NumberOfFlaggedCells =
+        enzo::exec::parallel_reduce_sum<Eint>(size, Eint(0), pol, [=](Eint idx) -> Eint {
+          const bool over = (d_rho[idx] * CellVolume > thresh);
+          if (restrict_flag) {
+            d_flag[idx] = (over && (d_flag[idx] > 0)) ? 1 : 0;
+          } else if (over) {
+            d_flag[idx] += 1;
+          }
+          return (d_flag[idx] > 0) ? Eint(1) : Eint(0);
+        });
+    return NumberOfFlaggedCells;
+  }
+
+  if (MassFlaggingField == NULL && ThisFlaggingMethod == 2) {
+    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
+    return -1;
+  }
+
+  if (ParticleMassFlaggingField == NULL && ThisFlaggingMethod == 4) {
+    enzo::print(stderr, "Mass Flagging Field is undefined.\n");
+    return -1;
+  }
+
+  if (enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+  }
 
   /* Flag points */
 

@@ -48,10 +48,6 @@ grid::~grid() {
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete[] CellLeftEdge[i];
     delete[] CellWidth[i];
-    delete[] ParticlePosition[i];
-    delete[] ParticleVelocity[i];
-    delete[] ParticleAcceleration[i];
-    delete[] AccelerationField[i];
     delete[] RandomForcingField[i];
     if (PhaseFctMultEven[i] != NULL)
       delete[] PhaseFctMultEven[i];
@@ -102,8 +98,9 @@ grid::~grid() {
     }
   }
 
-  delete[] ParticleAcceleration[MAX_DIMENSION];
-
+  this->ReleaseParticleSlab();
+  this->ReleaseParticleAccelSlab();
+  this->ReleaseAccelSlab();
   this->ReleaseBaryonSlab();
   this->ReleaseOldBaryonSlab();
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
@@ -122,18 +119,12 @@ grid::~grid() {
   DeleteFluxes(BoundaryFluxes);
   delete BoundaryFluxes;
 
-  delete[] ParticleMass;
-  delete[] ParticleNumber;
-  delete[] ParticleType;
-  delete[] PotentialField;
-  delete[] GravitatingMassField;
-  delete[] GravitatingMassFieldParticles;
-  delete[] FlaggingField;
+  this->ReleasePotentialSlab();
+  this->ReleaseGravMassSlab();
+  this->ReleaseGravMassParticlesSlab();
+  this->ReleaseFlaggingSlab();
   delete[] MassFlaggingField;
   delete[] ParticleMassFlaggingField;
-
-  for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++)
-    delete[] ParticleAttribute[i];
 
   DeleteStarList(Stars);
 

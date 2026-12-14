@@ -53,6 +53,14 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfSubgridParticles + NumberOfSubgridActiveParticles == 0)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  for (grid = 0; grid < NumberOfGrids; grid++) {
+    if (MyProcessorNumber == FromGrid[grid]->ProcessorNumber &&
+        FromGrid[grid]->NumberOfParticles > 0) {
+      FromGrid[grid]->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
+  }
+
   TotalNumberOfParticles += NumberOfSubgridParticles;
   TotalNumberOfActiveParticles += NumberOfSubgridActiveParticles;
 

@@ -59,6 +59,10 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
   this->DebugCheck("SolveHydroEquations");
 
   if (NumberOfBaryonFields > 0) {
+    // Phase 1->2 host coherency guard until SolveHydroEquations is ported in Phase 2/4.
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel |
+                            enzo::target::kMhdCt,
+                        enzo::target::AccessMode::kReadWrite);
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
@@ -603,9 +607,9 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     if ((ColourNum = FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0)
       return FAIL;
     colnum[0] = ColourNum;
-    const field_type fld_species[] = {ElectronDensity, HIDensity,  HIIDensity, HeIDensity,
-                                      HeIIDensity,     HeIIIDensity, HMDensity, H2IDensity,
-                                      H2IIDensity,     DIDensity,  DIIDensity, HDIDensity};
+    const field_type fld_species[] = {ElectronDensity, HIDensity,    HIIDensity, HeIDensity,
+                                      HeIIDensity,     HeIIIDensity, HMDensity,  H2IDensity,
+                                      H2IIDensity,     DIDensity,    DIIDensity, HDIDensity};
     for (field_type ft : fld_species) {
       if ((ColourNum = FindField(ft, FieldType, NumberOfBaryonFields)) >= 0)
         colnum[++NumberOfColours] = ColourNum;
@@ -693,9 +697,9 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   }
 
   for (dim = 0; dim < GridRank; dim++)
-    GridGlobalStart[dim] = enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) /
-                                                    (*(CellWidth[dim]))) -
-                           GridStartIndex[dim];
+    GridGlobalStart[dim] =
+        enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) / (*(CellWidth[dim]))) -
+        GridStartIndex[dim];
   for (i = GridRank; i < 3; i++) {
     GridDimension[i] = 1;
     GridStartIndex[i] = 0;

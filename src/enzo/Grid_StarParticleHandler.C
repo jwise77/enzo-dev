@@ -386,6 +386,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         return SUCCESS;
 
   LCAPERF_START("grid_StarParticleHandler");
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                      enzo::target::AccessMode::kReadWrite);
 
   /* Compute size (in floats) of the current grid. */
 

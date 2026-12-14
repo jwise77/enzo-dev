@@ -19,7 +19,10 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -73,7 +76,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
   if (MyProcessorNumber == ProcessorNumber &&
       CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     if (PotentialField == NULL)
-      PotentialField = new Real[size];
+      this->AllocatePotentialSlab(size, false);
   }
 
   /* Declarations. */
@@ -175,7 +178,88 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 #else /* SPLINE */
 
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  if (GridRank == 3) {
+  if (GridRank == 3 && enzo::target::gpu_active()) {
+    this->EnsurePotentialSlab(size, false);
+    this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
+    Real *d_dst = this->GetDevicePotentialField();
+    const Real *d_src = nullptr;
+    Real *d_tmp_parent = nullptr;
+    std::size_t tmp_bytes = 0;
+    if (direct_parent_pot != NULL) {
+      tmp_bytes =
+          static_cast<std::size_t>(ParentDim[0]) * ParentDim[1] * ParentDim[2] * sizeof(Real);
+      if (enzo::target::unified_memory_compiled()) {
+        d_src = direct_parent_pot;
+      } else {
+        d_tmp_parent = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
+        enzo::device_pool::memcpy_h2d(d_tmp_parent, direct_parent_pot, tmp_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kPotential);
+        d_src = d_tmp_parent;
+      }
+    } else {
+      ParentGrid->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      d_src = ParentGrid->GetDevicePotentialField();
+    }
+
+    const Eint ddim1 = GravitatingMassFieldDimension[0];
+    const Eint ddim2 = GravitatingMassFieldDimension[1];
+    const Eint sdim1 = ParentDim[0];
+    const Eint sdim2 = ParentDim[1];
+    const Eint sdim3 = ParentDim[2];
+    const Eint start1 = ParentOffset[0];
+    const Eint start2 = ParentOffset[1];
+    const Eint start3 = ParentOffset[2];
+    const Real fact1 = Real(1.0) / Real(Refinement[0]);
+    const Real fact2 = Real(1.0) / Real(Refinement[1]);
+    const Real fact3 = Real(1.0) / Real(Refinement[2]);
+    const Real half = Real(0.5001);
+    const Real edge1 = Real(sdim1) - half;
+    const Real edge2 = Real(sdim2) - half;
+    const Real edge3 = Real(sdim3) - half;
+    const Eint sstride = sdim1 * sdim2;
+    const Eint dplane = ddim1 * ddim2;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(size, pol, [=](Eint idx) {
+      const Eint k0 = idx / dplane;
+      const Eint rem = idx - k0 * dplane;
+      const Eint j0 = rem / ddim1;
+      const Eint i0 = rem - j0 * ddim1;
+      const Eint k = k0 + 1, j = j0 + 1, i = i0 + 1;
+
+      const Real z = enzo::min(enzo::max((Real(k + start3) - Real(0.5)) * fact3, half), edge3);
+      const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+      const Real dz = Real(k1 + 1) + Real(0.5) - z;
+      const Real om_dz = Real(1.0) - dz;
+
+      const Real y = enzo::min(enzo::max((Real(j + start2) - Real(0.5)) * fact2, half), edge2);
+      const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+      const Real dy = Real(j1 + 1) + Real(0.5) - y;
+      const Real om_dy = Real(1.0) - dy;
+
+      const Real x = enzo::min(enzo::max((Real(i + start1) - Real(0.5)) * fact1, half), edge1);
+      const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+      const Real dx = Real(i1 + 1) + Real(0.5) - x;
+      const Real om_dx = Real(1.0) - dx;
+
+      const Real w00 = dy * dz;
+      const Real w01 = om_dy * dz;
+      const Real w10 = dy * om_dz;
+      const Real w11 = om_dy * om_dz;
+      const std::size_t s00 = static_cast<std::size_t>(k1) * sstride +
+                              static_cast<std::size_t>(j1) * sdim1 + static_cast<std::size_t>(i1);
+      const std::size_t s01 = s00 + sdim1;
+      const std::size_t s10 = s00 + sstride;
+      const std::size_t s11 = s10 + sdim1;
+      d_dst[idx] = (d_src[s00] * dx + d_src[s00 + 1] * om_dx) * w00 +
+                   (d_src[s01] * dx + d_src[s01 + 1] * om_dx) * w01 +
+                   (d_src[s10] * dx + d_src[s10 + 1] * om_dx) * w10 +
+                   (d_src[s11] * dx + d_src[s11 + 1] * om_dx) * w11;
+    });
+    if (d_tmp_parent != nullptr) {
+      enzo::device_pool::free_device_slab(d_tmp_parent, tmp_bytes);
+    }
+  } else if (GridRank == 3) {
     const Eint ddim1 = GravitatingMassFieldDimension[0];
     const Eint ddim2 = GravitatingMassFieldDimension[1];
     const Eint ddim3 = GravitatingMassFieldDimension[2];

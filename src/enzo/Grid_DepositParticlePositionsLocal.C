@@ -170,8 +170,7 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
   }
 
   if (BothFlags) {
-    delete[] FlaggingField;
-    FlaggingField = NULL;
+    this->ReleaseFlaggingSlab();
   }
 
   /* Return particles to positions at Time. */

@@ -571,9 +571,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             LightGravGrids.push_back(g1);
           }
         }
+        [[maybe_unused]] const bool use_gpu_grav = enzo::target::gpu_active();
         const bool use_grav_pot_batch =
-            (grav_max_t > 1 && local_grids >= 2 && local_grids < grav_max_t && SelfGravity &&
-             level > 0 && level <= MaximumGravityRefinementLevel && MetaData->TopGridRank == 3);
+            ((use_gpu_grav && local_grids >= 1) ||
+             (grav_max_t > 1 && local_grids >= 2 && local_grids < grav_max_t)) &&
+            SelfGravity && level > 0 && level <= MaximumGravityRefinementLevel &&
+            MetaData->TopGridRank == 3;
         if (use_grav_pot_batch) {
           std::vector<grid *> gbatch;
           gbatch.reserve(local_grids);
@@ -635,7 +638,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           const Eint lg_outer = (nlg < grav_max_t) ? nlg : grav_max_t;
           enzo_omp::ScopedNestedGuard light_grav_guard(lg_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (lg_outer > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (lg_outer > 1 && !use_gpu_grav) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlg; idx++)
             run_grav_grid(LightGravGrids[idx]);
@@ -768,6 +771,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             for (Eint li = 0; li < n_flat_grids; li++) {
               FlatPPMGrid &fg = fgrids[li];
               if (n_flat_grids == 1 || fg.size >= 32768) {
+                fg.g->RequireOnHost(
+                    enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                    enzo::target::AccessMode::kReadWrite);
                 fg.g->CopyBaryonFieldToOldBaryonField();
                 if (fg.g->PreparePPM_DE_Context(
                         NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
@@ -797,6 +803,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                   FlatPPMGrid &fg = fgrids[li];
                   if (fg.prepped)
                     continue;
+                  fg.g->RequireOnHost(
+                      enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                      enzo::target::AccessMode::kReadWrite);
                   fg.g->CopyBaryonFieldToOldBaryonField();
                   if (fg.g->PreparePPM_DE_Context(
                           NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,

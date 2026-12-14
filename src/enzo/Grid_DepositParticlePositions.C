@@ -27,7 +27,11 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoCICPrimitives.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -266,13 +270,83 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
     const std::size_t dpp_dsize = static_cast<std::size_t>(Dimension[0]) *
                                   static_cast<std::size_t>(Dimension[1]) *
                                   static_cast<std::size_t>(Dimension[2]);
-    const bool use_fused_cic =
-        (SmoothField == FALSE && GridRank == 3 && NumberOfActiveParticles == 0 &&
-         !(ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) &&
-         dpp_inner_nt >= enzo_omp::max_threads() && dpp_inner_nt > 1 &&
-         NumberOfParticles >= 4096 && dpp_dsize <= 262144);
+    const bool use_gpu_cic = (enzo::target::gpu_active() && SmoothField == FALSE &&
+                              NumberOfActiveParticles == 0 && NumberOfParticles > 0 &&
+                              (DepositField == GRAVITATING_MASS_FIELD ||
+                               DepositField == GRAVITATING_MASS_FIELD_PARTICLES));
 
-    if (use_fused_cic) {
+    const bool use_fused_cic =
+        (!use_gpu_cic && SmoothField == FALSE && GridRank == 3 && NumberOfActiveParticles == 0 &&
+         !(ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) &&
+         dpp_inner_nt >= enzo_omp::max_threads() && dpp_inner_nt > 1 && NumberOfParticles >= 4096 &&
+         dpp_dsize <= 262144);
+
+    if (use_gpu_cic) {
+      Real drift_coef = Real(0.0);
+      if (TimeDifference != Real(0.0)) {
+        FLOAT a = 1.0, dadt = 0.0;
+        if (ComovingCoordinates) {
+          if (CosmologyComputeExpansionFactor(Time + 0.5 * fabs(TimeDifference), &a, &dadt) ==
+              FAIL) {
+            ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+          }
+        }
+        drift_coef = TimeDifference / a;
+      }
+      const bool use_ngp =
+          (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize);
+      const enzo::cic::DepositParams dp =
+          enzo::cic::make_deposit_params(GridRank, Dimension, LeftEdge, CellSize, CloudSize,
+                                         drift_coef, MassFactor, false, Real(0.0), use_ngp);
+
+      this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+      const FLOAT *d_px = this->GetDeviceParticlePosition(0);
+      const FLOAT *d_py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
+      const FLOAT *d_pz = (GridRank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
+      const Real *d_vx = this->GetDeviceParticleVelocity(0);
+      const Real *d_vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
+      const Real *d_vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
+      const Real *d_pm = this->GetDeviceParticleMass();
+
+      Real *d_field = nullptr;
+      Real *d_tmp = nullptr;
+      const std::size_t tmp_bytes = dpp_dsize * sizeof(Real);
+      if (ProcessorNumber == TargetGrid->ProcessorNumber) {
+        const std::uint32_t fg = (DepositField == GRAVITATING_MASS_FIELD)
+                                     ? enzo::target::kGravMass
+                                     : enzo::target::kGravMassParticles;
+        TargetGrid->RequireOnDevice(fg, enzo::target::AccessMode::kReadWrite);
+        d_field = (DepositField == GRAVITATING_MASS_FIELD)
+                      ? TargetGrid->GetDeviceGravitatingMassField()
+                      : TargetGrid->GetDeviceGravitatingMassFieldParticles();
+      } else {
+        d_tmp = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
+        enzo::device_pool::zero_device_slab(d_tmp, tmp_bytes);
+        d_field = d_tmp;
+      }
+
+      if (d_px != nullptr && d_pm != nullptr && d_field != nullptr) {
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+          const FLOAT py = (d_py != nullptr) ? d_py[pidx] : FLOAT(0.0);
+          const FLOAT pz = (d_pz != nullptr) ? d_pz[pidx] : FLOAT(0.0);
+          const Real vx = (d_vx != nullptr) ? d_vx[pidx] : Real(0.0);
+          const Real vy = (d_vy != nullptr) ? d_vy[pidx] : Real(0.0);
+          const Real vz = (d_vz != nullptr) ? d_vz[pidx] : Real(0.0);
+          enzo::cic::deposit_particle_nd<true>(d_px[pidx], py, pz, vx, vy, vz, d_pm[pidx], dp,
+                                               d_field);
+        });
+      }
+
+      if (d_tmp != nullptr) {
+        enzo::device_pool::memcpy_d2h(DepositFieldPointer, d_tmp, tmp_bytes, 0,
+                                      (DepositField == GRAVITATING_MASS_FIELD)
+                                          ? enzo::target::FieldGroupIndex::kGravMass
+                                          : enzo::target::FieldGroupIndex::kGravMassParticles);
+        enzo::device_pool::free_device_slab(d_tmp, tmp_bytes);
+      }
+    } else if (use_fused_cic) {
       Real drift_coef = Real(0);
       if (TimeDifference != Real(0)) {
         FLOAT a = 1.0, dadt = 0.0;
@@ -285,9 +359,8 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
         drift_coef = TimeDifference / a;
       }
       const bool scale_mass = (MassFactor != Real(1.0));
-      const bool clamp_mass =
-          (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
-           MassFactor != Real(1.0));
+      const bool clamp_mass = (DepositField == MASS_FLAGGING_FIELD &&
+                               DepositParticleMaximumParticleMass > 0 && MassFactor != Real(1.0));
       const Real max_pm = DepositParticleMaximumParticleMass;
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
@@ -372,6 +445,19 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
         }
       }
     } else {
+      if (enzo::target::gpu_active()) {
+        if (NumberOfParticles > 0) {
+          this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+        }
+        if (ProcessorNumber == TargetGrid->ProcessorNumber &&
+            (DepositField == GRAVITATING_MASS_FIELD ||
+             DepositField == GRAVITATING_MASS_FIELD_PARTICLES)) {
+          const std::uint32_t fg = (DepositField == GRAVITATING_MASS_FIELD)
+                                       ? enzo::target::kGravMass
+                                       : enzo::target::kGravMassParticles;
+          TargetGrid->RequireOnHost(fg, enzo::target::AccessMode::kReadWrite);
+        }
+      }
       /* If required, Change the mass of particles in this grid. */
 
       if (MassFactor != 1.0 ||
@@ -549,14 +635,61 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
 
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
         CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-      index1 = 0;
-      for (k = 0; k < Dimension[2]; k++)
-        for (j = 0; j < Dimension[1]; j++) {
-          index2 = ((k + Offset[2]) * OriginalDimension[1] + j + Offset[1]) * OriginalDimension[0] +
-                   Offset[0];
-          for (i = 0; i < Dimension[0]; i++)
-            OriginalDepositFieldPointer[index2++] += DepositFieldPointer[index1++];
+      if (enzo::target::gpu_active() && (DepositField == GRAVITATING_MASS_FIELD ||
+                                         DepositField == GRAVITATING_MASS_FIELD_PARTICLES)) {
+        const std::uint32_t fg = (DepositField == GRAVITATING_MASS_FIELD)
+                                     ? enzo::target::kGravMass
+                                     : enzo::target::kGravMassParticles;
+        const enzo::target::FieldGroupIndex fgi =
+            (DepositField == GRAVITATING_MASS_FIELD)
+                ? enzo::target::FieldGroupIndex::kGravMass
+                : enzo::target::FieldGroupIndex::kGravMassParticles;
+        TargetGrid->RequireOnDevice(fg, enzo::target::AccessMode::kReadWrite);
+        Real *d_dst = (DepositField == GRAVITATING_MASS_FIELD)
+                          ? TargetGrid->GetDeviceGravitatingMassField()
+                          : TargetGrid->GetDeviceGravitatingMassFieldParticles();
+        const Eint d0 = Dimension[0], d1 = Dimension[1], d2 = Dimension[2];
+        const Eint total = d0 * d1 * d2;
+        const std::size_t rbytes = static_cast<std::size_t>(total) * sizeof(Real);
+        Real *d_recv = nullptr;
+        if (enzo::target::unified_memory_compiled()) {
+          d_recv = DepositFieldPointer;
+        } else {
+          d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(rbytes));
+          enzo::device_pool::memcpy_h2d(d_recv, DepositFieldPointer, rbytes, 0, fgi);
         }
+        const Eint od0 = OriginalDimension[0], od1 = OriginalDimension[1];
+        const Eint off0 = static_cast<Eint>(Offset[0]);
+        const Eint off1 = static_cast<Eint>(Offset[1]);
+        const Eint off2 = static_cast<Eint>(Offset[2]);
+        const Eint plane = d0 * d1;
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        enzo::exec::parallel_for_1d(total, pol, [=](Eint idx1) {
+          const Eint kk = idx1 / plane;
+          const Eint rem = idx1 - kk * plane;
+          const Eint jj = rem / d0;
+          const Eint ii = rem - jj * d0;
+          const std::size_t idx2 =
+              (static_cast<std::size_t>(kk + off2) * od1 + static_cast<std::size_t>(jj + off1)) *
+                  od0 +
+              static_cast<std::size_t>(ii + off0);
+          d_dst[idx2] += d_recv[idx1];
+        });
+        if (!enzo::target::unified_memory_compiled()) {
+          enzo::device_pool::free_device_slab(d_recv, rbytes);
+        }
+      } else {
+        index1 = 0;
+        for (k = 0; k < Dimension[2]; k++)
+          for (j = 0; j < Dimension[1]; j++) {
+            index2 =
+                ((k + Offset[2]) * OriginalDimension[1] + j + Offset[1]) * OriginalDimension[0] +
+                Offset[0];
+            for (i = 0; i < Dimension[0]; i++)
+              OriginalDepositFieldPointer[index2++] += DepositFieldPointer[index1++];
+          }
+      }
 
       delete[] DepositFieldPointer;
 

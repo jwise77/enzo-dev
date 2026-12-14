@@ -50,9 +50,7 @@ class GridDeviceState {
     return r == target::Residency::kDeviceValid || r == target::Residency::kBothValid;
   }
 
-  void *device_ptr(target::FieldGroupIndex idx) const noexcept {
-    return d_ptr_[slot(idx)];
-  }
+  void *device_ptr(target::FieldGroupIndex idx) const noexcept { return d_ptr_[slot(idx)]; }
 
   std::size_t device_bytes(target::FieldGroupIndex idx) const noexcept {
     return d_bytes_[slot(idx)];
@@ -84,6 +82,17 @@ class GridDeviceState {
       state_[s] = target::unified_memory_compiled() ? target::Residency::kBothValid
                                                     : target::Residency::kDeviceValid;
     }
+  }
+
+  void adopt_device_slab(target::FieldGroupIndex idx, void *new_d_ptr, std::size_t new_bytes,
+                         target::Residency new_state) noexcept {
+    const std::size_t s = slot(idx);
+    if (d_ptr_[s] != nullptr && d_ptr_[s] != new_d_ptr && !target::unified_memory_compiled()) {
+      device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+    }
+    d_ptr_[s] = new_d_ptr;
+    d_bytes_[s] = new_bytes;
+    state_[s] = target::unified_memory_compiled() ? target::Residency::kBothValid : new_state;
   }
 
   void release_group(target::FieldGroupIndex idx) noexcept {

@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -138,13 +140,43 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
 
     /* Zero all fields in this region. */
 
-    for (field = 0; field < NumberOfBaryonFields; field++)
-      for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
-        for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
-          index = (k * GridDimension[1] + j) * GridDimension[0];
-          for (i = SubgridStart[0]; i <= SubgridEnd[0]; i++)
-            BaryonField[field][index + i] = 0;
-        }
+    if (enzo::target::gpu_active() && NumberOfBaryonFields > 0) {
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *d_slab = this->GetDeviceBaryonSlab();
+      const Eint fstride = this->GetBaryonFieldStride();
+      const Eint gd0 = GridDimension[0], gd1 = GridDimension[1];
+      const Eint s0 = SubgridStart[0], s1 = SubgridStart[1], s2 = SubgridStart[2];
+      const Eint nx = SubgridEnd[0] - s0 + 1;
+      const Eint ny = SubgridEnd[1] - s1 + 1;
+      const Eint nz = SubgridEnd[2] - s2 + 1;
+      const Eint plane = nx * ny;
+      const Eint box = plane * nz;
+      const Eint total = box * NumberOfBaryonFields;
+      if (total > 0 && d_slab != nullptr) {
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+          const Eint f = idx / box;
+          const Eint rem = idx - f * box;
+          const Eint kk = rem / plane;
+          const Eint rem2 = rem - kk * plane;
+          const Eint jj = rem2 / nx;
+          const Eint ii = rem2 - jj * nx;
+          const std::size_t cell =
+              (static_cast<std::size_t>(s2 + kk) * gd1 + static_cast<std::size_t>(s1 + jj)) * gd0 +
+              static_cast<std::size_t>(s0 + ii);
+          d_slab[static_cast<std::size_t>(f) * fstride + cell] = Real(0.0);
+        });
+      }
+    } else {
+      for (field = 0; field < NumberOfBaryonFields; field++)
+        for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
+          for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
+            index = (k * GridDimension[1] + j) * GridDimension[0];
+            for (i = SubgridStart[0]; i <= SubgridEnd[0]; i++)
+              BaryonField[field][index + i] = 0;
+          }
+    }
   } else if (FieldsToZero == ZERO_UNDER_SUBGRID_FIELD) {
     //    printf("  ZeroSUS = ZERO_UNDER_SUBGRID_FIELD\n");
 

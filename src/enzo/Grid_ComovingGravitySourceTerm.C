@@ -16,7 +16,9 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -46,9 +48,16 @@ Eint grid::ComovingGravitySourceTerm() {
 
   /* Loop over the field, subtracting off the mean field. */
 
-  const Eint gsize =
-      GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
-      GravitatingMassFieldDimension[2];
+  const Eint gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+                     GravitatingMassFieldDimension[2];
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+    Real *d_gmf = this->GetDeviceGravitatingMassField();
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(gsize, pol, [=](Eint idx) { d_gmf[idx] -= AverageDensity; });
+    return SUCCESS;
+  }
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && gsize >= 32768) schedule(static)

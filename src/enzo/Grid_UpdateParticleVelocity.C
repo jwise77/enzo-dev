@@ -15,7 +15,9 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -66,35 +68,80 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
     coef1 = 1.0 - coef;
     coef2 = 1.0 / (1.0 + coef);
   }
+  if (enzo::target::gpu_active() && NumberOfParticles > 0) {
+    this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    this->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
+    Real *vx = this->GetDeviceParticleVelocity(0);
+    Real *vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
+    Real *vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
+    const Real *ax = this->GetDeviceParticleAcceleration(0);
+    const Real *ay = (GridRank > 1) ? this->GetDeviceParticleAcceleration(1) : nullptr;
+    const Real *az = (GridRank > 2) ? this->GetDeviceParticleAcceleration(2) : nullptr;
+    const Eint rank = GridRank;
+    const bool comov = (ComovingCoordinates != 0);
+#if defined(VELOCITY_METHOD1) || defined(VELOCITY_METHOD2)
+    const FLOAT a_val = a;
+    const FLOAT dadt_val = dadt;
+#endif
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+      auto step_v = [&](Real &v, Real acc_v) {
+        if (comov) {
+#ifdef VELOCITY_METHOD1
+          const Real vm = v + acc_v * Real(0.5) * TimeStep;
+          v += (-vm * static_cast<Real>(dadt_val / a_val) + acc_v) * TimeStep;
+#endif
+#ifdef VELOCITY_METHOD2
+          v += (-v * static_cast<Real>(dadt_val / a_val) + acc_v) * TimeStep;
+#endif
+#ifdef VELOCITY_METHOD3
+          v = static_cast<Real>((coef1 * v + acc_v * TimeStep) * coef2);
+#endif
+        } else {
+          v += acc_v * TimeStep;
+        }
+      };
+      step_v(vx[pidx], ax[pidx]);
+      if (rank > 1 && vy != nullptr && ay != nullptr)
+        step_v(vy[pidx], ay[pidx]);
+      if (rank > 2 && vz != nullptr && az != nullptr)
+        step_v(vz[pidx], az[pidx]);
+    });
+    if (ProblemType == 29) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
+  } else {
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
 #endif
-  for (Eint d = 0; d < GridRank; d++) {
-    Real *vel = ParticleVelocity[d];
-    const Real *acc = ParticleAcceleration[d];
-    if (ComovingCoordinates) {
+    for (Eint d = 0; d < GridRank; d++) {
+      Real *vel = ParticleVelocity[d];
+      const Real *acc = ParticleAcceleration[d];
+      if (ComovingCoordinates) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
 #ifdef VELOCITY_METHOD1
-        Real VelocityMidStep = vel[pidx] + acc[pidx] * 0.5 * TimeStep;
-        vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
+          Real VelocityMidStep = vel[pidx] + acc[pidx] * 0.5 * TimeStep;
+          vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
 #endif /* VELOCITY_METHOD1 */
 #ifdef VELOCITY_METHOD2
-        Real VelocityMidStep = vel[pidx];
-        vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
+          Real VelocityMidStep = vel[pidx];
+          vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
 #endif /* VELOCITY_METHOD2 */
 #ifdef VELOCITY_METHOD3
-        vel[pidx] = (coef1 * vel[pidx] + acc[pidx] * TimeStep) * coef2;
+          vel[pidx] = (coef1 * vel[pidx] + acc[pidx] * TimeStep) * coef2;
 #endif /* VELOCITY_METHOD3 */
-      }
-    } else {
+        }
+      } else {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
-        vel[pidx] += acc[pidx] * TimeStep;
+        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+          vel[pidx] += acc[pidx] * TimeStep;
+      }
     }
   }
 

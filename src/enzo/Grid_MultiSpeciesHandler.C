@@ -31,6 +31,8 @@ Eint grid::MultiSpeciesHandler() {
   if (GadgetEquilibriumCooling != 0)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   LCAPERF_START("grid_MultiSpeciesHandler");
 
 #ifdef USE_GRACKLE

@@ -111,7 +111,31 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
   // If this is the from processor, pack fields
 
   if (MyProcessorNumber == ProcessorNumber) {
-    //  printf("SendRegion: RegionStart = %" ISYM" %" ISYM" %" ISYM"\n", RegionStart[0], RegionStart[1], RegionStart[2]);
+    // Ensure requested source slabs are coherent on host before MPI packing.
+    std::uint32_t host_mask = enzo::target::kNone;
+    if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        host_mask |= enzo::target::kBaryons;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        host_mask |= enzo::target::kOldBaryons;
+      if (UseMHDCT && SendField == ALL_FIELDS) {
+        if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+          host_mask |= enzo::target::kMhdCt;
+        if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+          host_mask |= enzo::target::kOldMhdCt;
+      }
+    }
+    if (SendField == GRAVITATING_MASS_FIELD_PARTICLES)
+      host_mask |= enzo::target::kGravMassParticles;
+    if (SendField == GRAVITATING_MASS_FIELD)
+      host_mask |= enzo::target::kGravMass;
+    if (SendField == POTENTIAL_FIELD)
+      host_mask |= enzo::target::kPotential;
+    if (SendField == ACCELERATION_FIELDS)
+      host_mask |= enzo::target::kAccel;
+    if (host_mask != enzo::target::kNone) {
+      this->RequireOnHost(host_mask, enzo::target::AccessMode::kReadOnly);
+    }
 
     index = 0;
 
@@ -334,7 +358,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
     }  // if( UseMHDCT && SendField == ALL_FIELDS )
 
     if (SendField == GRAVITATING_MASS_FIELD_PARTICLES) {
-      delete[] ToGrid->GravitatingMassFieldParticles;
+      ToGrid->ReleaseGravMassParticlesSlab();
       ToGrid->GravitatingMassFieldParticles = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->GravitatingMassFieldParticles, RegionDim, RegionDim + 1,
                            RegionDim + 2, RegionDim, RegionDim + 1, RegionDim + 2, Zero, Zero + 1,
@@ -342,7 +366,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
     }
 
     if (SendField == GRAVITATING_MASS_FIELD) {
-      delete[] ToGrid->GravitatingMassField;
+      ToGrid->ReleaseGravMassSlab();
       ToGrid->GravitatingMassField = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->GravitatingMassField, RegionDim, RegionDim + 1,
                            RegionDim + 2, RegionDim, RegionDim + 1, RegionDim + 2, Zero, Zero + 1,
@@ -350,22 +374,23 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
     }
 
     if (SendField == POTENTIAL_FIELD) {
-      delete[] ToGrid->PotentialField;
+      ToGrid->ReleasePotentialSlab();
       ToGrid->PotentialField = new Real[RegionSize];
       FORTRAN_NAME(copy3d)(buffer, ToGrid->PotentialField, RegionDim, RegionDim + 1, RegionDim + 2,
                            RegionDim, RegionDim + 1, RegionDim + 2, Zero, Zero + 1, Zero + 2, Zero,
                            Zero + 1, Zero + 2);
     }
 
-    if (SendField == ACCELERATION_FIELDS)
+    if (SendField == ACCELERATION_FIELDS) {
+      ToGrid->ReleaseAccelSlab();
       for (dim = 0; dim < GridRank; dim++) {
-        delete[] ToGrid->AccelerationField[dim];
         ToGrid->AccelerationField[dim] = new Real[RegionSize];
         FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->AccelerationField[dim], RegionDim,
                              RegionDim + 1, RegionDim + 2, RegionDim, RegionDim + 1, RegionDim + 2,
                              Zero, Zero + 1, Zero + 2, Zero, Zero + 1, Zero + 2);
         index += RegionSize;
       }
+    }
 
     /* Only delete the buffer if we're in receive mode (in send mode
        it will be deleted by CommunicationBufferedSend and if we're in

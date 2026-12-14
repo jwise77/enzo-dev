@@ -34,6 +34,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -185,8 +186,9 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
         /* Step B (OpenMP parallel across local parent grids): process all local
          subgrids and local SUBlings concurrently while MPI fluxes are in flight. */
         const Eint nloc_flux = static_cast<Eint>(local_flux_grids.size());
+        [[maybe_unused]] const bool use_gpu_ufg = enzo::target::gpu_active();
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc_flux > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nloc_flux > 1 && !use_gpu_ufg) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc_flux; idx++) {
           Eint g1 = local_flux_grids[idx];
@@ -301,14 +303,15 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
          threads even on few-parent levels (e.g., Level_00 and Level_04). */
         if (!UseMHDCT) {
           const Eint npairs = static_cast<Eint>(local_proj_pairs.size());
-          if (npairs > 1) {
+          [[maybe_unused]] const bool use_gpu_proj = enzo::target::gpu_active();
+          if (npairs > 1 && !use_gpu_proj) {
             std::sort(local_proj_pairs.begin(), local_proj_pairs.end(),
                       [](const std::pair<Eint, grid *> &a, const std::pair<Eint, grid *> &b) {
                         return a.second->GetActiveSize() > b.second->GetActiveSize();
                       });
           }
 #ifdef _OPENMP
-#pragma omp parallel for if (npairs > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (npairs > 1 && !use_gpu_proj) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < npairs; idx++) {
             const Eint g1 = local_proj_pairs[idx].first;
@@ -317,8 +320,9 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           }
         } else {
           const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
+          [[maybe_unused]] const bool use_gpu_proj = enzo::target::gpu_active();
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc_proj > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nloc_proj > 1 && !use_gpu_proj) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nloc_proj; idx++) {
             Eint g1 = local_proj_grids[idx];

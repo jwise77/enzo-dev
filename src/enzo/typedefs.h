@@ -12,6 +12,7 @@
 /
 ************************************************************************/
 
+#include "EnzoTarget.h"
 #include "CloudyCoolingData.h"
 #include "EquilibriumTable.h"
 #include "CoolData.h"
@@ -158,8 +159,10 @@ const interpolation_type ThirdOrderA = 0, SecondOrderA = 1, SecondOrderB = 2, Se
 
 /* Hydrodynamics methods. */
 
-const hydro_method PPM_DirectEuler = 0, PPM_LagrangeRemap = 1, Zeus_Hydro = 2, HD_RK = 3,
-                   MHD_RK = 4, NoHydro = 5, MHD_Li = 6, HydroMethodUndefined = 7;
+ENZO_BEGIN_DECLARE_TARGET
+inline constexpr hydro_method PPM_DirectEuler = 0, PPM_LagrangeRemap = 1, Zeus_Hydro = 2, HD_RK = 3,
+                              MHD_RK = 4, NoHydro = 5, MHD_Li = 6, HydroMethodUndefined = 7;
+ENZO_END_DECLARE_TARGET
 
 // enum hydro_method {PPM_DirectEuler, PPM_LagrangeRemap, Zeus_Hydro};
 

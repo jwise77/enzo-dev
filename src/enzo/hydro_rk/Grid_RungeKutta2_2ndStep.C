@@ -41,6 +41,9 @@ Eint grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, E
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
+                      enzo::target::AccessMode::kReadWrite);
+
   Real *Prim[NEQ_HYDRO + NSpecies + NColor];
   Real *OldPrim[NEQ_HYDRO + NSpecies + NColor];
   this->ReturnHydroRKPointers(Prim, false);

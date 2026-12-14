@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -62,11 +64,37 @@ Eint grid::CopyPotentialToBaryonField() {
   */
 
   Eint dim;
-  Eint Off[3];
+  Eint Off[3] = {0, 0, 0};
 
   for (dim = 0; dim < GridRank; dim++) {
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
-    //     fprintf(stderr, "CPOT (%" ISYM") %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", dim, GridDimension[dim], GridStartIndex[dim], GridEndIndex[dim], GravitatingMassFieldDimension[dim], BufferSize, Off[dim]);
+  }
+
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const Real *d_pot = this->GetDevicePotentialField();
+    Real *d_dst =
+        this->GetDeviceBaryonSlab() +
+        static_cast<std::size_t>(field) * static_cast<std::size_t>(this->GetBaryonFieldStride());
+    const Eint gd0 = GridDimension[0], gd1 = GridDimension[1], gd2 = GridDimension[2];
+    const Eint pd0 = GravitatingMassFieldDimension[0], pd1 = GravitatingMassFieldDimension[1];
+    const Eint off0 = Off[0], off1 = Off[1], off2 = Off[2];
+    const Eint plane = gd0 * gd1;
+    const Eint total = plane * gd2;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+      const Eint k = idx / plane;
+      const Eint rem = idx - k * plane;
+      const Eint j = rem / gd0;
+      const Eint i = rem - j * gd0;
+      const std::size_t pidx =
+          (static_cast<std::size_t>(k + off2) * pd1 + static_cast<std::size_t>(j + off1)) * pd0 +
+          static_cast<std::size_t>(i + off0);
+      d_dst[idx] = d_pot[pidx];
+    });
+    return SUCCESS;
   }
 
   Eint i, j, k;

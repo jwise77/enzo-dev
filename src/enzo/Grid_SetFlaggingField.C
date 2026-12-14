@@ -14,6 +14,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -80,30 +81,40 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 2: BY BARYON MASS OR OVERDENSITY ==== */
 
         case 2:
+          if (enzo::target::gpu_active() && NumberOfBaryonFields > 0 && MassFlaggingField == NULL) {
+            NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMass(level, method, FALSE);
+            if (NumberOfFlaggedCells < 0) {
+              ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMass (2).");
+            }
+          } else {
+            /* allocate and clear mass flagging field */
 
-          /* allocate and clear mass flagging field */
+            this->ClearMassFlaggingField();
 
-          this->ClearMassFlaggingField();
+            /* baryons: add baryon density to mass flagging field (so the mass
+             flagging field contains the mass in the cell (not the density) */
 
-          /* baryons: add baryon density to mass flagging field (so the mass
-	   flagging field contains the mass in the cell (not the density) */
+            if (this->AddFieldMassToMassFlaggingField() == FAIL) {
+              ENZO_FAIL("Error in grid->AddFieldMassToMassFlaggingField.");
+            }
 
-          if (this->AddFieldMassToMassFlaggingField() == FAIL) {
-            ENZO_FAIL("Error in grid->AddFieldMassToMassFlaggingField.");
-          }
+            /* flag all points that need extra resolution (FlagCellsToBeRefinedByMass
+             return the number of flagged cells). */
 
-          /* flag all points that need extra resolution (FlagCellsToBeRefinedByMass
-	   return the number of flagged cells). */
-
-          NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMass(level, method, FALSE);
-          if (NumberOfFlaggedCells < 0) {
-            ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMass (2).");
+            NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMass(level, method, FALSE);
+            if (NumberOfFlaggedCells < 0) {
+              ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMass (2).");
+            }
           }
           break;
 
           /* ==== METHOD 3: BY SHOCKS ==== */
 
         case 3:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByShocks();
           if (NumberOfFlaggedCells < 0) {
@@ -138,6 +149,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 6: BY JEANS LENGTH ==== */
 
         case 6:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByJeansLength();
           if (NumberOfFlaggedCells < 0) {
@@ -148,6 +163,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 7: BY COOLING TIME < DX/SOUND SPEED ==== */
 
         case 7:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByCoolingTime();
           if (NumberOfFlaggedCells < 0) {
@@ -169,6 +188,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 9: BY SHEAR ==== */
 
         case 9:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByShear();
           if (NumberOfFlaggedCells < 0) {
@@ -181,6 +204,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
         case 10:
 #ifdef TRANSFER
           if (RadiativeTransfer) {
+            if (enzo::target::gpu_active()) {
+              this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                  enzo::target::AccessMode::kReadWrite);
+            }
             NumberOfFlaggedCells = this->FlagCellsToBeRefinedByOpticalDepth();
             if (NumberOfFlaggedCells < 0) {
               ENZO_FAIL("Error in grid->FlagCellsByOpticalDepth.");
@@ -192,6 +219,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 11: BY RESISTIVE LENGTH ==== */
 
         case 11:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByResistiveLength();
           if (NumberOfFlaggedCells < 0) {
             ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByResistiveLength.");
@@ -202,6 +233,9 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
         case 12:
           if (level < MustRefineRegionMinRefinementLevel) {
+            if (enzo::target::gpu_active()) {
+              this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+            }
             NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMustRefineRegion(level);
             if (NumberOfFlaggedCells < 0) {
               ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMustRefineRegion.");
@@ -213,6 +247,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
         case 13:
           if (level < MetallicityRefinementMinLevel) {
+            if (enzo::target::gpu_active()) {
+              this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                  enzo::target::AccessMode::kReadWrite);
+            }
             NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMetallicity(level);
             if (NumberOfFlaggedCells < 0) {
               ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMetallicity.");
@@ -222,6 +260,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
           /* ==== METHOD 14: Refine around Shockwaves ==== */
         case 14:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByShockwaves(level);
           if (NumberOfFlaggedCells < 0) {
             enzo::print(stderr, "Error in grid->FlagCellsToBeRefinedByShockwaves.\n");
@@ -231,6 +273,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
           /* ==== METHOD 15: Refine by Second Derivative ==== */
         case 15:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
 
           /* flag all points needing extra resolution 
 	 * (FlagCellsToBeRefinedBySecondDerivative)
@@ -244,6 +290,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
           /* ==== METHOD 16: Refine on total Jeans length ==== */
         case 16:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
           //    this->SolveForPotential(level);
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByTotalJeansLength();
           if (NumberOfFlaggedCells < 0) {
@@ -267,6 +317,10 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
           /* ==== METHOD 19: Refine on metal mass ==== */
 
         case 19:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kBaryons | enzo::target::kFlagging,
+                                enzo::target::AccessMode::kReadWrite);
+          }
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedByMetalMass(level);
           if (NumberOfFlaggedCells < 0) {
             enzo::print(stderr, "Error in grid->FlagCellsToBeRefinedByMetalMass.\n");
@@ -278,12 +332,18 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
           /* Must be done last ... */
         case 100:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+          }
           this->FlagCellsToAvoidRefinement();
           if (NumberOfFlaggedCells < 0)
             ENZO_FAIL("Error in grid->FlagCellsToAvoidRefinement");
           break;
 
         case 101:
+          if (enzo::target::gpu_active()) {
+            this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+          }
           this->FlagCellsToAvoidRefinementRegion(level);
           if (NumberOfFlaggedCells < 0)
             ENZO_FAIL("Error in grid->FlagCellsToAvoidRefinementRegion");
@@ -322,6 +382,11 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
 
   if (NumberOfFlaggedCells == INT_UNDEFINED) {
     ENZO_FAIL("No valid CellFlaggingMethod specified.");
+  }
+
+  /* RebuildHierarchy reads FlaggingField on host only when cells are flagged. */
+  if (enzo::target::gpu_active() && NumberOfFlaggedCells > 0) {
+    this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
   }
 
 #ifdef MPI_INSTRUMENTATION

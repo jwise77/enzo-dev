@@ -23,7 +23,9 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -66,23 +68,43 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   /* Loop over dimensions. */
 
   if (NumberOfParticles > 0) {
-    [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
     for (dim = 0; dim < GridRank; dim++) {
       if (ParticleVelocity[dim] == NULL) {
         ENZO_FAIL("No ParticleVelocity present.");
       }
     }
+    if (enzo::target::gpu_active()) {
+      this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+      FLOAT *px = this->GetDeviceParticlePosition(0);
+      FLOAT *py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
+      FLOAT *pz = (GridRank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
+      const Real *vx = this->GetDeviceParticleVelocity(0);
+      const Real *vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
+      const Real *vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
+      const Eint rank = GridRank;
+      enzo::exec::ExecPolicy pol;
+      pol.allow_gpu = true;
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+        px[pidx] += Coefficient * vx[pidx];
+        if (rank > 1 && py != nullptr && vy != nullptr)
+          py[pidx] += Coefficient * vy[pidx];
+        if (rank > 2 && pz != nullptr && vz != nullptr)
+          pz[pidx] += Coefficient * vz[pidx];
+      });
+    } else {
+      [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
 #endif
-    for (Eint d = 0; d < GridRank; d++) {
-      FLOAT *pos = ParticlePosition[d];
-      const Real *vel = ParticleVelocity[d];
+      for (Eint d = 0; d < GridRank; d++) {
+        FLOAT *pos = ParticlePosition[d];
+        const Real *vel = ParticleVelocity[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
-        pos[pidx] += Coefficient * vel[pidx];
+        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+          pos[pidx] += Coefficient * vel[pidx];
+      }
     }
   }
 
@@ -130,6 +152,88 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
     }
   }
 
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    FLOAT *px = this->GetDeviceParticlePosition(0);
+    FLOAT *py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
+    FLOAT *pz = (GridRank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
+    Real *vx = this->GetDeviceParticleVelocity(0);
+    Real *vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
+    Real *vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
+    const Eint rank = GridRank;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+
+    if (ParticleAcceleration[0] == NULL) {
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+        px[pidx] += pos_coef * vx[pidx];
+        if (rank > 1 && py != nullptr && vy != nullptr)
+          py[pidx] += pos_coef * vy[pidx];
+        if (rank > 2 && pz != nullptr && vz != nullptr)
+          pz[pidx] += pos_coef * vz[pidx];
+      });
+      return SUCCESS;
+    }
+
+    for (Eint d = 0; d < GridRank; d++) {
+      if (ParticleAcceleration[d] == NULL) {
+        ENZO_FAIL("No ParticleAcceleration present.");
+      }
+    }
+    this->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kReadOnly);
+    const Real *ax = this->GetDeviceParticleAcceleration(0);
+    const Real *ay = (GridRank > 1) ? this->GetDeviceParticleAcceleration(1) : nullptr;
+    const Real *az = (GridRank > 2) ? this->GetDeviceParticleAcceleration(2) : nullptr;
+
+    if (ComovingCoordinates) {
+      const FLOAT coef = 0.5 * dadt / a * half_dt;
+      const FLOAT coef1 = 1.0 - coef;
+      const FLOAT coef2 = 1.0 / (1.0 + coef);
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+        {
+          const Real a_dt = ax[pidx] * half_dt;
+          const Real v_half = (coef1 * vx[pidx] + a_dt) * coef2;
+          px[pidx] += pos_coef * v_half;
+          vx[pidx] = (coef1 * v_half + a_dt) * coef2;
+        }
+        if (rank > 1 && py != nullptr && vy != nullptr && ay != nullptr) {
+          const Real a_dt = ay[pidx] * half_dt;
+          const Real v_half = (coef1 * vy[pidx] + a_dt) * coef2;
+          py[pidx] += pos_coef * v_half;
+          vy[pidx] = (coef1 * v_half + a_dt) * coef2;
+        }
+        if (rank > 2 && pz != nullptr && vz != nullptr && az != nullptr) {
+          const Real a_dt = az[pidx] * half_dt;
+          const Real v_half = (coef1 * vz[pidx] + a_dt) * coef2;
+          pz[pidx] += pos_coef * v_half;
+          vz[pidx] = (coef1 * v_half + a_dt) * coef2;
+        }
+      });
+    } else {
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+        {
+          const Real a_dt = ax[pidx] * half_dt;
+          const Real v_half = vx[pidx] + a_dt;
+          px[pidx] += pos_coef * v_half;
+          vx[pidx] = v_half + a_dt;
+        }
+        if (rank > 1 && py != nullptr && vy != nullptr && ay != nullptr) {
+          const Real a_dt = ay[pidx] * half_dt;
+          const Real v_half = vy[pidx] + a_dt;
+          py[pidx] += pos_coef * v_half;
+          vy[pidx] = v_half + a_dt;
+        }
+        if (rank > 2 && pz != nullptr && vz != nullptr && az != nullptr) {
+          const Real a_dt = az[pidx] * half_dt;
+          const Real v_half = vz[pidx] + a_dt;
+          pz[pidx] += pos_coef * v_half;
+          vz[pidx] = v_half + a_dt;
+        }
+      });
+    }
+    return SUCCESS;
+  }
+
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   [[maybe_unused]] const bool use_omp =
       (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 2048);
@@ -139,8 +243,8 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (Eint d = 0; d < GridRank; d++) {
-      FLOAT * __restrict__ pos = ParticlePosition[d];
-      const Real * __restrict__ vel = ParticleVelocity[d];
+      FLOAT *__restrict__ pos = ParticlePosition[d];
+      const Real *__restrict__ vel = ParticleVelocity[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
@@ -164,9 +268,9 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (Eint d = 0; d < GridRank; d++) {
-      FLOAT * __restrict__ pos = ParticlePosition[d];
-      Real * __restrict__ vel = ParticleVelocity[d];
-      const Real * __restrict__ acc = ParticleAcceleration[d];
+      FLOAT *__restrict__ pos = ParticlePosition[d];
+      Real *__restrict__ vel = ParticleVelocity[d];
+      const Real *__restrict__ acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
@@ -182,9 +286,9 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (Eint d = 0; d < GridRank; d++) {
-      FLOAT * __restrict__ pos = ParticlePosition[d];
-      Real * __restrict__ vel = ParticleVelocity[d];
-      const Real * __restrict__ acc = ParticleAcceleration[d];
+      FLOAT *__restrict__ pos = ParticlePosition[d];
+      Real *__restrict__ vel = ParticleVelocity[d];
+      const Real *__restrict__ acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif

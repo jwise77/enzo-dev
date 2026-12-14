@@ -49,6 +49,10 @@ constexpr std::size_t align_up_elements(std::size_t count, std::size_t elem_size
   return (count == 0) ? 0 : (((count + align - 1) / align) * align);
 }
 
+constexpr std::size_t align_up_bytes(std::size_t bytes) noexcept {
+  return (bytes == 0) ? 0 : (((bytes + kSlabAlignBytes - 1) / kSlabAlignBytes) * kSlabAlignBytes);
+}
+
 enum class DeviceMode : std::uint8_t {
   kAuto = 0,
   kGpu = 1,
@@ -69,7 +73,9 @@ enum FieldGroup : std::uint32_t {
   kFluxes = 1u << 8,
   kRtFields = 1u << 9,
   kFlagging = 1u << 10,
-  kAllFields = 0x7FFu,
+  kGravMassParticles = 1u << 11,
+  kParticleAccel = 1u << 12,
+  kAllFields = 0x1FFFu,
 };
 
 enum class FieldGroupIndex : std::size_t {
@@ -84,7 +90,9 @@ enum class FieldGroupIndex : std::size_t {
   kFluxes = 8,
   kRtFields = 9,
   kFlagging = 10,
-  kCount = 11,
+  kGravMassParticles = 11,
+  kParticleAccel = 12,
+  kCount = 13,
 };
 
 inline constexpr std::size_t kNumFieldGroups = static_cast<std::size_t>(FieldGroupIndex::kCount);

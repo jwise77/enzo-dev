@@ -25,19 +25,14 @@
 /* function prototypes */
 
 void grid::DeleteAllButParticles() {
+#ifdef SAB
   Eint i;
+#endif
 
   //  this->DeleteParticles();
 
-  for (i = 0; i < MAX_DIMENSION; i++) {
-    delete[] ParticleAcceleration[i];
-    delete[] AccelerationField[i];
-
-    ParticleAcceleration[i] = NULL;
-    AccelerationField[i] = NULL;
-  }
-  delete[] ParticleAcceleration[MAX_DIMENSION];
-  ParticleAcceleration[MAX_DIMENSION] = NULL;
+  this->ReleaseParticleAccelSlab();
+  this->ReleaseAccelSlab();
 
   this->ReleaseBaryonSlab();
   this->ReleaseOldBaryonSlab();
@@ -53,11 +48,7 @@ void grid::DeleteAllButParticles() {
   this->ReleaseMHDSlab();
   this->ReleaseOldMHDSlab();
 
-  delete[] PotentialField;
-  delete[] GravitatingMassField;
-  delete[] GravitatingMassFieldParticles;
-
-  PotentialField = NULL;
-  GravitatingMassField = NULL;
-  GravitatingMassFieldParticles = NULL;
+  this->ReleasePotentialSlab();
+  this->ReleaseGravMassSlab();
+  this->ReleaseGravMassParticlesSlab();
 }

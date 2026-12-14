@@ -15,6 +15,7 @@
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "CommunicationUtilities.h"
 #include "global_data.h"
@@ -56,14 +57,18 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
     /* Compute the minimum timestep for all grids. */
 
     Real dtMin = huge_number;
+    if (enzo::target::gpu_active()) {
+      dtMin = grid::ComputeTimeStepBatched(Grids, NumberOfGrids, level);
+    } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1) \
     reduction(min : dtMin) private(dtGrid)
 #endif
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      dtGrid = Grids[grid1]->GridData->ComputeTimeStep();
-      if (dtGrid < dtMin)
-        dtMin = dtGrid;
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        dtGrid = Grids[grid1]->GridData->ComputeTimeStep();
+        if (dtGrid < dtMin)
+          dtMin = dtGrid;
+      }
     }
     *dtThisLevel = CommunicationMinValue(dtMin);
 

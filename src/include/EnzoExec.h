@@ -2,6 +2,7 @@
 #define ENZO_INCLUDE_ENZO_EXEC_H_
 
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 #include "EnzoTarget.h"
@@ -45,6 +46,24 @@ inline void latch_device_error(std::int32_t *err_ptr, std::int32_t code) noexcep
 }
 ENZO_END_DECLARE_TARGET
 
+#if defined(__GNUC__) && !defined(__clang__)
+namespace detail {
+template <typename K>
+struct KernelBytes {
+  alignas(K) unsigned char data[sizeof(K) > 0 ? sizeof(K) : 1];
+  ENZO_BEGIN_DECLARE_TARGET
+  inline const K &get() const noexcept { return *reinterpret_cast<const K *>(data); }
+  ENZO_END_DECLARE_TARGET
+};
+template <typename K>
+inline KernelBytes<K> pack_kernel_bytes(const K &k) noexcept {
+  KernelBytes<K> kb{};
+  std::memcpy(kb.data, &k, sizeof(K));
+  return kb;
+}
+}  // namespace detail
+#endif
+
 template <typename KernelT>
 inline void parallel_for_1d(enzo::Int n, [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
   static_assert(std::is_trivially_copyable_v<KernelT>,
@@ -56,18 +75,26 @@ inline void parallel_for_1d(enzo::Int n, [[maybe_unused]] ExecPolicy policy, Ker
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
+#if defined(__GNUC__) && !defined(__clang__)
+    const auto kb = detail::pack_kernel_bytes(kernel);
+#pragma omp target teams distribute parallel for device(dev) firstprivate(kb, n)
+    for (enzo::Int i = 0; i < n; ++i) {
+      kb.get()(i);
+    }
+#else
 #pragma omp target teams distribute parallel for device(dev) firstprivate(kernel, n)
     for (enzo::Int i = 0; i < n; ++i) {
       kernel(i);
     }
+#endif
     return;
   }
 #endif
 
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(static) num_threads(nt) \
-    if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(static) \
+    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (enzo::Int i = 0; i < n; ++i) {
     kernel(i);
@@ -88,22 +115,48 @@ inline ScalarT parallel_reduce_min(enzo::Int n, ScalarT identity_val,
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for device(dev) reduction(min : acc) \
-    firstprivate(kernel, n)
-    for (enzo::Int i = 0; i < n; ++i) {
-      const ScalarT val = kernel(i);
-      if (val < acc) {
-        acc = val;
+    constexpr enzo::Int kMaxWorkers = 8192;
+    const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
+#if defined(__GNUC__) && !defined(__clang__)
+    const auto kb = detail::pack_kernel_bytes(kernel);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    reduction(min : acc) firstprivate(kb, n, nw, identity_val)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_val;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        const ScalarT val = kb.get()(i);
+        if (val < local) {
+          local = val;
+        }
+      }
+      if (local < acc) {
+        acc = local;
       }
     }
+#else
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    reduction(min : acc) firstprivate(kernel, n, nw, identity_val)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_val;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        const ScalarT val = kernel(i);
+        if (val < local) {
+          local = val;
+        }
+      }
+      if (local < acc) {
+        acc = local;
+      }
+    }
+#endif
     return acc;
   }
 #endif
 
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(static) reduction(min : acc) num_threads(nt) \
-    if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(static) reduction(min : acc) \
+    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (enzo::Int i = 0; i < n; ++i) {
     const ScalarT val = kernel(i);
@@ -128,19 +181,38 @@ inline ScalarT parallel_reduce_sum(enzo::Int n, ScalarT identity_zero,
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for device(dev) reduction(+ : acc) \
-    firstprivate(kernel, n)
-    for (enzo::Int i = 0; i < n; ++i) {
-      acc += kernel(i);
+    constexpr enzo::Int kMaxWorkers = 8192;
+    const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
+#if defined(__GNUC__) && !defined(__clang__)
+    const auto kb = detail::pack_kernel_bytes(kernel);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) reduction(+ : acc) \
+    firstprivate(kb, n, nw, identity_zero)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_zero;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        local += kb.get()(i);
+      }
+      acc += local;
     }
+#else
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) reduction(+ : acc) \
+    firstprivate(kernel, n, nw, identity_zero)
+    for (enzo::Int wid = 0; wid < nw; ++wid) {
+      ScalarT local = identity_zero;
+      for (enzo::Int i = wid; i < n; i += nw) {
+        local += kernel(i);
+      }
+      acc += local;
+    }
+#endif
     return acc;
   }
 #endif
 
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel for schedule(static) reduction(+ : acc) num_threads(nt) \
-    if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+#pragma omp parallel for schedule(static) reduction(+ : acc) \
+    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
 #endif
   for (enzo::Int i = 0; i < n; ++i) {
     acc += kernel(i);
@@ -165,12 +237,22 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
     const int dev = enzo::target::target_device();
     const BrickDescriptor *d_bricks = batch.d_bricks;
     std::int32_t *d_err = batch.d_err_flag;
+#if defined(__GNUC__) && !defined(__clang__)
+    const auto kb = detail::pack_kernel_bytes(kernel);
+#pragma omp target teams distribute device(dev) is_device_ptr(d_bricks, d_err) \
+    firstprivate(kb, n_bricks)
+    for (enzo::Int b = 0; b < n_bricks; ++b) {
+      ScratchT scratch;
+      kb.get().exec_team(d_bricks[b], scratch, d_err);
+    }
+#else
 #pragma omp target teams distribute device(dev) is_device_ptr(d_bricks, d_err) \
     firstprivate(kernel, n_bricks)
     for (enzo::Int b = 0; b < n_bricks; ++b) {
       ScratchT scratch;
       kernel.exec_team(d_bricks[b], scratch, d_err);
     }
+#endif
     return;
   }
 #endif
@@ -179,9 +261,9 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
   std::int32_t *h_err = batch.h_err_flag;
 #ifdef _OPENMP
   const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
-#pragma omp parallel num_threads(nt) \
-    if ((n_bricks > 1 || batch.total_cells >= policy.min_parallel_work) && nt > 1 && \
-        !omp_in_parallel())
+#pragma omp parallel num_threads(                                                            \
+        nt) if ((n_bricks > 1 || batch.total_cells >= policy.min_parallel_work) && nt > 1 && \
+                    !omp_in_parallel())
 #endif
   {
     alignas(64) ScratchT scratch;

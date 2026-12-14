@@ -23,6 +23,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "TopGridData.h"
@@ -275,7 +276,8 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
         }
 
         const Eint call_type = CommunicationReceiveCallType[index];
-        if (!IsParallelSafeReceiveType(call_type) || enzo_omp::max_threads() <= 1) {
+        if (!IsParallelSafeReceiveType(call_type) || enzo_omp::max_threads() <= 1 ||
+            enzo::target::gpu_active()) {
           /* Flush any queued parallel receives before executing a serial receive. */
           if (!ready_parallel.empty()) {
             break;

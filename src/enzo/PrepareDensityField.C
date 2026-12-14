@@ -33,6 +33,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -222,6 +223,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
   HierarchyEntry **Grids;
   Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
   SiblingGridList *SiblingList = SiblingGridListStorage[level];
+  [[maybe_unused]] const bool use_gpu_pdf = enzo::target::gpu_active();
 
   /************************************************************************/
   /* Grids: Deposit particles in their GravitatingMassFieldParticles.
@@ -249,7 +251,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       if (NumberOfProcessors == 1) {
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid >= 6) schedule(dynamic, 1)
+#pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           DepositParticleMassField(Grids[grid1], EvaluateTime);
@@ -271,7 +273,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       if (NumberOfProcessors == 1) {
         const Eint dep_max_t = static_cast<Eint>(enzo_omp::max_threads());
         const Eint ng_dep = EndGrid - StartGrid;
-        if (dep_max_t > 1 && ng_dep > 0) {
+        if (dep_max_t > 1 && ng_dep > 0 && !use_gpu_pdf) {
           std::vector<Eint> dep_heavy;
           std::vector<Eint> dep_light;
           dep_heavy.reserve(ng_dep);
@@ -349,7 +351,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint nloc = static_cast<Eint>(local_dep_grids.size());
         Eint dep_failed = FALSE;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++) {
           HierarchyEntry *target = Grids[local_dep_grids[idx]];
@@ -420,7 +422,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
       if (NumberOfProcessors == 1) {
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid >= 6) schedule(dynamic, 1)
+#pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           PrepareGravitatingMassField1(Grids[grid1]);
@@ -452,7 +454,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint pg1_inner = (nloc == 1 && pg1_max_t > 1) ? pg1_max_t : 1;
         enzo_omp::ScopedNestedGuard pg1_guard(pg1_outer, pg1_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (pg1_outer > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (pg1_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++)
           PrepareGravitatingMassField1(Grids[local_pgmf1[idx]]);
@@ -506,7 +508,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 #ifdef FAST_SIB
       if (NumberOfProcessors == 1) {
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
@@ -543,7 +545,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint nloc = static_cast<Eint>(local_pgmf2a.size());
         Eint pgmf2a_failed = FALSE;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++) {
           const Eint g1 = local_pgmf2a[idx];
@@ -596,7 +598,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       }
 #else
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfProcessors == 1 && EndGrid - StartGrid > 1) \
+#pragma omp parallel for if (NumberOfProcessors == 1 && EndGrid - StartGrid > 1 && !use_gpu_pdf) \
     schedule(dynamic, 1)
 #endif
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
@@ -656,7 +658,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint pg2b_inner = (nloc == 1 && pg2b_max_t > 1) ? pg2b_max_t : 1;
         enzo_omp::ScopedNestedGuard pg2b_guard(pg2b_outer, pg2b_inner);
 #ifdef _OPENMP
-#pragma omp parallel for if (pg2b_outer > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (pg2b_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++)
           PrepareGravitatingMassField2b(Grids[local_pgmf2b[idx]], level);
@@ -720,7 +722,8 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         }
       }
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
+    schedule(dynamic, 1) private(grid2)
 #endif
       for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
         if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
@@ -836,6 +839,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
     CopyPotentialFieldAverage = 1;
     const bool use_pot_batch =
+        (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
         (pot_max_t > 1 && nloc_pot >= 2 && nloc_pot < pot_max_t && MetaData->TopGridRank == 3);
     std::vector<grid *> batch_pot_ptrs;
     if (use_pot_batch) {
@@ -866,7 +870,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         if (nlight_pot > 0) {
           enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (light_pot_outer > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (light_pot_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlight_pot; idx++) {
             Eint g1 = light_pot_grids[idx];
@@ -945,7 +949,8 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
           }
         }
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
+    schedule(dynamic, 1) private(grid2)
 #endif
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
@@ -990,7 +995,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
        if there is a subgrrid on reallevel, but this is ok). */
 
 #ifdef _OPENMP
-#pragma omp parallel for schedule(guided)
+#pragma omp parallel for if (!use_gpu_pdf) schedule(guided)
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       if (Grids[grid1]->NextGridNextLevel != NULL) {

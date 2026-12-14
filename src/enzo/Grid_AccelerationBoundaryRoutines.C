@@ -41,6 +41,9 @@ Eint grid::AttachAcceleration() {
   else
     AccelerationHack = TRUE;
 
+  this->RequireOnHost(enzo::target::kAccel | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
+
   ActualNumberOfBaryonFields = NumberOfBaryonFields;
   NumberOfBaryonFields = GridRank;
 

@@ -83,6 +83,9 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
   /* If this is the from processor, pack fields. */
 
   if (MyProcessorNumber == ProcessorNumber) {
+    if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
     Eint FromEnd = FromStart + FromNumber;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) private(index, dim, j)
@@ -102,87 +105,25 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
 
   }  // end: if (MyProcessorNumber)
 
-  /* Allocate Number field on from processor. */
+  /* Allocate Number field on destination processor (slab-safe). */
 
-  FLOAT *TempPos[MAX_DIMENSION] = {NULL};
-  Real *TempVel[MAX_DIMENSION] = {NULL}, *TempMass = NULL,
-       *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
-  PINT *TempNumber = NULL;
-  Eint NewNumber = FromNumber, *TempType = NULL;
+  Eint NewNumber = FromNumber;
   if (ToStart == -1)
     NewNumber += ToGrid->NumberOfParticles;
 
   if (MyProcessorNumber == ToProcessor) {
-    /* If ToStart == -1, then add new particles to end (first, copy to buffer,
-       then allocate and copy back. */
-
-    if (ToStart == -1) {
-      TempMass = ToGrid->ParticleMass;
-      TempNumber = ToGrid->ParticleNumber;
-      TempType = ToGrid->ParticleType;
-      for (dim = 0; dim < MAX_DIMENSION; dim++) {
-        TempPos[dim] = ToGrid->ParticlePosition[dim];
-        TempVel[dim] = ToGrid->ParticleVelocity[dim];
-      }
-      for (j = 0; j < NumberOfParticleAttributes; j++)
-        TempAttribute[j] = ToGrid->ParticleAttribute[j];
-      ToGrid->ParticleNumber = NULL;  // signal that we should reallocate
+    if (enzo::target::gpu_active() && ToGrid->NumberOfParticles > 0) {
+      ToGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     }
 
-    /* If unallocated, then allocate. */
-
-    if (ToGrid->ParticleNumber == NULL) {
+    if (ToStart == -1) {
+      ToGrid->EnsureParticleSlabCapacity(NewNumber, false);
+      ToStart = ToGrid->NumberOfParticles;
+    } else if (ToGrid->ParticleNumber == NULL) {
       ToGrid->AllocateNewParticles(NewNumber);
       if (ToStart > 0) {
         ENZO_VFAIL("Unallocated Number, yet FromStart = {}\n", FromStart)
       }
-    }
-
-    /* If adding to end, then copy and delete old fields. */
-
-    if (ToStart == -1) {
-#ifdef _OPENMP
-#pragma omp parallel private(dim, j)
-      {
-#pragma omp for schedule(static)
-#endif
-        for (i = 0; i < ToGrid->NumberOfParticles; i++) {
-          ToGrid->ParticleNumber[i] = TempNumber[i];
-          ToGrid->ParticleMass[i] = TempMass[i];
-          ToGrid->ParticleType[i] = TempType[i];
-        }
-
-        for (dim = 0; dim < GridRank; dim++) {
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-          for (i = 0; i < ToGrid->NumberOfParticles; i++) {
-            ToGrid->ParticlePosition[dim][i] = TempPos[dim][i];
-            ToGrid->ParticleVelocity[dim][i] = TempVel[dim][i];
-          }
-        }
-
-        for (j = 0; j < NumberOfParticleAttributes; j++) {
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-          for (i = 0; i < ToGrid->NumberOfParticles; i++)
-            ToGrid->ParticleAttribute[j][i] = TempAttribute[j][i];
-        }
-#ifdef _OPENMP
-      }  // END parallel
-#endif
-
-      delete[] TempNumber;
-      delete[] TempMass;
-      delete[] TempType;
-      for (dim = 0; dim < GridRank; dim++) {
-        delete[] TempPos[dim];
-        delete[] TempVel[dim];
-      }
-      for (j = 0; j < NumberOfParticleAttributes; j++)
-        delete[] TempAttribute[j];
-      ToStart = ToGrid->NumberOfParticles;
     }
 
   }  // end: if (MyProcessorNumber == ToProcessor)
@@ -304,6 +245,7 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
        receive-mode). */
 
     delete[] buffer;
+    ToGrid->MarkHostDirty(enzo::target::FieldGroupIndex::kParticles);
 
   }  // end: if (MyProcessorNumber...)
 

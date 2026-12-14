@@ -28,6 +28,9 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -97,11 +100,63 @@ Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
     }
   }
 
-  for (Eint field = f_begin; field < f_end; field++) {
-    FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
-                            Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
-                            GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
-                            StartOther + 2, Start, Start + 1, Start + 2);
+  if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
+      OtherGrid->AccelerationHack == FALSE) {
+    OtherGrid->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const Real *src_slab = OtherGrid->GetDeviceBaryonSlab();
+    Real *dst_slab = this->GetDeviceBaryonSlab();
+    const Eint src_stride = OtherGrid->GetBaryonFieldStride();
+    const Eint dst_stride = this->GetBaryonFieldStride();
+    const Eint d0 = Dim[0];
+    const Eint d1 = Dim[1];
+    const Eint d2 = Dim[2];
+    const Eint nfields = f_end - f_begin;
+    const Eint sdim0 = OtherDim[0];
+    const Eint sdim1 = OtherDim[1];
+    const Eint ddim0 = GridDimension[0];
+    const Eint ddim1 = GridDimension[1];
+    const Eint s0 = StartOther[0];
+    const Eint s1 = StartOther[1];
+    const Eint s2 = StartOther[2];
+    const Eint ds0 = Start[0];
+    const Eint ds1 = Start[1];
+    const Eint ds2 = Start[2];
+    const Eint plane = d0 * d1;
+    const Eint box = plane * d2;
+    const Eint total = box * nfields;
+    if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
+      enzo::exec::ExecPolicy pol;
+      pol.allow_gpu = true;
+      enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+        const Eint fl = idx / box;
+        const Eint rem = idx - fl * box;
+        const Eint k = rem / plane;
+        const Eint rem2 = rem - k * plane;
+        const Eint j = rem2 / d0;
+        const Eint i = rem2 - j * d0;
+        const Eint f = f_begin + fl;
+        const std::size_t si = static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
+                               (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
+                                static_cast<std::size_t>(j + s1)) *
+                                   static_cast<std::size_t>(sdim0) +
+                               static_cast<std::size_t>(i + s0);
+        const std::size_t di =
+            static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
+            (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
+             static_cast<std::size_t>(j + ds1)) *
+                static_cast<std::size_t>(ddim0) +
+            static_cast<std::size_t>(i + ds0);
+        dst_slab[di] = src_slab[si];
+      });
+    }
+  } else {
+    for (Eint field = f_begin; field < f_end; field++) {
+      FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
+                              Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
+                              GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
+                              StartOther + 2, Start, Start + 1, Start + 2);
+    }
   }
 #ifdef TRANSFER
   if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation)
@@ -346,18 +401,128 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   if (!isShearing) {
     const Eint RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    for (field = 0; field < NumberOfBaryonFields; field++) {
-      Real *src_field = (direct_recv_buf != NULL) ? &direct_recv_buf[field * RegionSize]
-                                                  : OtherGrid->BaryonField[field];
-      FORTRAN_NAME(copy3drel)(src_field, BaryonField[field], Dim, Dim + 1, Dim + 2, OtherDim,
-                              OtherDim + 1, OtherDim + 2, GridDimension, GridDimension + 1,
-                              GridDimension + 2, StartOther, StartOther + 1, StartOther + 2, Start,
-                              Start + 1, Start + 2);
+    if (enzo::target::gpu_active() && !UseMHDCT) {
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *dst_slab = this->GetDeviceBaryonSlab();
+      const Eint dst_stride = this->GetBaryonFieldStride();
+      const Eint d0 = Dim[0];
+      const Eint d1 = Dim[1];
+      const Eint d2 = Dim[2];
+      const Eint nbf = NumberOfBaryonFields;
+      const Eint sdim0 = OtherDim[0];
+      const Eint sdim1 = OtherDim[1];
+      const Eint ddim0 = GridDimension[0];
+      const Eint ddim1 = GridDimension[1];
+      const Eint s0 = StartOther[0];
+      const Eint s1 = StartOther[1];
+      const Eint s2 = StartOther[2];
+      const Eint ds0 = Start[0];
+      const Eint ds1 = Start[1];
+      const Eint ds2 = Start[2];
+      const Eint plane = d0 * d1;
+      const Eint box = plane * d2;
+      const Eint total = box * nbf;
+
+      if (direct_recv_buf == NULL) {
+        OtherGrid->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *src_slab = OtherGrid->GetDeviceBaryonSlab();
+        const Eint src_stride = OtherGrid->GetBaryonFieldStride();
+        if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
+          enzo::exec::ExecPolicy pol;
+          pol.allow_gpu = true;
+          enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+            const Eint f = idx / box;
+            const Eint rem = idx - f * box;
+            const Eint k = rem / plane;
+            const Eint rem2 = rem - k * plane;
+            const Eint j = rem2 / d0;
+            const Eint i = rem2 - j * d0;
+            const std::size_t si =
+                static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
+                (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
+                 static_cast<std::size_t>(j + s1)) *
+                    static_cast<std::size_t>(sdim0) +
+                static_cast<std::size_t>(i + s0);
+            const std::size_t di =
+                static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
+                (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
+                 static_cast<std::size_t>(j + ds1)) *
+                    static_cast<std::size_t>(ddim0) +
+                static_cast<std::size_t>(i + ds0);
+            dst_slab[di] = src_slab[si];
+          });
+        }
+      } else {
+        const std::size_t buf_elems =
+            static_cast<std::size_t>(nbf) * static_cast<std::size_t>(RegionSize);
+        const std::size_t buf_bytes = buf_elems * sizeof(Real);
+        if (total > 0 && buf_bytes > 0 && dst_slab != nullptr) {
+          Real *d_recv = nullptr;
+          if (enzo::target::unified_memory_compiled()) {
+            d_recv = direct_recv_buf;
+          } else {
+            d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
+            enzo::device_pool::memcpy_h2d(d_recv, direct_recv_buf, buf_bytes, 0,
+                                          enzo::target::FieldGroupIndex::kBaryons);
+          }
+          const Real *src_buf = d_recv;
+          enzo::exec::ExecPolicy pol;
+          pol.allow_gpu = true;
+          enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+            const Eint f = idx / box;
+            const Eint rem = idx - f * box;
+            const Eint k = rem / plane;
+            const Eint rem2 = rem - k * plane;
+            const Eint j = rem2 / d0;
+            const Eint i = rem2 - j * d0;
+            const std::size_t si =
+                static_cast<std::size_t>(f) * static_cast<std::size_t>(RegionSize) +
+                (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
+                 static_cast<std::size_t>(j + s1)) *
+                    static_cast<std::size_t>(sdim0) +
+                static_cast<std::size_t>(i + s0);
+            const std::size_t di =
+                static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
+                (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
+                 static_cast<std::size_t>(j + ds1)) *
+                    static_cast<std::size_t>(ddim0) +
+                static_cast<std::size_t>(i + ds0);
+            dst_slab[di] = src_buf[si];
+          });
+          if (!enzo::target::unified_memory_compiled()) {
+            enzo::device_pool::free_device_slab(d_recv, buf_bytes);
+          }
+        }
+      }
+      delete[] direct_recv_buf;
+    } else {
+      if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
+          OtherGrid->AccelerationHack == FALSE) {
+        if (direct_recv_buf == NULL) {
+          OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+      for (field = 0; field < NumberOfBaryonFields; field++) {
+        Real *src_field = (direct_recv_buf != NULL) ? &direct_recv_buf[field * RegionSize]
+                                                    : OtherGrid->BaryonField[field];
+        FORTRAN_NAME(copy3drel)(src_field, BaryonField[field], Dim, Dim + 1, Dim + 2, OtherDim,
+                                OtherDim + 1, OtherDim + 2, GridDimension, GridDimension + 1,
+                                GridDimension + 2, StartOther, StartOther + 1, StartOther + 2,
+                                Start, Start + 1, Start + 2);
+      }
+      delete[] direct_recv_buf;
     }
-    delete[] direct_recv_buf;
   }
 
   if (isShearing) {
+    if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
+        OtherGrid->AccelerationHack == FALSE) {
+      if (ProcessorNumber == OtherGrid->ProcessorNumber) {
+        OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
     for (field = 0; field < NumberOfBaryonFields; field++)
       for (k = 0; k < Dim[2]; k++)
         for (j = 0; j < Dim[1]; j++) {

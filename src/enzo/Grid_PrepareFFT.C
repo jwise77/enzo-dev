@@ -83,10 +83,14 @@ Eint grid::PrepareFFT(region *InitialRegion, Eint Field, Eint DomainDim[]) {
     /* Set FieldPointer to the appropriate field. */
 
     Real *FieldPointer = NULL;
-    if (Field == GRAVITATING_MASS_FIELD)
+    if (Field == GRAVITATING_MASS_FIELD) {
+      this->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       FieldPointer = GravitatingMassField;
-    if (Field == POTENTIAL_FIELD)
+    }
+    if (Field == POTENTIAL_FIELD) {
+      this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       FieldPointer = PotentialField;
+    }
     if (FieldPointer == NULL) {
       ENZO_VFAIL("Field type {} not recognized.\n", Field)
     }
@@ -105,8 +109,7 @@ Eint grid::PrepareFFT(region *InitialRegion, Eint Field, Eint DomainDim[]) {
       //      GravitatingMassField = NULL;
     }
     if (Field == POTENTIAL_FIELD) {
-      delete FieldPointer;
-      PotentialField = NULL;
+      this->ReleasePotentialSlab();
     }
 
   }  // end: if (MyProcessorNumber == ...)

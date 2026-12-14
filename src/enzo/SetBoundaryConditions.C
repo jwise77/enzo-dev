@@ -33,6 +33,8 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
+#include "BrickBatch.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -102,7 +104,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 #ifdef OOC_BOUNDARY
           safe_parallel_ext = false;
 #endif
-          if (safe_parallel_ext) {
+          if (safe_parallel_ext && !enzo::target::gpu_active()) {
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
 #endif
@@ -144,45 +146,52 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             }
           }
           const Eint nlocal = static_cast<Eint>(local_parent_grids.size());
-          if (nlocal > 1) {
-            std::sort(local_parent_grids.begin(), local_parent_grids.end(), [&](Eint a, Eint b) {
-              return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
-            });
-          }
-          const Eint sbc_max_t = static_cast<Eint>(enzo_omp::max_threads());
-          std::vector<Eint> heavy_sbc;
-          std::vector<Eint> light_sbc;
-          heavy_sbc.reserve(nlocal);
-          light_sbc.reserve(nlocal);
-          const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_w * 0.45) : 1.0e30;
-          for (Eint idx = 0; idx < nlocal; idx++) {
-            const Eint g1 = local_parent_grids[idx];
-            const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-            if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
-              heavy_sbc.push_back(g1);
-            } else {
-              light_sbc.push_back(g1);
-            }
-          }
-          if (!heavy_sbc.empty()) {
-            enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
-            for (Eint g1 : heavy_sbc)
+          if (enzo::target::gpu_active()) {
+            for (Eint idx = 0; idx < nlocal; idx++) {
+              const Eint g1 = local_parent_grids[idx];
               Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
-          }
-          const Eint nlight_sbc = static_cast<Eint>(light_sbc.size());
-          if (nlight_sbc == 1) {
-            enzo_omp::ScopedNestedGuard single_sbc_guard(1, sbc_max_t);
-            const Eint g1 = light_sbc[0];
-            Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
-          } else if (nlight_sbc > 1) {
-            const Eint sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
-            enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
+            }
+          } else {
+            if (nlocal > 1) {
+              std::sort(local_parent_grids.begin(), local_parent_grids.end(), [&](Eint a, Eint b) {
+                return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
+              });
+            }
+            const Eint sbc_max_t = static_cast<Eint>(enzo_omp::max_threads());
+            std::vector<Eint> heavy_sbc;
+            std::vector<Eint> light_sbc;
+            heavy_sbc.reserve(nlocal);
+            light_sbc.reserve(nlocal);
+            const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_w * 0.45) : 1.0e30;
+            for (Eint idx = 0; idx < nlocal; idx++) {
+              const Eint g1 = local_parent_grids[idx];
+              const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+              if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
+                heavy_sbc.push_back(g1);
+              } else {
+                light_sbc.push_back(g1);
+              }
+            }
+            if (!heavy_sbc.empty()) {
+              enzo_omp::ScopedNestedGuard heavy_sbc_guard(1, sbc_max_t);
+              for (Eint g1 : heavy_sbc)
+                Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+            }
+            const Eint nlight_sbc = static_cast<Eint>(light_sbc.size());
+            if (nlight_sbc == 1) {
+              enzo_omp::ScopedNestedGuard single_sbc_guard(1, sbc_max_t);
+              const Eint g1 = light_sbc[0];
+              Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+            } else if (nlight_sbc > 1) {
+              const Eint sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
+              enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
 #endif
-            for (Eint idx = 0; idx < nlight_sbc; idx++) {
-              Eint g1 = light_sbc[idx];
-              Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+              for (Eint idx = 0; idx < nlight_sbc; idx++) {
+                Eint g1 = light_sbc[idx];
+                Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+              }
             }
           }
         }
@@ -209,6 +218,25 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
       enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SBC_SIB, level);
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
         EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+
+        const bool accel_hack = (StartGrid < EndGrid && Grids[StartGrid] != NULL &&
+                                 Grids[StartGrid]->GridData != NULL &&
+                                 Grids[StartGrid]->GridData->AccelerationHack != FALSE);
+        if (enzo::target::gpu_active() && !accel_hack && ShearingBoundaryDirection == -1 &&
+            !UseMHDCT) {
+#ifdef FAST_SIB
+          if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, SiblingList,
+                                                       NumberOfGrids, MetaData, true) == FAIL) {
+            ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
+          }
+#else
+          if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, nullptr,
+                                                       NumberOfGrids, MetaData, false) == FAIL) {
+            ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
+          }
+#endif
+          continue;
+        }
 
         /* -------------- FIRST PASS ----------------- */
         /* b) Copy any overlapping zones for sibling grids.  */
@@ -349,7 +377,8 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
     }
     if (has_reflecting_bc) {
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids > 1) schedule(static)
+      const bool use_gpu = enzo::target::gpu_active();
+#pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(static)
 #endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,

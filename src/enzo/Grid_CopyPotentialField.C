@@ -28,6 +28,9 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -178,56 +181,118 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
 
   /* Copy zones */
 
-  Eint i, j, k, thisindex, otherindex, OnBoundary;
-  for (k = 0; k < Dim[2]; k++)
-    for (j = 0; j < Dim[1]; j++) {
-      thisindex = ((k + Start[2]) * GravitatingMassFieldDimension[1] + (j + Start[1])) *
-                      GravitatingMassFieldDimension[0] +
-                  Start[0];
-      otherindex = (0 + StartOther[0]) + (j + StartOther[1]) * OtherDim[0] +
-                   (k + StartOther[2]) * OtherDim[0] * OtherDim[1];
-
-      /* Determine if we are on the j or k boundary. */
-
-      OnBoundary = FALSE;
-      if (GridRank > 1 &&
-          (j + Start[1] == 0 || j + Start[1] == GravitatingMassFieldDimension[1] - 1))
-        OnBoundary = TRUE;
-      if (GridRank > 2 &&
-          (k + Start[2] == 0 || k + Start[2] == GravitatingMassFieldDimension[2] - 1))
-        OnBoundary = TRUE;
-
-      if (OnlyBoundary == TRUE && OnBoundary == FALSE) {
-        /* Only copy the endpoints. */
-
-        if (CopyPotentialFieldAverage == 2) {
-          if (Start[0] == 0)
-            PotentialField[thisindex] =
-                0.5 * (PotentialField[thisindex] + OtherGrid->PotentialField[otherindex]);
-          if (Start[0] + Dim[0] == GravitatingMassFieldDimension[0])
-            PotentialField[thisindex + Dim[0] - 1] =
-                0.5 * (PotentialField[thisindex + Dim[0] - 1] +
-                       OtherGrid->PotentialField[otherindex + Dim[0] - 1]);
-        } else {
-          if (Start[0] == 0)
-            PotentialField[thisindex] = OtherGrid->PotentialField[otherindex];
-          if (Start[0] + Dim[0] == GravitatingMassFieldDimension[0])
-            PotentialField[thisindex + Dim[0] - 1] =
-                OtherGrid->PotentialField[otherindex + Dim[0] - 1];
-        }
-
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+    Real *d_dst = this->GetDevicePotentialField();
+    const Real *d_src = nullptr;
+    Real *d_tmp_other = nullptr;
+    std::size_t tmp_bytes = 0;
+    if (ProcessorNumber == OtherGrid->ProcessorNumber) {
+      OtherGrid->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      d_src = OtherGrid->GetDevicePotentialField();
+    } else {
+      tmp_bytes = static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
+      if (enzo::target::unified_memory_compiled()) {
+        d_src = OtherGrid->PotentialField;
       } else {
-        /* Copy the whole line. */
-
-        if (CopyPotentialFieldAverage == 2)
-          for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
-            PotentialField[thisindex] =
-                0.5 * (PotentialField[thisindex] + OtherGrid->PotentialField[otherindex]);
-        else
-          for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
-            PotentialField[thisindex] = OtherGrid->PotentialField[otherindex];
+        d_tmp_other = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
+        enzo::device_pool::memcpy_h2d(d_tmp_other, OtherGrid->PotentialField, tmp_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kPotential);
+        d_src = d_tmp_other;
       }
     }
+    const Eint d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
+    const Eint s0 = Start[0], s1 = Start[1], s2 = Start[2];
+    const Eint so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
+    const Eint gdim0 = GravitatingMassFieldDimension[0];
+    const Eint gdim1 = GravitatingMassFieldDimension[1];
+    const Eint gdim2 = GravitatingMassFieldDimension[2];
+    const Eint odim0 = OtherDim[0], odim1 = OtherDim[1];
+    const Eint rank = GridRank;
+    const bool only_bnd = (OnlyBoundary == TRUE);
+    const bool do_avg = (CopyPotentialFieldAverage == 2);
+    const Eint plane = d0 * d1;
+    const Eint total = plane * d2;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+      const Eint k = idx / plane;
+      const Eint rem = idx - k * plane;
+      const Eint j = rem / d0;
+      const Eint i = rem - j * d0;
+      if (only_bnd) {
+        const bool on_jk = (rank > 1 && (j + s1 == 0 || j + s1 == gdim1 - 1)) ||
+                           (rank > 2 && (k + s2 == 0 || k + s2 == gdim2 - 1));
+        if (!on_jk) {
+          const bool on_x_left = (s0 == 0 && i == 0);
+          const bool on_x_right = (s0 + d0 == gdim0 && i == d0 - 1);
+          if (!on_x_left && !on_x_right)
+            return;
+        }
+      }
+      const std::size_t tidx =
+          (static_cast<std::size_t>(k + s2) * gdim1 + static_cast<std::size_t>(j + s1)) * gdim0 +
+          static_cast<std::size_t>(i + s0);
+      const std::size_t oidx =
+          (static_cast<std::size_t>(k + so2) * odim1 + static_cast<std::size_t>(j + so1)) * odim0 +
+          static_cast<std::size_t>(i + so0);
+      d_dst[tidx] = do_avg ? (Real(0.5) * (d_dst[tidx] + d_src[oidx])) : d_src[oidx];
+    });
+    if (d_tmp_other != nullptr) {
+      enzo::device_pool::free_device_slab(d_tmp_other, tmp_bytes);
+    }
+  } else {
+    Eint i, j, k, thisindex, otherindex, OnBoundary;
+    for (k = 0; k < Dim[2]; k++)
+      for (j = 0; j < Dim[1]; j++) {
+        thisindex = ((k + Start[2]) * GravitatingMassFieldDimension[1] + (j + Start[1])) *
+                        GravitatingMassFieldDimension[0] +
+                    Start[0];
+        otherindex = (0 + StartOther[0]) + (j + StartOther[1]) * OtherDim[0] +
+                     (k + StartOther[2]) * OtherDim[0] * OtherDim[1];
+
+        /* Determine if we are on the j or k boundary. */
+
+        OnBoundary = FALSE;
+        if (GridRank > 1 &&
+            (j + Start[1] == 0 || j + Start[1] == GravitatingMassFieldDimension[1] - 1))
+          OnBoundary = TRUE;
+        if (GridRank > 2 &&
+            (k + Start[2] == 0 || k + Start[2] == GravitatingMassFieldDimension[2] - 1))
+          OnBoundary = TRUE;
+
+        if (OnlyBoundary == TRUE && OnBoundary == FALSE) {
+          /* Only copy the endpoints. */
+
+          if (CopyPotentialFieldAverage == 2) {
+            if (Start[0] == 0)
+              PotentialField[thisindex] =
+                  0.5 * (PotentialField[thisindex] + OtherGrid->PotentialField[otherindex]);
+            if (Start[0] + Dim[0] == GravitatingMassFieldDimension[0])
+              PotentialField[thisindex + Dim[0] - 1] =
+                  0.5 * (PotentialField[thisindex + Dim[0] - 1] +
+                         OtherGrid->PotentialField[otherindex + Dim[0] - 1]);
+          } else {
+            if (Start[0] == 0)
+              PotentialField[thisindex] = OtherGrid->PotentialField[otherindex];
+            if (Start[0] + Dim[0] == GravitatingMassFieldDimension[0])
+              PotentialField[thisindex + Dim[0] - 1] =
+                  OtherGrid->PotentialField[otherindex + Dim[0] - 1];
+          }
+
+        } else {
+          /* Copy the whole line. */
+
+          if (CopyPotentialFieldAverage == 2)
+            for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
+              PotentialField[thisindex] =
+                  0.5 * (PotentialField[thisindex] + OtherGrid->PotentialField[otherindex]);
+          else
+            for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
+              PotentialField[thisindex] = OtherGrid->PotentialField[otherindex];
+        }
+      }
+  }
 
   /* Clean up if we have transfered data. */
 

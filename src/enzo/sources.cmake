@@ -35,6 +35,7 @@ set(ENZO_CORE_SOURCES
     AssignGridToTaskMap.C
     BlockSolve.F
     bondi_alpha.C
+    BrickBatch.C
     calcdiss.F
     calc_dt.F
     calc_dt_c.c
@@ -1223,10 +1224,39 @@ set(ENZO_TRANSFER_SOURCES
 
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
 set(ENZO_OMP_OFFLOAD_SOURCES
+    BrickBatch.C
     CommunicationInitialize.C
     EnzoDevicePool.C
+    Grid_AddOverlappingParticleMassField.C
+    Grid_CheckForExternalReflections.C
+    Grid_CleanUpMovedParticles.C
+    Grid_CommunicationTransferParticlesOpt.C
+    Grid_ComovingGravitySourceTerm.C
+    Grid_ComputeAccelerationField.C
+    Grid_ComputeAccelerations.C
+    Grid_ComputeTimeStep.C
     Grid_CopyBaryonFieldToOldBaryonField.C
+    Grid_CopyOverlappingMassField.C
+    Grid_CopyParentToGravitatingFieldBoundary.C
+    Grid_CopyPotentialField.C
+    Grid_CopyPotentialToBaryonField.C
+    Grid_CopyZonesFromGrid.C
+    Grid_CorrectForRefinedFluxes.C
+    Grid_DepositBaryons.C
+    Grid_DepositParticlePositions.C
+    Grid_FlagCellsToBeRefinedByMass.C
+    Grid_FlagCellsToBeRefinedBySlope.C
+    Grid_InterpolateBoundaryFromParent.C
+    Grid_PreparePotentialField.C
+    Grid_ProjectSolutionToParentGrid.C
+    Grid_RestoreEnergyConsistency.C
+    Grid_SetExternalBoundaryValues.C
     Grid_SlabManagement.C
+    Grid_SolveForPotential.C
+    Grid_UpdateParticlePosition.C
+    Grid_UpdateParticleVelocity.C
+    Grid_ZeroSolutionUnderSubgrid.C
+    MultigridSolver.C
 )
 
 set(ENZO_CUDA_SOURCES

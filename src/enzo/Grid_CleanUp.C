@@ -25,25 +25,16 @@
 /* function prototypes */
 
 void grid::CleanUp() {
+#ifdef SAB
   Eint i;
+#endif
 
-  for (i = 0; i < MAX_DIMENSION; i++) {
-    delete[] ParticleAcceleration[i];
-    //    delete [] AccelerationField[i];
-
-    ParticleAcceleration[i] = NULL;
-    //    AccelerationField[i]         = NULL;
-  }
-  delete[] ParticleAcceleration[MAX_DIMENSION];
-  ParticleAcceleration[MAX_DIMENSION] = NULL;
+  this->ReleaseParticleAccelSlab();
 
   this->ReleaseOldBaryonSlab();
 
-  delete[] GravitatingMassField;
-  delete[] GravitatingMassFieldParticles;
-
-  GravitatingMassField = NULL;
-  GravitatingMassFieldParticles = NULL;
+  this->ReleaseGravMassSlab();
+  this->ReleaseGravMassParticlesSlab();
 
 #ifdef SAB
   for (i = 0; i < MAX_DIMENSION; i++)

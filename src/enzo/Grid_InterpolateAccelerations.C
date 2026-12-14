@@ -120,12 +120,14 @@ Eint grid::InterpolateAccelerations(grid *FromGrid) {
     ENZO_FAIL("FromGrid->AccelerationField is NULL.");
   }
 
+  FromGrid->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
+
   /* Allocate acceleration fields. */
 
-  for (dim = 0; dim < GridRank; dim++) {
-    delete[] AccelerationField[dim];
-    AccelerationField[dim] = new Real[size];
-  }
+  this->AllocateAccelSlab(size, false);
 
   /* --------------------------------------------------- */
   /* Interpolate accelerations to particles.             */

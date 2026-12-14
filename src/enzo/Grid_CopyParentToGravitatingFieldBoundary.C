@@ -25,7 +25,10 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -173,33 +176,86 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
+    Real *d_dst = this->GetDeviceGravitatingMassField();
+    const Real *d_src = nullptr;
+    Real *d_tmp_parent = nullptr;
+    std::size_t tmp_bytes = 0;
+    if (direct_parent_gmf != NULL) {
+      tmp_bytes =
+          static_cast<std::size_t>(ParentDim[0]) * ParentDim[1] * ParentDim[2] * sizeof(Real);
+      if (enzo::target::unified_memory_compiled()) {
+        d_src = direct_parent_gmf;
+      } else {
+        d_tmp_parent = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
+        enzo::device_pool::memcpy_h2d(d_tmp_parent, direct_parent_gmf, tmp_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kGravMass);
+        d_src = d_tmp_parent;
+      }
+    } else {
+      ParentGrid->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      d_src = ParentGrid->GetDeviceGravitatingMassField();
+    }
+    const Eint po0 = ParentOffset[0];
+    const Eint po1 = ParentOffset[1];
+    const Eint po2 = ParentOffset[2];
+    const Eint r0 = (GridRank > 0) ? Refinement[0] : 1;
+    const Eint r1 = (GridRank > 1) ? Refinement[1] : 1;
+    const Eint r2 = (GridRank > 2) ? Refinement[2] : 1;
+    const Eint gplane = gdim0 * gdim1;
+    const Eint total = gplane * gdim2;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+      const Eint k = idx / gplane;
+      const Eint rem = idx - k * gplane;
+      const Eint j = rem / gdim0;
+      const Eint i = rem - j * gdim0;
+      if (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi && i >= ex0 && i < ex0_hi) {
+        d_dst[idx] = Real(0.0);
+      } else {
+        const Eint kp = (k + po2) / r2;
+        const Eint jp = (j + po1) / r1;
+        const Eint ip = (i + po0) / r0;
+        const std::size_t pidx =
+            (static_cast<std::size_t>(kp) * pdim1 + static_cast<std::size_t>(jp)) * pdim0 +
+            static_cast<std::size_t>(ip);
+        d_dst[idx] = d_src[pidx] + comov_off;
+      }
+    });
+    if (d_tmp_parent != nullptr) {
+      enzo::device_pool::free_device_slab(d_tmp_parent, tmp_bytes);
+    }
+  } else {
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
     schedule(static)
 #endif
-  for (Eint k = 0; k < gdim2; k++) {
-    for (Eint j = 0; j < gdim1; j++) {
-      const Eint kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
-      const Eint jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
-      const Eint parentindex = (kparent * pdim1 + jparent) * pdim0;
-      const Eint gbase = (k * gdim1 + j) * gdim0;
-      const bool interior_kj = (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi);
-      if (!interior_kj) {
-        for (Eint i = 0; i < gdim0; i++) {
-          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
-          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
-        }
-      } else {
-        for (Eint i = 0; i < ex0; i++) {
-          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
-          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
-        }
-        for (Eint i = ex0; i < ex0_hi; i++) {
-          GravitatingMassField[gbase + i] = Real(0.0);
-        }
-        for (Eint i = ex0_hi; i < gdim0; i++) {
-          const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
-          GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+    for (Eint k = 0; k < gdim2; k++) {
+      for (Eint j = 0; j < gdim1; j++) {
+        const Eint kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
+        const Eint jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
+        const Eint parentindex = (kparent * pdim1 + jparent) * pdim0;
+        const Eint gbase = (k * gdim1 + j) * gdim0;
+        const bool interior_kj = (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi);
+        if (!interior_kj) {
+          for (Eint i = 0; i < gdim0; i++) {
+            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+            GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+          }
+        } else {
+          for (Eint i = 0; i < ex0; i++) {
+            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+            GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+          }
+          for (Eint i = ex0; i < ex0_hi; i++) {
+            GravitatingMassField[gbase + i] = Real(0.0);
+          }
+          for (Eint i = ex0_hi; i < gdim0; i++) {
+            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+            GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
+          }
         }
       }
     }

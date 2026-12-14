@@ -22,6 +22,9 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -160,6 +163,247 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
       enzo::print(stderr, "GridOffsetEnd[{}] = {}\n", dim, GridOffsetEnd[dim]);
       enzo::print(stderr, "GridOffset[{}] = {}\n", dim, GridOffset[dim]);
       ENZO_VFAIL("RegionDim[{}] = {} < 2!\n", dim, RegionDim[dim])
+    }
+  }
+
+  /* Fast 3D on-device self-deposit path (0 B baryon D2H; keeps GMF resident on device). */
+  if (enzo::target::gpu_active() && GridRank == 3 && TargetGrid == this &&
+      ProcessorNumber == MyProcessorNumber && QuantumPressure == 0) {
+    FLOAT a = 1, dadt;
+    if (ComovingCoordinates)
+      if (CosmologyComputeExpansionFactor(0.5 * (Time + DepositTime), &a, &dadt) == FAIL) {
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
+      }
+    Real dt = static_cast<Real>((DepositTime - Time) / a);
+    if (HydroMethod < 3 || RK2SecondStepBaryonDeposit == 1)
+      dt = Real(0.0);
+
+    const bool use_old = (RK2SecondStepBaryonDeposit == 1 && OldBaryonField[DensNum] != NULL);
+    this->RequireOnDevice(
+        enzo::target::kBaryons | (use_old ? enzo::target::kOldBaryons : enzo::target::kNone),
+        enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+
+    const Real *d_bslab = this->GetDeviceBaryonSlab();
+    const Eint fstride = this->GetBaryonFieldStride();
+    const Real *d_rho = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
+    const Real *d_rho_old =
+        use_old ? (this->GetDeviceOldBaryonSlab() +
+                   static_cast<std::size_t>(DensNum) * this->GetOldBaryonFieldStride())
+                : d_rho;
+    const Real *d_vx = d_bslab + static_cast<std::size_t>(Vel1Num) * fstride;
+    const Real *d_vy = d_bslab + static_cast<std::size_t>(Vel2Num) * fstride;
+    const Real *d_vz = d_bslab + static_cast<std::size_t>(Vel3Num) * fstride;
+    Real *d_gmf = this->GetDeviceGravitatingMassField();
+
+    const Eint csize = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    const Real *h_rfield = BaryonField[NumberOfBaryonFields];
+    bool rfield_nonzero = false;
+    if (h_rfield != NULL) {
+      for (Eint ci = 0; ci < csize; ++ci) {
+        if (h_rfield[ci] != Real(0.0)) {
+          rfield_nonzero = true;
+          break;
+        }
+      }
+    }
+    Real *d_rfield = nullptr;
+    const std::size_t rf_bytes = static_cast<std::size_t>(csize) * sizeof(Real);
+    if (rfield_nonzero) {
+      if (enzo::target::unified_memory_compiled()) {
+        d_rfield = const_cast<Real *>(h_rfield);
+      } else {
+        d_rfield = static_cast<Real *>(enzo::device_pool::alloc_device_slab(rf_bytes));
+        enzo::device_pool::memcpy_h2d(d_rfield, h_rfield, rf_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kGravMass);
+      }
+    }
+
+    const Eint sdim0 = GridDimension[0], sdim1 = GridDimension[1];
+    const Eint ss0 = GridStartIndex[0], ss1 = GridStartIndex[1], ss2 = GridStartIndex[2];
+    const Eint se0 = GridEndIndex[0], se1 = GridEndIndex[1], se2 = GridEndIndex[2];
+    const Eint nx = se0 - ss0 + 1, ny = se1 - ss1 + 1, nz = se2 - ss2 + 1;
+    const Eint gdim0 = GravitatingMassFieldDimension[0];
+    const Eint gdim1 = GravitatingMassFieldDimension[1];
+    const Eint go0 = GridOffset[0], go1 = GridOffset[1], go2 = GridOffset[2];
+    const Eint rdim0 = RegionDim[0], rdim1 = RegionDim[1], rdim2 = RegionDim[2];
+    const bool simple_self =
+        (dt == Real(0.0) && Refinement[0] == 1 && Refinement[1] == 1 && Refinement[2] == 1 &&
+         enzo::abs(GridStart[0]) < Real(1e-5) && enzo::abs(GridStart[1]) < Real(1e-5) &&
+         enzo::abs(GridStart[2]) < Real(1e-5));
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+
+    if (simple_self) {
+      const Eint aplane = nx * ny;
+      const Eint atotal = aplane * nz;
+      const Real *rf_ptr = d_rfield;
+      enzo::exec::parallel_for_1d(atotal, pol, [=](Eint aidx) {
+        const Eint kk = aidx / aplane;
+        const Eint rem = aidx - kk * aplane;
+        const Eint jj = rem / nx;
+        const Eint ii = rem - jj * nx;
+        const std::size_t sidx =
+            (static_cast<std::size_t>(ss2 + kk) * sdim1 + static_cast<std::size_t>(ss1 + jj)) *
+                sdim0 +
+            static_cast<std::size_t>(ss0 + ii);
+        const Real rho_v = use_old ? (Real(0.5) * (d_rho[sidx] + d_rho_old[sidx])) : d_rho[sidx];
+        const Real mask = (rf_ptr != nullptr) ? (Real(1.0) - rf_ptr[sidx]) : Real(1.0);
+        const std::size_t gidx =
+            (static_cast<std::size_t>(go2 + kk) * gdim1 + static_cast<std::size_t>(go1 + jj)) *
+                gdim0 +
+            static_cast<std::size_t>(go0 + ii);
+        d_gmf[gidx] += mask * rho_v;
+      });
+    } else {
+      /* General 3D drifted dep_grid_cic on device with hardware atomics. */
+      const std::size_t temp_bytes = static_cast<std::size_t>(4 * size) * sizeof(Real);
+      Real *d_temp = static_cast<Real *>(enzo::device_pool::alloc_device_slab(temp_bytes));
+      enzo::device_pool::zero_device_slab(d_temp, temp_bytes);
+      const Real fact1 = Real(1.0) / static_cast<Real>(Refinement[0]);
+      const Real fact2 = Real(1.0) / static_cast<Real>(Refinement[1]);
+      const Real fact3 = Real(1.0) / static_cast<Real>(Refinement[2]);
+      const Real weight = fact1 * fact2 * fact3;
+      const Real coef1 = dt / static_cast<Real>(CellWidth[0][0]) * fact1;
+      const Real coef2 = dt / static_cast<Real>(CellWidth[1][0]) * fact2;
+      const Real coef3 = dt / static_cast<Real>(CellWidth[2][0]) * fact3;
+      const Real start1 = -static_cast<Real>(ss0) - Real(0.5) + GridStart[0] * Refinement[0];
+      const Real start2 = -static_cast<Real>(ss1) - Real(0.5) + GridStart[1] * Refinement[1];
+      const Real start3 = -static_cast<Real>(ss2) - Real(0.5) + GridStart[2] * Refinement[2];
+      const Real half = Real(0.5001);
+      const Real edge1 = static_cast<Real>(rdim0) - half;
+      const Real edge2 = static_cast<Real>(rdim1) - half;
+      const Real edge3 = static_cast<Real>(rdim2) - half;
+      const Eint rplane = rdim0 * rdim1;
+      const Eint aplane = nx * ny;
+      const Eint atotal = aplane * nz;
+      const bool is_zeus = (HydroMethod == Zeus_Hydro);
+      const Real *rf_ptr = d_rfield;
+      const Real tiny_v = static_cast<Real>(tiny_number);
+
+      /* Pass 1: scatter mass and mass*v into d_temp[0..3] */
+      enzo::exec::parallel_for_1d(atotal, pol, [=](Eint aidx) {
+        const Eint kk = aidx / aplane;
+        const Eint rem = aidx - kk * aplane;
+        const Eint jj = rem / nx;
+        const Eint ii = rem - jj * nx;
+        const Eint ci = ss0 + ii, cj = ss1 + jj, ck = ss2 + kk;
+        const std::size_t sidx =
+            (static_cast<std::size_t>(ck) * sdim1 + static_cast<std::size_t>(cj)) * sdim0 +
+            static_cast<std::size_t>(ci);
+        const Real mask = (rf_ptr != nullptr) ? (Real(1.0) - rf_ptr[sidx]) : Real(1.0);
+        const Real rho_v = use_old ? (Real(0.5) * (d_rho[sidx] + d_rho_old[sidx])) : d_rho[sidx];
+        const Real mass = mask * weight * rho_v;
+        if (mass == Real(0.0))
+          return;
+
+        const Real x =
+            enzo::min(enzo::max((start1 + static_cast<Real>(ci + 1)) * fact1, half), edge1);
+        const Real y =
+            enzo::min(enzo::max((start2 + static_cast<Real>(cj + 1)) * fact2, half), edge2);
+        const Real z =
+            enzo::min(enzo::max((start3 + static_cast<Real>(ck + 1)) * fact3, half), edge3);
+        const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
+        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
+        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+
+        const Real vx = is_zeus ? Real(0.5) * (d_vx[sidx] + d_vx[sidx + 1]) : d_vx[sidx];
+        const Real vy = is_zeus ? Real(0.5) * (d_vy[sidx] + d_vy[sidx + sdim0]) : d_vy[sidx];
+        const Real vz =
+            is_zeus ? Real(0.5) * (d_vz[sidx] + d_vz[sidx + sdim0 * sdim1]) : d_vz[sidx];
+        const Real vals[4] = {mass, mass * vx, mass * vy, mass * vz};
+
+        const Real wx[2] = {dx, Real(1.0) - dx};
+        const Real wy[2] = {dy, Real(1.0) - dy};
+        const Real wz[2] = {dz, Real(1.0) - dz};
+        for (Eint oz = 0; oz < 2; ++oz) {
+          for (Eint oy = 0; oy < 2; ++oy) {
+            for (Eint ox = 0; ox < 2; ++ox) {
+              const Real w = wx[ox] * wy[oy] * wz[oz];
+              const std::size_t tidx =
+                  (static_cast<std::size_t>(k1 + oz) * rdim1 + static_cast<std::size_t>(j1 + oy)) *
+                      rdim0 +
+                  static_cast<std::size_t>(i1 + ox);
+              for (Eint c = 0; c < 4; ++c) {
+                const Real add = vals[c] * w;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                d_temp[static_cast<std::size_t>(c) * size + tidx] += add;
+              }
+            }
+          }
+        }
+      });
+
+      /* Pass 2: drift mass by dt*v and deposit into d_gmf */
+      enzo::exec::parallel_for_1d(size, pol, [=](Eint tidx) {
+        const Real mass = d_temp[tidx];
+        if (mass == Real(0.0))
+          return;
+        const Eint k0 = tidx / rplane;
+        const Eint rem = tidx - k0 * rplane;
+        const Eint j0 = rem / rdim0;
+        const Eint i0 = rem - j0 * rdim0;
+        const Real inv_m = Real(1.0) / enzo::max(mass, tiny_v);
+        const Real shift1 = d_temp[static_cast<std::size_t>(size) + tidx] * inv_m * coef1;
+        const Real shift2 = d_temp[static_cast<std::size_t>(2) * size + tidx] * inv_m * coef2;
+        const Real shift3 = d_temp[static_cast<std::size_t>(3) * size + tidx] * inv_m * coef3;
+        const Real x =
+            enzo::min(enzo::max(static_cast<Real>(i0 + 1) - Real(0.5) + shift1, half), edge1);
+        const Real y =
+            enzo::min(enzo::max(static_cast<Real>(j0 + 1) - Real(0.5) + shift2, half), edge2);
+        const Real z =
+            enzo::min(enzo::max(static_cast<Real>(k0 + 1) - Real(0.5) + shift3, half), edge3);
+        const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
+        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
+        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+        const Real wx[2] = {dx, Real(1.0) - dx};
+        const Real wy[2] = {dy, Real(1.0) - dy};
+        const Real wz[2] = {dz, Real(1.0) - dz};
+        for (Eint oz = 0; oz < 2; ++oz) {
+          for (Eint oy = 0; oy < 2; ++oy) {
+            for (Eint ox = 0; ox < 2; ++ox) {
+              const Real add = mass * wx[ox] * wy[oy] * wz[oz];
+              const std::size_t gidx = (static_cast<std::size_t>(go2 + k1 + oz) * gdim1 +
+                                        static_cast<std::size_t>(go1 + j1 + oy)) *
+                                           gdim0 +
+                                       static_cast<std::size_t>(go0 + i1 + ox);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              d_gmf[gidx] += add;
+            }
+          }
+        }
+      });
+
+      enzo::device_pool::free_device_slab(d_temp, temp_bytes);
+    }
+
+    if (d_rfield != nullptr && !enzo::target::unified_memory_compiled()) {
+      enzo::device_pool::free_device_slab(d_rfield, rf_bytes);
+    }
+    this->FreeBaryonFieldSlot(NumberOfBaryonFields);
+    return SUCCESS;
+  }
+
+  if (enzo::target::gpu_active()) {
+    if (ProcessorNumber == MyProcessorNumber) {
+      const std::uint32_t bmask =
+          enzo::target::kBaryons |
+          ((RK2SecondStepBaryonDeposit == 1) ? enzo::target::kOldBaryons : enzo::target::kNone);
+      this->RequireOnHost(bmask, enzo::target::AccessMode::kReadOnly);
+    }
+    if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
+        CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
+      TargetGrid->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
     }
   }
 

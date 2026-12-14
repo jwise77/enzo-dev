@@ -70,9 +70,8 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the refinement criteron. */
 
-  FlaggingField = new Eint[size];
-  for (i = 0; i < size; i++)
-    FlaggingField[i] = 0;
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  this->AllocateFlaggingSlab(size, true);
 
   Real UniformParticleMass = 0.0;
   if (ProblemType == 30 &&
@@ -202,8 +201,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   /* Clean up */
 
   if (!KeepFlaggingField) {
-    delete[] FlaggingField;
-    FlaggingField = NULL;
+    this->ReleaseFlaggingSlab();
   }
 
   delete[] IsParticleMustRefine;

@@ -42,6 +42,8 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
     if (MyProcessorNumber == ProcessorNumber)
       return SUCCESS;
 
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
     /* Add to the particle count to move */
 
     // NumberOfParticles is still the number of local particles, not

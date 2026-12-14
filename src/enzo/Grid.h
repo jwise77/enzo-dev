@@ -136,6 +136,42 @@ class grid {
   Real *OldMHDFieldSlabEnd_;
   std::size_t OldMHDFieldSlabBytes_;
   Eint OldMHDFieldOffsets_[3];
+  Real *PotentialSlab_;
+  Real *PotentialSlabEnd_;
+  std::size_t PotentialSlabBytes_;
+  Eint PotentialSlabSize_;
+  Real *GravMassSlab_;
+  Real *GravMassSlabEnd_;
+  std::size_t GravMassSlabBytes_;
+  Eint GravMassSlabSize_;
+  Real *GravMassParticlesSlab_;
+  Real *GravMassParticlesSlabEnd_;
+  std::size_t GravMassParticlesSlabBytes_;
+  Eint GravMassParticlesSlabSize_;
+  Real *AccelSlab_;
+  Real *AccelSlabEnd_;
+  std::size_t AccelSlabBytes_;
+  Eint AccelFieldStride_;
+  std::uint8_t *ParticleSlab_;
+  std::uint8_t *ParticleSlabEnd_;
+  std::size_t ParticleSlabBytes_;
+  Eint ParticleSlabCapacity_;
+  Eint ParticleSlabNumAttributes_;
+  std::size_t ParticlePosOffsetBytes_[MAX_DIMENSION];
+  std::size_t ParticleVelOffsetBytes_[MAX_DIMENSION];
+  std::size_t ParticleMassOffsetBytes_;
+  std::size_t ParticleNumberOffsetBytes_;
+  std::size_t ParticleTypeOffsetBytes_;
+  std::size_t ParticleAttrOffsetBytes_[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real *ParticleAccelSlab_;
+  Real *ParticleAccelSlabEnd_;
+  std::size_t ParticleAccelSlabBytes_;
+  Eint ParticleAccelStride_;
+  Eint ParticleAccelNumComponents_;
+  Eint *FlaggingSlab_;
+  Eint *FlaggingSlabEnd_;
+  std::size_t FlaggingSlabBytes_;
+  Eint FlaggingSlabSize_;
   enzo::GridDeviceState DeviceState_;
   FLOAT *CellLeftEdge[MAX_DIMENSION];
   FLOAT *CellWidth[MAX_DIMENSION];
@@ -1239,28 +1275,26 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Gravity: Delete GravitatingMassField. */
 
-  void DeleteGravitatingMassField() {
-    delete[] GravitatingMassField;
-    GravitatingMassField = NULL;
-  };
+  void DeleteGravitatingMassField() { this->ReleaseGravMassSlab(); };
 
   /* Gravity: Init GravitatingMassField. */
 
-  void InitGravitatingMassField(Eint size) { GravitatingMassField = new Real[size]; }
+  void InitGravitatingMassField(Eint size) { this->AllocateGravMassSlab(size, false); }
 
   /* Gravity */
 
   Eint ReturnGravitatingMassFieldDimension(Eint dim) { return GravitatingMassFieldDimension[dim]; }
+  FLOAT ReturnGravitatingMassFieldLeftEdge(Eint dim) const {
+    return GravitatingMassFieldLeftEdge[dim];
+  }
+  FLOAT ReturnGravitatingMassFieldCellSize() const { return GravitatingMassFieldCellSize; }
 
   /* Gravity: Delete AccelerationField. */
 
   void DeleteAccelerationField() {
     if (!((SelfGravity || UniformGravity || PointSourceGravity || ExternalGravity)))
       return;
-    for (Eint dim = 0; dim < GridRank; dim++) {
-      delete[] AccelerationField[dim];
-      AccelerationField[dim] = NULL;
-    }
+    this->ReleaseAccelSlab();
   };
 
   /* Gravity: Add fixed, external acceleration to baryons & particles. */
@@ -1463,9 +1497,8 @@ gradient force to gravitational force for one-zone collapse test. */
   void DeleteParticleAcceleration() {
     if (!((SelfGravity || UniformGravity || PointSourceGravity)))
       return;
+    this->ReleaseParticleAccelSlab();
     for (Eint dim = 0; dim < GridRank + ComputePotential; dim++) {
-      delete[] ParticleAcceleration[dim];
-      ParticleAcceleration[dim] = NULL;
       delete[] ActiveParticleAcceleration[dim];
       ActiveParticleAcceleration[dim] = NULL;
     }
@@ -1474,8 +1507,7 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Particles & Gravity: Delete GravitatingMassField. */
 
   void DeleteGravitatingMassFieldParticles() {
-    delete[] GravitatingMassFieldParticles;
-    GravitatingMassFieldParticles = NULL;
+    this->ReleaseGravMassParticlesSlab();
     GravitatingMassFieldParticlesCellSize = FLOAT_UNDEFINED;
   };
 
@@ -1501,30 +1533,7 @@ iveParticles;
 
   /* Particles: delete particle fields and set null. */
 
-  void DeleteParticles() {
-    if (ParticleMass != NULL)
-      delete[] ParticleMass;
-    if (ParticleNumber != NULL)
-      delete[] ParticleNumber;
-    if (ParticleType != NULL)
-      delete[] ParticleType;
-    ParticleMass = NULL;
-    ParticleNumber = NULL;
-    ParticleType = NULL;
-    for (Eint dim = 0; dim < GridRank; dim++) {
-      if (ParticlePosition[dim] != NULL)
-        delete[] ParticlePosition[dim];
-      if (ParticleVelocity[dim] != NULL)
-        delete[] ParticleVelocity[dim];
-      ParticlePosition[dim] = NULL;
-      ParticleVelocity[dim] = NULL;
-    }
-    for (Eint i = 0; i < NumberOfParticleAttributes; i++) {
-      if (ParticleAttribute[i] != NULL)
-        delete[] ParticleAttribute[i];
-      ParticleAttribute[i] = NULL;
-    }
-  };
+  void DeleteParticles() { this->ReleaseParticleSlab(); };
 
   void DeleteActiveParticles() {
     NumberOfActiveParticles = 0;
@@ -1536,15 +1545,7 @@ iveParticles;
   /* Particles: allocate new particle fields. */
 
   void AllocateNewParticles(Eint NumberOfNewParticles) {
-    ParticleMass = new Real[NumberOfNewParticles];
-    ParticleNumber = new PINT[NumberOfNewParticles];
-    ParticleType = new Eint[NumberOfNewParticles];
-    for (Eint dim = 0; dim < GridRank; dim++) {
-      ParticlePosition[dim] = new FLOAT[NumberOfNewParticles];
-      ParticleVelocity[dim] = new Real[NumberOfNewParticles];
-    }
-    for (Eint i = 0; i < NumberOfParticleAttributes; i++)
-      ParticleAttribute[i] = new Real[NumberOfNewParticles];
+    this->AllocateParticleSlab(NumberOfNewParticles);
   };
 
   /* Particles: Copy pointers passed into into grid. */
@@ -1560,6 +1561,11 @@ iveParticles;
     }
     for (Eint i = 0; i < NumberOfParticleAttributes; i++)
       ParticleAttribute[i] = Attribute[i];
+    if (!IsSlabOwnedParticlePtr(Mass)) {
+      DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
+    } else {
+      DeviceState_.mark_host_dirty(enzo::target::FieldGroupIndex::kParticles);
+    }
   };
 
   /* Particles: Set new star particle index. */
@@ -2361,15 +2367,97 @@ iveParticles;
   void ReleaseMHDSlab() noexcept;
   void ReleaseOldMHDSlab() noexcept;
 
+  /* Gravity, Acceleration, Particle, & Flagging 128B-padded slab API. */
+  void AllocatePotentialSlab(Eint size, bool zero_init = false);
+  void EnsurePotentialSlab(Eint size, bool zero_init = false);
+  void ReleasePotentialSlab() noexcept;
+  bool IsSlabOwnedPotentialPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && PotentialSlab_ != NULL && ptr >= PotentialSlab_ &&
+           ptr < PotentialSlabEnd_;
+  }
+
+  void AllocateGravMassSlab(Eint size, bool zero_init = false);
+  void EnsureGravMassSlab(Eint size, bool zero_init = false);
+  void ReleaseGravMassSlab() noexcept;
+  bool IsSlabOwnedGravMassPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && GravMassSlab_ != NULL && ptr >= GravMassSlab_ && ptr < GravMassSlabEnd_;
+  }
+
+  void AllocateGravMassParticlesSlab(Eint size, bool zero_init = false);
+  void EnsureGravMassParticlesSlab(Eint size, bool zero_init = false);
+  void ReleaseGravMassParticlesSlab() noexcept;
+  bool IsSlabOwnedGravMassParticlesPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && GravMassParticlesSlab_ != NULL && ptr >= GravMassParticlesSlab_ &&
+           ptr < GravMassParticlesSlabEnd_;
+  }
+
+  void AllocateAccelSlab(Eint grid_size, bool zero_init = false);
+  void EnsureAccelSlab(Eint grid_size, bool zero_init = false);
+  void FreeAccelerationFieldSlot(Eint dim) noexcept;
+  void ReleaseAccelSlab() noexcept;
+  bool IsSlabOwnedAccelPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && AccelSlab_ != NULL && ptr >= AccelSlab_ && ptr < AccelSlabEnd_;
+  }
+
+  void AllocateParticleSlab(Eint capacity);
+  void EnsureParticleSlab();
+  void EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device);
+  void ReleaseParticleSlab() noexcept;
+  bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
+    if (ptr == NULL || ParticleSlab_ == NULL)
+      return false;
+    const auto *bptr = static_cast<const std::uint8_t *>(ptr);
+    return bptr >= ParticleSlab_ && bptr < ParticleSlabEnd_;
+  }
+
+  void AllocateParticleAccelSlab(Eint count, bool include_pot = false, bool zero_init = false);
+  void ReleaseParticleAccelSlab() noexcept;
+  bool IsSlabOwnedParticleAccelPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && ParticleAccelSlab_ != NULL && ptr >= ParticleAccelSlab_ &&
+           ptr < ParticleAccelSlabEnd_;
+  }
+
+  void AllocateFlaggingSlab(Eint size, bool zero_init = true);
+  void ReleaseFlaggingSlab() noexcept;
+  bool IsSlabOwnedFlaggingPtr(const Eint *ptr) const noexcept {
+    return ptr != NULL && FlaggingSlab_ != NULL && ptr >= FlaggingSlab_ && ptr < FlaggingSlabEnd_;
+  }
+
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
+  void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
+    DeviceState_.mark_host_dirty(idx);
+  }
+  void MarkDeviceDirty(enzo::target::FieldGroupIndex idx) noexcept {
+    DeviceState_.mark_device_dirty(idx);
+  }
 
   Eint GetBaryonFieldStride() const noexcept { return BaryonFieldStride_; }
   Eint GetOldBaryonFieldStride() const noexcept { return OldBaryonFieldStride_; }
+  Eint GetAccelFieldStride() const noexcept { return AccelFieldStride_; }
+  Eint GetParticleSlabCapacity() const noexcept { return ParticleSlabCapacity_; }
+  Eint GetParticleAccelStride() const noexcept { return ParticleAccelStride_; }
   Real *GetBaryonSlabHost() const noexcept { return BaryonSlab_; }
   Real *GetOldBaryonSlabHost() const noexcept { return OldBaryonSlab_; }
   Real *GetMHDSlabHost() const noexcept { return MHDFieldSlab_; }
+  Real *GetPotentialFieldHost() const noexcept { return PotentialField; }
+  Real *GetGravitatingMassFieldHost() const noexcept { return GravitatingMassField; }
+  Real *GetGravitatingMassFieldParticlesHost() const noexcept {
+    return GravitatingMassFieldParticles;
+  }
+  Real *GetAccelSlabHost() const noexcept { return AccelSlab_; }
+  Eint *GetFlaggingFieldHost() const noexcept { return FlaggingField; }
+  FLOAT *GetParticlePositionHost(Eint dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION) ? ParticlePosition[dim] : NULL;
+  }
+  Real *GetParticleVelocityHost(Eint dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION) ? ParticleVelocity[dim] : NULL;
+  }
+  Real *GetParticleMassHost() const noexcept { return ParticleMass; }
+  PINT *GetParticleNumberHost() const noexcept { return ParticleNumber; }
+  Eint *GetParticleTypeHost() const noexcept { return ParticleType; }
+
   Real *GetDeviceBaryonSlab() const noexcept {
     return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons));
   }
@@ -2379,7 +2467,80 @@ iveParticles;
   Real *GetDeviceMHDSlab() const noexcept {
     return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kMhdCt));
   }
+  Real *GetDevicePotentialField() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kPotential));
+  }
+  Real *GetDeviceGravitatingMassField() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kGravMass));
+  }
+  Real *GetDeviceGravitatingMassFieldParticles() const noexcept {
+    return static_cast<Real *>(
+        DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kGravMassParticles));
+  }
+  Real *GetDeviceAccelSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kAccel));
+  }
+  Real *GetDeviceAccelerationField(Eint dim) const noexcept {
+    Real *base = GetDeviceAccelSlab();
+    if (base == NULL || dim < 0 || dim >= GridRank || AccelFieldStride_ <= 0)
+      return NULL;
+    return base + static_cast<std::size_t>(dim) * static_cast<std::size_t>(AccelFieldStride_);
+  }
+  std::uint8_t *GetDeviceParticleSlab() const noexcept {
+    return static_cast<std::uint8_t *>(
+        DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticles));
+  }
+  FLOAT *GetDeviceParticlePosition(Eint dim) const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    if (base == NULL || dim < 0 || dim >= GridRank)
+      return NULL;
+    return reinterpret_cast<FLOAT *>(base + ParticlePosOffsetBytes_[dim]);
+  }
+  Real *GetDeviceParticleVelocity(Eint dim) const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    if (base == NULL || dim < 0 || dim >= GridRank)
+      return NULL;
+    return reinterpret_cast<Real *>(base + ParticleVelOffsetBytes_[dim]);
+  }
+  Real *GetDeviceParticleMass() const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    return (base != NULL) ? reinterpret_cast<Real *>(base + ParticleMassOffsetBytes_) : NULL;
+  }
+  PINT *GetDeviceParticleNumber() const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    return (base != NULL) ? reinterpret_cast<PINT *>(base + ParticleNumberOffsetBytes_) : NULL;
+  }
+  Eint *GetDeviceParticleType() const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    return (base != NULL) ? reinterpret_cast<Eint *>(base + ParticleTypeOffsetBytes_) : NULL;
+  }
+  Real *GetDeviceParticleAttribute(Eint attr) const noexcept {
+    std::uint8_t *base = GetDeviceParticleSlab();
+    if (base == NULL || attr < 0 || attr >= ParticleSlabNumAttributes_)
+      return NULL;
+    return reinterpret_cast<Real *>(base + ParticleAttrOffsetBytes_[attr]);
+  }
+  Real *GetDeviceParticleAccelSlab() const noexcept {
+    return static_cast<Real *>(
+        DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticleAccel));
+  }
+  Real *GetDeviceParticleAcceleration(Eint dim) const noexcept {
+    Real *base = GetDeviceParticleAccelSlab();
+    if (base == NULL || dim < 0 || dim >= ParticleAccelNumComponents_ || ParticleAccelStride_ <= 0)
+      return NULL;
+    return base + static_cast<std::size_t>(dim) * static_cast<std::size_t>(ParticleAccelStride_);
+  }
+  Eint *GetDeviceFlaggingField() const noexcept {
+    return static_cast<Eint *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kFlagging));
+  }
   const enzo::GridDeviceState &GetDeviceState() const noexcept { return DeviceState_; }
+
+  /* Batched level timestep reduction & device migrating-particle compaction. */
+  static Real ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level);
+  Eint CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
+                                           Eint TopGridDims[], Eint *&NumberToMove,
+                                           particle_data *&List, Eint *Layout, Eint *GStartIndex[],
+                                           Eint *GridMap);
   Eint AddRandomForcing(Real *norm, Real dtTopGrid);
   Eint PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum);
   Eint ReadRandomForcingFields(FILE *main_file_pointer, char DataFilename[]);

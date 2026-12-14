@@ -797,11 +797,8 @@ Eint grid::ReadExtraFields(hid_t group_id) {
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
     Real *temp = new Real[size];
+    this->AllocateAccelSlab(size, false);
     for (dim = 0; dim < GridRank; dim++) {
-      if (this->AccelerationField[dim] != NULL) {
-        delete[] this->AccelerationField[dim];
-      }
-      this->AccelerationField[dim] = new Real[size];
       enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
       this->read_dataset(GridRank, FullOutDims, acc_name, acc_node, enzo::hdf5_mem_type<Real>(),
                          (void *)AccelerationField[dim], FALSE, NULL, NULL);
@@ -821,10 +818,7 @@ Eint grid::ReadExtraFields(hid_t group_id) {
       size *= GravitatingMassFieldDimension[dim];
       GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
     }
-    if (this->GravitatingMassField != NULL)
-      delete[] this->GravitatingMassField;
-    //fprintf(stderr, "ALLOCATING %" ISYM" for GMF\n", size);
-    this->GravitatingMassField = new Real[size];
+    this->AllocateGravMassSlab(size, false);
     this->read_dataset(GridRank, GMFOutDims, "GravitatingMassField", group_id,
                        enzo::hdf5_mem_type<Real>(), (void *)this->GravitatingMassField, FALSE);
   }
@@ -840,10 +834,7 @@ Eint grid::ReadExtraFields(hid_t group_id) {
       size *= GravitatingMassFieldDimension[dim];
       GMFOutDims[GridRank - dim - 1] = GravitatingMassFieldDimension[dim];
     }
-    if (this->PotentialField != NULL)
-      delete[] this->PotentialField;
-    //fprintf(stderr, "ALLOCATING %" ISYM" for PF\n", size);
-    this->PotentialField = new Real[size];
+    this->AllocatePotentialSlab(size, false);
     this->read_dataset(GridRank, GMFOutDims, "PotentialField", group_id,
                        enzo::hdf5_mem_type<Real>(), (void *)this->PotentialField, FALSE);
   }

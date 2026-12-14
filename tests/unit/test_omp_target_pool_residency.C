@@ -380,7 +380,8 @@ void TestResidencyAndDualExec() {
     enzo::exec::ExecPolicy pol;
     pol.min_parallel_work = 128;
     enzo::exec::parallel_for_1d(size, pol, ScaleAndShiftKernel{h_slab, Real(2.0), Real(0.5)});
-    const Real min_v = enzo::exec::parallel_reduce_min(size, Real(1e30), pol, MinValueKernel{h_slab});
+    const Real min_v =
+        enzo::exec::parallel_reduce_min(size, Real(1e30), pol, MinValueKernel{h_slab});
     REQUIRE(std::fabs(static_cast<double>(min_v - Real(2.5))) < 1e-5);
 
     std::vector<enzo::exec::BrickDescriptor> bricks;
@@ -657,8 +658,8 @@ void RunPhase0Benchmark() {
     } else {
       d_bricks = static_cast<enzo::exec::BrickDescriptor *>(
           enzo::device_pool::alloc_device_slab(brick_bytes));
-      d_err = static_cast<std::int32_t *>(
-          enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
+      d_err =
+          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
       enzo::device_pool::memcpy_h2d(d_bricks, bricks.data(), brick_bytes, 0,
                                     enzo::target::FieldGroupIndex::kCount);
       enzo::device_pool::memcpy_h2d(d_err, &h_err, sizeof(std::int32_t), 0,

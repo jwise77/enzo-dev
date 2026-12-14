@@ -19,6 +19,9 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -134,16 +137,61 @@ Eint grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENS
 
   /* Copy zones */
 
-  i = Dim[0];
-
-  for (k = 0; k < Dim[2]; k++)
-    for (j = 0; j < Dim[1]; j++) {
-      thisindex = ((k + Start[2]) * ThisDim[1] + (j + Start[1])) * ThisDim[0] + (0 + Start[0]);
-      otherindex = ((k + StartOther[2]) * OtherDim[1] + (j + StartOther[1])) * OtherDim[0] +
-                   (0 + StartOther[0]);
-      for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
-        GravitatingMassField[thisindex] = OtherGrid->GravitatingMassField[otherindex];
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+    Real *d_dst = this->GetDeviceGravitatingMassField();
+    const Real *d_src = nullptr;
+    Real *d_tmp_other = nullptr;
+    std::size_t tmp_bytes = 0;
+    if (ProcessorNumber == OtherGrid->ProcessorNumber) {
+      OtherGrid->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      d_src = OtherGrid->GetDeviceGravitatingMassField();
+    } else {
+      tmp_bytes = static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
+      if (enzo::target::unified_memory_compiled()) {
+        d_src = OtherGrid->GravitatingMassField;
+      } else {
+        d_tmp_other = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
+        enzo::device_pool::memcpy_h2d(d_tmp_other, OtherGrid->GravitatingMassField, tmp_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kGravMass);
+        d_src = d_tmp_other;
+      }
     }
+    const Eint d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
+    const Eint s0 = Start[0], s1 = Start[1], s2 = Start[2];
+    const Eint so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
+    const Eint td0 = ThisDim[0], td1 = ThisDim[1];
+    const Eint od0 = OtherDim[0], od1 = OtherDim[1];
+    const Eint plane = d0 * d1;
+    const Eint total = plane * d2;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
+      const Eint kk = idx / plane;
+      const Eint rem = idx - kk * plane;
+      const Eint jj = rem / d0;
+      const Eint ii = rem - jj * d0;
+      const std::size_t tidx =
+          (static_cast<std::size_t>(kk + s2) * td1 + static_cast<std::size_t>(jj + s1)) * td0 +
+          static_cast<std::size_t>(ii + s0);
+      const std::size_t oidx =
+          (static_cast<std::size_t>(kk + so2) * od1 + static_cast<std::size_t>(jj + so1)) * od0 +
+          static_cast<std::size_t>(ii + so0);
+      d_dst[tidx] = d_src[oidx];
+    });
+    if (d_tmp_other != nullptr) {
+      enzo::device_pool::free_device_slab(d_tmp_other, tmp_bytes);
+    }
+  } else {
+    for (k = 0; k < Dim[2]; k++)
+      for (j = 0; j < Dim[1]; j++) {
+        thisindex = ((k + Start[2]) * ThisDim[1] + (j + Start[1])) * ThisDim[0] + (0 + Start[0]);
+        otherindex = ((k + StartOther[2]) * OtherDim[1] + (j + StartOther[1])) * OtherDim[0] +
+                     (0 + StartOther[0]);
+        for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++)
+          GravitatingMassField[thisindex] = OtherGrid->GravitatingMassField[otherindex];
+      }
+  }
 
   /* Clean up if we have transfered data. */
 

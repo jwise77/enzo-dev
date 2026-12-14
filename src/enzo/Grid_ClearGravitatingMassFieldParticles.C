@@ -14,6 +14,8 @@
 
 #include <stdio.h>
 #include "ErrorExceptions.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -44,17 +46,22 @@ Eint grid::ClearGravitatingMassFieldParticles() {
 
   /* Allocate and clear the field. */
 
-  //  if (GravitatingMassFieldParticles != NULL)
-  //    fprintf(stderr, "ClearGravitatingMassField: Warning! Field not NULL.\n");
+  if (enzo::target::gpu_active()) {
+    this->EnsureGravMassParticlesSlab(size, false);
+    if (GravitatingMassFieldParticles == NULL) {
+      ENZO_FAIL("malloc error (out of memory?)\n");
+    }
+    this->RequireOnDevice(enzo::target::kGravMassParticles,
+                          enzo::target::AccessMode::kWriteOverwrite);
+    enzo::device_pool::zero_device_slab(this->GetDeviceGravitatingMassFieldParticles(),
+                                        static_cast<std::size_t>(size) * sizeof(Real));
+    return SUCCESS;
+  }
 
-  if (GravitatingMassFieldParticles == NULL)
-    GravitatingMassFieldParticles = new Real[size];
+  this->EnsureGravMassParticlesSlab(size, true);
   if (GravitatingMassFieldParticles == NULL) {
     ENZO_FAIL("malloc error (out of memory?)\n");
   }
-
-  for (Eint i = 0; i < size; i++)
-    GravitatingMassFieldParticles[i] = 0.0;
 
   return SUCCESS;
 }

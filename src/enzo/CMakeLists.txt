@@ -112,6 +112,7 @@ add_dependencies(enzo_lib enzo_version)
 target_link_libraries(enzo_lib PUBLIC enzo_lib_deps)
 if (ENZO_OMP_OFFLOAD)
     target_link_libraries(enzo_lib PUBLIC enzo_omp_offload_lib)
+    target_link_libraries(enzo_omp_offload_lib PUBLIC enzo_lib)
 endif()
 
 # Compiler flags for Fortran

@@ -44,9 +44,15 @@ add_executable(test_omp_target_pool_residency unit/test_omp_target_pool_residenc
 target_link_libraries(test_omp_target_pool_residency PRIVATE enzo_lib)
 add_test(NAME test_omp_target_pool_residency COMMAND test_omp_target_pool_residency)
 
+add_executable(test_multigrid_cic_device unit/test_multigrid_cic_device.C)
+target_link_libraries(test_multigrid_cic_device PRIVATE enzo_lib)
+add_test(NAME test_multigrid_cic_device COMMAND test_multigrid_cic_device)
+
 if (ENZO_OMP_OFFLOAD)
     target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_multigrid_cic_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
+        unit/test_multigrid_cic_device.C
     )
 endif()

@@ -51,6 +51,8 @@ Eint grid::ComovingExpansionTerms() {
   this->DebugCheck("ComovingExpansionTerms");
 
   if (NumberOfBaryonFields > 0) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
+                        enzo::target::AccessMode::kReadWrite);
     /* Compute adot/a at time = t-1/2dt (time-centered). */
 
     FLOAT a, dadt;

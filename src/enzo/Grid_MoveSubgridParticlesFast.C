@@ -51,6 +51,7 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid *ToGrids[], Eint
 
   Eint i0 = 0, j0 = 0, k0 = 0;
   if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     for (i = 0; i < NumberOfParticles; i++) {
       /* Compute index of particle position. */
 

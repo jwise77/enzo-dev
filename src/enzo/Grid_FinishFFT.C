@@ -59,8 +59,8 @@ Eint grid::FinishFFT(region *InitialRegion, Eint Field, Eint DomainDim[]) {
 
     Real *FieldPointer;
     if (Field == POTENTIAL_FIELD) {
-      if (PotentialField == NULL)
-        PotentialField = new Real[size]();
+      this->EnsurePotentialSlab(size, true);
+      this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
       FieldPointer = PotentialField;
     } else {
       ENZO_VFAIL("Field {} not recognized.\n", Field)

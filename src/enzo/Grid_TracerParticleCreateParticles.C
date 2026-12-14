@@ -78,59 +78,12 @@ Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FL
   */
 
   if (ProcessorNumber == MyProcessorNumber) {
-    // Record pointers to current particles
-
-    FLOAT *TempPos[MAX_DIMENSION];
-    Real *TempVel[MAX_DIMENSION], *TempMass, *TempAttribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    PINT *TempNumber;
-    Eint *TempType;
-
-    // initialize temporary quantities
-    TempMass = ParticleMass;
-    TempNumber = ParticleNumber;
-    TempType = ParticleType;
-
-    for (dim = 0; dim < GridRank; dim++) {
-      TempPos[dim] = ParticlePosition[dim];
-      TempVel[dim] = ParticleVelocity[dim];
+    if (enzo::target::gpu_active() && NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     }
 
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      TempAttribute[j] = ParticleAttribute[j];
-
-    // Allocate enough space for new particles
-
-    this->AllocateNewParticles(NumberOfParticles + NumberToAllocate);
-
-    // Copy and delete old particles
-
-    for (i = 0; i < NumberOfParticles; i++) {
-      ParticleMass[i] = TempMass[i];
-      ParticleNumber[i] = TempNumber[i];
-      ParticleType[i] = TempType[i];
-    }
-
-    for (dim = 0; dim < GridRank; dim++)
-      for (i = 0; i < NumberOfParticles; i++) {
-        ParticlePosition[dim][i] = TempPos[dim][i];
-        ParticleVelocity[dim][i] = TempVel[dim][i];
-      }
-
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleAttribute[j][i] = TempAttribute[j][i];
-
-    delete[] TempMass;
-    delete[] TempNumber;
-    delete[] TempType;
-
-    for (dim = 0; dim < GridRank; dim++) {
-      delete[] TempPos[dim];
-      delete[] TempVel[dim];
-    }
-
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      delete[] TempAttribute[j];
+    // Grow particle slab in-place while preserving existing particles.
+    this->EnsureParticleSlabCapacity(NumberOfParticles + NumberToAllocate, false);
 
     // Fill out tracer particle information
     Eint index = NumberOfParticles;

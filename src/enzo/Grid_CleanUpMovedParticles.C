@@ -17,10 +17,14 @@
 #endif
 
 #include <stdio.h>
+#include <string.h>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -33,6 +37,139 @@ Eint grid::CleanUpMovedParticles() {
 
   if (NumberOfParticles == 0)
     return SUCCESS;
+
+  if (enzo::target::gpu_active()) {
+    this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    const Real *d_pm = this->GetDeviceParticleMass();
+    const Eint npart = NumberOfParticles;
+    const Real undef_v = static_cast<Real>(FLOAT_UNDEFINED);
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+
+    const Eint n_stay = enzo::exec::parallel_reduce_sum<Eint>(
+        npart, Eint(0), pol,
+        [=](Eint idx) -> Eint { return (d_pm[idx] != undef_v) ? Eint(1) : Eint(0); });
+
+    if (n_stay == npart) {
+      return SUCCESS;
+    }
+    if (n_stay == 0) {
+      this->DeleteParticles();
+      NumberOfParticles = 0;
+      return SUCCESS;
+    }
+
+    constexpr Eint kBlock = 256;
+    const Eint nblocks = (npart + kBlock - 1) / kBlock;
+    const std::size_t blk_bytes = static_cast<std::size_t>(nblocks) * sizeof(Eint);
+    std::vector<Eint> h_blk(static_cast<std::size_t>(nblocks), 0);
+    Eint *d_blk = enzo::target::unified_memory_compiled()
+                      ? h_blk.data()
+                      : static_cast<Eint *>(enzo::device_pool::alloc_device_slab(blk_bytes));
+
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
+      const Eint s = b * kBlock;
+      const Eint e = enzo::min(s + kBlock, npart);
+      Eint c = 0;
+      for (Eint idx = s; idx < e; ++idx) {
+        if (d_pm[idx] != undef_v)
+          c++;
+      }
+      d_blk[b] = c;
+    });
+
+    if (!enzo::target::unified_memory_compiled()) {
+      enzo::device_pool::memcpy_d2h(h_blk.data(), d_blk, blk_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+    Eint off = 0;
+    for (Eint b = 0; b < nblocks; ++b) {
+      const Eint c = h_blk[static_cast<std::size_t>(b)];
+      h_blk[static_cast<std::size_t>(b)] = off;
+      off += c;
+    }
+    if (!enzo::target::unified_memory_compiled()) {
+      enzo::device_pool::memcpy_h2d(d_blk, h_blk.data(), blk_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+
+    const Eint rank = GridRank;
+    const Eint nattr = NumberOfParticleAttributes;
+    const FLOAT *d_px = this->GetDeviceParticlePosition(0);
+    const FLOAT *d_py = (rank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
+    const FLOAT *d_pz = (rank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
+    const Real *d_vx = this->GetDeviceParticleVelocity(0);
+    const Real *d_vy = (rank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
+    const Real *d_vz = (rank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
+    const PINT *d_pn = this->GetDeviceParticleNumber();
+    const Eint *d_pt = this->GetDeviceParticleType();
+    struct ClnAttrPtrs {
+      Real *p[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    };
+    ClnAttrPtrs old_a{}, new_a{};
+    for (Eint a = 0; a < nattr; ++a)
+      old_a.p[a] = this->GetDeviceParticleAttribute(a);
+
+    const std::size_t cap_bytes = ParticleSlabBytes_;
+    std::uint8_t *d_new_slab =
+        static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(cap_bytes));
+    FLOAT *npx = reinterpret_cast<FLOAT *>(d_new_slab + ParticlePosOffsetBytes_[0]);
+    FLOAT *npy =
+        (rank > 1) ? reinterpret_cast<FLOAT *>(d_new_slab + ParticlePosOffsetBytes_[1]) : nullptr;
+    FLOAT *npz =
+        (rank > 2) ? reinterpret_cast<FLOAT *>(d_new_slab + ParticlePosOffsetBytes_[2]) : nullptr;
+    Real *nvx = reinterpret_cast<Real *>(d_new_slab + ParticleVelOffsetBytes_[0]);
+    Real *nvy =
+        (rank > 1) ? reinterpret_cast<Real *>(d_new_slab + ParticleVelOffsetBytes_[1]) : nullptr;
+    Real *nvz =
+        (rank > 2) ? reinterpret_cast<Real *>(d_new_slab + ParticleVelOffsetBytes_[2]) : nullptr;
+    Real *npm = reinterpret_cast<Real *>(d_new_slab + ParticleMassOffsetBytes_);
+    PINT *npn = reinterpret_cast<PINT *>(d_new_slab + ParticleNumberOffsetBytes_);
+    Eint *npt = reinterpret_cast<Eint *>(d_new_slab + ParticleTypeOffsetBytes_);
+    for (Eint a = 0; a < nattr; ++a)
+      new_a.p[a] = reinterpret_cast<Real *>(d_new_slab + ParticleAttrOffsetBytes_[a]);
+
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
+      const Eint s = b * kBlock;
+      const Eint e = enzo::min(s + kBlock, npart);
+      Eint dst = d_blk[b];
+      for (Eint idx = s; idx < e; ++idx) {
+        if (d_pm[idx] != undef_v) {
+          npx[dst] = d_px[idx];
+          nvx[dst] = d_vx[idx];
+          if (rank > 1) {
+            npy[dst] = d_py[idx];
+            nvy[dst] = d_vy[idx];
+          }
+          if (rank > 2) {
+            npz[dst] = d_pz[idx];
+            nvz[dst] = d_vz[idx];
+          }
+          npm[dst] = d_pm[idx];
+          npn[dst] = d_pn[idx];
+          npt[dst] = d_pt[idx];
+          for (Eint a = 0; a < nattr; ++a) {
+            if (new_a.p[a] != nullptr && old_a.p[a] != nullptr)
+              new_a.p[a][dst] = old_a.p[a][idx];
+          }
+          dst++;
+        }
+      }
+    });
+
+    if (enzo::target::unified_memory_compiled()) {
+      memcpy(ParticleSlab_, d_new_slab, cap_bytes);
+      enzo::device_pool::free_device_slab(d_new_slab, cap_bytes);
+    } else {
+      DeviceState_.adopt_device_slab(enzo::target::FieldGroupIndex::kParticles, d_new_slab,
+                                     cap_bytes, enzo::target::Residency::kDeviceValid);
+    }
+    if (!enzo::target::unified_memory_compiled()) {
+      enzo::device_pool::free_device_slab(d_blk, blk_bytes);
+    }
+    NumberOfParticles = n_stay;
+    return SUCCESS;
+  }
 
   Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles, *Type;
   PINT *Number;

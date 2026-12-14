@@ -25,8 +25,8 @@ namespace {
 constexpr std::size_t kHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
 
 const char *kTransferGroupNames[kNumTransferGroups] = {
-    "Baryons",  "OldBaryons", "MHD_CT", "OldMHD_CT", "Potential", "Accel",
-    "GravMass", "Particles",  "Fluxes", "RT_Fields", "Flagging",  "Metadata",
+    "Baryons",   "OldBaryons", "MHD_CT",    "OldMHD_CT", "Potential", "Accel",     "GravMass",
+    "Particles", "Fluxes",     "RT_Fields", "Flagging",  "GravMassP", "PartAccel", "Metadata",
 };
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
@@ -212,26 +212,24 @@ void print_transfer_report(double total_wall_s) noexcept {
   const double h2d_mib = static_cast<double>(s.h2d_bytes) * kInvMiB;
   const double d2h_mib = static_cast<double>(s.d2h_bytes) * kInvMiB;
   const double d2d_mib = static_cast<double>(s.d2d_bytes) * kInvMiB;
-  const double h2d_gbs = (s.h2d_time_s > 0.0) ? (static_cast<double>(s.h2d_bytes) * kInvGB /
-                                                 s.h2d_time_s)
-                                              : 0.0;
-  const double d2h_gbs = (s.d2h_time_s > 0.0) ? (static_cast<double>(s.d2h_bytes) * kInvGB /
-                                                 s.d2h_time_s)
-                                              : 0.0;
-  const double d2d_gbs = (s.d2d_time_s > 0.0) ? (static_cast<double>(s.d2d_bytes) * kInvGB /
-                                                 s.d2d_time_s)
-                                              : 0.0;
+  const double h2d_gbs =
+      (s.h2d_time_s > 0.0) ? (static_cast<double>(s.h2d_bytes) * kInvGB / s.h2d_time_s) : 0.0;
+  const double d2h_gbs =
+      (s.d2h_time_s > 0.0) ? (static_cast<double>(s.d2h_bytes) * kInvGB / s.d2h_time_s) : 0.0;
+  const double d2d_gbs =
+      (s.d2d_time_s > 0.0) ? (static_cast<double>(s.d2d_bytes) * kInvGB / s.d2d_time_s) : 0.0;
   const double xfer_s = s.h2d_time_s + s.d2h_time_s;
   const double xfer_pct = (total_wall_s > 0.0) ? (100.0 * xfer_s / total_wall_s) : 0.0;
 
   const std::uint64_t dev_tot = s.dev_pool_hits + s.dev_pool_misses;
-  const double dev_hit_pct = (dev_tot > 0) ? (100.0 * static_cast<double>(s.dev_pool_hits) /
-                                              static_cast<double>(dev_tot))
-                                           : 0.0;
+  const double dev_hit_pct =
+      (dev_tot > 0) ? (100.0 * static_cast<double>(s.dev_pool_hits) / static_cast<double>(dev_tot))
+                    : 0.0;
   const std::uint64_t host_tot = s.host_pool_hits + s.host_pool_misses;
-  const double host_hit_pct = (host_tot > 0) ? (100.0 * static_cast<double>(s.host_pool_hits) /
-                                                static_cast<double>(host_tot))
-                                             : 0.0;
+  const double host_hit_pct =
+      (host_tot > 0)
+          ? (100.0 * static_cast<double>(s.host_pool_hits) / static_cast<double>(host_tot))
+          : 0.0;
 
   std::printf(
       "[OMP_GPU_XFER] H2D: %8.3f MiB (%llu calls, %6.3f ms, %5.2f GB/s) | "
@@ -256,11 +254,12 @@ void print_transfer_report(double total_wall_s) noexcept {
 
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     if (s.groups[g].h2d_calls > 0 || s.groups[g].d2h_calls > 0) {
-      std::printf("[OMP_GPU_GRP]  %-12s H2D: %8.3f MiB (%6llu calls) | D2H: %8.3f MiB (%6llu calls)\n",
-                  kTransferGroupNames[g], static_cast<double>(s.groups[g].h2d_bytes) * kInvMiB,
-                  static_cast<unsigned long long>(s.groups[g].h2d_calls),
-                  static_cast<double>(s.groups[g].d2h_bytes) * kInvMiB,
-                  static_cast<unsigned long long>(s.groups[g].d2h_calls));
+      std::printf(
+          "[OMP_GPU_GRP]  %-12s H2D: %8.3f MiB (%6llu calls) | D2H: %8.3f MiB (%6llu calls)\n",
+          kTransferGroupNames[g], static_cast<double>(s.groups[g].h2d_bytes) * kInvMiB,
+          static_cast<unsigned long long>(s.groups[g].h2d_calls),
+          static_cast<double>(s.groups[g].d2h_bytes) * kInvMiB,
+          static_cast<unsigned long long>(s.groups[g].d2h_calls));
     }
   }
   std::fflush(stdout);
@@ -270,9 +269,9 @@ std::size_t round_up_pool_bin(std::size_t bytes) noexcept {
   if (bytes == 0) {
     return 0;
   }
-  const std::size_t aligned = ((bytes + enzo::target::kSlabAlignBytes - 1) /
-                               enzo::target::kSlabAlignBytes) *
-                              enzo::target::kSlabAlignBytes;
+  const std::size_t aligned =
+      ((bytes + enzo::target::kSlabAlignBytes - 1) / enzo::target::kSlabAlignBytes) *
+      enzo::target::kSlabAlignBytes;
   if (aligned <= 4096) {
     return ((aligned + 511) / 512) * 512;
   }
@@ -457,25 +456,25 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
   const int dev = enzo::target::target_device();
   auto *raw = static_cast<unsigned char *>(d_ptr);
   if ((reinterpret_cast<std::uintptr_t>(raw) % alignof(std::uint64_t)) == 0) {
-    auto *words = reinterpret_cast<std::uint64_t *>(raw);
     const std::size_t n_words = bytes / sizeof(std::uint64_t);
     const std::size_t rem_offset = n_words * sizeof(std::uint64_t);
-    if (n_words > 0) {
-#pragma omp target teams distribute parallel for is_device_ptr(words) device(dev)
-      for (std::size_t i = 0; i < n_words; ++i) {
-        words[i] = 0ULL;
-      }
-    }
-    if (rem_offset < bytes) {
-#pragma omp target is_device_ptr(raw) device(dev)
-      {
-        for (std::size_t b = rem_offset; b < bytes; ++b) {
-          raw[b] = 0U;
+    const std::size_t n_items = n_words + ((rem_offset < bytes) ? 1 : 0);
+    if (n_items > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(raw) device(dev) \
+    firstprivate(n_words, rem_offset, bytes, n_items)
+      for (std::size_t i = 0; i < n_items; ++i) {
+        if (i < n_words) {
+          reinterpret_cast<std::uint64_t *>(raw)[i] = 0ULL;
+        } else {
+          for (std::size_t b = rem_offset; b < bytes; ++b) {
+            raw[b] = 0U;
+          }
         }
       }
     }
   } else {
-#pragma omp target teams distribute parallel for is_device_ptr(raw) device(dev)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(raw) device(dev) \
+    firstprivate(bytes)
     for (std::size_t b = 0; b < bytes; ++b) {
       raw[b] = 0U;
     }

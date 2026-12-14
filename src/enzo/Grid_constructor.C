@@ -121,6 +121,46 @@ grid::grid() {
   for (i = 0; i < 3; i++) {
     OldMHDFieldOffsets_[i] = 0;
   }
+  PotentialSlab_ = NULL;
+  PotentialSlabEnd_ = NULL;
+  PotentialSlabBytes_ = 0;
+  PotentialSlabSize_ = 0;
+  GravMassSlab_ = NULL;
+  GravMassSlabEnd_ = NULL;
+  GravMassSlabBytes_ = 0;
+  GravMassSlabSize_ = 0;
+  GravMassParticlesSlab_ = NULL;
+  GravMassParticlesSlabEnd_ = NULL;
+  GravMassParticlesSlabBytes_ = 0;
+  GravMassParticlesSlabSize_ = 0;
+  AccelSlab_ = NULL;
+  AccelSlabEnd_ = NULL;
+  AccelSlabBytes_ = 0;
+  AccelFieldStride_ = 0;
+  ParticleSlab_ = NULL;
+  ParticleSlabEnd_ = NULL;
+  ParticleSlabBytes_ = 0;
+  ParticleSlabCapacity_ = 0;
+  ParticleSlabNumAttributes_ = 0;
+  for (i = 0; i < MAX_DIMENSION; i++) {
+    ParticlePosOffsetBytes_[i] = 0;
+    ParticleVelOffsetBytes_[i] = 0;
+  }
+  ParticleMassOffsetBytes_ = 0;
+  ParticleNumberOffsetBytes_ = 0;
+  ParticleTypeOffsetBytes_ = 0;
+  for (i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++) {
+    ParticleAttrOffsetBytes_[i] = 0;
+  }
+  ParticleAccelSlab_ = NULL;
+  ParticleAccelSlabEnd_ = NULL;
+  ParticleAccelSlabBytes_ = 0;
+  ParticleAccelStride_ = 0;
+  ParticleAccelNumComponents_ = 0;
+  FlaggingSlab_ = NULL;
+  FlaggingSlabEnd_ = NULL;
+  FlaggingSlabBytes_ = 0;
+  FlaggingSlabSize_ = 0;
 
   /*
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {

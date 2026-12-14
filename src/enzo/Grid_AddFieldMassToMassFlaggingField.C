@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -32,6 +33,9 @@ Eint grid::AddFieldMassToMassFlaggingField() {
   Real CellVolume;
 
   if (NumberOfBaryonFields > 0) {
+    if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
     /* Error check */
 
     if (MassFlaggingField == NULL) {

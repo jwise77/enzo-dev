@@ -24,6 +24,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -156,6 +157,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         Eint f_end;
         std::int64_t work;
       };
+      const bool use_gpu = enzo::target::gpu_active();
       std::vector<CopyTask> tasks;
       tasks.reserve(dest_list.size() * 4);
       for (grid *dst : dest_list) {
@@ -164,7 +166,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         const Eint gsz = dst->GetGridSize();
         if (nbf <= 0)
           continue;
-        if (gsz >= 16384 && nbf > 2) {
+        if (!use_gpu && gsz >= 16384 && nbf > 2) {
           const Eint chunk = (gsz >= 65536) ? 2 : 5;
           for (Eint fs = 0; fs < nbf; fs += chunk) {
             const Eint fe = enzo::min(fs + chunk, nbf);
@@ -177,12 +179,12 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
       const Eint ntasks = static_cast<Eint>(tasks.size());
-      if (ntasks > 1) {
+      if (ntasks > 1 && !use_gpu) {
         std::sort(tasks.begin(), tasks.end(),
                   [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
       }
 #ifdef _OPENMP
-#pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (ntasks > 1 && !use_gpu) schedule(dynamic, 1)
 #endif
       for (Eint ti = 0; ti < ntasks; ti++) {
         grid *dst = tasks[ti].dst;
@@ -196,7 +198,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       }
 
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (EndGrid > 1 && !use_gpu) schedule(dynamic, 1)
 #endif
       for (Eint og = 0; og < EndGrid; og++) {
         if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)

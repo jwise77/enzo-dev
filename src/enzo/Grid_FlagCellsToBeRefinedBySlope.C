@@ -22,6 +22,8 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoExec.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -29,60 +31,45 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
+namespace {
+
+struct SlopeFieldList {
+  Eint count = 0;
+  Eint field_idx[MAX_NUMBER_OF_BARYON_FIELDS];
+  Real min_slope[MAX_NUMBER_OF_BARYON_FIELDS];
+};
+
+}  // namespace
+
 Eint grid::FlagCellsToBeRefinedBySlope() {
-  /* declarations */
-
-  Eint i, j, k, index, dim;
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
-
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-
-  /* error check */
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;
   }
 
-  /* Make sure quantities are defined at least to dim 3 */
-
-  for (dim = GridRank; dim < 3; dim++) {
+  for (Eint dim = GridRank; dim < 3; dim++) {
     GridDimension[dim] = 1;
     GridStartIndex[dim] = 0;
     GridEndIndex[dim] = 0;
   }
 
-  /* loop over all zones */
-
-  for (dim = 0; dim < 3; dim++) {
-    Start[dim] = GridStartIndex[dim];
-    End[dim] = GridEndIndex[dim];
-  }
-
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  /* allocate a temporary slope field. */
-
-  Real *TempBuffer = new Real[size];
-
-  /* loop over active dimensions */
-
-  Eint Offset = 1;
-
-  /* some problems do not need to check all the fields, in particular
-     the velocity components */
+  const Eint d0 = GridDimension[0];
+  const Eint d1 = GridDimension[1];
+  const Eint d2 = GridDimension[2];
+  const Eint s0 = GridStartIndex[0];
+  const Eint s1 = GridStartIndex[1];
+  const Eint s2 = GridStartIndex[2];
+  const Eint e0 = GridEndIndex[0];
+  const Eint e1 = GridEndIndex[1];
+  const Eint e2 = GridEndIndex[2];
+  const Eint size = d0 * d1 * d2;
 
   Eint NumberOfFields = NumberOfBaryonFields;
-
-  // Override NumberOfFields for some specific problems:
-
   if (ProblemType == 6)
     NumberOfFields = 1;  // Implosion (AK)
   if (ProblemType == 7)
@@ -92,62 +79,120 @@ Eint grid::FlagCellsToBeRefinedBySlope() {
   if (ProblemType == 30)
     NumberOfFields = 2;  // Cosmology (BWO 23 May 2006)
 
-  for (dim = 0; dim < GridRank; dim++)
-    if (GridDimension[dim] > 1) {
-      for (Eint field = 0; field < NumberOfFields; field++) {
-        bool doField = false;
-        Real MinimumSlopeForRefinementThis;
-        if (SlopeFlaggingFields[0] == INT_UNDEFINED) {
-          MinimumSlopeForRefinementThis = MinimumSlopeForRefinement[0];
+  SlopeFieldList flist{};
+  for (Eint field = 0; field < NumberOfFields; field++) {
+    bool doField = false;
+    Real min_s = Real(0.0);
+    if (SlopeFlaggingFields[0] == INT_UNDEFINED) {
+      min_s = MinimumSlopeForRefinement[0];
+      doField = true;
+    } else {
+      for (Eint g = 0; g < MAX_FLAGGING_METHODS; g++) {
+        if (SlopeFlaggingFields[g] == FieldType[field]) {
+          min_s = MinimumSlopeForRefinement[g];
           doField = true;
-        } else {
-          for (Eint g = 0; g < MAX_FLAGGING_METHODS; g++) {
-            if (SlopeFlaggingFields[g] == FieldType[field]) {
-              MinimumSlopeForRefinementThis = MinimumSlopeForRefinement[g];
-              doField = true;
+        }
+      }
+    }
+    if (doField) {
+      flist.field_idx[flist.count] = field;
+      flist.min_slope[flist.count] = min_s;
+      flist.count++;
+    }
+  }
+
+  const bool use_gpu = enzo::target::gpu_active();
+  const Real *bslab = nullptr;
+  Eint *flag_ptr = nullptr;
+  Eint fstride = 0;
+  if (use_gpu) {
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+    bslab = this->GetDeviceBaryonSlab();
+    flag_ptr = this->GetDeviceFlaggingField();
+    fstride = this->GetBaryonFieldStride();
+  } else {
+    bslab = this->GetBaryonSlabHost();
+    flag_ptr = FlaggingField;
+    fstride = this->GetBaryonFieldStride();
+  }
+
+  const Eint rank = GridRank;
+  const Real tiny_v = static_cast<Real>(tiny_number);
+
+  if (bslab != nullptr && flag_ptr != nullptr && fstride > 0) {
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = use_gpu;
+    const Eint nx = e0 - s0 + 1;
+    const Eint ny = e1 - s1 + 1;
+    const Eint nz = e2 - s2 + 1;
+    const Eint active_plane = nx * ny;
+    const Eint active_n = active_plane * nz;
+    const Eint off0 = 1;
+    const Eint off1 = d0;
+    const Eint off2 = d0 * d1;
+    if (flist.count > 0 && active_n > 0) {
+      enzo::exec::parallel_for_1d(active_n, pol, [=](Eint aidx) {
+        const Eint kk = aidx / active_plane;
+        const Eint rem = aidx - kk * active_plane;
+        const Eint jj = rem / nx;
+        const Eint ii = rem - jj * nx;
+        const Eint i = s0 + ii;
+        const Eint j = s1 + jj;
+        const Eint k = s2 + kk;
+        const std::size_t idx = static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * d0 +
+                                static_cast<std::size_t>(k) * d0 * d1;
+        Eint add_flags = 0;
+        for (Eint d = 0; d < rank; ++d) {
+          const Eint dim_len = (d == 0) ? d0 : ((d == 1) ? d1 : d2);
+          if (dim_len <= 1)
+            continue;
+          const std::size_t off =
+              static_cast<std::size_t>((d == 0) ? off0 : ((d == 1) ? off1 : off2));
+          for (Eint fi = 0; fi < flist.count; ++fi) {
+            const Real *fp = bslab + static_cast<std::size_t>(flist.field_idx[fi]) *
+                                         static_cast<std::size_t>(fstride);
+            const Real denom = enzo::max(enzo::abs(fp[idx]), tiny_v);
+            const Real slope = Real(0.5) * enzo::abs((fp[idx + off] - fp[idx - off]) / denom);
+            if (slope > flist.min_slope[fi]) {
+              add_flags++;
             }
           }
         }
+        if (add_flags > 0) {
+          flag_ptr[idx] += add_flags;
+        }
+      });
+    }
 
-        if (doField) {
-          /* zero slope */
+    const Eint NumberOfFlaggedCells = enzo::exec::parallel_reduce_sum<Eint>(
+        size, Eint(0), pol,
+        [=](Eint idx) -> Eint { return (flag_ptr[idx] > 0) ? Eint(1) : Eint(0); });
+    return NumberOfFlaggedCells;
+  }
 
-          for (i = 0; i < size; i++)
-            *(TempBuffer + i) = 0.0;
-
-          /* compute slope */
-
-          for (k = Start[2]; k <= End[2]; k++)
-            for (j = Start[1]; j <= End[1]; j++)
-              for (i = Start[0]; i <= End[0]; i++) {
-                index = i + j * GridDimension[0] + k * GridDimension[1] * GridDimension[0];
-                *(TempBuffer + index) =
-                    0.5 * fabs((*(BaryonField[field] + index + Offset) -
-                                *(BaryonField[field] + index - Offset)) /
-                               enzo::max(fabs(*(BaryonField[field] + index)), tiny_number));
-              }
-
-          /* flag field based on slope */
-
-          for (i = 0; i < size; i++)
-            FlaggingField[i] += (TempBuffer[i] > MinimumSlopeForRefinementThis) ? 1 : 0;
-
-        }  // end loop over do condition
-
-      }  // end loop over field
-
-      Offset *= GridDimension[dim];
-
-    }  // end loop over dimension
-
-  /* delete buffer */
-
-  delete[] TempBuffer;
-
-  /* Count number of flagged Cells. */
+  /* Fallback for non-slab legacy host grids (still fused without TempBuffer). */
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    if (GridDimension[dim] > 1) {
+      const Eint off = (dim == 0) ? 1 : ((dim == 1) ? d0 : d0 * d1);
+      for (Eint fi = 0; fi < flist.count; ++fi) {
+        const Real *fp = BaryonField[flist.field_idx[fi]];
+        const Real min_s = flist.min_slope[fi];
+        for (Eint k = s2; k <= e2; k++)
+          for (Eint j = s1; j <= e1; j++)
+            for (Eint i = s0; i <= e0; i++) {
+              const Eint idx = i + j * d0 + k * d1 * d0;
+              const Real slope = Real(0.5) * enzo::abs((fp[idx + off] - fp[idx - off]) /
+                                                       enzo::max(enzo::abs(fp[idx]), tiny_v));
+              if (slope > min_s)
+                FlaggingField[idx] += 1;
+            }
+      }
+    }
+  }
 
   Eint NumberOfFlaggedCells = 0;
-  for (i = 0; i < size; i++)
+  for (Eint i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;
 

@@ -98,9 +98,8 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT Refi
   /* Temporarily set the flagging field, then we will increase the
      particle mass flagging field above the minimimum needed to trigger refinemtn */
 
-  FlaggingField = new Eint[size];
-  for (i = 0; i < size; i++)
-    FlaggingField[i] = 0;
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  this->AllocateFlaggingSlab(size, true);
 
   /* Loop over all cells and flag the ones that overlap the accretion zone */
 
@@ -125,8 +124,7 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT Refi
   for (i = 0; i < size; i++)
     ParticleMassFlaggingField[i] += (FlaggingField[i] > 0) ? MustRefineMass : 0;
 
-  delete[] FlaggingField;
-  FlaggingField = NULL;
+  this->ReleaseFlaggingSlab();
 
   return SUCCESS;
 }
