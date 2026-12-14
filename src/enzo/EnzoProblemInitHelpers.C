@@ -252,7 +252,9 @@ FieldSchema BuildPhotonTestFieldSchema(Eint rank, bool use_metal_or_colour,
   schema.add_if(use_metal_or_colour, Metallicity, metal_label);
   schema.add_rt_rates(RadiativeTransfer != 0, MultiSpecies, RadiativeTransferHydrogenOnly != FALSE,
                       true);
+#ifdef TRANSFER
   schema.add_rad_pressure(RadiationPressure && RadiativeTransfer, false);
+#endif
   return schema;
 }
 
@@ -297,7 +299,9 @@ FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
     if (opts.include_rt) {
       schema.add_rt_rates(RadiativeTransfer != 0, MultiSpecies,
                           RadiativeTransferHydrogenOnly != FALSE, true);
+#ifdef TRANSFER
       schema.add_rad_pressure(RadiationPressure && RadiativeTransfer, true);
+#endif
     }
     if (opts.include_driving) {
       const bool driving_on =

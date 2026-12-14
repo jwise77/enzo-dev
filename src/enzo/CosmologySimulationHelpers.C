@@ -417,8 +417,8 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
 #ifdef TRANSFER
   if (!is_nested && RadiativeTransferFLD > 1) {
     if (MetaData.RadHydroParameterFname != NULL) {
-      FILE *RHfptr;
-      if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
+      FILE *RHfptr = fopen(MetaData.RadHydroParameterFname, "r");
+      if (RHfptr != NULL) {
         while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
           ret = 0;
           ret +=

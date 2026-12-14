@@ -128,7 +128,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
 
     float vfact;
     hid_t grp_id = H5Gopen(file_id, "/");
-    err |= readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact);
+    if (readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact) != 0) {
+      err = -1;
+    }
     H5Gclose(grp_id);
     H5Fclose(file_id);
     if (err != 0) {
