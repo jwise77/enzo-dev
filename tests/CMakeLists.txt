@@ -45,6 +45,16 @@ enzo_add_unit_test(test_directional_sweeps_and_mg
 if (ENZO_USE_MPI)
     target_link_libraries(test_directional_sweeps_and_mg PRIVATE MPI::MPI_Fortran)
 endif()
+
+enzo_add_unit_test(test_subgrid_star_kernels
+    unit/test_subgrid_star_kernels.C
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoSubgridKernels.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/bondi_alpha.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/star_maker_common.F90"
+)
+if (ENZO_USE_MPI)
+    target_link_libraries(test_subgrid_star_kernels PRIVATE MPI::MPI_Fortran)
+endif()
 enzo_add_unit_test(test_table_bcast_and_param_roundtrip
     unit/test_table_bcast_and_param_roundtrip.C
 )

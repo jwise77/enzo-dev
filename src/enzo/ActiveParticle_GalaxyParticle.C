@@ -50,21 +50,7 @@ class GalaxyParticleGrid : private grid {
 
 Eint ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
   // Need to turn on particle mass flagging if it isn't already turned on.
-
-  bool TurnOnParticleMassRefinement = true;
-  Eint method;
-  for (method = 0; method < MAX_FLAGGING_METHODS; method++)
-    if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
-      TurnOnParticleMassRefinement = false;
-      break;
-    }
-
-  if (TurnOnParticleMassRefinement) {
-    method = 0;
-    while (CellFlaggingMethod[method] != INT_UNDEFINED)
-      method++;
-    CellFlaggingMethod[method] = 4;
-  }
+  ActiveParticleType::EnableParticleMassRefinement();
 
   /* Add on the Particle Array Handlers */
   typedef ActiveParticleType_GalaxyParticle ap;
@@ -168,13 +154,6 @@ Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
     np->Metallicity = 0.0;
     np->initialized = 0;
   }
-
-  return SUCCESS;
-}
-
-Eint ActiveParticleType_GalaxyParticle::EvaluateFeedback(grid *thisgrid_orig,
-                                                         ActiveParticleFormationData &data) {
-  // Feedback takes place in grid::ApplyGalaxyParticleFeedback.
 
   return SUCCESS;
 }
@@ -302,12 +281,12 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
      if the grid overlaps with the feedback zone                   */
 
   Eint i, NumberOfGrids;
-  Eint *FeedbackRadius = NULL;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
-  FeedbackRadius = new Eint[nParticles];
+  enzo::ScratchScope scratch;
+  Eint *FeedbackRadius = scratch.alloc<Eint>(static_cast<std::size_t>(nParticles));
   for (i = 0; i < nParticles; i++) {
     FeedbackRadius[i] =
         enzo::nint(static_cast<ActiveParticleType_GalaxyParticle *>(ParticleList[i])->Radius / dx);
@@ -318,8 +297,11 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
                                                NumberOfGrids, ALL_FIELDS);
 
     if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
-      if (FeedbackZone->ApplyGalaxyParticleFeedback(&ParticleList[i]) == FAIL)
+      if (FeedbackZone->ApplyGalaxyParticleFeedback(&ParticleList[i]) == FAIL) {
+        delete FeedbackZone;
+        delete[] Grids;
         return FAIL;
+      }
     }
 
     DistributeFeedbackZone(FeedbackZone, Grids, NumberOfGrids, ALL_FIELDS);
@@ -327,10 +309,10 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
     delete FeedbackZone;
   }
 
-  delete[] FeedbackRadius;
-
-  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
+  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL) {
+    delete[] Grids;
     return FAIL;
+  }
 
   delete[] Grids;
   return SUCCESS;
@@ -351,12 +333,12 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
      if the grid overlaps with the feedback zone                   */
 
   Eint i, NumberOfGrids;
-  Eint *FeedbackRadius = NULL;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
-  FeedbackRadius = new Eint[nParticles];
+  enzo::ScratchScope scratch;
+  Eint *FeedbackRadius = scratch.alloc<Eint>(static_cast<std::size_t>(nParticles));
   for (i = 0; i < nParticles; i++) {
     FeedbackRadius[i] =
         enzo::nint(static_cast<ActiveParticleType_GalaxyParticle *>(ParticleList[i])->Radius / dx);
@@ -367,8 +349,11 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
                                                NumberOfGrids, GRAVITATING_MASS_FIELD);
 
     if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
-      if (FeedbackZone->ApplyGalaxyParticleGravity(&ParticleList[i]) == FAIL)
+      if (FeedbackZone->ApplyGalaxyParticleGravity(&ParticleList[i]) == FAIL) {
+        delete FeedbackZone;
+        delete[] Grids;
         return FAIL;
+      }
     }
 
     DistributeFeedbackZone(FeedbackZone, Grids, NumberOfGrids, GRAVITATING_MASS_FIELD);
@@ -376,28 +361,7 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
     delete FeedbackZone;
   }
 
-  delete[] FeedbackRadius;
-
   delete[] Grids;
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_GalaxyParticle::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_GalaxyParticle::CreateParticle(grid *thisgrid_orig,
-                                                       ActiveParticleFormationData &supp_data,
-                                                       Eint particle_index) {
   return SUCCESS;
 }
 

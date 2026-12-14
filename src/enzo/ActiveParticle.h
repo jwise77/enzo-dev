@@ -25,10 +25,12 @@
 #include <typeinfo>
 #include <vector>
 #include "ErrorExceptions.h"
+#include "Hierarchy.h"
 #include "TopGridData.h"
 #include "ParticleAttributeHandler.h"
 #include "h5utilities.h"
 #include "ActiveParticleList.h"
+#include "EnzoScratchPool.h"
 #define NTIMES 2000
 struct ActiveParticleFormationData;
 struct ActiveParticleFormationDataFlags;
@@ -36,13 +38,55 @@ struct ActiveParticleFormationDataFlags;
 class ActiveParticleType {
  public:
   void static ConstructData(grid *_grid, ActiveParticleFormationDataFlags &flags,
-                            ActiveParticleFormationData &data);
+                            ActiveParticleFormationData &data, enzo::ScratchScope &scratch);
   void static DestroyData(grid *_grid, ActiveParticleFormationData &data);
   Eint static WriteDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
                            hid_t data_type, void *data);
   Eint static ReadDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
                           void *read_to);
   void static SetupBaseParticleAttributes(std::vector<ParticleAttributeHandler *> &handlers);
+  void static EnableParticleMassRefinement(void);
+  FLOAT static FinestLevelCellWidth(const TopGridData *MetaData);
+  FLOAT static FinestLevelCellWidth(const Eint TopGridDims[]);
+
+  /* Default no-op lifecycle hooks inherited by ActiveParticle subclasses. */
+  static void DescribeSupplementalData(ActiveParticleFormationDataFlags & /*flags*/) {}
+  static Eint EvaluateFeedback(grid * /*thisgrid_orig*/, ActiveParticleFormationData & /*data*/) {
+    return SUCCESS;
+  }
+  template <class active_particle_class>
+  static Eint BeforeEvolveLevel(HierarchyEntry * /*Grids*/[], TopGridData * /*MetaData*/,
+                                Eint /*NumberOfGrids*/, LevelHierarchyEntry * /*LevelArray*/[],
+                                Eint /*ThisLevel*/, bool /*CallEvolvePhotons*/,
+                                Eint /*TotalStarParticleCountPrevious*/[],
+                                Eint /*ActiveParticleID*/) {
+    return SUCCESS;
+  }
+  template <class active_particle_class>
+  static Eint AfterEvolveLevel(HierarchyEntry * /*Grids*/[], TopGridData * /*MetaData*/,
+                               Eint /*NumberOfGrids*/, LevelHierarchyEntry * /*LevelArray*/[],
+                               Eint /*ThisLevel*/, Eint /*TotalStarParticleCountPrevious*/[],
+                               Eint /*ActiveParticleID*/) {
+    return SUCCESS;
+  }
+  template <class active_particle_class>
+  static Eint DepositMass(HierarchyEntry * /*Grids*/[], TopGridData * /*MetaData*/,
+                          Eint /*NumberOfGrids*/, LevelHierarchyEntry * /*LevelArray*/[],
+                          Eint /*ThisLevel*/, Eint /*ActiveParticleID*/) {
+    return SUCCESS;
+  }
+  static Eint SetFlaggingField(LevelHierarchyEntry * /*LevelArray*/[], Eint /*level*/,
+                               Eint /*TopGridDims*/[], Eint /*ActiveParticleID*/) {
+    return SUCCESS;
+  }
+  static Eint ResetAcceleration(Real * /*ActiveParticleAcceleration*/) { return SUCCESS; }
+  static Eint CreateParticle(grid * /*thisgrid_orig*/, ActiveParticleFormationData & /*supp_data*/,
+                             Eint /*particle_index*/) {
+    return SUCCESS;
+  }
+
+  void PopulateFromGridParticle(grid *_grid, ActiveParticleFormationData &data,
+                                Eint particle_index);
 
   void OutputPositionInformation(void);
 
@@ -612,14 +656,19 @@ void Unpack(char *buffer_, Eint offset, ActiveParticleList<ActiveParticleType> &
     }
     OutList.copy_and_insert(*Out);
     delete Out;
-    /*
-          std::cout << "APU[" << MyProcessorNumber << "] " << i << " ";
-          PrintActiveParticle<APClass>(Out);
-          */
   }
 }
 
+#ifdef TRANSFER
+void InsertGlobalRadiationSource(RadiationSourceEntry *source);
+#endif
+
 }  // namespace ActiveParticleHelpers
+
+Eint FofList(Eint, FLOAT *, FLOAT, Eint *, Eint **, Eint ***);
+Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
+                                  Eint nParticles, LevelHierarchyEntry *LevelArray[]);
 
 //! maps the name of a plug-in to a pointer of the factory pattern
 class ActiveParticleType_info;
@@ -632,6 +681,130 @@ void EnableActiveParticleType(char *active_particle_type_name);
 void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles,
                            Eint ActiveParticleIDToFind,
                            ActiveParticleList<ActiveParticleType> &GlobalList);
+
+namespace ActiveParticleHelpers {
+
+template <class APClass, typename MergeFn>
+void MergeParticlesFOF(Eint *nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
+                       FLOAT LinkingLength, Eint *ngroups, LevelHierarchyEntry *LevelArray[],
+                       Eint ThisLevel, ActiveParticleList<APClass> &MergedParticles,
+                       MergeFn merge_fn) {
+  Eint *groupsize = NULL;
+  Eint **grouplist = NULL;
+  HierarchyEntry **LevelGrids = NULL;
+  const Eint NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &LevelGrids);
+
+  enzo::ScratchScope scratch;
+  Eint *GroupNumberAssignment = scratch.alloc<Eint>(static_cast<std::size_t>(*nParticles));
+  FLOAT *ParticleCoordinates = scratch.alloc<FLOAT>(static_cast<std::size_t>(3 * (*nParticles)));
+
+  for (Eint i = 0; i < (*nParticles); i++) {
+    FLOAT *tempPos = ParticleList[i]->ReturnPosition();
+    for (Eint dim = 0; dim < 3; dim++) {
+      ParticleCoordinates[3 * i + dim] = tempPos[dim];
+    }
+  }
+
+  *ngroups = FofList((*nParticles), ParticleCoordinates, LinkingLength, GroupNumberAssignment,
+                     &groupsize, &grouplist);
+
+  MergedParticles.reserve(*ngroups);
+  for (Eint i = 0; i < *ngroups; i++) {
+    MergedParticles.copy_and_insert(*(static_cast<APClass *>(ParticleList[grouplist[i][0]])));
+    if (groupsize[i] != 1) {
+      for (Eint j = 1; j < groupsize[i]; j++) {
+        merge_fn(MergedParticles[i], static_cast<APClass *>(ParticleList[grouplist[i][j]]));
+        if (ParticleList[grouplist[i][j]]->DisableParticle(
+                LevelArray, MergedParticles[i]->ReturnCurrentGrid()->ReturnProcessorNumber()) ==
+            FAIL) {
+          ENZO_FAIL("MergeParticlesFOF: DisableParticle failed!\n");
+        }
+      }
+    }
+  }
+
+  ParticleList.clear();
+  free(groupsize);
+  for (Eint i = 0; i < *ngroups; i++) {
+    free(grouplist[i]);
+  }
+  free(grouplist);
+
+  Eint NewGrid = -1;
+  for (Eint i = 0; i < *ngroups; i++) {
+    if (!MergedParticles[i]->ReturnCurrentGrid()->PointInGrid(
+            MergedParticles[i]->ReturnPosition())) {
+      NewGrid = -1;
+      for (Eint j = 0; j < NumberOfGrids; j++) {
+        if (LevelGrids[j]->GridData->PointInGrid(MergedParticles[i]->ReturnPosition())) {
+          NewGrid = j;
+          break;
+        }
+      }
+      if (NewGrid == -1) {
+        ENZO_FAIL("Cannot assign particle to grid after merging!\n");
+      }
+      const Eint OldProc = MergedParticles[i]->ReturnCurrentGrid()->ReturnProcessorNumber();
+      APClass *temp = static_cast<APClass *>(MergedParticles[i]->clone());
+      MergedParticles[i]->DisableParticle(LevelArray,
+                                          LevelGrids[NewGrid]->GridData->ReturnProcessorNumber());
+      if (LevelGrids[NewGrid]->GridData->AddActiveParticle(
+              static_cast<ActiveParticleType *>(temp)) == FAIL) {
+        ENZO_FAIL("Active particle grid assignment failed!\n");
+      }
+      if (MyProcessorNumber == OldProc) {
+        MergedParticles.erase(i);
+        MergedParticles.insert(*temp);
+      } else if (MyProcessorNumber != temp->ReturnCurrentGrid()->ReturnProcessorNumber()) {
+        delete temp;
+      }
+      MergedParticles[i]->AssignCurrentGrid(LevelGrids[NewGrid]->GridData);
+    }
+  }
+
+  delete[] LevelGrids;
+  *nParticles = *ngroups;
+}
+
+template <class APClass, typename MergeFn>
+Eint DoubleMergeAndAssignToGrids(Eint &nParticles, Eint &NumberOfMergedParticles,
+                                 ActiveParticleList<ActiveParticleType> &ParticleList,
+                                 FLOAT LinkingLength, LevelHierarchyEntry *LevelArray[],
+                                 Eint ThisLevel, Eint ParticleTypeID, MergeFn merge_fn) {
+  ActiveParticleList<APClass> MergedParticles;
+  MergeParticlesFOF<APClass>(&nParticles, ParticleList, LinkingLength, &NumberOfMergedParticles,
+                             LevelArray, ThisLevel, MergedParticles, merge_fn);
+  ParticleList.clear();
+
+  for (Eint i = 0; i < NumberOfMergedParticles; i++) {
+    ParticleList.copy_and_insert(*(static_cast<ActiveParticleType *>(MergedParticles[i])));
+  }
+  MergedParticles.clear();
+
+  MergeParticlesFOF<APClass>(&nParticles, ParticleList, LinkingLength, &NumberOfMergedParticles,
+                             LevelArray, ThisLevel, MergedParticles, merge_fn);
+  ParticleList.clear();
+
+  if (debug) {
+    enzo::print("Number of particles after merging: {}\n", NumberOfMergedParticles);
+  }
+
+  ParticleList.reserve(NumberOfMergedParticles);
+  for (Eint i = 0; i < NumberOfMergedParticles; i++) {
+    ParticleList.copy_and_insert(*(static_cast<ActiveParticleType *>(MergedParticles[i])));
+  }
+
+  if (AssignActiveParticlesToGrids(ParticleList, NumberOfMergedParticles, LevelArray) == FAIL) {
+    return FAIL;
+  }
+
+  ParticleList.clear();
+  MergedParticles.clear();
+  ActiveParticleFindAll(LevelArray, &nParticles, ParticleTypeID, ParticleList);
+  return SUCCESS;
+}
+
+}  // namespace ActiveParticleHelpers
 
 class ActiveParticleType_info {
  public:

@@ -10,6 +10,7 @@
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
+#include "StarTypeDescriptors.h"
 #ifdef TRANSFER
 #include "RadiationSource.h"
 #endif
@@ -70,22 +71,7 @@ Eint ActiveParticleType_SmartStar::InitializeParticleType() {
 #endif
 
   // Need to turn on particle mass flagging if it isn't already turned on.
-
-  bool TurnOnParticleMassRefinement = true;
-  Eint method;
-
-  for (method = 0; method < MAX_FLAGGING_METHODS; method++)
-    if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
-      TurnOnParticleMassRefinement = false;
-      break;
-    }
-
-  if (TurnOnParticleMassRefinement) {
-    method = 0;
-    while (CellFlaggingMethod[method] != INT_UNDEFINED)
-      method++;
-    CellFlaggingMethod[method] = 4;
-  }
+  ActiveParticleType::EnableParticleMassRefinement();
 
   /* Add on the Particle Array Handlers */
   typedef ActiveParticleType_SmartStar ap;
@@ -467,8 +453,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
         /* Based on the stellar mass calculate the SN energy and ejecta mass.
        Fitted from Heger & Woosley (2002) */
         if (POPIII == ThisParticle->ParticleClass) {
-          Real he_core = (13.0 / 24.0) * (StarMass - 20.0);
-          sn_nrg_thistimestep = (5.0 + 1.304 * (he_core - 64.0)) * 1e51;  //ergs
+          sn_nrg_thistimestep = enzo::star::ComputePISNEnergyErgs(StarMass);  // ergs
           enzo::print("{}: Supernova Energy = {:e} [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
           fflush(stdout);
           //code energy (specific units)
@@ -641,9 +626,7 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
                       ThisParticle->RadiationSED[3], ThisParticle->RadiationSED[4]);
         }
 #endif
-        if (GlobalRadiationSources->NextSource != NULL)
-          GlobalRadiationSources->NextSource->PreviousSource = source;
-        GlobalRadiationSources->NextSource = source;
+        ActiveParticleHelpers::InsertGlobalRadiationSource(source);
       }
     }
   }  // ENDIF CallEvolvePhotons
@@ -787,25 +770,6 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
   }
 
   delete[] Grids;
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_SmartStar::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_SmartStar::CreateParticle(grid *thisgrid_orig,
-                                                  ActiveParticleFormationData &supp_data,
-                                                  Eint particle_index) {
   return SUCCESS;
 }
 

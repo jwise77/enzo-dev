@@ -69,106 +69,12 @@ class ActiveParticleType_Skeleton : public ActiveParticleType {
   static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
   /*
-   * Set boolean flags to determine which supplemental data is passed to
-   * EvaluateFormation.
-   *
-   * This is called inside the grid::ActiveParticleHandler function, which is in
-   * turn called just after the grids take a hydro timestep in EvolveLevel.
+   * Optional lifecycle hooks (DescribeSupplementalData, BeforeEvolveLevel,
+   * AfterEvolveLevel, DepositMass, SetFlaggingField, ResetAcceleration,
+   * CreateParticle) inherit default no-op implementations from ActiveParticleType;
+   * override only the hooks your particle type needs.
    */
-  static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
 
-  /*
-   * Perform distributed operations on active particles.  This function can
-   * access the entire grid hierarchy and can in principle make arbitrary
-   * modifications to any grid.
-   *
-   * This funcion and the corresponding AfterEvolveLevel function are the best
-   * place to implement any feedback or subgrid physics algorithm that needs
-   * information outside of the grid a particle lives on.  These functions
-   * have access to the full AMR hierarchy and can arbitrarily change the
-   * state of the simulation.
-   *
-   * This function is called in the ActiveParticleInitialize function, which is
-   * in turn called before the loop that advances the grids by a timestep
-   * happens in EvolveLevel.
-   *
-   * Note that this is a template function so it must be implemented in a header
-   * file.
-   */
-  template <class active_particle_class>
-  static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                                LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                                bool CallEvolvePhotons, Eint TotalActiveParticleCountPrevious[],
-                                Eint SkeletonID) {
-    return SUCCESS;
-  };
-
-  /*
-   * Perform distributed operations on the hierarchy.  This function can
-   * access the entire grid hierarchy and can in principle make arbitrary
-   * modifications to any grid.
-   *
-   * This funcion and the corresponding AfterEvolveLevel function are the best
-   * place to implement any feedback or subgrid physics algorithm that needs
-   * information outside of the grid a particle lives on.  These functions
-   * have access to the full AMR hierarchy and can arbitrarily change the
-   * state of the simulation.
-   *
-   * This function is called in the ActiveParticleFinalize function, which is
-   * in turn called after the loop that advances the grids by a timestep
-   * happens in EvolveLevel.
-   *
-   * Note that this is a template function so it must be implemented in a header
-   * file.
-   */
-  template <class active_particle_class>
-  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                               LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                               Eint TotalActiveParticleCountPrevious[], Eint SkeletonID) {
-    return SUCCESS;
-  };
-
-  /*
-   * This function allows fine-grained control over how an active particle is
-   * deposited onto the GravitatingMassField.  If your particle represents an
-   * extended object, this might be a better way to handle its self-gravity
-   * instead of treating the particle as a point mass.
-   *
-   * Note that the particle mass will still be deposited in
-   * grid::DepositParticlePositionsLocal.
-   *
-   * This is called inside the DepositActiveParticleMassFlaggingField function,
-   * which is itself called inside the RebuildHierarchy function.
-   */
-  template <class active_particle_class>
-  static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                          LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                          Eint GalaxyParticleID) {
-    return SUCCESS;
-  };
-
-  /*
-   * This function allows fine-grained control over grid refinement.  If for
-   * some reason your particle type needs to refine to a certain level in its
-   * vicinity, this is the place to control that.
-   *
-   * This is called inside the DepositActiveParticleMassFlaggingField function
-   * which is itself called inside RebuildHierarchy.
-   */
-  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[],
-                               Eint ActiveParticleID);
-
-  /*
-   * This function allows for the particle acceleration to be set to zero.
-   * Useful for fixing the position of an active particle.
-   */
-  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
-
-  /*
-   * This function is a brute force method to create this particle type.
-   */
-  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-                             Eint particle_index);
   /*
    * Register class-level metadata about your particle type.  This includes
    * reading in parameter values, any class-level activities that only happen

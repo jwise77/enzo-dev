@@ -28,6 +28,7 @@
 #include "Hierarchy.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 #include "ActiveParticle.h"
 #define H_DEBUG 0
 /* function prototypes */
@@ -67,7 +68,8 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
   supplemental_data.level = level;
   supplemental_data.GridID = this->ID;
 
-  ActiveParticleType::ConstructData(this, flags, supplemental_data);
+  enzo::ScratchScope scratch;
+  ActiveParticleType::ConstructData(this, flags, supplemental_data, scratch);
 
   /******************** FORMATION ********************/
 
@@ -132,52 +134,25 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
 
   Eint particles2convert = 0;
 
-  Eint *hasharray = new Eint[NumberOfParticles];
+  enzo::ScratchScope scratch;
+  Eint *hasharray = scratch.alloc<Eint>(static_cast<std::size_t>(NumberOfParticles));
   for (Eint i = 0; i < NumberOfParticles; i++)
     hasharray[i] = 1;
   NumberOfNewParticles = 0;
   for (Eint i = 0; i < NumberOfParticles; i++) {
-    switch (ParticleType[i]) {
-      case PARTICLE_TYPE_CLUSTER:
-        //      if (this->Time >= ParticleAttribute[0][i] &&
-        //	  this->Time <= ParticleAttribute[0][i] +
-        //	  LifetimeFactor * ParticleAttribute[1][i]) {
-
-        //printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P2) on grid %" ISYM "\n",
-        //		 MyProcessorNumber, ParticleType[i], gridnum);
-        {
-          particles2convert++;
-          char *dummy = new char[MAX_LINE_LENGTH];
-          strcpy(dummy, "CenOstriker");
-          ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
-          Eint enabled_num = my_type->GetEnabledParticleID();
-          hasharray[i] = 0;
-          /* OK we found a CenOstriker particles - make it into an active particle */
-          ActiveParticleType_info *ActiveParticleTypeToEvaluate =
-              EnabledActiveParticles[enabled_num];
-          ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
-        }
-        break;
-
-      case PARTICLE_TYPE_SINGLE_STAR:
-        //       if (this->Time >= ParticleAttribute[0][i] &&
-        //	  this->Time <= ParticleAttribute[0][i] +
-        //	  LifetimeFactor * ParticleAttribute[1][i]) {
-        //printf("P%" ISYM ": OK we are going to convert particle type %" ISYM " (P3) on grid %" ISYM "\n",
-        //     MyProcessorNumber, ParticleType[i], gridnum);
-        {
-          particles2convert++;
-          char *dummy = new char[MAX_LINE_LENGTH];
-          strcpy(dummy, "PopIII");
-          ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
-          Eint enabled_num = my_type->GetEnabledParticleID();
-          hasharray[i] = 0;
-          /* OK we found a PopIII particles - make it into an active particle */
-          ActiveParticleType_info *ActiveParticleTypeToEvaluate =
-              EnabledActiveParticles[enabled_num];
-          ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
-        }
-        break;
+    const char *ap_name = NULL;
+    if (ParticleType[i] == PARTICLE_TYPE_CLUSTER) {
+      ap_name = "CenOstriker";
+    } else if (ParticleType[i] == PARTICLE_TYPE_SINGLE_STAR) {
+      ap_name = "PopIII";
+    }
+    if (ap_name != NULL) {
+      particles2convert++;
+      ActiveParticleType_info *my_type = get_active_particle_types()[ap_name];
+      Eint enabled_num = my_type->GetEnabledParticleID();
+      hasharray[i] = 0;
+      ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
+      ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
     }
   }
 

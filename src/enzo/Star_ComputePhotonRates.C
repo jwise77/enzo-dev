@@ -29,6 +29,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "StarTypeDescriptors.h"
 
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
 Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species);
@@ -69,25 +70,12 @@ Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], doubl
       _mass = enzo::max(enzo::min((Real)(_mass), 500), 5);
 
       if (PopIIIRotating == 0) {
-        if (_mass > 9 && _mass <= 500) {
-          Q[0] = pow(10.0, 43.61 + 4.9 * x - 0.83 * x2);
-          Q[1] = pow(10.0, 42.51 + 5.69 * x - 1.01 * x2);
-          Q[2] = pow(10.0, 26.71 + 18.14 * x - 3.58 * x2);
-          Q[3] = pow(10.0, 44.03 + 4.59 * x - 0.77 * x2);
-        } else if (_mass > 5 && _mass <= 9) {
-          Q[0] = pow(10.0, 39.29 + 8.55 * x);
-          Q[1] = pow(10.0, 29.24 + 18.49 * x);
-          Q[2] = pow(10.0, 26.71 + 18.14 * x - 3.58 * x2);
-          Q[3] = pow(10.0, 44.03 + 4.59 * x - 0.77 * x2);
-        }  // ENDELSE
+        enzo::star::ComputePopIIISchaererRates(_mass, x, x2, Q);
       }
 
       else if (PopIIIRotating == 1 || PopIIIRotating == 2) {
         if (_mass > 5 && _mass < 9) {
-          Q[0] = pow(10.0, 39.29 + 8.55 * x);
-          Q[1] = pow(10.0, 29.24 + 18.49 * x);
-          Q[2] = pow(10.0, 26.71 + 18.14 * x - 3.58 * x2);
-          Q[3] = pow(10.0, 44.03 + 4.59 * x - 0.77 * x2);
+          enzo::star::ComputePopIIISchaererRates(_mass, x, x2, Q);
         } else if (_mass >= 9 && _mass <= 120) {
           if (PopIIIRotating == 1) {
             if (_age <= 0.8) {

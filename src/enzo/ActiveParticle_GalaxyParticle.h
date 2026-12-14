@@ -41,7 +41,6 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
   // Static members
   static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
   template <class active_particle_class>
   static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
                                 LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
@@ -57,9 +56,6 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
   static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[],
                                Eint ActiveParticleID);
 
-  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
-  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-                             Eint particle_index);
   // Galaxy Particle helper routines.
   static Eint SubtractMassFromGrid(Eint nParticles,
                                    ActiveParticleList<ActiveParticleType> &ParticleList,
@@ -83,10 +79,6 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
   Real Radius;
   Eint initialized;  // Unused right now...
 };
-
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
-                                  Eint nParticles, LevelHierarchyEntry *LevelArray[]);
 
 template <class active_particle_class>
 Eint ActiveParticleType_GalaxyParticle::BeforeEvolveLevel(HierarchyEntry *Grids[],
@@ -124,9 +116,7 @@ Eint ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[]
 
     // This assumes a cubic box and may not work for simulations with
     // MinimumMassForRefinementLevelExponent
-    FLOAT dx =
-        (DomainRightEdge[0] - DomainLeftEdge[0]) /
-        (MetaData->TopGridDims[0] * enzo::pow(FLOAT(RefineBy), FLOAT(MaximumRefinementLevel)));
+    FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
     // Find the period of the box.
     // I'm going to be cheap here because galaxy particles are only ever
     // meant to be run in 3D.
@@ -164,9 +154,7 @@ Eint ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], Top
 
     // This assumes a cubic box and may not work for simulations with
     // MinimumMassForRefinementLevelExponent
-    FLOAT dx =
-        (DomainRightEdge[0] - DomainLeftEdge[0]) /
-        (MetaData->TopGridDims[0] * enzo::pow(FLOAT(RefineBy), FLOAT(MaximumRefinementLevel)));
+    FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
     // Find the period of the box.
     // I'm going to be cheap here because galaxy particles are only ever
     // meant to be run in 3D.

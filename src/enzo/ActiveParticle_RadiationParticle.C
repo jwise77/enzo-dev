@@ -163,9 +163,7 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
               source->Energy[j] = RadiationEnergyBins[j];
               source->SED[j] = RadiationSED[j];
             }
-            if (GlobalRadiationSources->NextSource != NULL)
-              GlobalRadiationSources->NextSource->PreviousSource = source;
-            GlobalRadiationSources->NextSource = source;
+            ActiveParticleHelpers::InsertGlobalRadiationSource(source);
           }
         }
       }
@@ -301,18 +299,6 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
   return SUCCESS;
 }
 
-// Radiation particle Feedback - done through Radiative Transfer
-Eint ActiveParticleType_RadiationParticle::EvaluateFeedback(
-    grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
-  return SUCCESS;
-}
-
-Eint ActiveParticleType_RadiationParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                            Eint level, Eint TopGridDims[],
-                                                            Eint PopIIIParticleID) {
-  return SUCCESS;
-}
-
 /* 
  * Reset the acceleration here if the particle is going to be fixed in space
  */
@@ -321,37 +307,6 @@ Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticl
     *ActiveParticleAcceleration = 0.0;
   }
   return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_RadiationParticle::CreateParticle(grid *thisgrid_orig,
-                                                          ActiveParticleFormationData &supp_data,
-                                                          Eint particle_index) {
-  return SUCCESS;
-}
-
-void ActiveParticleType_RadiationParticle::DescribeSupplementalData(
-    ActiveParticleFormationDataFlags &flags) {
-  /*
-   * For every entry in the ActiveparticleFormationData struct, we have a bool
-   * here. If a flag is set to true, some derived data is calculated and attached
-   * to the ActiveParticleFormationData struct.
-   *
-   * DarkMatterDensity, CoolingTime, Temperature, MetalField, H2Fraction, and
-   * CoolingRate return an array containing the quantity. Since it is sometimes expensive
-   * to cache these fields, they should only be turned on if your formation or feedback
-   * algorithm require it.
-   */
-
-  flags.DarkMatterDensity = false;
-  flags.CoolingTime = false;
-  flags.Temperature = false;
-  flags.MetalField = false;
-  flags.H2Fraction = false;
-  flags.CoolingRate = false;
 }
 
 /*

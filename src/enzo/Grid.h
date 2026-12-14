@@ -2669,6 +2669,7 @@ iveParticles;
 
   void ConvertColorFieldsToFractions();
   void ConvertColorFieldsFromFractions();
+  void CopyDarkMatterFieldForSubgrid(Eint level, Real *dmfield);
 
   //-----------------------------------------------------------------------
   //  Returns radiative cooling by component

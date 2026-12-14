@@ -24,6 +24,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "StarTypeDescriptors.h"
 
 Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
 
@@ -37,9 +38,6 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
   const Real BirthRadius = 50;           // pc
   const Real WhalenTemperature = 20000;  // K
   const Real WhalenDensity = 1;          // cm^-3
-
-  const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
-  const Real PISNLowerMass = 140, PISNUpperMass = 260;
 
   // From Nomoto et al. (2006)
   const Real HypernovaMetals[] = {3.36, 3.53, 5.48, 7.03, 8.59};      // SolarMass
@@ -74,14 +72,14 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
       EjectaDensity = Mass * SolarMass / EjectaVolume / DensityUnits;
 
       // pair-instability SNe
-      if (this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) {
-        HeliumCoreMass = (13. / 24.) * (Mass - 20);
-        SNEnergy = (5.0 + 1.304 * (HeliumCoreMass - 64)) * 1e51;
+      if (enzo::star::IsPISNMass(this->Mass)) {
+        HeliumCoreMass = enzo::star::ComputePISNHeliumCoreMass(Mass);
+        SNEnergy = enzo::star::ComputePISNEnergyErgs(Mass);
         EjectaMetalDensity = HeliumCoreMass * SolarMass / EjectaVolume / DensityUnits;
       }
 
       // Type II SNe
-      else if (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass) {
+      else if (enzo::star::IsTypeIIMass(this->Mass)) {
         if (this->Mass < 20.0) {  // Normal Type II
           SNEnergy = 1e51;
           MetalMass = 0.1077 + 0.3383 * (this->Mass - 11.0);  // Fit to Nomoto+06

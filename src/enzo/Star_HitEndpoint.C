@@ -21,15 +21,13 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarTypeDescriptors.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
 #define KILL_ALL 2
 
 Eint Star::HitEndpoint(FLOAT Time) {
-  const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
-  const Real PISNLowerMass = 140, PISNUpperMass = 260;
-
   /* First check if the star's past its lifetime and then check other
      constrains based on its star type */
 
@@ -43,9 +41,7 @@ Eint Star::HitEndpoint(FLOAT Time) {
     case PopIII:
       // If a Pop III star is going supernova, only kill it after it has
       // applied its feedback sphere
-      if (((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
-           (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass)) &&
-          PopIIISupernovaExplosions == TRUE) {
+      if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE)) {
         // Needs to be non-zero (multiply by a small number to retain
         // memory of mass)
         if (this->FeedbackFlag == DEATH) {

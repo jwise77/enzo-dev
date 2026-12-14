@@ -180,42 +180,11 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
   return NumberOfNewParticles;
 }
 
-// SH star feedback
-Eint ActiveParticleType_SpringelHernquist::EvaluateFeedback(grid *thisgrid_orig,
-                                                            ActiveParticleFormationData &data) {
-  return SUCCESS;
-}
-
 void ActiveParticleType_SpringelHernquist::DescribeSupplementalData(
     ActiveParticleFormationDataFlags &flags) {
   flags.CoolingRate = true;
   flags.Temperature = true;
   flags.MetalField = true;
-}
-
-Eint ActiveParticleType_SpringelHernquist::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                            Eint level, Eint TopGridDims[],
-                                                            Eint SpringelHernquistID) {
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_SpringelHernquist::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_SpringelHernquist::CreateParticle(grid *thisgrid_orig,
-                                                          ActiveParticleFormationData &supp_data,
-                                                          Eint particle_index) {
-  return SUCCESS;
 }
 
 ActiveParticleType_info *RegisterActiveParticle_SpringelHernquist() {

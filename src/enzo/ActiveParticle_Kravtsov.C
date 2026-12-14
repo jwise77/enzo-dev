@@ -162,39 +162,9 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
   return NumberOfNewParticles;
 }
 
-// Feedback
-Eint ActiveParticleType_Kravtsov::EvaluateFeedback(grid *thisgrid_orig,
-                                                   ActiveParticleFormationData &data) {
-  return SUCCESS;
-}
-
 void ActiveParticleType_Kravtsov::DescribeSupplementalData(
     ActiveParticleFormationDataFlags &flags) {
   flags.MetalField = true;
-}
-
-Eint ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                                   Eint TopGridDims[], Eint KravtsovID) {
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_Kravtsov::CreateParticle(grid *thisgrid_orig,
-                                                 ActiveParticleFormationData &supp_data,
-                                                 Eint particle_index) {
-  return SUCCESS;
 }
 
 ActiveParticleType_info *RegisterActiveParticle_Kravtsov() {

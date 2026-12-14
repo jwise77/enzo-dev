@@ -32,6 +32,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
+#include "StarTypeDescriptors.h"
 
 #include "phys_constants.h"
 
@@ -39,29 +40,6 @@
 
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
-
-Real s49Lookup(Real m) {
-  // Returns a broken power-law approximation to the ionizing luminosity emitted
-  // by a main sequence star of mass m, normalized to 10^49 photon/s
-  // See Parravano et al. 2003 ApJ 584 797 (doi:10.1086/345807)
-  if (m < 5) {
-    return 0;
-  } else if (m < 7) {
-    return (2.23e-15 * pow(m, 11.5));
-  } else if (m < 12) {
-    return (3.69e-13 * pow(m, 8.87));
-  } else if (m < 20) {
-    return (4.8e-12 * pow(m, 7.85));
-  } else if (m < 30) {
-    return (3.12e-8 * pow(m, 4.91));
-  } else if (m < 40) {
-    return (2.8e-5 * pow(m, 2.91));
-  } else if (m < 60) {
-    return (3.49e-4 * pow(m, 2.23));
-  } else {
-    return (2.39e-3 * pow(m, 1.76));
-  }
-}
 
 #define NO_STAR1
 
@@ -359,7 +337,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* initialize */
 
-  Eint dim, i, j, k, index, size, field, GhostZones = NumberOfGhostZones;
+  Eint dim, i, j, k, index, size, GhostZones = NumberOfGhostZones;
   Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   Eint B1Num = 0, B2Num = 0, B3Num = 0;
   Eint CRNum = 0;
@@ -468,47 +446,16 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  /* Get the dark matter field in a usable size for star_maker
-     (if level > MaximumGravityRefinementLevel then the dark matter
-      field is not valid, so just make it zero - by this time, the
-      evolution will be dominated by baryonic matter anyway). */
+  /* Get the dark matter field in a usable size for star_maker. */
 
   Real *dmfield = scratch.alloc<Real>(static_cast<std::size_t>(size));
-  Eint StartIndex[MAX_DIMENSION], Zero[] = {0, 0, 0};
-  if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      StartIndex[dim] =
-          enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim]) /
-                     GravitatingMassFieldParticlesCellSize);
-    FORTRAN_NAME(copy3d)(
-        GravitatingMassFieldParticles, dmfield, GravitatingMassFieldParticlesDimension,
-        GravitatingMassFieldParticlesDimension + 1, GravitatingMassFieldParticlesDimension + 2,
-        GridDimension, GridDimension + 1, GridDimension + 2, Zero, Zero + 1, Zero + 2, StartIndex,
-        StartIndex + 1, StartIndex + 2);
-  } else
-    for (i = 0; i < size; i++)
-      dmfield[i] = 0;
+  this->CopyDarkMatterFieldForSubgrid(level, dmfield);
 
   /* Convert the species densities into fractional densities (i.e. divide
      by total baryonic density).  At the end we will multiply by the new
      density so that species fractions are maintained. */
 
-  for (field = 0; field < NumberOfBaryonFields; field++)
-    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity)
-#ifdef EMISSIVITY
-  /* 
-         it used to be set to  FieldType[field] < GravPotential if Geoffrey's Emissivity0
-         baryons field is used, but no longer needed since it is set to <=ExtraType1
-         so the values will scale inside StarParticleHandler 
-      */
-#endif
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
-            BaryonField[field][index] /= BaryonField[DensNum][index];
-        }
+  this->ConvertColorFieldsToFractions();
 
   /* If creating primordial stars, make a total H2 density field */
 
@@ -1422,7 +1369,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
             if (relativeTime < delayTime) {
               // SN hasn't gone off yet, so get ionizing luminosity
               // and add it to the total for this particle
-              s49_tot[i] += s49Lookup(progenitor_mass);  // in 10^49 photons s^-1
+              s49_tot[i] +=
+                  enzo::star::LookupParravanoS49(progenitor_mass);  // in 10^49 photons s^-1
 
               willExplode[i] = 1;
               if (soonestExplosion[i] < 0 || delayTime < soonestExplosion[i]) {
@@ -1558,26 +1506,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* Convert the species back from fractional densities to real densities. */
 
-  for (field = 0; field < NumberOfBaryonFields; field++) {
-    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
-        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity) {
-#ifdef EMISSIVITY
-      /* 
-         it used to be set to  FieldType[field] < GravPotential if Geoffrey's Emissivity0
-         baryons field is used, but no longer needed since it is set to <=ExtraType1
-         so the values will scale inside StarParticleHandler 
-      */
-#endif
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-            BaryonField[field][index] *= BaryonField[DensNum][index];
-          }
-        }
-      }
-    }
-  }
+  this->ConvertColorFieldsFromFractions();
 
   /* Clean up. */
 

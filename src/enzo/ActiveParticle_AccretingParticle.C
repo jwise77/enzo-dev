@@ -58,21 +58,7 @@ Eint ActiveParticleType_AccretingParticle::InitializeParticleType() {
   }
 
   // Need to turn on particle mass flagging if it isn't already turned on.
-
-  bool TurnOnParticleMassRefinement = true;
-  Eint method;
-  for (method = 0; method < MAX_FLAGGING_METHODS; method++)
-    if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
-      TurnOnParticleMassRefinement = false;
-      break;
-    }
-
-  if (TurnOnParticleMassRefinement) {
-    method = 0;
-    while (CellFlaggingMethod[method] != INT_UNDEFINED)
-      method++;
-    CellFlaggingMethod[method] = 4;
-  }
+  ActiveParticleType::EnableParticleMassRefinement();
 
   /* Add on the Particle Array Handlers */
   typedef ActiveParticleType_AccretingParticle ap;
@@ -274,9 +260,7 @@ Eint ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
         //	       LuminosityPerSolarMass * ThisParticle->Mass * MassConversion,
         //	       source->Luminosity, ThisParticle->Mass * MassConversion,
         //	       ThisParticle->Mass);
-        if (GlobalRadiationSources->NextSource != NULL)
-          GlobalRadiationSources->NextSource->PreviousSource = source;
-        GlobalRadiationSources->NextSource = source;
+        ActiveParticleHelpers::InsertGlobalRadiationSource(source);
       }
     }
   }  // ENDIF CallEvolvePhotons
@@ -351,8 +335,7 @@ Eint ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry 
 
   /* Calculate CellWidth on maximum refinement level */
 
-  dx = (DomainRightEdge[0] - DomainLeftEdge[0]) /
-       (TopGridDims[0] * enzo::pow(FLOAT(RefineBy), FLOAT(MaximumRefinementLevel)));
+  dx = ActiveParticleType::FinestLevelCellWidth(TopGridDims);
 
   for (i = 0; i < nParticles; i++) {
     pos = AccretingParticleList[i]->ReturnPosition();
@@ -362,25 +345,6 @@ Eint ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry 
       }
   }
 
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_AccretingParticle::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_AccretingParticle::CreateParticle(grid *thisgrid_orig,
-                                                          ActiveParticleFormationData &supp_data,
-                                                          Eint particle_index) {
   return SUCCESS;
 }
 
