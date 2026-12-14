@@ -5,28 +5,30 @@
   CONSTANTS
 ************************************************************************/
 
+#include "EnzoPhysConstants.h"
+
 #define KERNEL_TABLE 10000
 #ifndef PI
-#define PI 3.1415927
+#define PI enzo::phys::pi
 #endif
-#define GRAVITY 6.672e-8
-#define SOLAR_MASS 1.989e33
-#define SOLAR_LUM 3.826e33
-#define RAD_CONST 7.565e-15
-#define AVOGADRO 6.0222e23
-#define BOLTZMANN 1.3806e-16
-#define GAS_CONST 8.31425e7
+#define GRAVITY enzo::phys::GravConst
+#define SOLAR_MASS enzo::phys::SolarMass
+#define SOLAR_LUM enzo::phys::SolarLuminosity
+#define RAD_CONST enzo::phys::rad_const
+#define AVOGADRO enzo::phys::avogadro
+#define BOLTZMANN enzo::phys::kboltz
+#define GAS_CONST enzo::phys::gas_const
 
-#define PLANCK 6.6262e-27
-#define CM_PER_MPC 3.085678e24
-#define PROTONMASS 1.6726e-24
-#define ELECTRONMASS 9.10953e-28
-#define THOMPSON 6.65245e-25
+#define PLANCK enzo::phys::h_planck
+#define CM_PER_MPC enzo::phys::Mpc_cm
+#define PROTONMASS enzo::phys::mh
+#define ELECTRONMASS enzo::phys::me
+#define THOMPSON enzo::phys::sigma_thompson
 
-#define HUBBLE 3.2407789e-18 /* in h/sec */
+#define HUBBLE enzo::phys::hubble_100_s /* in h/sec */
 
-#define SEC_PER_MEGAYEAR 3.155e13
-#define SEC_PER_YEAR 3.155e7
+#define SEC_PER_MEGAYEAR enzo::phys::Myr_s
+#define SEC_PER_YEAR enzo::phys::yr_s
 
 #ifndef __GAMMA_DEFINED_
 #define __GAMMA_DEFINED_

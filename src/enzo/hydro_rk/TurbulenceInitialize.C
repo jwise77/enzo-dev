@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "EnzoPhysConstants.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
@@ -135,7 +136,8 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   enzo::print(
       "DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} "
       "yr),PressureUnits={:g}\n",
-      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / 3.1558e7, PressureUnits);
+      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / enzo::phys::yr_s,
+      PressureUnits);
   enzo::print(
       "CloudDensity={:g}, CloudSoundSpeed={:g}, CloudRadius={}, CloudAngularVelocity={:g}\n",
       CloudDensity, CloudSoundSpeed, enzo::full_prec(CloudRadius), CloudAngularVelocity);

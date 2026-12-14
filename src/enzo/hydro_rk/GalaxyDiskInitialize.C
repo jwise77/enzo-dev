@@ -156,7 +156,7 @@ Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
               DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits,
               PressureUnits);
 
-  enzo::print("timeu={:g}(year)\n", TimeUnits / 3.1558e7);
+  enzo::print("timeu={:g}(year)\n", TimeUnits / enzo::phys::yr_s);
   enzo::print("temp={:g}, diskmassf={:g} diskflarF={:g} radius={}, height={}, density={:g}\n",
               DiskTemperature[0], DiskMassFraction[0], DiskFlaringParameter[0],
               enzo::full_prec(DiskRadius[0]), enzo::full_prec(DiskHeight[0]), DiskDensity[0]);

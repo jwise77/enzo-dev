@@ -1,0 +1,44 @@
+#ifndef ENZO_INCLUDE_ENZO_PHYS_CONSTANTS_H_
+#define ENZO_INCLUDE_ENZO_PHYS_CONSTANTS_H_
+
+// Single-source physical and astronomical constants (CGS units) shared across
+// enzo, anyl, inits, enzohop, ring, and P-GroupFinder.
+
+namespace enzo::phys {
+
+// Fundamental physics constants
+inline constexpr double h_planck = 6.6260693e-27;        // Planck's constant [erg s]
+inline constexpr double kboltz = 1.3806504e-16;          // Boltzmann's constant [erg K^-1]
+inline constexpr double mh = 1.67262171e-24;             // Hydrogen mass [g]
+inline constexpr double me = 9.10938215e-28;             // Electron mass [g]
+inline constexpr double pi = 3.14159265358979323846;     // Pi
+inline constexpr double erg_eV = 1.60217653e-12;         // erg per eV
+inline constexpr double eV_erg = 6.24150948e11;          // eV per erg
+inline constexpr double sigmaHI = 6.345e-18;             // HI ionization cross section [cm^2]
+inline constexpr double sigma_thompson = 6.65e-25;       // Thomson cross section [cm^2]
+inline constexpr double sigma_sb = 5.670373e-5;          // Stefan-Boltzmann [erg cm^-2 s^-1 K^-4]
+inline constexpr double clight = 2.99792458e10;          // Speed of light [cm s^-1]
+inline constexpr double avogadro = 6.02214179e23;        // Avogadro's number [mol^-1]
+inline constexpr double rad_const = 4.0 * sigma_sb / clight;  // Radiation constant [erg cm^-3 K^-4]
+inline constexpr double gas_const = avogadro * kboltz;        // Molar gas constant [erg mol^-1 K^-1]
+
+// Astronomical & unit conversion constants
+inline constexpr double GravConst = 6.67428e-8;          // Gravitational constant [cm^3 g^-1 s^-2]
+inline constexpr double SolarMass = 1.9891e33;           // Solar mass [g]
+inline constexpr double SolarRadius = 6.96e10;           // Solar radius [cm]
+inline constexpr double SolarLuminosity = 3.9e33;        // Solar luminosity [erg s^-1]
+inline constexpr double Mpc_cm = 3.0857e24;              // Megaparsec [cm]
+inline constexpr double kpc_cm = 3.0857e21;              // Kiloparsec [cm]
+inline constexpr double pc_cm = 3.0857e18;               // Parsec [cm]
+inline constexpr double km_cm = 1.0e5;                   // Kilometer [cm]
+inline constexpr double Myr_s = 3.1556952e13;            // Megayear [s]
+inline constexpr double yr_s = 3.1556952e7;              // Year [s]
+inline constexpr double hubble_100_s = 100.0 * km_cm / Mpc_cm;  // 100 km/s/Mpc [h s^-1]
+
+// Reference solar metallicities
+inline constexpr double Zsun_Cloudy = 0.01295;           // Cloudy v13 / Grackle default solar Z
+inline constexpr double Zsun_Legacy = 0.02;              // Legacy Anders & Grevesse reference Z
+
+}  // namespace enzo::phys
+
+#endif  // ENZO_INCLUDE_ENZO_PHYS_CONSTANTS_H_

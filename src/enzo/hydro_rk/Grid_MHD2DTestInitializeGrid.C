@@ -474,15 +474,16 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
      cold/warm ISM interface. */
 
   if (MHD2DProblemType == 4) {
-    Real DensityUnits = 1.67e-24;
-    Real LengthUnits = 3.0856e19;
-    Real TimeUnits = 1.0 / sqrt(6.673e-8 * DensityUnits);
+    Real DensityUnits = enzo::phys::mh;
+    Real LengthUnits = 10.0 * enzo::phys::pc_cm;
+    Real TimeUnits = 1.0 / sqrt(enzo::phys::GravConst * DensityUnits);
     Real VelocityUnits = LengthUnits / TimeUnits;
 
     Real eint, h, cs, dpdrho, dpde, etot;
 
-    Real rho0 = 1.67e-22 / DensityUnits, rho1 = 1.67e-24 / DensityUnits, cs0 = 1e5 / VelocityUnits,
-         cs1 = 1e6 / VelocityUnits, vx0 = 0, vx1 = 1e6 / VelocityUnits, Bx = 0.0;
+    Real rho0 = 100.0 * enzo::phys::mh / DensityUnits, rho1 = enzo::phys::mh / DensityUnits,
+         cs0 = enzo::phys::km_cm / VelocityUnits, cs1 = 1e6 / VelocityUnits, vx0 = 0,
+         vx1 = 1e6 / VelocityUnits, Bx = 0.0;
     Real pres0 = rho0 * cs0 * cs0, pres1 = rho1 * cs1 * cs1;
 
     srand(1564);

@@ -28,9 +28,9 @@ int Grid = 256; /* dimension of coarse grid. Note: the actual
                          shifted around to cover the full volume */
 
 void set_units(void) {
-  UnitLength_in_cm = 3.085678e21;
-  UnitMass_in_g = 1.989e43;
-  UnitVelocity_in_cm_per_s = 1.0e5;
+  UnitLength_in_cm = enzo::phys::kpc_cm;
+  UnitMass_in_g = 1.0e10 * enzo::phys::SolarMass;
+  UnitVelocity_in_cm_per_s = enzo::phys::km_cm;
 
   Theta = 0.8; /* opening angle for potential computation */
 
@@ -1342,7 +1342,7 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *catal
   FILE *in, *out;
   int i, Ngroups, *Npart_g;
   float *CM, *Mass;
-  double SolarMass = UnitMass_in_g / 1.989e33;
+  double SolarMass = UnitMass_in_g / enzo::phys::SolarMass;
   float RootBoxSize[3];
 
   if (ThisTask == 0) {

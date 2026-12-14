@@ -585,11 +585,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   if (PutSink == 1 && level == 0) {  // set it up on level zero and make it mustrefine
 
     //    double mass_p = 20.0*1.989e33;
-    double mass_p = 3.415 * 1.989e33;
+    double mass_p = 3.415 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
-    double t_dyn = sqrt(3 * M_PI / (6.672e-8 * den_p * DensityUnits));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * DensityUnits));
     t_dyn /= TimeUnits;
 
     double dxm = dx / pow(RefineBy, MaximumRefinementLevel);
@@ -648,11 +648,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     this->AllocateNewParticles(NumberOfParticles);
 
     //    double mass_p = 20.0*1.989e33;
-    double mass_m = 3.415 * 1.989e33;  //Mass of massive stars
+    double mass_m = 3.415 * enzo::phys::SolarMass;  // Mass of massive stars
     mass_m /= MassUnits;
     double dx = CellWidth[0][0];
     double den_m = mass_m / pow(dx, 3);
-    double t_dyn_m = sqrt(3 * M_PI / (6.672e-8 * den_m * DensityUnits));
+    double t_dyn_m = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_m * DensityUnits));
     t_dyn_m /= TimeUnits;
     double dxm = dx / pow(RefineBy, MaximumRefinementLevel);
 
@@ -770,11 +770,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   printf("XXX PutSinkParticle = %" ISYM"\n", PutSinkParticle);
   if (PutSinkParticle == 1 && level == 0) {
     NumberOfParticleAttributes = 6;
-    double mass_p = 1.1*1.989e33;
+    double mass_p = 1.1 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx,3);
-    double t_dyn = sqrt(3*Pi/(6.672e-8*den_p*DensityUnits));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * DensityUnits));
     t_dyn /= TimeUnits;
 
     NumberOfParticles = 1;
@@ -805,7 +805,7 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
 
   Eint TestMerge = 0;
   if (TestMerge == 1 && level == 0) {
-    double mass_p = 0.05 * 1.989e33;
+    double mass_p = 0.05 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

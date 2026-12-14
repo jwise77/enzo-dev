@@ -12,6 +12,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoPhysConstants.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
@@ -139,7 +140,7 @@ Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType[0] == 3) {
-    double G = 6.67e-8;
+    double G = enzo::phys::GravConst;
     double pi = 4.0 * atan(1.0);
 
     double f = 1.0;  // BE sphere overdensity parameter

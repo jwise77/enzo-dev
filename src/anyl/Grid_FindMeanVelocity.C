@@ -23,6 +23,7 @@
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
 #include "../enzo/CosmologyParameters.h"
+#include "EnzoPhysConstants.h"
 #include "../enzo/units.h"
 
 /* function prototypes */
@@ -41,7 +42,7 @@ Eint grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real Sph
 
   Eint i, j, k, index, dim;
   Real radius2, delx, dely, delz;
-  const double Mpc = 3.086e24;
+  const double Mpc = enzo::phys::Mpc_cm;
 
   if (ComovingCoordinates != 1) {
     InitialRedshift = 0;

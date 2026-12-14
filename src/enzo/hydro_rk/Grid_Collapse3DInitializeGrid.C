@@ -333,11 +333,11 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   Eint SetStarParticle = 0;
 
   if (SetStarParticle && level == 0) {
-    double mass_p = 10.0 * 1.989e33;
+    double mass_p = 10.0 * enzo::phys::SolarMass;
     mass_p /= massu;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
-    double t_dyn = sqrt(3 * M_PI / (6.672e-8 * den_p * rhou));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * rhou));
     t_dyn /= tu;
 
     NumberOfParticles = 1;

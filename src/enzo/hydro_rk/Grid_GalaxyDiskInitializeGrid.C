@@ -638,7 +638,7 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   if (level == 0 && UseBH) {
     double m = 1e8;
-    m *= 1.989e33;
+    m *= enzo::phys::SolarMass;
     m /= MassUnits;
     ParticleType[NumberOfParticles - 1] = PARTICLE_TYPE_DARK_MATTER;
     ParticleNumber[NumberOfParticles - 1] = CollapseTestParticleCount++;

@@ -25,6 +25,7 @@
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
 #include "../enzo/CosmologyParameters.h"
+#include "EnzoPhysConstants.h"
 #include "../enzo/units.h"
 
 /* function prototypes */
@@ -49,7 +50,7 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
   Eint i, j, k, index, m, n, dim;
   FLOAT radius2, radial_vel, vel[MAX_DIMENSION], circ_vel, AngWeight, height, length, delx, dely,
       delz;
-  const double SolarMass = 1.989e33, Mpc = 3.086e24;
+  const double SolarMass = enzo::phys::SolarMass, Mpc = enzo::phys::Mpc_cm;
 
   if (ComovingCoordinates != 1) {
     InitialRedshift = 0;

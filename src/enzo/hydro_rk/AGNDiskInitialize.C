@@ -12,6 +12,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoPhysConstants.h"
 
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
               Real *VelocityUnits, FLOAT Time);
@@ -97,7 +98,7 @@ Eint AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
               DensityUnits, VelocityUnits, TimeUnits, TemperatureUnits, LengthUnits, MagneticUnits,
               PressureUnits);
 
-  enzo::print("timeu={:g}(year)\n", TimeUnits / 3.1558e7);
+  enzo::print("timeu={:g}(year)\n", TimeUnits / enzo::phys::yr_s);
   //printf("temp=%" GSYM", radius=%" GSYM", height=%" GSYM", density=%" GSYM"\n",
   // DiskTemperature[0], DiskRadius[0], DiskHeight[0], DiskDensity[0]);
 

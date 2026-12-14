@@ -33,10 +33,12 @@
 #define GAMMA_MINUS1 (GAMMA - 1.0)
 #endif
 
+#include "EnzoPhysConstants.h"
+
 #define MINGASTEMP 0.1
 #define HYDROGEN_MASSFRAC 0.76
-#define PROTONMASS 1.6726e-24
-#define BOLTZMANN 1.3806e-16
+#define PROTONMASS enzo::phys::mh
+#define BOLTZMANN enzo::phys::kboltz
 
 #endif /* #ifndef __Gadget_h_ */
 

@@ -25,6 +25,7 @@
 #include "mpi.h"
 #endif /* USE_MPI */
 #define DEFINE_STORAGE
+#include "EnzoPhysConstants.h"
 #include "../enzo/EnzoTiming.h"
 #include "../enzo/ErrorExceptions.h"
 #include "../enzo/macros_and_parameters.h"
@@ -103,8 +104,9 @@ int main(int argc, char *argv[]) {
   /* general declarations. */
 
   Eint i, j, profile, dim, level, NumberOfGrids, grid, grid1;
-  Real pi = 3.14159;
-  const double Mpc = 3.0856e24, SolarMass = 1.989e33, GravConst = 6.67e-8;
+  Real pi = enzo::phys::pi;
+  const double Mpc = enzo::phys::Mpc_cm, SolarMass = enzo::phys::SolarMass,
+               GravConst = enzo::phys::GravConst;
   char Name[MAX_LINE_LENGTH];
   LevelHierarchyEntry *Temp2, *Temp;
   HierarchyEntry **Grids;

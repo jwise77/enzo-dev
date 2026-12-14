@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "EnzoPhysConstants.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
@@ -153,11 +154,11 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   enzo::print(
       "rhou={:g},velu={:g},lenu={:g},tu={:g} ({:g} yr),tempu={:g},presu={:g}, bfieldu={:g}, "
       "tempu={:g}\n",
-      rhou, velu, lenu, tu, tu / 3.1558e7, tempu, presu, bfieldu, tempu);
+      rhou, velu, lenu, tu, tu / enzo::phys::yr_s, tempu, presu, bfieldu, tempu);
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType[0] == 3) {
-    double G = 6.67e-8;
+    double G = enzo::phys::GravConst;
 
     double f = 1.5;  // BE sphere overdensity parameter
     double re = SphereRadius[0] * lenu;
@@ -171,7 +172,7 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     MediumPressure = rhoc / 14.0 * cs * cs / Gamma;
     double m_be = pow(f, 1.5) * 1.18 * pow(cs, 4) / pow(G, 1.5) / sqrt(MediumPressure);
-    double msun = 1.989e33;
+    double msun = enzo::phys::SolarMass;
     m_be /= msun;
 
     enzo::print("rhoc={:g}, cs={:g}, re={:g}, m={:g}\n", rhoc, cs, re, m_be);

@@ -27,12 +27,13 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoPhysConstants.h"
 #include "CosmologyParameters.h"
 
 #define kboltzKeV (8.617e-8)  // keV per K
 #define mu (0.6)
 #define CM_PER_KM (1.0e5)
-#define CM_PER_KPC (3.0856e21)
+#define CM_PER_KPC (enzo::phys::kpc_cm)
 #define KEV_PER_ERG (6.242e8)
 
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,

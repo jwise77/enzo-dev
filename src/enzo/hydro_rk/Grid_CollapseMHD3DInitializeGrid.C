@@ -130,7 +130,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits * pow(LengthUnits, 3);
   Real MagneticUnits = sqrt(4.0 * M_PI * DensityUnits) * VelocityUnits;
-  double G = 6.67e-8;
+  double G = enzo::phys::GravConst;
 
   for (dim = 0; dim < GridRank; dim++) {
   }
@@ -585,7 +585,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   if (PutSinkParticle == 1 && GridLeftEdge[0] < ppos[0] && GridRightEdge[0] > ppos[0] &&
       GridLeftEdge[1] < ppos[1] && GridRightEdge[1] > ppos[1] && GridLeftEdge[2] < ppos[2] &&
       GridRightEdge[2] > ppos[2]) {
-    double mass_p = 1. * 1.989e32;
+    double mass_p = 0.1 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

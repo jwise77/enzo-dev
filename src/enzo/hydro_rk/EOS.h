@@ -1,3 +1,5 @@
+#include "EnzoPhysConstants.h"
+
 void my_exit(Eint status);
 Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
               Real *VelocityUnits, FLOAT Time);
@@ -120,7 +122,7 @@ inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
     double rho_cr = EOSCriticalDensity;
     //    c_s /= velu;
     rho_cr /= denu;
-    double Pmin = 1.e4 * rho_cr / 1.67e-24 * 1.381e-16 / (velu * velu);
+    double Pmin = 1.e4 * rho_cr / enzo::phys::mh * enzo::phys::kboltz / (velu * velu);
     Pmin *= (rho / rho_cr) * (rho / rho_cr);  // effective gamma = 2 at high density
     if (mode == 1) {
       poverrho = p / rho;

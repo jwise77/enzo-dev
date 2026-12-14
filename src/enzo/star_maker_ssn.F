@@ -360,8 +360,8 @@ c
      &       cell_volume, dEjectSN, year, xc, yc, zc, mc,
      &       wind_energy, sn_energy, p_sn, radius, rx, ry, rz, kms,
      $       ex, ey, ez, px, py, pz, kesum, mv, pcell
-        parameter (year=3.15569d7,
-     &       kms=1d5)
+        parameter (year=yr_s,
+     &       kms=km_cm)
         LOGICAL typ
 c
         do n=1, npart

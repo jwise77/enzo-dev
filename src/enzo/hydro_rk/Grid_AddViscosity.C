@@ -194,8 +194,8 @@ Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
     //printf("VISC: %" FSYM"\n", ViscosityCoefficient);
   } else if (UseViscosity == 2) {
     double alpha = 0.1;
-    double Msun = 1.989e33;
-    double GravConst = 6.672e-8;
+    double Msun = enzo::phys::SolarMass;
+    double GravConst = enzo::phys::GravConst;
     double M = 0.0;
     if (ExternalGravity == 4)
       M = 2.0 * ExternalGravityDensity * Msun;

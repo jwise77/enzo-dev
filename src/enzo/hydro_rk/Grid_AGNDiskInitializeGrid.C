@@ -244,7 +244,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   }  // if (UseGas)
 
   if (BlackHoleType == 3 && level == MaximumRefinementLevel) {
-    double mass_p = BlackHoleMass * 1.989e33;
+    double mass_p = BlackHoleMass * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
@@ -269,7 +269,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   }
 
   if (BlackHoleType == 1) {
-    double mass_p = BlackHoleMass * 1.989e33;
+    double mass_p = BlackHoleMass * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

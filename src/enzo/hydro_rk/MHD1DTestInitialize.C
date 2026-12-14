@@ -23,6 +23,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoPhysConstants.h"
 
 Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
                   ExternalBoundary *Exterior, FLOAT WriteTime);
@@ -102,7 +103,8 @@ Eint MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   enzo::print(
       "DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} "
       "yr),PressureUnits={:g}\n",
-      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / 3.1558e7, PressureUnits);
+      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / enzo::phys::yr_s,
+      PressureUnits);
 
   if (UsePhysicalUnit) {
     LeftDensity /= DensityUnits;
