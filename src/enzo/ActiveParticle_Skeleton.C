@@ -220,18 +220,16 @@ Eint ActiveParticleType_Skeleton::CreateParticle(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-namespace {
-
 /*
-   * This creates the ActiveParticleType_info singleton for the "Skeleton"
-   * particle type.  This object will be used elsewhere to interface with the
-   * active particle API in a manner that is agnostic to the underlying particle
-   * type. Without this line, the particle name will not be recognized when used
-   * in a parameter file.
-   */
-
-ActiveParticleType_info *SkeletonInfo = register_ptype<ActiveParticleType_Skeleton>("Skeleton");
-}  // namespace
+ * This creates the ActiveParticleType_info singleton for the "Skeleton"
+ * particle type.  This object will be used elsewhere to interface with the
+ * active particle API in a manner that is agnostic to the underlying particle
+ * type.
+ */
+ActiveParticleType_info *RegisterActiveParticle_Skeleton() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_Skeleton>("Skeleton");
+  return info;
+}
 
 // Instantiate the AttributeHandler singleton for this particle type.
 

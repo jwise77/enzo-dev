@@ -144,8 +144,12 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
         np->Mass = starfraction * density[index];
         density[index] -= starfraction * density[index];
 
-        np->type = PARTICLE_TYPE_STAR;
+        np->type = np->GetEnabledParticleID();
+        np->level = supp_data.level;
+        np->GridID = supp_data.GridID;
+        np->CurrentGrid = thisgrid_orig;
         np->BirthTime = tg->Time;
+        np->DynamicalTime = tstar / supp_data.TimeUnits;
 
         np->pos[0] = tg->CellLeftEdge[0][i] + 0.5 * tg->CellWidth[0][i];
         np->pos[1] = tg->CellLeftEdge[1][j] + 0.5 * tg->CellWidth[1][j];
@@ -184,7 +188,7 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFeedback(grid *thisgrid_orig,
 
 void ActiveParticleType_SpringelHernquist::DescribeSupplementalData(
     ActiveParticleFormationDataFlags &flags) {
-  flags.CoolingTime = true;
+  flags.CoolingRate = true;
   flags.Temperature = true;
   flags.MetalField = true;
 }
@@ -214,9 +218,10 @@ Eint ActiveParticleType_SpringelHernquist::CreateParticle(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-namespace {
-ActiveParticleType_info *SpringelHernquistInfo =
-    register_ptype<ActiveParticleType_SpringelHernquist>("SpringelHernquist");
+ActiveParticleType_info *RegisterActiveParticle_SpringelHernquist() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_SpringelHernquist>("SpringelHernquist");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_SpringelHernquist::AttributeHandlers;

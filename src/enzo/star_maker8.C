@@ -524,10 +524,10 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
                                    enzo::pow(w[ind_cell[ic]], 2));
       }
 
-      /* Substract the ejected mass and set dm to be zero */
+      /* Subtract the ejected mass and set dm to be zero */
 
-      dmold[bb] = 0.0;
       mpold[bb] -= fe * dmold[bb] / enzo::pow(*dx, 3);
+      dmold[bb] = 0.0;
     }
   }
 
@@ -650,10 +650,10 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
                                    enzo::pow(w[ind_cell[ic]], 2));
       }
 
-      /* Substract the ejected mass and set dm to be zero */
+      /* Subtract the ejected mass and set dm to be zero */
 
-      dmold[bb] = 0.0;
       mpold[bb] -= fe * dmold[bb] / enzo::pow(*dx, 3);
+      dmold[bb] = 0.0;
     }
   }
 
@@ -746,7 +746,7 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
         //v_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*rho_wind);
         //rho_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*v_wind);
         // m_wind += rho_wind*POW(*dx,3);;
-        Real u1 = u[ind_cell[ic]], v1 = v[ind_cell[ic]], w1 = v[ind_cell[ic]];
+        Real u1 = u[ind_cell[ic]], v1 = v[ind_cell[ic]], w1 = w[ind_cell[ic]];
         if (radius2_cell[ic] == 9.0)
           SolidAngle = 0.101796321; /*requires -3 -> 3 for suppercell */
         else if (radius2_cell[ic] == 10.0)

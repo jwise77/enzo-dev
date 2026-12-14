@@ -43,9 +43,9 @@ Eint Star::HitEndpoint(FLOAT Time) {
     case PopIII:
       // If a Pop III star is going supernova, only kill it after it has
       // applied its feedback sphere
-      if ((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
-          ((this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass) &&
-           PopIIISupernovaExplosions == TRUE)) {
+      if (((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
+           (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass)) &&
+          PopIIISupernovaExplosions == TRUE) {
         // Needs to be non-zero (multiply by a small number to retain
         // memory of mass)
         if (this->FeedbackFlag == DEATH) {

@@ -266,7 +266,8 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER],
       nz_cell_edge[MAX_SUPERCELL_NUMBER];
   Eint n_cell_inside = 0, n_cell_edge = 0, ibuff = NumberOfGhostZones;
-  Eint ii = 0, jj = 0, kk = 0, r_s = 0, ic = 0, sign = 0;
+  Eint ii = 0, jj = 0, kk = 0, ic = 0, sign = 0;
+  Real r_s = 0.0;
   Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(OPENING_ANGLE);
 
   if (SmartStarBHJetFeedback == FALSE || SS->MassToBeEjected * MassUnits / SolarMass < 1e-10) {
@@ -601,7 +602,6 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     if (MultiSpecies > 2) {
       this->BaryonField[DINum][index] *= increase;
       this->BaryonField[DIINum][index] *= increase;
-      this->BaryonField[HIINum][index] *= increase;
       this->BaryonField[HDINum][index] *= increase;
     }
   }

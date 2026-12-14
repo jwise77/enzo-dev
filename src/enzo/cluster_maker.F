@@ -279,24 +279,24 @@ c                  wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
      &             d(i,j-1,k)+d(i,j+1,k)           +
      &             d(i,j,k-1)+d(i,j,k+1) )
 
-                vp(ii) = ( 0.5_RKIND*(v(i,j,k)+v(i+1,j,k))*d(i,j,k) +
-     &            0.5_RKIND*(v(i-1,j,k)+v(i,j,k))*d(i-1,j,k)        +
-     &            0.5_RKIND*(v(i+1,j,k)+v(i+2,j,k))*d(i+1,j,k)      +
-     &            0.5_RKIND*(v(i,j+1,k)+v(i+1,j+1,k))*d(i,j+1,k)    +
-     &            0.5_RKIND*(v(i,j-1,k)+v(i+1,j-1,k))*d(i,j-1,k)    +
-     &            0.5_RKIND*(v(i,j,k+1)+v(i+1,j,k+1))*d(i,j,k+1)    +
-     &            0.5_RKIND*(v(i,j,k-1)+v(i+1,j,k-1))*d(i,j,k-1) ) /
+                vp(ii) = ( 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))*d(i,j,k) +
+     &            0.5_RKIND*(v(i-1,j,k)+v(i-1,j+1,k))*d(i-1,j,k)    +
+     &            0.5_RKIND*(v(i+1,j,k)+v(i+1,j+1,k))*d(i+1,j,k)    +
+     &            0.5_RKIND*(v(i,j+1,k)+v(i,j+2,k))*d(i,j+1,k)      +
+     &            0.5_RKIND*(v(i,j-1,k)+v(i,j,k))*d(i,j-1,k)        +
+     &            0.5_RKIND*(v(i,j,k+1)+v(i,j+1,k+1))*d(i,j,k+1)    +
+     &            0.5_RKIND*(v(i,j,k-1)+v(i,j+1,k-1))*d(i,j,k-1) ) /
      &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
      &             d(i,j-1,k)+d(i,j+1,k)           +
      &             d(i,j,k-1)+d(i,j,k+1) )
 
-                wp(ii) = ( 0.5_RKIND*(w(i,j,k)+w(i+1,j,k))*d(i,j,k) +
-     &            0.5_RKIND*(w(i-1,j,k)+w(i,j,k))*d(i-1,j,k)        +
-     &            0.5_RKIND*(w(i+1,j,k)+w(i+2,j,k))*d(i+1,j,k)      +
-     &            0.5_RKIND*(w(i,j+1,k)+w(i+1,j+1,k))*d(i,j+1,k)    +
-     &            0.5_RKIND*(w(i,j-1,k)+w(i+1,j-1,k))*d(i,j-1,k)    +
-     &            0.5_RKIND*(w(i,j,k+1)+w(i+1,j,k+1))*d(i,j,k+1)    +
-     &            0.5_RKIND*(w(i,j,k-1)+w(i+1,j,k-1))*d(i,j,k-1) ) /
+                wp(ii) = ( 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))*d(i,j,k) +
+     &            0.5_RKIND*(w(i-1,j,k)+w(i-1,j,k+1))*d(i-1,j,k)    +
+     &            0.5_RKIND*(w(i+1,j,k)+w(i+1,j,k+1))*d(i+1,j,k)    +
+     &            0.5_RKIND*(w(i,j+1,k)+w(i,j+1,k+1))*d(i,j+1,k)    +
+     &            0.5_RKIND*(w(i,j-1,k)+w(i,j-1,k+1))*d(i,j-1,k)    +
+     &            0.5_RKIND*(w(i,j,k+1)+w(i,j,k+2))*d(i,j,k+1)      +
+     &            0.5_RKIND*(w(i,j,k-1)+w(i,j,k))*d(i,j,k-1) ) /
      &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
      &             d(i,j-1,k)+d(i,j+1,k)           +
      &             d(i,j,k-1)+d(i,j,k+1) )

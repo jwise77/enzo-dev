@@ -228,8 +228,9 @@ Eint ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
 
   return SUCCESS;
 }
-namespace {
-ActiveParticleType_info *PopIIIInfo = register_ptype<ActiveParticleType_PopIII>("PopIII");
+ActiveParticleType_info *RegisterActiveParticle_PopIII() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_PopIII>("PopIII");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_PopIII::AttributeHandlers;

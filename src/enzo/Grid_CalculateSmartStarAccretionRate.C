@@ -134,11 +134,14 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
       }
     }
   }
+  const Real cg_temp = Temperature[cgindex];
   delete[] Temperature;
-  Weight = 1.0 / numcells;
-  AverageT *= Weight;
-  if (AverageT <= 0.0)
-    AverageT = Temperature[cgindex];
+  if (numcells > 0) {
+    Weight = 1.0 / static_cast<Real>(numcells);
+    AverageT *= Weight;
+  }
+  if (!(AverageT > 0.0))
+    AverageT = cg_temp;
   AverageDensity = WeightedSum / (*SumOfWeights);
 #ifdef DEBUG_AP
   enzo::print("AverageDensity = {:g}\n", AverageDensity);
@@ -445,10 +448,16 @@ Real grid::ConvergentMassFlow(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius,
 #endif
   Real mdot = 0.0;
   Real epsilon = AccretionRadius * 0.1;
+  Eint DensNumLocal = 0, GENumLocal = 0, TENumLocal = 0;
+  Eint Vel1Local = 0, Vel2Local = 0, Vel3Local = 0;
+  if (this->IdentifyPhysicalQuantities(DensNumLocal, GENumLocal, Vel1Local, Vel2Local, Vel3Local,
+                                       TENumLocal) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  }
   Real *density = BaryonField[DensNum];
   Real *gasvelx = BaryonField[Vel1Num];
-  Real *gasvely = BaryonField[Vel1Num++];
-  Real *gasvelz = BaryonField[Vel1Num++];
+  Real *gasvely = BaryonField[Vel2Local];
+  Real *gasvelz = BaryonField[Vel3Local];
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
@@ -548,6 +557,8 @@ Real grid::CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius, FLOA
       }
     }
   }
+  if (numcells == 0)
+    return 0.0;
   total_vorticity[0] /= numcells;
   total_vorticity[1] /= numcells;
   total_vorticity[2] /= numcells;

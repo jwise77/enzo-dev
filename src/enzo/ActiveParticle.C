@@ -29,6 +29,7 @@
 #include "TopGridData.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
+#include "EnzoEOS.h"
 
 #include "ActiveParticle.h"
 
@@ -41,12 +42,41 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint
                                      Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
                                      Eint *dstart2, Eint *dststart3);
 
+ActiveParticleType_info *RegisterActiveParticle_AccretingParticle();
+ActiveParticleType_info *RegisterActiveParticle_CenOstriker();
+ActiveParticleType_info *RegisterActiveParticle_GalaxyParticle();
+ActiveParticleType_info *RegisterActiveParticle_Kravtsov();
+ActiveParticleType_info *RegisterActiveParticle_PopIII();
+ActiveParticleType_info *RegisterActiveParticle_RadiationParticle();
+ActiveParticleType_info *RegisterActiveParticle_Skeleton();
+ActiveParticleType_info *RegisterActiveParticle_SmartStar();
+ActiveParticleType_info *RegisterActiveParticle_SpringelHernquist();
+
+namespace {
+void EnsureBuiltinActiveParticlesRegistered() {
+  static bool registered = false;
+  if (registered)
+    return;
+  registered = true;
+  RegisterActiveParticle_AccretingParticle();
+  RegisterActiveParticle_CenOstriker();
+  RegisterActiveParticle_GalaxyParticle();
+  RegisterActiveParticle_Kravtsov();
+  RegisterActiveParticle_PopIII();
+  RegisterActiveParticle_RadiationParticle();
+  RegisterActiveParticle_Skeleton();
+  RegisterActiveParticle_SmartStar();
+  RegisterActiveParticle_SpringelHernquist();
+}
+}  // namespace
+
 ActiveParticleMap &get_active_particle_types() {
   static ActiveParticleMap active_particle_type_map;
   return active_particle_type_map;
 }
 
 void EnableActiveParticleType(char *active_particle_type_name) {
+  EnsureBuiltinActiveParticlesRegistered();
   std::string dummy = std::string(active_particle_type_name);
   ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
   if (my_type == NULL) {
@@ -177,20 +207,6 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
   data.VelocityUnits = ctx.units.VelocityUnits;
   data.MassUnits = data.DensityUnits * enzo::pow(data.LengthUnits, 3);
 
-  /* If using MHD, subtract magnetic energy from total energy because
-     density may be modified in star_maker8. */
-
-  if (HydroMethod == MHD_RK) {
-    for (Eint n = 0; n < size; n++) {
-      Real den = _grid->BaryonField[DensNum][n];
-      Real Bx = _grid->BaryonField[B1Num][n];
-      Real By = _grid->BaryonField[B2Num][n];
-      Real Bz = _grid->BaryonField[B3Num][n];
-      Real B2 = Bx * Bx + By * By + Bz * Bz;
-      _grid->BaryonField[TENum][n] -= 0.5 * B2 / den;
-    }
-  }
-
   if (MultiSpecies > 1) {
     H2INum = FindField(H2IDensity, _grid->FieldType, _grid->NumberOfBaryonFields);
     H2IINum = FindField(H2IIDensity, _grid->FieldType, _grid->NumberOfBaryonFields);
@@ -222,11 +238,30 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
   zred = 1.0 * (1.0 + InitialRedshift) / a - 1.0;
 
   if (flags.Temperature) {
-    /* Compute the temperature field. */
+    /* Compute the temperature field before stripping MHD magnetic energy. */
 
     Real *temperature = new Real[size];
     _grid->ComputeTemperatureField(temperature);
     data.Temperature = temperature;
+  }
+
+  if (flags.CoolingTime) {
+    /* Compute the cooling time before stripping MHD magnetic energy. */
+
+    data.CoolingTime = new Real[size];
+    _grid->ComputeCoolingTime(data.CoolingTime);
+  }
+
+  /* Strip magnetic energy from total energy after temperature/cooling_time
+     evaluation so density changes during formation/feedback keep volumetric
+     0.5*B^2 fixed; DestroyData restores it using post-update density. */
+  const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
+  if (is_mhd) {
+    for (Eint n = 0; n < size; n++) {
+      _grid->BaryonField[TENum][n] -= enzo::eos::magnetic_specific(
+          _grid->BaryonField[DensNum][n], _grid->BaryonField[B1Num][n],
+          _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
+    }
   }
 
   if (flags.DarkMatterDensity) {
@@ -271,13 +306,6 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
           h2field[index] = _grid->BaryonField[H2INum][index] + _grid->BaryonField[H2IINum][index];
       }
     data.H2Fraction = h2field;
-  }
-
-  if (flags.CoolingTime) {
-    /* Compute the cooling time. */
-
-    data.CoolingTime = new Real[size];
-    _grid->ComputeCoolingTime(data.CoolingTime);
   }
 
   if (flags.CoolingRate) {
@@ -340,6 +368,21 @@ void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &d
     delete[] data.Temperature;
   if (data.TotalMetals != NULL && data.MetalNum != -1 && data.ColourNum != -1)
     delete[] data.TotalMetals;
+
+  /* Restore magnetic energy to total energy using post-update density. */
+  const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
+  if (is_mhd) {
+    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    if (_grid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyMHDQuantities.");
+    }
+    const Eint size = _grid->GetGridSize();
+    for (Eint n = 0; n < size; n++) {
+      _grid->BaryonField[data.TENum][n] += enzo::eos::magnetic_specific(
+          _grid->BaryonField[data.DensNum][n], _grid->BaryonField[B1Num][n],
+          _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
+    }
+  }
 
   /* We convert back from Fractions to Values */
   _grid->ConvertColorFieldsFromFractions();

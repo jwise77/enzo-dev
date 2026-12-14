@@ -124,7 +124,7 @@ c
         R_PREC   div, tdyn, dtot
         R_PREC   sndspdC
         R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
-        parameter (sndspdC=1.3095d8)
+        parameter (sndspdC=1.3095e8_RKIND)
 c
         ii = np
 c
@@ -167,7 +167,7 @@ c                  write(6,*) 'star_maker7: the cell has a MBH; move on'
 c
 c              1) is this finest level of refinement?
 c
-              if (r(i,j,k) .ne. 0.0) goto 10
+              if (r(i,j,k) .ne. 0._RKIND) goto 10
 c
 c              2) is density greater than threshold?
 c
@@ -186,7 +186,7 @@ c
      &              + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
      &              + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
               endif
-              if (div .ge. 0.0) goto 10
+              if (div .ge. 0._RKIND) goto 10
 c
 c              4) t_cool < t_free-fall (if T < 1.1e4 skip this check)
 c
@@ -454,7 +454,7 @@ c          which should have formed during this timestel dt using the integral
 c          form of the Cen & Ostriker formula.
 
             xv1 = (t      - tcp(n))/tdp(n)
-            if (xv1 .gt. 12.0) goto 10     ! t-tcp >> tdp so ignore
+            if (xv1 .gt. 12._RKIND) goto 10     ! t-tcp >> tdp so ignore
             xv2 = (t + dt - tcp(n))/tdp(n)
 
 c        First calculate the initial mass of the star particle

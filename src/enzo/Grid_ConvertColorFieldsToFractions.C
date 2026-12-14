@@ -33,7 +33,8 @@ void grid::ConvertColorFieldsToFractions() {
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
     /* Note how fragile this color field detection mechanism is */
-    if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
+    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
+        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
@@ -54,7 +55,8 @@ void grid::ConvertColorFieldsFromFractions() {
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
     /* Note how fragile this color field detection mechanism is */
-    if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
+    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
+        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];

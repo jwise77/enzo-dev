@@ -110,7 +110,7 @@ c
         INTG_PREC i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
         R_PREC mform, tfactor, energy, sn_param, msolar_e51,
      &       m_eject, yield, minitial, xv1, xv2, dratio,
-     &       distmass, delta_z
+     &       distmass, delta_z, delta_z_pn
         parameter (msolar_e51 = 1800._RKIND)
 c     TSK variables for stellar feedback fitting formula
         R_PREC EdotSNII, EdotSNIa, EdotPN
@@ -275,15 +275,15 @@ c        !metal is a fraction
 c
 c        "Cen method".  This takes into account gas recycling.
 c
+                    delta_z_pn = 0._RKIND
                     if (iPN .eq. 1) then
-                      metal(ic,jc,kc) =
-     &                     (metal(ic,jc,kc)*d(ic,jc,kc) +
-     &                     (MdotPN / distcells) *
-     &                     (m_eject * metalf(n))) * dratio
+                      delta_z_pn = (MdotPN / distcells) *
+     &                     (m_eject * metalf(n))
                     endif
 c
 c         Type Ia SNe ejecta are nearly all metals, i.e. yield = 1.0
 c
+                    delta_z = 0._RKIND
                     if (imetalSNIa .eq. 1) then
                       delta_z = (mdotSNIa / distcells) *
      &                     (1._RKIND * (1._RKIND-metalf(n)) +
@@ -291,9 +291,12 @@ c
                       metalSNIa(ic,jc,kc) =
      &                     (metalSNIa(ic,jc,kc)*d(ic,jc,kc) +
      &                     delta_z) * dratio
+                    endif
+                    if (imetal .eq. 1 .and.
+     &                  (iPN .eq. 1 .or. imetalSNIa .eq. 1)) then
                       metal(ic,jc,kc) =
      &                     (metal(ic,jc,kc)*d(ic,jc,kc) +
-     &                     delta_z) * dratio
+     &                     delta_z_pn + delta_z) * dratio
                     endif
 c
 c           Mass and momentum feedback

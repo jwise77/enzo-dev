@@ -388,9 +388,10 @@ bool ActiveParticleType_AccretingParticle::IsARadiationSource(FLOAT Time) {
   return (RadiationParticle == TRUE) ? true : false;
 }
 
-namespace {
-ActiveParticleType_info *AccretingParticleInfo =
-    register_ptype<ActiveParticleType_AccretingParticle>("AccretingParticle");
+ActiveParticleType_info *RegisterActiveParticle_AccretingParticle() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_AccretingParticle>("AccretingParticle");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_AccretingParticle::AttributeHandlers;

@@ -118,7 +118,7 @@ c  Locals:
 c
         INTG_PREC  i, j, k, ii
         R_PREC   div, tdyn, dtot
-        R_PREC   dvx, dvy, dvz
+        R_PREC   dvx, dvy, dvz, gradscale
         R_PREC   divvel2, curlvel2
         R_PREC   alpha, betaprime
         R_PREC   thish2frac, h2mass
@@ -127,6 +127,7 @@ c
         parameter (sndspdC=1.3095e8_RKIND)
 c
         ii = np
+        betaprime = 0.5_RKIND
 c
 c  for each zone, : "star" particle is created if answers to all the
 c  following questions are affirmative:
@@ -154,18 +155,19 @@ c              3) is divergence negative?
 c                 (the first calculation is face centered for ZEUS,
 c                  the second is cell-centered for PPM)
 c
-              if (veldivcrit .eq. 1) then
+              if (veldivcrit .eq. 1 .or. selfboundcrit .eq. 1) then
                 if (imethod .eq. 2) then
-                  div = u(i+1,j  ,k  ) - u(i,j,k)
-     &                + v(i  ,j+1,k  ) - v(i,j,k)
-     &                + w(i  ,j  ,k+1) - w(i,j,k)
+                  dvx = u(i+1,j  ,k  ) - u(i,j,k)
+                  dvy = v(i  ,j+1,k  ) - v(i,j,k)
+                  dvz = w(i  ,j  ,k+1) - w(i,j,k)
                 else
-                  div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-     &                + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-     &                + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
+                  dvx = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
+                  dvy = v(i  ,j+1,k  ) - v(i  ,j-1,k  )
+                  dvz = w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
                 endif
+                div = dvx + dvy + dvz
 
-                if (div .ge. 0._RKIND) goto 10
+                if (veldivcrit .eq. 1 .and. div .ge. 0._RKIND) goto 10
               endif
 c
 c              4) t_cool < t_free-fall (if T < TempThresh skip this check)
@@ -199,18 +201,24 @@ c
 c              6) gravitationally self-bound? (from Hopkins et al 2013 eq 3)
 c
               if (selfboundcrit .eq. 1) then
-                divvel2 = div * div / (dx * dx)
-                curlvel2 = 2 / (dx*dx) * (dvx*dvx + dvy*dvy + dvz*dvz
-     &                                  - dvy*dvz - dvx*dvz - dvy*dvx)
-                alpha = betaprime * (divvel2+curlvel2)
-     &                / (GravConst*d(i,j,k))
-                if (alpha .ge. 1) goto 10
+                if (imethod .eq. 2) then
+                  gradscale = (v1 / (x1 * dx))**2
+                else
+                  gradscale = 0.25_RKIND * (v1 / (x1 * dx))**2
+                endif
+                divvel2 = div * div * gradscale
+                curlvel2 = 2._RKIND * gradscale *
+     &                     (dvx*dvx + dvy*dvy + dvz*dvz
+     &                      - dvy*dvz - dvx*dvz - dvy*dvx)
+                alpha = betaprime * (divvel2 + curlvel2)
+     &                / (GravConst * d(i,j,k) * d1)
+                if (alpha .ge. 1._RKIND) goto 10
               endif
 c
 c              7) have enough H2?
 c
               if (h2crit .eq. 1) then
-                h2mass = h2(i,j,k) * d(i,j,k) * d1 * dx**3 / SolarMass
+                h2mass = h2(i,j,k) * bmass
                 if (h2mass .lt. smthresh) goto 10
                 thish2frac = h2(i,j,k)
               endif

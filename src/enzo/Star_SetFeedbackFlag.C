@@ -71,6 +71,9 @@ Eint Star::SetFeedbackFlag(FLOAT Time) {
     case SimpleSource:
       if (this->type < 0)  // birth
         this->FeedbackFlag = FORMATION;
+      else
+        this->FeedbackFlag = NO_FEEDBACK;
+      break;
 
     case PopII:
       AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;

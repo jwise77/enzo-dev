@@ -534,7 +534,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
             //printf("%s: Fractional Energy increase = %e\n", __FUNCTION__,
             // (totalenergy[DistIndex] - energybefore)/energybefore);
             if (DualEnergyFormalism == 1) {
-              gasenergy[DistIndex] = ((gasenergy[DistIndex] * density[DistIndex]) + LThisTimestep) /
+              gasenergy[DistIndex] = ((gasenergy[DistIndex] * density[DistIndex]) + LThisTimestep +
+                                      sn_nrg_thistimestep) /
                                      density[DistIndex];
               //printf("%s: Fractional Gas Energy increase = %e\n", __FUNCTION__,
               //   (gasenergy[DistIndex] - energybefore)/energybefore);
@@ -953,8 +954,9 @@ static Real GetStellarRadius(Real cmass, Real accrate) {
   return stellar_radius;  //in solar radii
 }
 
-namespace {
-ActiveParticleType_info *SmartStarInfo = register_ptype<ActiveParticleType_SmartStar>("SmartStar");
+ActiveParticleType_info *RegisterActiveParticle_SmartStar() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_SmartStar>("SmartStar");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_SmartStar::AttributeHandlers;

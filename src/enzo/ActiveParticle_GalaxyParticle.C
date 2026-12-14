@@ -401,9 +401,10 @@ Eint ActiveParticleType_GalaxyParticle::CreateParticle(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-namespace {
-ActiveParticleType_info *GalaxyParticleInfo =
-    register_ptype<ActiveParticleType_GalaxyParticle>("GalaxyParticle");
+ActiveParticleType_info *RegisterActiveParticle_GalaxyParticle() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_GalaxyParticle>("GalaxyParticle");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_GalaxyParticle::AttributeHandlers;

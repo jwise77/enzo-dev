@@ -476,9 +476,10 @@ bool CheckForParticleAction(InitData *Root) {
   return false;
 }
 
-namespace {
-ActiveParticleType_info *RadiationParticleInfo =
-    register_ptype<ActiveParticleType_RadiationParticle>("RadiationParticle");
+ActiveParticleType_info *RegisterActiveParticle_RadiationParticle() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_RadiationParticle>("RadiationParticle");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_RadiationParticle::AttributeHandlers;

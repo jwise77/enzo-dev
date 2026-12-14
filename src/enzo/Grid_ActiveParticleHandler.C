@@ -76,8 +76,8 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
   for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleTypeToEvaluate->EvaluateFormation(this, supplemental_data);
-    NumberOfNewParticles += supplemental_data.NumberOfNewParticles;
   }
+  NumberOfNewParticles = supplemental_data.NumberOfNewParticles;
 
   /* Now we copy the particles from NewParticles into a statically allocated
    * array */
@@ -98,6 +98,9 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
     }
 
   ActiveParticleType::DestroyData(this, supplemental_data);
+
+  delete[] BaryonField[NumberOfBaryonFields];  // refinement flag field
+  BaryonField[NumberOfBaryonFields] = NULL;
 
   //if (debug) printf("StarParticle: end\n");
 

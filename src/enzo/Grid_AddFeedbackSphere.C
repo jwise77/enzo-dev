@@ -424,7 +424,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER],
       nz_cell_edge[MAX_SUPERCELL_NUMBER];
   Eint n_cell_edge = 0, ibuff = NumberOfGhostZones;
-  Eint ii, jj, kk, r_s, ic, sign;
+  Eint ii, jj, kk, ic, sign;
+  Real r_s;
   Real m_cell_edge = 0.0, metal_cell_edge = 0.0, colour_cell_edge = 0.0, rho_jet, rho_metal_jet,
        rho_colour_jet;
   Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(pi / 3.9);
@@ -668,7 +669,6 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       if (MultiSpecies > 2) {
         BaryonField[DINum][index] *= increase;
         BaryonField[DIINum][index] *= increase;
-        BaryonField[HIINum][index] *= increase;
         BaryonField[HDINum][index] *= increase;
       }
 
@@ -694,11 +694,13 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     //    fprintf(stdout, "grid::AFS:  Mass = %lf -> %lf, vel[1] = %f -> %f\n",
     //	    old_mass, cstar->Mass, old_vel1, cstar->vel[1]);
 
+    const Real diag_v3 = (n_cell_edge > 0) ? BaryonField[Vel3Num][ind_cell_edge[n_cell_edge - 1]]
+                                           : static_cast<Real>(0.0);
     enzo::print(stdout,
                 "grid::AddFS: jets injected (EjectaM = {:g} Ms, JetsVelocity = {:g}, grid v = "
                 "{:g}, rho_jet = {:g}) along n_L = ({:g}, {:g}, {:g})\n",
                 EjectaMass * DensityUnits * pow(LengthUnits, 3.0) / SolarMass, MBHJetsVelocity,
-                BaryonField[Vel3Num][n_cell_edge - 1], rho_jet, nx_L, ny_L, nz_L);
+                diag_v3, rho_jet, nx_L, ny_L, nz_L);
 
   }  // END MBH_JETS
 

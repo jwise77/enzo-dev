@@ -96,16 +96,6 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
         if (density[index] < densthresh)
           continue;
 
-        /*
-	 * ====================================================================
-	 * PARTICLE CREATION
-	 * ====================================================================
-	 */
-
-        ActiveParticleType_Kravtsov *np = new ActiveParticleType_Kravtsov();
-        supp_data.NewParticles.insert(*np);
-        supp_data.NumberOfNewParticles++;
-
         // Make sure that we never give put than 90% of the cell's mass into a star particle
         gasfrac = enzo::min(0.9, tg->dtFixed / timeconstant);
 
@@ -123,10 +113,25 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
         if (starmass < MinimumStarMass)
           continue;
 
-        np->Mass = starmass / supp_data.MassUnits;
+        /*
+	 * ====================================================================
+	 * PARTICLE CREATION
+	 * ====================================================================
+	 */
 
-        np->type = Kravtsov;
+        ActiveParticleType_Kravtsov *np = new ActiveParticleType_Kravtsov();
+        supp_data.NewParticles.insert(*np);
+        supp_data.NumberOfNewParticles++;
+
+        np->Mass = gasfrac * density[index];
+        density[index] = (1.0 - gasfrac) * density[index];
+
+        np->type = np->GetEnabledParticleID();
+        np->level = supp_data.level;
+        np->GridID = supp_data.GridID;
+        np->CurrentGrid = thisgrid_orig;
         np->BirthTime = tg->Time;
+        np->DynamicalTime = timeconstant;
 
         np->pos[0] = tg->CellLeftEdge[0][i] + 0.5 * tg->CellWidth[0][i];
         np->pos[1] = tg->CellLeftEdge[1][j] + 0.5 * tg->CellWidth[1][j];
@@ -192,8 +197,9 @@ Eint ActiveParticleType_Kravtsov::CreateParticle(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-namespace {
-ActiveParticleType_info *KravtsovInfo = register_ptype<ActiveParticleType_Kravtsov>("Kravtsov");
+ActiveParticleType_info *RegisterActiveParticle_Kravtsov() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_Kravtsov>("Kravtsov");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_Kravtsov::AttributeHandlers;

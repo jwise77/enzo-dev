@@ -463,9 +463,10 @@ Eint ActiveParticleType_CenOstriker::SetFlaggingField(LevelHierarchyEntry *Level
   return SUCCESS;
 }
 
-namespace {
-ActiveParticleType_info *CenOstrikerInfo =
-    register_ptype<ActiveParticleType_CenOstriker>("CenOstriker");
+ActiveParticleType_info *RegisterActiveParticle_CenOstriker() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_CenOstriker>("CenOstriker");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_CenOstriker::AttributeHandlers;

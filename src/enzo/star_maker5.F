@@ -103,18 +103,21 @@ c
         R_PREC   sformsum
         save   sformsum
         data   sformsum/0/
+        INTG_PREC ran1_init
+        save   ran1_init
+        data   ran1_init/0/
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, ran1_init
+        INTG_PREC  i, j, k, ii
         R_PREC   div, tdyn, dtot, dummy1
         R_PREC   newd, newdt, newcool, newtemp
         R_PREC   tempx, tempy, tempz
         character*15 fname
         R_PREC   usn, tstar, pstar, sqrtepssn, timeconstant
-        R_PREC   RandomSeed, beta,x ,y
+        R_PREC   RandomSeed, beta, x, y
         R_PREC   starfraction, bmass, densthresh
-        parameter (beta=0.1_RKIND, sqrtepssn=2.e24,
+        parameter (beta=0.1_RKIND, sqrtepssn=2.0e24_RKIND,
      &             RandomSeed=-123456)
 
         R_PREC random
@@ -203,7 +206,7 @@ c ----------If a random number < pstar, create a star!----------------
               ii = ii + 1
               mp(ii)  = starfraction * d(i,j,k)
               tcp(ii) = t
-              tdp(ii) = tdyn
+              tdp(ii) = tstar / t1
               xp(ii) = tempx
               yp(ii) = tempy
               zp(ii) = tempz
