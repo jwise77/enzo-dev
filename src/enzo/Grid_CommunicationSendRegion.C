@@ -117,6 +117,8 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
       if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
         if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
           host_mask |= enzo::target::kAccel;
+        if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+          host_mask |= enzo::target::kOldAccel;
       }
     } else if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)

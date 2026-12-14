@@ -685,6 +685,95 @@ void grid::ReleaseAccelSlab() noexcept {
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kAccel);
 }
 
+void grid::AllocateOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] bool zero_init) {
+  this->ReleaseOldAccelSlab();
+#ifdef SAB
+  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  if (grid_size <= 0 || rank <= 0) {
+    return;
+  }
+  const Eint stride = ComputePaddedFieldStride(grid_size);
+  const std::size_t total_elems = static_cast<std::size_t>(rank) * static_cast<std::size_t>(stride);
+  const std::size_t bytes = total_elems * sizeof(Real);
+  OldAccelSlab_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
+  OldAccelSlabEnd_ = OldAccelSlab_ + total_elems;
+  OldAccelSlabBytes_ = bytes;
+  OldAccelFieldStride_ = stride;
+  if (zero_init) {
+    enzo::device_pool::zero_host_slab_numa(OldAccelSlab_, total_elems);
+  }
+  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+    OldAccelerationField[d] =
+        (d < rank)
+            ? (OldAccelSlab_ + static_cast<std::size_t>(d) * static_cast<std::size_t>(stride))
+            : NULL;
+  }
+  DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kOldAccel, OldAccelSlab_, bytes);
+#endif
+}
+
+void grid::EnsureOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] bool zero_init) {
+#ifdef SAB
+  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  if (grid_size <= 0 || rank <= 0) {
+    return;
+  }
+  const Eint stride = ComputePaddedFieldStride(grid_size);
+  bool ok = (OldAccelSlab_ != NULL && OldAccelFieldStride_ == stride);
+  if (ok) {
+    for (Eint d = 0; d < rank; ++d) {
+      Real *expected =
+          OldAccelSlab_ + static_cast<std::size_t>(d) * static_cast<std::size_t>(stride);
+      if (OldAccelerationField[d] != expected) {
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (ok) {
+    if (zero_init) {
+      const std::size_t total_elems =
+          static_cast<std::size_t>(rank) * static_cast<std::size_t>(stride);
+      enzo::device_pool::zero_host_slab_numa(OldAccelSlab_, total_elems);
+      DeviceState_.mark_host_dirty(enzo::target::FieldGroupIndex::kOldAccel);
+    }
+    return;
+  }
+  this->AllocateOldAccelSlab(grid_size, zero_init);
+#endif
+}
+
+void grid::FreeOldAccelerationFieldSlot([[maybe_unused]] Eint dim) noexcept {
+#ifdef SAB
+  if (dim < 0 || dim >= MAX_DIMENSION) {
+    return;
+  }
+  Real *ptr = OldAccelerationField[dim];
+  if (ptr != NULL) {
+    if (!IsSlabOwnedOldAccelPtr(ptr)) {
+      delete[] ptr;
+    }
+    OldAccelerationField[dim] = NULL;
+  }
+#endif
+}
+
+void grid::ReleaseOldAccelSlab() noexcept {
+#ifdef SAB
+  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+    this->FreeOldAccelerationFieldSlot(d);
+  }
+#endif
+  if (OldAccelSlab_ != NULL) {
+    enzo::device_pool::free_host_slab(OldAccelSlab_, OldAccelSlabBytes_);
+    OldAccelSlab_ = NULL;
+    OldAccelSlabEnd_ = NULL;
+    OldAccelSlabBytes_ = 0;
+  }
+  OldAccelFieldStride_ = 0;
+  DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldAccel);
+}
+
 namespace {
 
 struct ParticleLayout {
@@ -1206,16 +1295,21 @@ void adopt_legacy_baryon_slab(grid *self, Real *&slab, Real *&slab_end, std::siz
 
 void adopt_legacy_accel_slab(grid *self, Real *&slab, Real *&slab_end, std::size_t &slab_bytes,
                              Eint &stride, Real *accel_fields[], Eint rank,
-                             enzo::GridDeviceState &dev_state, Eint grid_level) {
+                             enzo::GridDeviceState &dev_state, Eint grid_level,
+                             bool is_old = false) {
   if (rank <= 0) {
     return;
   }
+  const auto grp =
+      is_old ? enzo::target::FieldGroupIndex::kOldAccel : enzo::target::FieldGroupIndex::kAccel;
   bool needs_adopt = (slab == NULL || stride <= 0);
   bool any_nonnull = false;
   for (Eint d = 0; d < rank; ++d) {
     if (accel_fields[d] != NULL) {
       any_nonnull = true;
-      if (!self->IsSlabOwnedAccelPtr(accel_fields[d])) {
+      const bool owned = is_old ? self->IsSlabOwnedOldAccelPtr(accel_fields[d])
+                                : self->IsSlabOwnedAccelPtr(accel_fields[d]);
+      if (!owned) {
         needs_adopt = true;
       }
     }
@@ -1228,8 +1322,8 @@ void adopt_legacy_accel_slab(grid *self, Real *&slab, Real *&slab_end, std::size
     return;
   }
   if (slab != NULL && slab_bytes > 0) {
-    dev_state.require_on_host(enzo::target::FieldGroupIndex::kAccel,
-                              enzo::target::AccessMode::kReadWrite, slab, slab_bytes, grid_level);
+    dev_state.require_on_host(grp, enzo::target::AccessMode::kReadWrite, slab, slab_bytes,
+                              grid_level);
   }
   Real *saved_ptrs[MAX_DIMENSION] = {NULL};
   bool saved_legacy[MAX_DIMENSION] = {false};
@@ -1237,16 +1331,22 @@ void adopt_legacy_accel_slab(grid *self, Real *&slab, Real *&slab_end, std::size
   const std::size_t old_bytes = slab_bytes;
   for (Eint d = 0; d < rank; ++d) {
     saved_ptrs[d] = accel_fields[d];
-    saved_legacy[d] = (accel_fields[d] != NULL && !self->IsSlabOwnedAccelPtr(accel_fields[d]));
+    const bool owned = is_old ? self->IsSlabOwnedOldAccelPtr(accel_fields[d])
+                              : self->IsSlabOwnedAccelPtr(accel_fields[d]);
+    saved_legacy[d] = (accel_fields[d] != NULL && !owned);
     accel_fields[d] = NULL;
   }
   slab = NULL;
   slab_end = NULL;
   slab_bytes = 0;
   stride = 0;
-  dev_state.release_group(enzo::target::FieldGroupIndex::kAccel);
+  dev_state.release_group(grp);
 
-  self->AllocateAccelSlab(gsize, true);
+  if (is_old) {
+    self->AllocateOldAccelSlab(gsize, true);
+  } else {
+    self->AllocateAccelSlab(gsize, true);
+  }
   for (Eint d = 0; d < rank; ++d) {
     if (saved_ptrs[d] != NULL) {
       std::memcpy(accel_fields[d], saved_ptrs[d], static_cast<std::size_t>(gsize) * sizeof(Real));
@@ -1362,12 +1462,23 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
   }
   if ((group_mask & enzo::target::kAccel) != 0) {
     adopt_legacy_accel_slab(this, AccelSlab_, AccelSlabEnd_, AccelSlabBytes_, AccelFieldStride_,
-                            AccelerationField, GridRank, DeviceState_, GridLevel);
+                            AccelerationField, GridRank, DeviceState_, GridLevel, false);
     if (AccelSlab_ != NULL && AccelSlabBytes_ > 0) {
       DeviceState_.require_on_device(enzo::target::FieldGroupIndex::kAccel, mode, AccelSlab_,
                                      AccelSlabBytes_, GridLevel);
     }
   }
+#ifdef SAB
+  if ((group_mask & enzo::target::kOldAccel) != 0) {
+    adopt_legacy_accel_slab(this, OldAccelSlab_, OldAccelSlabEnd_, OldAccelSlabBytes_,
+                            OldAccelFieldStride_, OldAccelerationField, GridRank, DeviceState_,
+                            GridLevel, true);
+    if (OldAccelSlab_ != NULL && OldAccelSlabBytes_ > 0) {
+      DeviceState_.require_on_device(enzo::target::FieldGroupIndex::kOldAccel, mode, OldAccelSlab_,
+                                     OldAccelSlabBytes_, GridLevel);
+    }
+  }
+#endif
   if ((group_mask & enzo::target::kGravMass) != 0 && GravitatingMassField != NULL) {
     if (!IsSlabOwnedGravMassPtr(GravitatingMassField)) {
       Eint sz = 1;
@@ -1467,12 +1578,23 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
   if ((group_mask & enzo::target::kAccel) != 0) {
     adopt_legacy_accel_slab(this, AccelSlab_, AccelSlabEnd_, AccelSlabBytes_, AccelFieldStride_,
-                            AccelerationField, GridRank, DeviceState_, GridLevel);
+                            AccelerationField, GridRank, DeviceState_, GridLevel, false);
     if (AccelSlab_ != NULL && AccelSlabBytes_ > 0) {
       DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kAccel, mode, AccelSlab_,
                                    AccelSlabBytes_, GridLevel);
     }
   }
+#ifdef SAB
+  if ((group_mask & enzo::target::kOldAccel) != 0) {
+    adopt_legacy_accel_slab(this, OldAccelSlab_, OldAccelSlabEnd_, OldAccelSlabBytes_,
+                            OldAccelFieldStride_, OldAccelerationField, GridRank, DeviceState_,
+                            GridLevel, true);
+    if (OldAccelSlab_ != NULL && OldAccelSlabBytes_ > 0) {
+      DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kOldAccel, mode, OldAccelSlab_,
+                                   OldAccelSlabBytes_, GridLevel);
+    }
+  }
+#endif
   if ((group_mask & enzo::target::kGravMass) != 0 && GravMassSlab_ != NULL &&
       GravMassSlabBytes_ > 0) {
     DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kGravMass, mode, GravMassSlab_,

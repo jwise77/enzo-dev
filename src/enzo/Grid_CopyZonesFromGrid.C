@@ -401,11 +401,16 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   if (!isShearing) {
     const Eint RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && !UseMHDCT && AccelerationHack == FALSE &&
-        OtherGrid->AccelerationHack == FALSE) {
-      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      Real *dst_slab = this->GetDeviceBaryonSlab();
-      const Eint dst_stride = this->GetBaryonFieldStride();
+    if (enzo::target::gpu_active() && !UseMHDCT &&
+        AccelerationHack == OtherGrid->AccelerationHack) {
+      const bool accel_mode = (AccelerationHack != FALSE);
+      const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
+      const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
+                                       : enzo::target::FieldGroupIndex::kBaryons;
+      this->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
+      Real *dst_slab = accel_mode ? this->GetDeviceAccelSlab() : this->GetDeviceBaryonSlab();
+      const Eint dst_stride =
+          accel_mode ? this->GetAccelFieldStride() : this->GetBaryonFieldStride();
       const Eint d0 = Dim[0];
       const Eint d1 = Dim[1];
       const Eint d2 = Dim[2];
@@ -425,9 +430,11 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       const Eint total = box * nbf;
 
       if (direct_recv_buf == NULL) {
-        OtherGrid->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-        const Real *src_slab = OtherGrid->GetDeviceBaryonSlab();
-        const Eint src_stride = OtherGrid->GetBaryonFieldStride();
+        OtherGrid->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
+        const Real *src_slab =
+            accel_mode ? OtherGrid->GetDeviceAccelSlab() : OtherGrid->GetDeviceBaryonSlab();
+        const Eint src_stride =
+            accel_mode ? OtherGrid->GetAccelFieldStride() : OtherGrid->GetBaryonFieldStride();
         if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
@@ -463,8 +470,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
             d_recv = direct_recv_buf;
           } else {
             d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
-            enzo::device_pool::memcpy_h2d(d_recv, direct_recv_buf, buf_bytes, 0,
-                                          enzo::target::FieldGroupIndex::kBaryons);
+            enzo::device_pool::memcpy_h2d(d_recv, direct_recv_buf, buf_bytes, 0, xfer_grp);
           }
           const Real *src_buf = d_recv;
           enzo::exec::ExecPolicy pol;

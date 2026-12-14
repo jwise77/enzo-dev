@@ -82,16 +82,28 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
 #ifdef SAB
   const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
                         (NumberOfBaryonFields > 0);
+  bool d2d_sab = false;
   if (copy_sab) {
-    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
     for (field = 0; field < GridRank; field++) {
-      if (AccelerationField[field] != NULL) {
-        if (OldAccelerationField[field] == NULL) {
-          OldAccelerationField[field] = new Real[size];
-        }
-      } else {
+      if (AccelerationField[field] == NULL) {
         ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
       }
+    }
+    this->EnsureOldAccelSlab(size, false);
+    d2d_sab = enzo::target::gpu_active() &&
+              DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kAccel) &&
+              AccelSlab_ != NULL && OldAccelSlab_ != NULL &&
+              AccelFieldStride_ == OldAccelFieldStride_ &&
+              AccelFieldStride_ == ComputePaddedFieldStride(size);
+    if (d2d_sab) {
+      this->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const std::size_t copy_bytes = static_cast<std::size_t>(GridRank) *
+                                     static_cast<std::size_t>(OldAccelFieldStride_) * sizeof(Real);
+      enzo::device_pool::memcpy_d2d(this->GetDeviceOldAccelSlab(), this->GetDeviceAccelSlab(),
+                                    copy_bytes);
+    } else {
+      this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnHost(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
     }
   }
 #endif /* SAB */
@@ -100,7 +112,7 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   const Eint total_fields = host_baryon_fields
 #ifdef SAB
-                            + (copy_sab ? GridRank : 0)
+                            + ((copy_sab && !d2d_sab) ? GridRank : 0)
 #endif
       ;
 #ifdef _OPENMP

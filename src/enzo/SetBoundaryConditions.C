@@ -147,9 +147,11 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
           }
           const Eint nlocal = static_cast<Eint>(local_parent_grids.size());
           if (enzo::target::gpu_active()) {
-            for (Eint idx = 0; idx < nlocal; idx++) {
-              const Eint g1 = local_parent_grids[idx];
-              Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+            if (nlocal > 0) {
+              if (grid::InterpolateBoundaryFromParentBatch(Grids, local_parent_grids.data(),
+                                                           nlocal) == FAIL) {
+                ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch.");
+              }
             }
           } else {
             if (nlocal > 1) {
@@ -219,11 +221,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
         EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
-        const bool accel_hack = (StartGrid < EndGrid && Grids[StartGrid] != NULL &&
-                                 Grids[StartGrid]->GridData != NULL &&
-                                 Grids[StartGrid]->GridData->AccelerationHack != FALSE);
-        if (enzo::target::gpu_active() && !accel_hack && ShearingBoundaryDirection == -1 &&
-            !UseMHDCT) {
+        if (enzo::target::gpu_active() && ShearingBoundaryDirection == -1 && !UseMHDCT) {
 #ifdef FAST_SIB
           if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, SiblingList,
                                                        NumberOfGrids, MetaData, true) == FAIL) {

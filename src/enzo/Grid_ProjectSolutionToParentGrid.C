@@ -19,6 +19,9 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
@@ -50,17 +53,355 @@ Eint MakeFieldConservative(field_type field);
 
 namespace {
 
-struct ProjFieldFlags {
-  Eint nfields = 0;
-  Eint no_interp[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_ray_seg[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_conservative[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint skip_x[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint skip_y[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint skip_z[MAX_NUMBER_OF_BARYON_FIELDS];
+struct ProjFieldMeta {
+  std::uint8_t no_interp = 0;
+  std::uint8_t is_ray_seg = 0;
+  std::uint8_t is_conservative = 0;
+  std::uint8_t skip_x = 1;
+  std::uint8_t skip_y = 1;
+  std::uint8_t skip_z = 1;
+  std::uint8_t pad0 = 0;
+  std::uint8_t pad1 = 0;
+};
+
+struct ProjPairDesc {
+  const Real *d_child = nullptr;
+  Real *d_parent = nullptr;
+  Eint c_stride = 0;
+  Eint p_stride = 0;
+  Eint gd0 = 1;
+  Eint gd1 = 1;
+  Eint gs0 = 0;
+  Eint gs1 = 0;
+  Eint gs2 = 0;
+  Eint pd0 = 1;
+  Eint pd1 = 1;
+  Eint ps0 = 0;
+  Eint ps1 = 0;
+  Eint ps2 = 0;
+  Eint pnx = 0;
+  Eint pny = 0;
+  Eint pnz = 0;
+  Eint pplane = 0;
+  Eint pbox = 0;
+  Eint r0 = 1;
+  Eint r1 = 1;
+  Eint r2 = 1;
+  Eint nbf = 0;
+  Eint dens_f = -1;
+  Eint ge_f = -1;
+  Eint te_f = -1;
+  Eint v1_f = -1;
+  Eint v2_f = -1;
+  Eint v3_f = -1;
+  Eint b1_f = -1;
+  Eint b2_f = -1;
+  Eint b3_f = -1;
+  Eint rank = 3;
+  Eint dual_energy = 0;
+  Eint use_mhd = 0;
+  Eint meta_off = 0;
+  Real rel_vol = Real(1.0);
 };
 
 }  // namespace
+
+Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
+                                            Eint npairs) {
+  if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
+    return SUCCESS;
+  }
+  if (!enzo::target::gpu_active() || UseMHDCT) {
+    for (Eint i = 0; i < npairs; ++i) {
+      if (Subgrids[i]->ProjectSolutionToParentGrid(*Parents[i]) == FAIL) {
+        return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+
+  std::vector<ProjPairDesc> h_pairs;
+  std::vector<ProjFieldMeta> h_metas;
+  h_pairs.reserve(static_cast<std::size_t>(npairs));
+
+  Eint max_nbf_pbox = 0;
+  Eint max_pbox = 0;
+
+  for (Eint idx = 0; idx < npairs; ++idx) {
+    grid *sub = Subgrids[idx];
+    grid *par = Parents[idx];
+    if (par == NULL || sub == NULL) {
+      continue;
+    }
+    if (par->CommunicationMethodShouldExit(sub) || sub->NumberOfBaryonFields == 0) {
+      continue;
+    }
+    if (sub->ProcessorNumber != MyProcessorNumber || par->ProcessorNumber != MyProcessorNumber) {
+      if (sub->ProjectSolutionToParentGrid(*par) == FAIL) {
+        return FAIL;
+      }
+      continue;
+    }
+
+    sub->DebugCheck("ProjectSolutionToParentGrid (before)");
+
+    Eint ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
+    Eint ParentEndIndex[MAX_DIMENSION] = {0, 0, 0};
+    Eint ParentDim[MAX_DIMENSION] = {1, 1, 1};
+    Eint Refinement[MAX_DIMENSION] = {1, 1, 1};
+    Eint Dim[MAX_DIMENSION] = {1, 1, 1};
+
+    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+      ParentDim[dim] = par->GridDimension[dim];
+      Dim[dim] = sub->GridEndIndex[dim] - sub->GridStartIndex[dim] + 1;
+    }
+    par->ComputeRefinementFactors(sub, Refinement);
+
+    bool overlap = true;
+    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+      if (sub->GridLeftEdge[dim] >= par->GridRightEdge[dim] ||
+          sub->GridRightEdge[dim] <= par->GridLeftEdge[dim]) {
+        overlap = false;
+        break;
+      }
+      ParentStartIndex[dim] =
+          enzo::nint((sub->GridLeftEdge[dim] - par->GridLeftEdge[dim]) / (par->CellWidth[dim][0])) +
+          par->GridStartIndex[dim];
+      ParentEndIndex[dim] = ParentStartIndex[dim] + Dim[dim] / Refinement[dim] - 1;
+    }
+    if (!overlap) {
+      continue;
+    }
+
+    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    if (sub->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                        B2Num, B3Num) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
+    }
+
+    Real RelativeVolume = Real(1.0);
+    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+      RelativeVolume /= Real(Refinement[dim]);
+    }
+
+    sub->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    par->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
+    ProjPairDesc pd{};
+    pd.d_child = sub->GetDeviceBaryonSlab();
+    pd.d_parent = par->GetDeviceBaryonSlab();
+    pd.c_stride = sub->GetBaryonFieldStride();
+    pd.p_stride = par->GetBaryonFieldStride();
+    pd.gd0 = sub->GridDimension[0];
+    pd.gd1 = sub->GridDimension[1];
+    pd.gs0 = sub->GridStartIndex[0];
+    pd.gs1 = sub->GridStartIndex[1];
+    pd.gs2 = sub->GridStartIndex[2];
+    pd.pd0 = ParentDim[0];
+    pd.pd1 = ParentDim[1];
+    pd.ps0 = ParentStartIndex[0];
+    pd.ps1 = ParentStartIndex[1];
+    pd.ps2 = ParentStartIndex[2];
+    pd.pnx = ParentEndIndex[0] - ParentStartIndex[0] + 1;
+    pd.pny = ParentEndIndex[1] - ParentStartIndex[1] + 1;
+    pd.pnz = ParentEndIndex[2] - ParentStartIndex[2] + 1;
+    pd.pplane = pd.pnx * pd.pny;
+    pd.pbox = pd.pplane * pd.pnz;
+    pd.r0 = (sub->GridRank > 0) ? Refinement[0] : 1;
+    pd.r1 = (sub->GridRank > 1) ? Refinement[1] : 1;
+    pd.r2 = (sub->GridRank > 2) ? Refinement[2] : 1;
+    pd.nbf = sub->NumberOfBaryonFields;
+    pd.dens_f = DensNum;
+    pd.ge_f = GENum;
+    pd.te_f = TENum;
+    pd.v1_f = Vel1Num;
+    pd.v2_f = Vel2Num;
+    pd.v3_f = Vel3Num;
+    pd.b1_f = B1Num;
+    pd.b2_f = B2Num;
+    pd.b3_f = B3Num;
+    pd.rank = sub->GridRank;
+    pd.dual_energy = DualEnergyFormalism ? 1 : 0;
+    pd.use_mhd = (UseMHD != 0) ? 1 : 0;
+    pd.meta_off = static_cast<Eint>(h_metas.size());
+    pd.rel_vol = RelativeVolume;
+
+    for (Eint field = 0; field < sub->NumberOfBaryonFields; ++field) {
+      ProjFieldMeta fm{};
+      fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
+      fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
+      fm.is_conservative = MakeFieldConservative(sub->FieldType[field]) ? 1 : 0;
+      fm.skip_x = static_cast<std::uint8_t>(
+          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity1) ? Refinement[0] : 1);
+      fm.skip_y = static_cast<std::uint8_t>(
+          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity2) ? Refinement[1] : 1);
+      fm.skip_z = static_cast<std::uint8_t>(
+          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity3) ? Refinement[2] : 1);
+      h_metas.push_back(fm);
+    }
+
+    const Eint nbf_pbox = pd.nbf * pd.pbox;
+    if (nbf_pbox > max_nbf_pbox) {
+      max_nbf_pbox = nbf_pbox;
+    }
+    if (pd.pbox > max_pbox) {
+      max_pbox = pd.pbox;
+    }
+    h_pairs.push_back(pd);
+
+#ifdef TRANSFER
+    if (sub->RTFieldsDirty || sub->HasRadiation)
+      par->MarkRTFieldsDirty();
+    if (sub->kdissH2IDirty || sub->kdissH2IActiveNonZero)
+      par->MarkKdissH2IDirty();
+#endif
+  }
+
+  const Eint nb = static_cast<Eint>(h_pairs.size());
+  if (nb == 0 || max_pbox <= 0 || max_nbf_pbox <= 0) {
+    return SUCCESS;
+  }
+
+  const std::size_t pair_bytes =
+      enzo::target::align_up_bytes(h_pairs.size() * sizeof(ProjPairDesc));
+  const std::size_t meta_bytes =
+      enzo::target::align_up_bytes(h_metas.size() * sizeof(ProjFieldMeta));
+  const std::size_t slab_bytes = pair_bytes + meta_bytes;
+
+  std::uint8_t *d_slab = nullptr;
+  const ProjPairDesc *d_pairs = nullptr;
+  const ProjFieldMeta *d_metas = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_pairs = h_pairs.data();
+    d_metas = h_metas.data();
+  } else {
+    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
+    auto *d_p = reinterpret_cast<ProjPairDesc *>(d_slab);
+    auto *d_m = reinterpret_cast<ProjFieldMeta *>(d_slab + pair_bytes);
+    enzo::device_pool::memcpy_h2d(d_p, h_pairs.data(), h_pairs.size() * sizeof(ProjPairDesc), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    enzo::device_pool::memcpy_h2d(d_m, h_metas.data(), h_metas.size() * sizeof(ProjFieldMeta), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    d_pairs = d_p;
+    d_metas = d_m;
+  }
+
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = true;
+
+  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 pure-SPMD pass. */
+  enzo::exec::parallel_for_1d(nb * max_nbf_pbox, pol, [=](Eint w) {
+    const Eint p = w / max_nbf_pbox;
+    const ProjPairDesc &pd = d_pairs[p];
+    const Eint idx = w - p * max_nbf_pbox;
+    if (idx >= pd.nbf * pd.pbox) {
+      return;
+    }
+    const Eint f = idx / pd.pbox;
+    const ProjFieldMeta fm = d_metas[pd.meta_off + f];
+    if (fm.no_interp && !fm.is_ray_seg) {
+      return;
+    }
+    const Eint rem = idx - f * pd.pbox;
+    const Eint pk = rem / pd.pplane;
+    const Eint rem2 = rem - pk * pd.pplane;
+    const Eint pj = rem2 / pd.pnx;
+    const Eint p_i = rem2 - pj * pd.pnx;
+    const std::size_t pidx =
+        static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.p_stride) +
+        (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
+         static_cast<std::size_t>(pj + pd.ps1)) *
+            static_cast<std::size_t>(pd.pd0) +
+        static_cast<std::size_t>(p_i + pd.ps0);
+    if (fm.is_ray_seg) {
+      pd.d_parent[pidx] = Real(0.0);
+      return;
+    }
+    const Eint sx = static_cast<Eint>(fm.skip_x);
+    const Eint sy = static_cast<Eint>(fm.skip_y);
+    const Eint sz = static_cast<Eint>(fm.skip_z);
+    const Real wgt = pd.rel_vol * static_cast<Real>(sx * sy * sz);
+    const bool is_cons = (fm.is_conservative != 0);
+    const std::size_t cbase = static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.c_stride);
+    const std::size_t rbase =
+        static_cast<std::size_t>(pd.dens_f) * static_cast<std::size_t>(pd.c_stride);
+    Real acc = Real(0.0);
+    for (Eint kk = 0; kk < pd.r2; kk += sz) {
+      const Eint ck = pd.gs2 + pk * pd.r2 + kk;
+      for (Eint jj = 0; jj < pd.r1; jj += sy) {
+        const Eint cj = pd.gs1 + pj * pd.r1 + jj;
+        const std::size_t crow = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
+                                  static_cast<std::size_t>(cj)) *
+                                 static_cast<std::size_t>(pd.gd0);
+        for (Eint ii = 0; ii < pd.r0; ii += sx) {
+          const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
+          const Real val = pd.d_child[cbase + ci];
+          acc += is_cons ? (val * pd.d_child[rbase + ci] * wgt) : (val * wgt);
+        }
+      }
+    }
+    pd.d_parent[pidx] = acc;
+  });
+
+  /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
+  enzo::exec::parallel_for_1d(nb * max_pbox, pol, [=](Eint w) {
+    const Eint p = w / max_pbox;
+    const ProjPairDesc &pd = d_pairs[p];
+    const Eint rem = w - p * max_pbox;
+    if (rem >= pd.pbox) {
+      return;
+    }
+    const Eint pk = rem / pd.pplane;
+    const Eint rem2 = rem - pk * pd.pplane;
+    const Eint pj = rem2 / pd.pnx;
+    const Eint pi = rem2 - pj * pd.pnx;
+    const std::size_t cell =
+        (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
+         static_cast<std::size_t>(pj + pd.ps1)) *
+            static_cast<std::size_t>(pd.pd0) +
+        static_cast<std::size_t>(pi + pd.ps0);
+    const std::size_t p_stride = static_cast<std::size_t>(pd.p_stride);
+    const Real rho_c = pd.d_parent[static_cast<std::size_t>(pd.dens_f) * p_stride + cell];
+    for (Eint f = 0; f < pd.nbf; ++f) {
+      if (d_metas[pd.meta_off + f].is_conservative) {
+        pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
+      }
+    }
+    if (pd.dual_energy) {
+      const bool use_mhd = (pd.use_mhd != 0);
+      const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
+      const Real vx = pd.d_parent[static_cast<std::size_t>(pd.v1_f) * p_stride + cell];
+      const Real vy = (pd.rank > 1)
+                          ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
+                          : Real(0.0);
+      const Real vz = (pd.rank > 2)
+                          ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
+                          : Real(0.0);
+      const Real bx =
+          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell] : Real(0.0);
+      const Real by =
+          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell] : Real(0.0);
+      const Real bz =
+          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell] : Real(0.0);
+      pd.d_parent[static_cast<std::size_t>(pd.te_f) * p_stride + cell] =
+          enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, pd.rank, use_mhd);
+    }
+  });
+
+  if (d_slab != nullptr) {
+    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+  }
+
+  for (Eint idx = 0; idx < npairs; ++idx) {
+    if (Parents[idx] != NULL && Subgrids[idx] != NULL &&
+        Subgrids[idx]->ProcessorNumber == MyProcessorNumber &&
+        Parents[idx]->ProcessorNumber == MyProcessorNumber) {
+      Parents[idx]->DebugCheck("ProjectSolutionToParentGrid (Parent, after)");
+    }
+  }
+  return SUCCESS;
+}
 
 Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   /* Return if this doesn't involve us. */
@@ -126,167 +467,10 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     RelativeVolume /= Real(Refinement[dim]);
 
   if (enzo::target::gpu_active() && !UseMHDCT) {
-    ProjFieldFlags pf{};
-    pf.nfields = NumberOfBaryonFields;
-    for (field = 0; field < NumberOfBaryonFields; field++) {
-      pf.no_interp[field] = FieldTypeNoInterpolate(FieldType[field]) ? 1 : 0;
-      pf.is_ray_seg[field] = (FieldType[field] == RaySegments) ? 1 : 0;
-      pf.is_conservative[field] = MakeFieldConservative(FieldType[field]) ? 1 : 0;
-      pf.skip_x[field] =
-          (HydroMethod == Zeus_Hydro && FieldType[field] == Velocity1) ? Refinement[0] : 1;
-      pf.skip_y[field] =
-          (HydroMethod == Zeus_Hydro && FieldType[field] == Velocity2) ? Refinement[1] : 1;
-      pf.skip_z[field] =
-          (HydroMethod == Zeus_Hydro && FieldType[field] == Velocity3) ? Refinement[2] : 1;
-    }
-
-    const Eint pnx = ParentEndIndex[0] - ParentStartIndex[0] + 1;
-    const Eint pny = ParentEndIndex[1] - ParentStartIndex[1] + 1;
-    const Eint pnz = ParentEndIndex[2] - ParentStartIndex[2] + 1;
-    const Eint pbox = pnx * pny * pnz;
-    const Eint pplane = pnx * pny;
-    const Eint r0 = (GridRank > 0) ? Refinement[0] : 1;
-    const Eint r1 = (GridRank > 1) ? Refinement[1] : 1;
-    const Eint r2 = (GridRank > 2) ? Refinement[2] : 1;
-    const Eint gd0 = GridDimension[0];
-    const Eint gd1 = GridDimension[1];
-    const Eint gs0 = GridStartIndex[0];
-    const Eint gs1 = GridStartIndex[1];
-    const Eint gs2 = GridStartIndex[2];
-    const Eint nbf = NumberOfBaryonFields;
-
     if (ProcessorNumber == MyProcessorNumber && ParentGrid.ProcessorNumber == MyProcessorNumber) {
-      /* 100% D2D local projection: child stays kReadOnly! */
-      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-      ParentGrid.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      const Real *d_child = this->GetDeviceBaryonSlab();
-      Real *d_parent = ParentGrid.GetDeviceBaryonSlab();
-      const Eint c_stride = this->GetBaryonFieldStride();
-      const Eint p_stride = ParentGrid.GetBaryonFieldStride();
-      const Eint pd0 = ParentDim[0];
-      const Eint pd1 = ParentDim[1];
-      const Eint ps0 = ParentStartIndex[0];
-      const Eint ps1 = ParentStartIndex[1];
-      const Eint ps2 = ParentStartIndex[2];
-      const Eint dens_f = DensNum;
-      const Real rel_vol = RelativeVolume;
-      enzo::exec::ExecPolicy pol;
-      pol.allow_gpu = true;
-
-      /* Pass 1: accumulate conserved (rho*q on the fly) or primitive coarse cells. */
-      enzo::exec::parallel_for_1d(nbf * pbox, pol, [=](Eint idx) {
-        const Eint f = idx / pbox;
-        if (pf.no_interp[f] && !pf.is_ray_seg[f])
-          return;
-        const Eint rem = idx - f * pbox;
-        const Eint pk = rem / pplane;
-        const Eint rem2 = rem - pk * pplane;
-        const Eint pj = rem2 / pnx;
-        const Eint p_i = rem2 - pj * pnx;
-        const std::size_t pidx =
-            static_cast<std::size_t>(f) * static_cast<std::size_t>(p_stride) +
-            (static_cast<std::size_t>(pk + ps2) * static_cast<std::size_t>(pd1) +
-             static_cast<std::size_t>(pj + ps1)) *
-                static_cast<std::size_t>(pd0) +
-            static_cast<std::size_t>(p_i + ps0);
-        if (pf.is_ray_seg[f]) {
-          d_parent[pidx] = Real(0.0);
-          return;
-        }
-        const Eint sx = pf.skip_x[f];
-        const Eint sy = pf.skip_y[f];
-        const Eint sz = pf.skip_z[f];
-        const Real w = rel_vol * static_cast<Real>(sx * sy * sz);
-        const bool is_cons = (pf.is_conservative[f] != 0);
-        const std::size_t cbase = static_cast<std::size_t>(f) * static_cast<std::size_t>(c_stride);
-        const std::size_t rbase =
-            static_cast<std::size_t>(dens_f) * static_cast<std::size_t>(c_stride);
-        Real acc = Real(0.0);
-        for (Eint kk = 0; kk < r2; kk += sz) {
-          const Eint ck = gs2 + pk * r2 + kk;
-          for (Eint jj = 0; jj < r1; jj += sy) {
-            const Eint cj = gs1 + pj * r1 + jj;
-            const std::size_t crow = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(gd1) +
-                                      static_cast<std::size_t>(cj)) *
-                                     static_cast<std::size_t>(gd0);
-            for (Eint ii = 0; ii < r0; ii += sx) {
-              const std::size_t ci = crow + static_cast<std::size_t>(gs0 + p_i * r0 + ii);
-              const Real val = d_child[cbase + ci];
-              acc += is_cons ? (val * d_child[rbase + ci] * w) : (val * w);
-            }
-          }
-        }
-        d_parent[pidx] = acc;
-      });
-
-      /* Pass 2: divide conservative parent fields by projected density. */
-      enzo::exec::parallel_for_1d(nbf * pbox, pol, [=](Eint idx) {
-        const Eint f = idx / pbox;
-        if (!pf.is_conservative[f])
-          return;
-        const Eint rem = idx - f * pbox;
-        const Eint pk = rem / pplane;
-        const Eint rem2 = rem - pk * pplane;
-        const Eint pj = rem2 / pnx;
-        const Eint p_i = rem2 - pj * pnx;
-        const std::size_t cell =
-            (static_cast<std::size_t>(pk + ps2) * static_cast<std::size_t>(pd1) +
-             static_cast<std::size_t>(pj + ps1)) *
-                static_cast<std::size_t>(pd0) +
-            static_cast<std::size_t>(p_i + ps0);
-        const Real rho_c =
-            d_parent[static_cast<std::size_t>(dens_f) * static_cast<std::size_t>(p_stride) + cell];
-        d_parent[static_cast<std::size_t>(f) * static_cast<std::size_t>(p_stride) + cell] /= rho_c;
-      });
-
-      /* Pass 3: restore DualEnergyFormalism consistency in projected parent box. */
-      if (DualEnergyFormalism) {
-        const Eint rank = GridRank;
-        const bool use_mhd = (UseMHD != 0);
-        const Eint ge_f = GENum;
-        const Eint te_f = TENum;
-        const Eint v1_f = Vel1Num;
-        const Eint v2_f = Vel2Num;
-        const Eint v3_f = Vel3Num;
-        const Eint b1_f = B1Num;
-        const Eint b2_f = B2Num;
-        const Eint b3_f = B3Num;
-        enzo::exec::parallel_for_1d(pbox, pol, [=](Eint rem) {
-          const Eint pk = rem / pplane;
-          const Eint rem2 = rem - pk * pplane;
-          const Eint pj = rem2 / pnx;
-          const Eint pi = rem2 - pj * pnx;
-          const std::size_t cell =
-              (static_cast<std::size_t>(pk + ps2) * static_cast<std::size_t>(pd1) +
-               static_cast<std::size_t>(pj + ps1)) *
-                  static_cast<std::size_t>(pd0) +
-              static_cast<std::size_t>(pi + ps0);
-          const Real rho = d_parent[static_cast<std::size_t>(dens_f) * p_stride + cell];
-          const Real ge = d_parent[static_cast<std::size_t>(ge_f) * p_stride + cell];
-          const Real vx = d_parent[static_cast<std::size_t>(v1_f) * p_stride + cell];
-          const Real vy =
-              (rank > 1) ? d_parent[static_cast<std::size_t>(v2_f) * p_stride + cell] : Real(0.0);
-          const Real vz =
-              (rank > 2) ? d_parent[static_cast<std::size_t>(v3_f) * p_stride + cell] : Real(0.0);
-          const Real bx =
-              use_mhd ? d_parent[static_cast<std::size_t>(b1_f) * p_stride + cell] : Real(0.0);
-          const Real by =
-              use_mhd ? d_parent[static_cast<std::size_t>(b2_f) * p_stride + cell] : Real(0.0);
-          const Real bz =
-              use_mhd ? d_parent[static_cast<std::size_t>(b3_f) * p_stride + cell] : Real(0.0);
-          d_parent[static_cast<std::size_t>(te_f) * p_stride + cell] =
-              enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, rank, use_mhd);
-        });
-      }
-
-#ifdef TRANSFER
-      if (this->RTFieldsDirty || this->HasRadiation)
-        ParentGrid.MarkRTFieldsDirty();
-      if (this->kdissH2IDirty || this->kdissH2IActiveNonZero)
-        ParentGrid.MarkKdissH2IDirty();
-#endif
-      ParentGrid.DebugCheck("ProjectSolutionToParentGrid (Parent, after)");
-      return SUCCESS;
+      grid *parent_ptr = &ParentGrid;
+      grid *sub_ptr = this;
+      return grid::ProjectSolutionToParentGridBatch(&parent_ptr, &sub_ptr, 1);
     }
 
     /* Cross-rank parent: ensure host coherency on whichever side we own. */

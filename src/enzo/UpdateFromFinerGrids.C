@@ -304,20 +304,35 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
          threads even on few-parent levels (e.g., Level_00 and Level_04). */
         if (!UseMHDCT) {
           const Eint npairs = static_cast<Eint>(local_proj_pairs.size());
-          [[maybe_unused]] const bool use_gpu_proj = enzo::target::gpu_active();
-          if (npairs > 1 && !use_gpu_proj) {
-            std::sort(local_proj_pairs.begin(), local_proj_pairs.end(),
-                      [](const std::pair<Eint, grid *> &a, const std::pair<Eint, grid *> &b) {
-                        return a.second->GetActiveSize() > b.second->GetActiveSize();
-                      });
-          }
+          const bool use_gpu_proj = enzo::target::gpu_active();
+          if (use_gpu_proj && npairs > 0) {
+            std::vector<grid *> proj_parents(static_cast<std::size_t>(npairs));
+            std::vector<grid *> proj_subs(static_cast<std::size_t>(npairs));
+            for (Eint idx = 0; idx < npairs; ++idx) {
+              proj_parents[static_cast<std::size_t>(idx)] =
+                  Grids[local_proj_pairs[static_cast<std::size_t>(idx)].first]->GridData;
+              proj_subs[static_cast<std::size_t>(idx)] =
+                  local_proj_pairs[static_cast<std::size_t>(idx)].second;
+            }
+            if (grid::ProjectSolutionToParentGridBatch(proj_parents.data(), proj_subs.data(),
+                                                       npairs) == FAIL) {
+              ENZO_FAIL("Error in grid::ProjectSolutionToParentGridBatch.");
+            }
+          } else {
+            if (npairs > 1) {
+              std::sort(local_proj_pairs.begin(), local_proj_pairs.end(),
+                        [](const std::pair<Eint, grid *> &a, const std::pair<Eint, grid *> &b) {
+                          return a.second->GetActiveSize() > b.second->GetActiveSize();
+                        });
+            }
 #ifdef _OPENMP
-#pragma omp parallel for if (npairs > 1 && !use_gpu_proj) schedule(dynamic, 1)
+#pragma omp parallel for if (npairs > 1) schedule(dynamic, 1)
 #endif
-          for (Eint idx = 0; idx < npairs; idx++) {
-            const Eint g1 = local_proj_pairs[idx].first;
-            grid *sub = local_proj_pairs[idx].second;
-            sub->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+            for (Eint idx = 0; idx < npairs; idx++) {
+              const Eint g1 = local_proj_pairs[idx].first;
+              grid *sub = local_proj_pairs[idx].second;
+              sub->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
+            }
           }
         } else {
           const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());

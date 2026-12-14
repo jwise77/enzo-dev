@@ -39,8 +39,9 @@ Eint grid::AttachAcceleration() {
   if (AccelerationHack == TRUE)
     return SUCCESS;
 
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+  if (MyProcessorNumber == ProcessorNumber && !enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kAccel | enzo::target::kOldAccel,
+                        enzo::target::AccessMode::kReadWrite);
   }
   AccelerationHack = TRUE;
 

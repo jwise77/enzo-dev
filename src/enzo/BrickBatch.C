@@ -662,6 +662,21 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
                                    SiblingGridList SiblingList[], Eint NumberOfGrids,
                                    TopGridData *MetaData, bool use_fast_sib) {
   const bool on_dev = enzo::target::gpu_active();
+  const bool accel_hack =
+      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL &&
+       Grids[StartGrid]->GridData->AccelerationHack != FALSE);
+  const std::uint32_t fg_mask = accel_hack ? enzo::target::kAccel : enzo::target::kBaryons;
+  [[maybe_unused]] const auto xfer_grp =
+      accel_hack ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
+  auto get_slab = [&](grid *g) -> Real * {
+    if (accel_hack) {
+      return on_dev ? g->GetDeviceAccelSlab() : g->GetAccelSlabHost();
+    }
+    return on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
+  };
+  auto get_stride = [&](grid *g) -> Eint {
+    return accel_hack ? g->GetAccelFieldStride() : g->GetBaryonFieldStride();
+  };
 
   struct PendingLocal {
     grid *dst;
@@ -698,11 +713,13 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
               read_grids.insert(src);
               write_grids.insert(dst);
 #ifdef TRANSFER
-              if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
-                dst->MarkRTFieldsDirty();
-              }
-              if (src->ReturnKdissH2IDirty()) {
-                dst->MarkKdissH2IDirty();
+              if (!accel_hack) {
+                if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
+                  dst->MarkRTFieldsDirty();
+                }
+                if (src->ReturnKdissH2IDirty()) {
+                  dst->MarkKdissH2IDirty();
+                }
               }
 #endif
             } else if (src_proc == MyProcessorNumber) {
@@ -712,8 +729,10 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
               recv_by_peer[src_proc].push_back({dst, blk});
               write_grids.insert(dst);
 #ifdef TRANSFER
-              dst->MarkRTFieldsDirty();
-              dst->MarkKdissH2IDirty();
+              if (!accel_hack) {
+                dst->MarkRTFieldsDirty();
+                dst->MarkKdissH2IDirty();
+              }
 #endif
             }
           });
@@ -726,16 +745,16 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
       continue;
     }
     if (on_dev) {
-      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
     } else {
-      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      g->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
     }
   }
   for (grid *g : write_grids) {
     if (on_dev) {
-      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
     } else {
-      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      g->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
     }
   }
 
@@ -743,10 +762,10 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   std::vector<HaloCopyBlock> local_blocks;
   local_blocks.reserve(local_pending.size());
   for (auto &pl : local_pending) {
-    pl.blk.src_slab = on_dev ? pl.src->GetDeviceBaryonSlab() : pl.src->GetBaryonSlabHost();
-    pl.blk.dst_slab = on_dev ? pl.dst->GetDeviceBaryonSlab() : pl.dst->GetBaryonSlabHost();
-    pl.blk.src_stride = pl.src->GetBaryonFieldStride();
-    pl.blk.dst_stride = pl.dst->GetBaryonFieldStride();
+    pl.blk.src_slab = get_slab(pl.src);
+    pl.blk.dst_slab = get_slab(pl.dst);
+    pl.blk.src_stride = get_stride(pl.src);
+    pl.blk.dst_stride = get_stride(pl.dst);
     if (pl.blk.src_slab != nullptr && pl.blk.dst_slab != nullptr) {
       local_blocks.push_back(pl.blk);
     }
@@ -769,9 +788,8 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   for (auto &kv : send_by_peer) {
     const std::size_t peer_off = total_send_elems;
     for (auto &pr : kv.second) {
-      pr.blk.src_slab =
-          on_dev ? pr.local_grid->GetDeviceBaryonSlab() : pr.local_grid->GetBaryonSlabHost();
-      pr.blk.src_stride = pr.local_grid->GetBaryonFieldStride();
+      pr.blk.src_slab = get_slab(pr.local_grid);
+      pr.blk.src_stride = get_stride(pr.local_grid);
       pr.blk.buf_offset = total_send_elems;
       total_send_elems += pr.blk.total_elems;
       send_blocks.push_back(pr.blk);
@@ -785,9 +803,8 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   for (auto &kv : recv_by_peer) {
     const std::size_t peer_off = total_recv_elems;
     for (auto &pr : kv.second) {
-      pr.blk.dst_slab =
-          on_dev ? pr.local_grid->GetDeviceBaryonSlab() : pr.local_grid->GetBaryonSlabHost();
-      pr.blk.dst_stride = pr.local_grid->GetBaryonFieldStride();
+      pr.blk.dst_slab = get_slab(pr.local_grid);
+      pr.blk.dst_stride = get_stride(pr.local_grid);
       pr.blk.buf_offset = total_recv_elems;
       total_recv_elems += pr.blk.total_elems;
       recv_blocks.push_back(pr.blk);
@@ -847,8 +864,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
                    on_dev ? d_send : h_send, on_dev);
 #ifndef ENZO_GPU_AWARE_MPI
     if (on_dev && !enzo::target::unified_memory_compiled() && send_bytes > 0) {
-      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kBaryons);
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0, xfer_grp);
     }
 #endif
     for (const PeerSpan &sp : send_spans) {
@@ -881,8 +897,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   if (!recv_blocks.empty()) {
 #ifndef ENZO_GPU_AWARE_MPI
     if (on_dev && !enzo::target::unified_memory_compiled() && recv_bytes > 0) {
-      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kBaryons);
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0, xfer_grp);
     }
 #endif
     UnpackHaloBlocks(recv_blocks.data(), static_cast<Eint>(recv_blocks.size()),

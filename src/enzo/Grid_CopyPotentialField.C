@@ -26,6 +26,9 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
@@ -40,6 +43,210 @@
 #include "communication.h"
 
 Eint CopyPotentialFieldAverage = 0;
+
+namespace {
+
+struct PotOverlapDesc {
+  const Real *d_src = nullptr;
+  Eint s0 = 0;
+  Eint s1 = 0;
+  Eint s2 = 0;
+  Eint d0 = 0;
+  Eint d1 = 0;
+  Eint d2 = 0;
+  Eint so0 = 0;
+  Eint so1 = 0;
+  Eint so2 = 0;
+  Eint odim0 = 1;
+  Eint odim1 = 1;
+  Eint do_avg = 0;
+};
+
+struct PotDestDesc {
+  Real *d_dst = nullptr;
+  Eint gdim0 = 1;
+  Eint gdim1 = 1;
+  Eint gdim2 = 1;
+  Eint n_shell = 0;
+  Eint ov_off = 0;
+  Eint ov_cnt = 0;
+};
+
+struct PotBatchState {
+  bool recording = false;
+  std::unordered_map<grid *, std::size_t> dest_index;
+  std::vector<grid *> dest_grids;
+  std::vector<std::vector<PotOverlapDesc>> overlaps_by_dest;
+};
+
+PotBatchState &pot_batch_state() {
+  static PotBatchState st;
+  return st;
+}
+
+}  // namespace
+
+void grid::BeginCopyPotentialBatch() {
+  PotBatchState &st = pot_batch_state();
+  st.dest_index.clear();
+  st.dest_grids.clear();
+  st.overlaps_by_dest.clear();
+  st.recording = enzo::target::gpu_active();
+}
+
+Eint grid::FlushCopyPotentialBatch() {
+  PotBatchState &st = pot_batch_state();
+  const bool was_recording = st.recording;
+  st.recording = false;
+  if (!was_recording || st.dest_grids.empty()) {
+    st.dest_index.clear();
+    st.dest_grids.clear();
+    st.overlaps_by_dest.clear();
+    return SUCCESS;
+  }
+
+  std::vector<PotDestDesc> h_dests;
+  std::vector<PotOverlapDesc> h_overlaps;
+  h_dests.reserve(st.dest_grids.size());
+  Eint max_n_shell = 0;
+
+  for (std::size_t d = 0; d < st.dest_grids.size(); ++d) {
+    const auto &ovs = st.overlaps_by_dest[d];
+    if (ovs.empty()) {
+      continue;
+    }
+    grid *dst_g = st.dest_grids[d];
+    PotDestDesc dd{};
+    dd.d_dst = dst_g->GetDevicePotentialField();
+    dd.gdim0 = dst_g->GravitatingMassFieldDimension[0];
+    dd.gdim1 = dst_g->GravitatingMassFieldDimension[1];
+    dd.gdim2 = dst_g->GravitatingMassFieldDimension[2];
+    if (dd.d_dst == nullptr || dd.gdim0 < 2 || dd.gdim1 < 2 || dd.gdim2 < 2) {
+      continue;
+    }
+    dd.n_shell = 2 * dd.gdim0 * dd.gdim1 + 2 * dd.gdim0 * (dd.gdim2 - 2) +
+                 2 * (dd.gdim1 - 2) * (dd.gdim2 - 2);
+    dd.ov_off = static_cast<Eint>(h_overlaps.size());
+    dd.ov_cnt = static_cast<Eint>(ovs.size());
+    for (const PotOverlapDesc &ov : ovs) {
+      h_overlaps.push_back(ov);
+    }
+    if (dd.n_shell > max_n_shell) {
+      max_n_shell = dd.n_shell;
+    }
+    h_dests.push_back(dd);
+  }
+
+  st.dest_index.clear();
+  st.dest_grids.clear();
+  st.overlaps_by_dest.clear();
+
+  const Eint ndest = static_cast<Eint>(h_dests.size());
+  if (ndest == 0 || max_n_shell <= 0) {
+    return SUCCESS;
+  }
+
+  const std::size_t dest_bytes = enzo::target::align_up_bytes(h_dests.size() * sizeof(PotDestDesc));
+  const std::size_t ov_bytes =
+      enzo::target::align_up_bytes(h_overlaps.size() * sizeof(PotOverlapDesc));
+  const std::size_t slab_bytes = dest_bytes + ov_bytes;
+
+  std::uint8_t *d_slab = nullptr;
+  const PotDestDesc *d_dests = nullptr;
+  const PotOverlapDesc *d_overlaps = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_dests = h_dests.data();
+    d_overlaps = h_overlaps.data();
+  } else {
+    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
+    auto *d_d = reinterpret_cast<PotDestDesc *>(d_slab);
+    auto *d_o = reinterpret_cast<PotOverlapDesc *>(d_slab + dest_bytes);
+    enzo::device_pool::memcpy_h2d(d_d, h_dests.data(), h_dests.size() * sizeof(PotDestDesc), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    enzo::device_pool::memcpy_h2d(d_o, h_overlaps.data(),
+                                  h_overlaps.size() * sizeof(PotOverlapDesc), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    d_dests = d_d;
+    d_overlaps = d_o;
+  }
+
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = true;
+  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](Eint w) {
+    const Eint d = w / max_n_shell;
+    const PotDestDesc &dd = d_dests[d];
+    const Eint idx = w - d * max_n_shell;
+    if (idx >= dd.n_shell) {
+      return;
+    }
+    const Eint g0 = dd.gdim0;
+    const Eint g1 = dd.gdim1;
+    const Eint g2 = dd.gdim2;
+    const Eint nz_in = g2 - 2;
+    const Eint ny_in = g1 - 2;
+    const Eint n_zface = g0 * g1;
+    const Eint n_z = 2 * n_zface;
+    const Eint n_yface = g0 * nz_in;
+    const Eint n_y = 2 * n_yface;
+    Eint i = 0;
+    Eint j = 0;
+    Eint k = 0;
+    if (idx < n_z) {
+      const Eint side = (idx >= n_zface) ? 1 : 0;
+      const Eint r = idx - side * n_zface;
+      j = r / g0;
+      i = r - j * g0;
+      k = side ? (g2 - 1) : 0;
+    } else if (idx < n_z + n_y) {
+      Eint r = idx - n_z;
+      const Eint side = (r >= n_yface) ? 1 : 0;
+      r -= side * n_yface;
+      const Eint kk = r / g0;
+      i = r - kk * g0;
+      k = 1 + kk;
+      j = side ? (g1 - 1) : 0;
+    } else {
+      Eint r = idx - n_z - n_y;
+      const Eint n_xface = ny_in * nz_in;
+      const Eint side = (r >= n_xface) ? 1 : 0;
+      r -= side * n_xface;
+      const Eint kk = r / ny_in;
+      const Eint jj = r - kk * ny_in;
+      k = 1 + kk;
+      j = 1 + jj;
+      i = side ? (g0 - 1) : 0;
+    }
+    const std::size_t tidx =
+        (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
+            static_cast<std::size_t>(g0) +
+        static_cast<std::size_t>(i);
+    Real val = dd.d_dst[tidx];
+    bool touched = false;
+    const Eint ov_end = dd.ov_off + dd.ov_cnt;
+    for (Eint ov = dd.ov_off; ov < ov_end; ++ov) {
+      const PotOverlapDesc &o = d_overlaps[ov];
+      if (i >= o.s0 && i < o.s0 + o.d0 && j >= o.s1 && j < o.s1 + o.d1 && k >= o.s2 &&
+          k < o.s2 + o.d2) {
+        const std::size_t oidx =
+            (static_cast<std::size_t>(k - o.s2 + o.so2) * static_cast<std::size_t>(o.odim1) +
+             static_cast<std::size_t>(j - o.s1 + o.so1)) *
+                static_cast<std::size_t>(o.odim0) +
+            static_cast<std::size_t>(i - o.s0 + o.so0);
+        const Real sval = o.d_src[oidx];
+        val = (o.do_avg != 0) ? (Real(0.5) * (val + sval)) : sval;
+        touched = true;
+      }
+    }
+    if (touched) {
+      dd.d_dst[tidx] = val;
+    }
+  });
+
+  if (d_slab != nullptr) {
+    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+  }
+  return SUCCESS;
+}
 
 Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
@@ -190,6 +397,37 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
     if (ProcessorNumber == OtherGrid->ProcessorNumber) {
       OtherGrid->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       d_src = OtherGrid->GetDevicePotentialField();
+      PotBatchState &bst = pot_batch_state();
+      if (bst.recording && OnlyBoundary == TRUE && GridRank == 3 &&
+          GravitatingMassFieldDimension[0] >= 2 && GravitatingMassFieldDimension[1] >= 2 &&
+          GravitatingMassFieldDimension[2] >= 2 && d_dst != nullptr && d_src != nullptr) {
+        auto it = bst.dest_index.find(this);
+        std::size_t slot = 0;
+        if (it == bst.dest_index.end()) {
+          slot = bst.dest_grids.size();
+          bst.dest_index.emplace(this, slot);
+          bst.dest_grids.push_back(this);
+          bst.overlaps_by_dest.emplace_back();
+        } else {
+          slot = it->second;
+        }
+        PotOverlapDesc ov{};
+        ov.d_src = d_src;
+        ov.s0 = Start[0];
+        ov.s1 = Start[1];
+        ov.s2 = Start[2];
+        ov.d0 = Dim[0];
+        ov.d1 = Dim[1];
+        ov.d2 = Dim[2];
+        ov.so0 = StartOther[0];
+        ov.so1 = StartOther[1];
+        ov.so2 = StartOther[2];
+        ov.odim0 = OtherDim[0];
+        ov.odim1 = OtherDim[1];
+        ov.do_avg = (CopyPotentialFieldAverage == 2) ? 1 : 0;
+        bst.overlaps_by_dest[slot].push_back(ov);
+        return SUCCESS;
+      }
     } else {
       tmp_bytes = static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
       if (enzo::target::unified_memory_compiled()) {

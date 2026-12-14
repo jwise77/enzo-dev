@@ -152,6 +152,10 @@ class grid {
   Real *AccelSlabEnd_;
   std::size_t AccelSlabBytes_;
   Eint AccelFieldStride_;
+  Real *OldAccelSlab_;
+  Real *OldAccelSlabEnd_;
+  std::size_t OldAccelSlabBytes_;
+  Eint OldAccelFieldStride_;
   std::uint8_t *ParticleSlab_;
   std::uint8_t *ParticleSlabEnd_;
   std::size_t ParticleSlabBytes_;
@@ -512,6 +516,8 @@ class grid {
     (for step #16) */
 
   Eint InterpolateBoundaryFromParent(grid *ParentGrid);
+  static Eint InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const Eint *local_indices,
+                                                 Eint count);
 
   /* Member functions for dealing with thermal conduction */
   Eint ComputeHeat(Real dedt[]);            /* Compute Heat */
@@ -569,6 +575,8 @@ class grid {
     (for step #18) */
 
   Eint ProjectSolutionToParentGrid(grid &ParentGrid);
+  static Eint ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
+                                               Eint npairs);
 
   /* Baryons: return boundary fluxes from this grid.  Downsample them to
            the refinement factors specified in the argument.
@@ -1118,6 +1126,8 @@ gradient force to gravitational force for one-zone collapse test. */
             (gg #7).  Return SUCCESS or FAIL. */
 
   Eint CopyPotentialField(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION]);
+  static void BeginCopyPotentialBatch();
+  static Eint FlushCopyPotentialBatch();
 
   /* baryons: check for coincident zone from the (old) grid in the argument
             (gg #7).  Return SUCCESS or FAIL. */
@@ -2413,6 +2423,14 @@ iveParticles;
     return ptr != NULL && AccelSlab_ != NULL && ptr >= AccelSlab_ && ptr < AccelSlabEnd_;
   }
 
+  void AllocateOldAccelSlab(Eint grid_size, bool zero_init = false);
+  void EnsureOldAccelSlab(Eint grid_size, bool zero_init = false);
+  void FreeOldAccelerationFieldSlot(Eint dim) noexcept;
+  void ReleaseOldAccelSlab() noexcept;
+  bool IsSlabOwnedOldAccelPtr(const Real *ptr) const noexcept {
+    return ptr != NULL && OldAccelSlab_ != NULL && ptr >= OldAccelSlab_ && ptr < OldAccelSlabEnd_;
+  }
+
   void AllocateParticleSlab(Eint capacity);
   void EnsureParticleSlab();
   void EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device);
@@ -2452,6 +2470,7 @@ iveParticles;
   Eint GetBaryonFieldStride() const noexcept { return BaryonFieldStride_; }
   Eint GetOldBaryonFieldStride() const noexcept { return OldBaryonFieldStride_; }
   Eint GetAccelFieldStride() const noexcept { return AccelFieldStride_; }
+  Eint GetOldAccelFieldStride() const noexcept { return OldAccelFieldStride_; }
   Eint GetParticleSlabCapacity() const noexcept { return ParticleSlabCapacity_; }
   Eint GetParticleAccelStride() const noexcept { return ParticleAccelStride_; }
   Real *GetBaryonSlabHost() const noexcept { return BaryonSlab_; }
@@ -2463,6 +2482,7 @@ iveParticles;
     return GravitatingMassFieldParticles;
   }
   Real *GetAccelSlabHost() const noexcept { return AccelSlab_; }
+  Real *GetOldAccelSlabHost() const noexcept { return OldAccelSlab_; }
   Eint *GetFlaggingFieldHost() const noexcept { return FlaggingField; }
   FLOAT *GetParticlePositionHost(Eint dim) const noexcept {
     return (dim >= 0 && dim < MAX_DIMENSION) ? ParticlePosition[dim] : NULL;
@@ -2501,6 +2521,15 @@ iveParticles;
     if (base == NULL || dim < 0 || dim >= GridRank || AccelFieldStride_ <= 0)
       return NULL;
     return base + static_cast<std::size_t>(dim) * static_cast<std::size_t>(AccelFieldStride_);
+  }
+  Real *GetDeviceOldAccelSlab() const noexcept {
+    return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kOldAccel));
+  }
+  Real *GetDeviceOldAccelerationField(Eint dim) const noexcept {
+    Real *base = GetDeviceOldAccelSlab();
+    if (base == NULL || dim < 0 || dim >= GridRank || OldAccelFieldStride_ <= 0)
+      return NULL;
+    return base + static_cast<std::size_t>(dim) * static_cast<std::size_t>(OldAccelFieldStride_);
   }
   std::uint8_t *GetDeviceParticleSlab() const noexcept {
     return static_cast<std::uint8_t *>(

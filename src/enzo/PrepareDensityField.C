@@ -948,6 +948,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
             }
           }
         }
+        if (use_gpu_pdf) {
+          grid::BeginCopyPotentialBatch();
+        }
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
     schedule(dynamic, 1) private(grid2)
@@ -967,12 +970,21 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
               Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
               MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
         }  // ENDFOR grid1
+        if (use_gpu_pdf) {
+          grid::FlushCopyPotentialBatch();
+        }
 #else
+        if (use_gpu_pdf) {
+          grid::BeginCopyPotentialBatch();
+        }
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
             Grids[grid1]->GridData->CheckForOverlap(
                 Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
                 MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+        if (use_gpu_pdf) {
+          grid::FlushCopyPotentialBatch();
+        }
 #endif
 
         CommunicationReceiveHandler();

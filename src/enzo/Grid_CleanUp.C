@@ -25,10 +25,6 @@
 /* function prototypes */
 
 void grid::CleanUp() {
-#ifdef SAB
-  Eint i;
-#endif
-
   this->ReleaseParticleAccelSlab();
 
   this->ReleaseOldBaryonSlab();
@@ -37,11 +33,7 @@ void grid::CleanUp() {
   this->ReleaseGravMassParticlesSlab();
 
 #ifdef SAB
-  for (i = 0; i < MAX_DIMENSION; i++)
-    if (OldAccelerationField[i] != NULL) {
-      delete[] OldAccelerationField[i];
-      OldAccelerationField[i] = NULL;
-    }
+  this->ReleaseOldAccelSlab();
 #endif
 
   if (UseMHDCT) {

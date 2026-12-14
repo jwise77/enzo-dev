@@ -28,15 +28,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-namespace {
-
-struct ReflectFieldTable {
-  Eint nfields = 0;
-  Real sign[MAX_NUMBER_OF_BARYON_FIELDS];
-};
-
-}  // namespace
-
 Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
                                        boundary_type RightFaceBoundaryCondition[]) {
   /* Return if this doesn't involve us. */
@@ -60,18 +51,33 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
   if (!any_reflect)
     return SUCCESS;
 
-  const bool use_gpu = enzo::target::gpu_active() && (AccelerationHack == FALSE);
+  const bool accel_mode = (AccelerationHack != FALSE);
+  const bool use_gpu = enzo::target::gpu_active() && (NumberOfBaryonFields <= 128);
   Real *slab = nullptr;
   Eint field_stride = 0;
-  if (AccelerationHack == FALSE) {
-    if (use_gpu) {
-      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      slab = this->GetDeviceBaryonSlab();
-      field_stride = this->GetBaryonFieldStride();
+  if (NumberOfBaryonFields <= 128) {
+    if (accel_mode) {
+      if (use_gpu) {
+        this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+        slab = this->GetDeviceAccelSlab();
+        field_stride = this->GetAccelFieldStride();
+      } else {
+        slab = this->GetAccelSlabHost();
+        field_stride = this->GetAccelFieldStride();
+      }
     } else {
-      slab = this->GetBaryonSlabHost();
-      field_stride = this->GetBaryonFieldStride();
+      if (use_gpu) {
+        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        slab = this->GetDeviceBaryonSlab();
+        field_stride = this->GetBaryonFieldStride();
+      } else {
+        slab = this->GetBaryonSlabHost();
+        field_stride = this->GetBaryonFieldStride();
+      }
     }
+  } else if (enzo::target::gpu_active()) {
+    this->RequireOnHost(accel_mode ? enzo::target::kAccel : enzo::target::kBaryons,
+                        enzo::target::AccessMode::kReadWrite);
   }
 
   const Eint d0 = GridDimension[0];
@@ -90,16 +96,19 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
     pol.allow_gpu = use_gpu;
 
     for (Eint dim = 0; dim < GridRank; dim++) {
-      ReflectFieldTable tbl{};
-      tbl.nfields = nbf;
+      Eint vel_idx = -1;
+      std::uint64_t ray_mask0 = 0;
+      std::uint64_t ray_mask1 = 0;
       const Eint vel_field = (dim == 0) ? Velocity1 : ((dim == 1) ? Velocity2 : Velocity3);
       for (Eint f = 0; f < nbf; f++) {
         if (FieldType[f] == RaySegments) {
-          tbl.sign[f] = Real(0.0);
+          if (f < 64) {
+            ray_mask0 |= (std::uint64_t(1) << f);
+          } else {
+            ray_mask1 |= (std::uint64_t(1) << (f - 64));
+          }
         } else if (FieldType[f] == vel_field) {
-          tbl.sign[f] = Real(-1.0);
-        } else {
-          tbl.sign[f] = Real(1.0);
+          vel_idx = f;
         }
       }
 
@@ -111,9 +120,11 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
           const Eint total = nface * nbf;
           enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
             const Eint f = idx / nface;
-            const Real sgn = tbl.sign[f];
-            if (sgn == Real(0.0))
+            const bool is_ray = (f < 64) ? (((ray_mask0 >> f) & std::uint64_t(1)) != 0)
+                                         : (((ray_mask1 >> (f - 64)) & std::uint64_t(1)) != 0);
+            if (is_ray)
               return;
+            const Real sgn = (f == vel_idx) ? Real(-1.0) : Real(1.0);
             const Eint rem = idx - f * nface;
             const std::size_t fbase =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(field_stride);
@@ -160,9 +171,11 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
           const Eint total = nface * nbf;
           enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
             const Eint f = idx / nface;
-            const Real sgn = tbl.sign[f];
-            if (sgn == Real(0.0))
+            const bool is_ray = (f < 64) ? (((ray_mask0 >> f) & std::uint64_t(1)) != 0)
+                                         : (((ray_mask1 >> (f - 64)) & std::uint64_t(1)) != 0);
+            if (is_ray)
               return;
+            const Real sgn = (f == vel_idx) ? Real(-1.0) : Real(1.0);
             const Eint rem = idx - f * nface;
             const std::size_t fbase =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(field_stride);

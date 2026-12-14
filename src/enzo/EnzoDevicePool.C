@@ -29,8 +29,9 @@ namespace {
 constexpr std::size_t kHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
 
 const char *kTransferGroupNames[kNumTransferGroups] = {
-    "Baryons",   "OldBaryons", "MHD_CT",    "OldMHD_CT", "Potential", "Accel",     "GravMass",
-    "Particles", "Fluxes",     "RT_Fields", "Flagging",  "GravMassP", "PartAccel", "Metadata",
+    "Baryons",  "OldBaryons", "MHD_CT",    "OldMHD_CT", "Potential",
+    "Accel",    "GravMass",   "Particles", "Fluxes",    "RT_Fields",
+    "Flagging", "GravMassP",  "PartAccel", "OldAccel",  "Metadata",
 };
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)

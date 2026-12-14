@@ -108,12 +108,7 @@ grid::~grid() {
   }
 
 #ifdef SAB
-  for (i = 0; i < MAX_DIMENSION; i++) {
-    if (OldAccelerationField[i] != NULL) {
-      delete[] OldAccelerationField[i];
-      OldAccelerationField[i] = NULL;
-    }
-  }
+  this->ReleaseOldAccelSlab();
 #endif
 
   DeleteFluxes(BoundaryFluxes);

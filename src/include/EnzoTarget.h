@@ -75,7 +75,8 @@ enum FieldGroup : std::uint32_t {
   kFlagging = 1u << 10,
   kGravMassParticles = 1u << 11,
   kParticleAccel = 1u << 12,
-  kAllFields = 0x1FFFu,
+  kOldAccel = 1u << 13,
+  kAllFields = 0x3FFFu,
 };
 
 enum class FieldGroupIndex : std::size_t {
@@ -92,7 +93,8 @@ enum class FieldGroupIndex : std::size_t {
   kFlagging = 10,
   kGravMassParticles = 11,
   kParticleAccel = 12,
-  kCount = 13,
+  kOldAccel = 13,
+  kCount = 14,
 };
 
 inline constexpr std::size_t kNumFieldGroups = static_cast<std::size_t>(FieldGroupIndex::kCount);

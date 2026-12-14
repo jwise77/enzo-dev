@@ -25,10 +25,6 @@
 /* function prototypes */
 
 void grid::DeleteAllFields() {
-#ifdef SAB
-  Eint i;
-#endif
-
   this->DeleteParticles();
 
   this->ReleaseParticleAccelSlab();
@@ -38,11 +34,7 @@ void grid::DeleteAllFields() {
   this->ReleaseOldBaryonSlab();
 
 #ifdef SAB
-  for (i = 0; i < MAX_DIMENSION; i++)
-    if (OldAccelerationField[i] != NULL) {
-      delete[] OldAccelerationField[i];
-      OldAccelerationField[i] = NULL;
-    }
+  this->ReleaseOldAccelSlab();
 #endif
 
   this->ReleaseMHDSlab();

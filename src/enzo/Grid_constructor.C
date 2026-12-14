@@ -137,6 +137,10 @@ grid::grid() {
   AccelSlabEnd_ = NULL;
   AccelSlabBytes_ = 0;
   AccelFieldStride_ = 0;
+  OldAccelSlab_ = NULL;
+  OldAccelSlabEnd_ = NULL;
+  OldAccelSlabBytes_ = 0;
+  OldAccelFieldStride_ = 0;
   ParticleSlab_ = NULL;
   ParticleSlabEnd_ = NULL;
   ParticleSlabBytes_ = 0;
