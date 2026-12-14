@@ -190,6 +190,8 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     if (MultiSpecies > 1)
       DataLabel[BaryonField++] = kdissH2IName;
   }
+  if (ImplicitProblem == 6)
+    DataLabel[BaryonField++] = "Emissivity";
 
   for (Eint i = 0; i < BaryonField; i++)
     DataUnits[i] = NULL;

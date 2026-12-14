@@ -203,8 +203,28 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   if (DualEnergyFormalism)
     DataLabel[count++] = GEName;
   DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
+  if (MetaData.TopGridRank > 1)
+    DataLabel[count++] = Vel2Name;
+  if (MetaData.TopGridRank > 2)
+    DataLabel[count++] = Vel3Name;
+  if (MultiSpecies) {
+    DataLabel[count++] = "Electron_Density";
+    DataLabel[count++] = "HI_Density";
+    DataLabel[count++] = "HII_Density";
+    DataLabel[count++] = "HeI_Density";
+    DataLabel[count++] = "HeII_Density";
+    DataLabel[count++] = "HeIII_Density";
+    if (MultiSpecies > 1) {
+      DataLabel[count++] = "HM_Density";
+      DataLabel[count++] = "H2I_Density";
+      DataLabel[count++] = "H2II_Density";
+    }
+    if (MultiSpecies > 2) {
+      DataLabel[count++] = "DI_Density";
+      DataLabel[count++] = "DII_Density";
+      DataLabel[count++] = "HDI_Density";
+    }
+  }
   if (ClusterUseColour)
     DataLabel[count++] = ColourName;
 

@@ -384,7 +384,8 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     for (level = MaximumRefinementLevel; level > 0; level--) {
       LevelHierarchyEntry *Temp = LevelArray[level];
       while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+        if (Temp->GridData->ProjectSolutionToParentGrid(
+                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
           ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
         }
         Temp = Temp->NextGridThisLevel;
@@ -447,8 +448,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (DualEnergyFormalism)
     DataLabel[count++] = (char *)GEName;
   DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
+  if (MetaData.TopGridRank > 1)
+    DataLabel[count++] = (char *)Vel2Name;
+  if (MetaData.TopGridRank > 2)
+    DataLabel[count++] = (char *)Vel3Name;
   if (MultiSpecies) {
     DataLabel[count++] = (char *)ElectronName;
     DataLabel[count++] = (char *)HIName;
@@ -467,10 +470,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       DataLabel[count++] = (char *)HDIName;
     }
   }  // if Multispecies
-  if (CollapseTestUseColour)
-    DataLabel[count++] = (char *)ColourName;
   if (CollapseTestUseMetals)
     DataLabel[count++] = (char *)MetalName;
+  if (CollapseTestUseColour)
+    DataLabel[count++] = (char *)ColourName;
 
   for (i = 0; i < count; i++)
     DataUnits[i] = NULL;

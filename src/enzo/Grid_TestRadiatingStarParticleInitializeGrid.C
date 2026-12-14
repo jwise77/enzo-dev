@@ -114,6 +114,9 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   NumberOfPhotonPackages = 0;
   PhotonPackages->NextPackage = NULL;
 
+  if (NumberOfParticleAttributes < 4)
+    NumberOfParticleAttributes = 4;
+
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -133,8 +136,9 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   /* Set number of particles for this grid and allocate space. */
 
   NumberOfParticles = 1;
-  NumberOfParticleAttributes = 4;
   this->AllocateNewParticles(NumberOfParticles);
+  for (Eint attr = 0; attr < NumberOfParticleAttributes; attr++)
+    ParticleAttribute[attr][0] = 0.0;
   enzo::print("Allocated {} particles\n", NumberOfParticles);
 
   /* Set up the baryon field. */

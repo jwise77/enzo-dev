@@ -271,46 +271,61 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     /* set up field names and units */
     Eint count = 0;
     DataLabel[count++] = DensName;
-    DataLabel[count++] = Vel1Name;
-    if (MetaData.TopGridRank > 1)
-      DataLabel[count++] = Vel2Name;
-    if (MetaData.TopGridRank > 2)
-      DataLabel[count++] = Vel3Name;
     DataLabel[count++] = TEName;
     if (DualEnergyFormalism)
       DataLabel[count++] = GEName;
+    DataLabel[count++] = Vel1Name;
+    if (MetaData.TopGridRank > 1 || HydroMethod > 2)
+      DataLabel[count++] = Vel2Name;
+    if (MetaData.TopGridRank > 2 || HydroMethod > 2)
+      DataLabel[count++] = Vel3Name;
 
-    if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = (char *)BxName;
-      DataLabel[count++] = (char *)ByName;
-      DataLabel[count++] = (char *)BzName;
-      DataLabel[count++] = (char *)PhiName;
+    if (UseMHD) {
+      DataLabel[count++] = BxName;
+      DataLabel[count++] = ByName;
+      DataLabel[count++] = BzName;
+      if (HydroMethod == MHD_RK) {
+        DataLabel[count++] = PhiName;
+      }
+      if (UsePoissonDivergenceCleaning) {
+        DataLabel[count++] = "Phip";
+      }
     }
 
-    if (MultiSpecies) {
+    if (CRModel)
+      DataLabel[count++] = "CREnergyDensity";
+    if (WritePotential)
+      DataLabel[count++] = "Grav_Potential";
+
+    if (TestProblemData.MultiSpecies) {
       DataLabel[count++] = ElectronName;
       DataLabel[count++] = HIName;
       DataLabel[count++] = HIIName;
       DataLabel[count++] = HeIName;
       DataLabel[count++] = HeIIName;
       DataLabel[count++] = HeIIIName;
-      if (MultiSpecies > 1) {
+      if (TestProblemData.MultiSpecies > 1) {
         DataLabel[count++] = HMName;
         DataLabel[count++] = H2IName;
         DataLabel[count++] = H2IIName;
       }
-      if (MultiSpecies > 2) {
+      if (TestProblemData.MultiSpecies > 2) {
         DataLabel[count++] = DIName;
         DataLabel[count++] = DIIName;
         DataLabel[count++] = HDIName;
       }
     }
-    if (TestProblemData.UseMetallicityField)
+    if (TestProblemData.UseMetallicityField) {
       DataLabel[count++] = MetalName;
-    if (StarMakerTypeIaSNe)
-      DataLabel[count++] = MetalSNIaName;
-    if (StarMakerTypeIISNeMetalField)
-      DataLabel[count++] = MetalSNIIName;
+      if (StarMakerTypeIaSNe)
+        DataLabel[count++] = MetalSNIaName;
+      if (StarMakerTypeIISNeMetalField)
+        DataLabel[count++] = MetalSNIIName;
+      if (TestProblemData.MultiMetals) {
+        DataLabel[count++] = "ExtraField1";
+        DataLabel[count++] = "ExtraField2";
+      }
+    }
     for (i = 0; i < count; i++)
       DataUnits[i] = NULL;
 

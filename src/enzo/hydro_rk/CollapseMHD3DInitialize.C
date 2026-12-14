@@ -304,8 +304,8 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       for (level = MaximumRefinementLevel; level > 0; level--) {
         LevelHierarchyEntry *Temp = LevelArray[level];
         while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
+          if (Temp->GridData->ProjectSolutionToParentGrid(
+                  *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
             enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
             return FAIL;
           }
@@ -327,11 +327,16 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (DualEnergyFormalism) {
     DataLabel[count++] = (char *)GEName;
   }
-  if (HydroMethod == MHD_RK) {
+  if (UseMHD) {
     DataLabel[count++] = (char *)BxName;
     DataLabel[count++] = (char *)ByName;
     DataLabel[count++] = (char *)BzName;
+  }
+  if (HydroMethod == MHD_RK) {
     DataLabel[count++] = (char *)PhiName;
+  }
+  if (UsePoissonDivergenceCleaning) {
+    DataLabel[count++] = (char *)Phi_pName;
   }
   if (UseMHDCT) {
     MHDLabel[0] = "BxF";
@@ -369,10 +374,6 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       DataLabel[count++] = (char *)HDIName;
     }
   }  // if Multispecies
-
-  if (UsePoissonDivergenceCleaning) {
-    DataLabel[count++] = (char *)Phi_pName;
-  }
 
   if (WritePotential) {
     DataLabel[count++] = (char *)GravPotenName;

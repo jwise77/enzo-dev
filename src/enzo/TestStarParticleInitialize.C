@@ -94,6 +94,8 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
     ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
     ret +=
+        enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
+    ret +=
         enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
     ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
                             TestProblemData.HydrogenFractionByMass);
@@ -125,8 +127,23 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   if (DualEnergyFormalism)
     DataLabel[count++] = GEName;
   DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
+  if (MetaData.TopGridRank > 1 || HydroMethod > 2)
+    DataLabel[count++] = Vel2Name;
+  if (MetaData.TopGridRank > 2 || HydroMethod > 2)
+    DataLabel[count++] = Vel3Name;
+  if (UseMHD) {
+    DataLabel[count++] = "Bx";
+    DataLabel[count++] = "By";
+    DataLabel[count++] = "Bz";
+    if (HydroMethod == MHD_RK)
+      DataLabel[count++] = "Phi";
+    if (UsePoissonDivergenceCleaning)
+      DataLabel[count++] = "Phip";
+  }
+  if (CRModel)
+    DataLabel[count++] = "CREnergyDensity";
+  if (WritePotential)
+    DataLabel[count++] = "Grav_Potential";
   if (TestProblemData.MultiSpecies) {
     DataLabel[count++] = ElectronName;
     DataLabel[count++] = HIName;
@@ -134,9 +151,28 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     DataLabel[count++] = HeIName;
     DataLabel[count++] = HeIIName;
     DataLabel[count++] = HeIIIName;
+    if (TestProblemData.MultiSpecies > 1) {
+      DataLabel[count++] = "HM_Density";
+      DataLabel[count++] = "H2I_Density";
+      DataLabel[count++] = "H2II_Density";
+    }
+    if (TestProblemData.MultiSpecies > 2) {
+      DataLabel[count++] = "DI_Density";
+      DataLabel[count++] = "DII_Density";
+      DataLabel[count++] = "HDI_Density";
+    }
   }
-  if (TestProblemData.UseMetallicityField)
+  if (TestProblemData.UseMetallicityField) {
     DataLabel[count++] = MetalName;
+    if (StarMakerTypeIaSNe)
+      DataLabel[count++] = "MetalSNIa_Density";
+    if (StarMakerTypeIISNeMetalField)
+      DataLabel[count++] = "MetalSNII_Density";
+    if (TestProblemData.MultiMetals) {
+      DataLabel[count++] = "ExtraField1";
+      DataLabel[count++] = "ExtraField2";
+    }
+  }
 
   Eint j;
   for (j = 0; j < count; j++)

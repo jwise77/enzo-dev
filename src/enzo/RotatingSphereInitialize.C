@@ -340,7 +340,8 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
       LevelHierarchyEntry *Temp = LevelArray[level];
 
       while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
+        if (Temp->GridData->ProjectSolutionToParentGrid(
+                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
           enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
           return FAIL;
         }

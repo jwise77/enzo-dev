@@ -132,8 +132,10 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
   if (DualEnergyFormalism)
     DataLabel[count++] = (char *)GEName;
   DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
+  if (MetaData.TopGridRank > 1)
+    DataLabel[count++] = (char *)Vel2Name;
+  if (MetaData.TopGridRank > 2)
+    DataLabel[count++] = (char *)Vel3Name;
   if (MultiSpecies) {
     DataLabel[count++] = (char *)ElectronName;
     DataLabel[count++] = (char *)HIName;
@@ -159,8 +161,10 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
     if (MultiSpecies) {
       DataLabel[count++] = (char *)kphHIName;
       DataLabel[count++] = (char *)gammaName;
-      DataLabel[count++] = (char *)kphHeIName;
-      DataLabel[count++] = (char *)kphHeIIName;
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        DataLabel[count++] = (char *)kphHeIName;
+        DataLabel[count++] = (char *)kphHeIIName;
+      }
       if (MultiSpecies > 1) {
         DataLabel[count++] = (char *)kdissH2IName;
         DataLabel[count++] = (char *)kdissH2IIName;
@@ -168,7 +172,7 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
       }
     }  // if RadiativeTransfer
 
-  if (RadiationPressure) {
+  if (RadiationPressure && RadiativeTransfer) {
     DataLabel[count++] = (char *)RadAccel1Name;
     DataLabel[count++] = (char *)RadAccel2Name;
     DataLabel[count++] = (char *)RadAccel3Name;

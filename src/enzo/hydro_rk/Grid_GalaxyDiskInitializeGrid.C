@@ -52,7 +52,6 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   NumberOfBaryonFields = 0;
   Eint ivel = 0;
-  Eint phip_num = 0;
   if (UseGas) {
     FieldType[NumberOfBaryonFields++] = Density;
     ivel = NumberOfBaryonFields;
@@ -67,6 +66,9 @@ Eint grid::GalaxyDiskInitializeGrid(
       FieldType[NumberOfBaryonFields++] = Bfield2;
       FieldType[NumberOfBaryonFields++] = Bfield3;
       FieldType[NumberOfBaryonFields++] = PhiField;
+    }
+    if (UsePoissonDivergenceCleaning) {
+      FieldType[NumberOfBaryonFields++] = Phi_pField;
     }
     if (MultiSpecies) {
       FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
@@ -86,11 +88,26 @@ Eint grid::GalaxyDiskInitializeGrid(
         FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
       }
     }
-  }
-
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[phip_num = NumberOfBaryonFields++] = Phi_pField;
-    FieldType[NumberOfBaryonFields++] = DebugField;
+#ifdef TRANSFER
+    if (RadiativeTransfer && MultiSpecies) {
+      FieldType[NumberOfBaryonFields++] = kphHI;
+      FieldType[NumberOfBaryonFields++] = PhotoGamma;
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        FieldType[NumberOfBaryonFields++] = kphHeI;
+        FieldType[NumberOfBaryonFields++] = kphHeII;
+      }
+      if (MultiSpecies > 1) {
+        FieldType[NumberOfBaryonFields++] = kdissH2I;
+        FieldType[NumberOfBaryonFields++] = kdissH2II;
+        FieldType[NumberOfBaryonFields++] = kphHM;
+      }
+    }
+    if (RadiationPressure && RadiativeTransfer) {
+      FieldType[NumberOfBaryonFields++] = RadPressure0;
+      FieldType[NumberOfBaryonFields++] = RadPressure1;
+      FieldType[NumberOfBaryonFields++] = RadPressure2;
+    }
+#endif
   }
 
   /* Return if this doesn't concern us. */

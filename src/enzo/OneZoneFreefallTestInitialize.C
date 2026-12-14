@@ -76,6 +76,7 @@ Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
 
   TestProblemData.MultiSpecies =
       MultiSpecies;  // set this from global data (kind of a hack, but necessary)
+  TestProblemData.MultiMetals = MultiMetals;
 
   /* read input from file */
 
@@ -110,6 +111,8 @@ Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
     ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
     ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
+    ret +=
+        enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
     ret +=
         enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
     ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);

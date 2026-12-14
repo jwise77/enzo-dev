@@ -172,23 +172,20 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
     DataLabel[i++] = BxName;
     DataLabel[i++] = ByName;
     DataLabel[i++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = PhiName;
-  }
-  if (UsePoissonDivergenceCleaning) {
-    DataLabel[i++] = Phi_pName;
+    if (HydroMethod == MHD_RK) {
+      DataLabel[i++] = PhiName;
+    }
+    if (UsePoissonDivergenceCleaning) {
+      DataLabel[i++] = Phi_pName;
+    }
   }
   if (CRModel)
     DataLabel[i++] = CRName;
   if (WritePotential)
     DataLabel[i++] = GPotName;
 
-  DataUnits[0] = NULL;
-  DataUnits[1] = NULL;
-  DataUnits[2] = NULL;
-  DataUnits[3] = NULL;
-  DataUnits[4] = NULL;
+  for (Eint j = 0; j < i; j++)
+    DataUnits[j] = NULL;
   if (UseMHDCT) {
     MHDLabel[0] = "BxF";
     MHDLabel[1] = "ByF";

@@ -341,7 +341,7 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   if (HydroMethod == MHD_RK) {
     DataLabel[i++] = PhiName;
   }
-  if (UseDrivingField) {
+  if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
     DataLabel[i++] = Drive1Name;
     DataLabel[i++] = Drive2Name;
     DataLabel[i++] = Drive3Name;

@@ -396,8 +396,8 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
       for (level = MaximumRefinementLevel; level > 0; level--) {
         LevelHierarchyEntry *Temp = LevelArray[level];
         while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
+          if (Temp->GridData->ProjectSolutionToParentGrid(
+                  *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
             ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
           }
           Temp = Temp->NextGridThisLevel;
@@ -423,8 +423,10 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     if (DualEnergyFormalism)
       DataLabel[count++] = (char *)GEName;
     DataLabel[count++] = (char *)Vel1Name;
-    DataLabel[count++] = (char *)Vel2Name;
-    DataLabel[count++] = (char *)Vel3Name;
+    if (MetaData.TopGridRank > 1)
+      DataLabel[count++] = (char *)Vel2Name;
+    if (MetaData.TopGridRank > 2)
+      DataLabel[count++] = (char *)Vel3Name;
     if (MultiSpecies) {
       DataLabel[count++] = (char *)ElectronName;
       DataLabel[count++] = (char *)HIName;
@@ -450,8 +452,10 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
       if (MultiSpecies) {
         DataLabel[count++] = (char *)kphHIName;
         DataLabel[count++] = (char *)gammaName;
-        DataLabel[count++] = (char *)kphHeIName;
-        DataLabel[count++] = (char *)kphHeIIName;
+        if (RadiativeTransferHydrogenOnly == FALSE) {
+          DataLabel[count++] = (char *)kphHeIName;
+          DataLabel[count++] = (char *)kphHeIIName;
+        }
         if (MultiSpecies > 1) {
           DataLabel[count++] = (char *)kdissH2IName;
           DataLabel[count++] = (char *)kdissH2IIName;
@@ -459,7 +463,7 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
         }
       }  // if RadiativeTransfer
 
-    if (RadiationPressure) {
+    if (RadiationPressure && RadiativeTransfer) {
       DataLabel[count++] = (char *)RadAccel1Name;
       DataLabel[count++] = (char *)RadAccel2Name;
       DataLabel[count++] = (char *)RadAccel3Name;

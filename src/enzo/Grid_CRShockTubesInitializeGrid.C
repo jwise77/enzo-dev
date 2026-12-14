@@ -27,7 +27,7 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, R
 
   if (HydroMethod == MHD_RK) {
     FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield1;
+    FieldType[NumberOfBaryonFields++] = Bfield2;
     FieldType[NumberOfBaryonFields++] = Bfield3;
     FieldType[NumberOfBaryonFields++] = PhiField;
   }

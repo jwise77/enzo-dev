@@ -187,12 +187,18 @@ Eint DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     }
     if (HydroMethod == MHD_RK) {
       DataLabel[count++] = PhiName;
+      if (UsePoissonDivergenceCleaning) {
+        DataLabel[count++] = "Phip";
+      }
     }
     MHDCTSetupFieldLabels();
 
     DataLabel[count++] = StochAccel1Name;
     DataLabel[count++] = StochAccel2Name;
     DataLabel[count++] = StochAccel3Name;
+
+    for (Eint i = 0; i < count; i++)
+      DataUnits[i] = NULL;
 
     /* Write parameters to parameter output file */
 

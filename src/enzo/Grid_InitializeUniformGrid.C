@@ -32,7 +32,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0,
-       B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+       MetalIINum = 0, B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 
   Eint CINum = 0, CIINum = 0, OINum = 0, OIINum = 0, SiINum = 0, SiIINum = 0, SiIIINum = 0,
        CHINum = 0, CH2INum = 0, CH3IINum = 0, C2INum = 0, COINum = 0, HCOIINum = 0, OHINum = 0,
@@ -100,6 +100,9 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
     if (StarMakerTypeIaSNe)
       FieldType[MetalIaNum = NumberOfBaryonFields++] = MetalSNIaDensity;
+
+    if (StarMakerTypeIISNeMetalField)
+      FieldType[MetalIINum = NumberOfBaryonFields++] = MetalSNIIDensity;
 
     if (TestProblemData.MultiMetals) {
       FieldType[ExtraField[0] = NumberOfBaryonFields++] = ExtraType0;
@@ -246,7 +249,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
       // from the total
       BaryonField[HINum][i] =
           TestProblemData.HydrogenFractionByMass * BaryonField[0][i] - BaryonField[HIINum][i];
-      if (MultiSpecies > 1)
+      if (TestProblemData.MultiSpecies > 1)
         BaryonField[HINum][i] -=
             (BaryonField[HMNum][i] + BaryonField[H2IINum][i] + BaryonField[H2INum][i]);
 
@@ -257,7 +260,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
       // heavy for helium for a single electron)
       BaryonField[DeNum][i] =
           BaryonField[HIINum][i] + 0.25 * BaryonField[HeIINum][i] + 0.5 * BaryonField[HeIIINum][i];
-      if (MultiSpecies > 1)
+      if (TestProblemData.MultiSpecies > 1)
         BaryonField[DeNum][i] += 0.5 * BaryonField[H2IINum][i] - BaryonField[HMNum][i];
 
       // Set deuterium species (assumed to be a negligible fraction of the total, so not
@@ -277,6 +280,9 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
       if (StarMakerTypeIaSNe)
         BaryonField[MetalIaNum][i] = TestProblemData.MetallicitySNIaField_Fraction * UniformDensity;
+
+      if (StarMakerTypeIISNeMetalField)
+        BaryonField[MetalIINum][i] = 0.0;
 
       if (TestProblemData.MultiMetals) {
         BaryonField[ExtraField[0]][i] = TestProblemData.MultiMetalsField1_Fraction * UniformDensity;

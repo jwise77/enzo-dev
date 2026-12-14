@@ -61,12 +61,12 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   const char *HDIName = "HDI_Density";
 #ifdef TRANSFER
   const char *kphHIName = "HI_kph";
-  const char *gammaHIName = "HI_gamma";
+  const char *gammaName = "PhotoGamma";
   const char *kphHeIName = "HeI_kph";
-  const char *gammaHeIName = "HeI_gamma";
   const char *kphHeIIName = "HeII_kph";
-  const char *gammaHeIIName = "HeII_gamma";
   const char *kdissH2IName = "H2I_kdiss";
+  const char *kdissH2IIName = "H2II_kdiss";
+  const char *kphHMName = "HM_kph";
   const char *RadAccel1Name = "RadAccel1";
   const char *RadAccel2Name = "RadAccel2";
   const char *RadAccel3Name = "RadAccel3";
@@ -248,8 +248,8 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
         LevelHierarchyEntry *Temp = LevelArray[level];
         while (Temp != NULL) {
           enzo::print("Project solution back to parent:\n");
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
+          if (Temp->GridData->ProjectSolutionToParentGrid(
+                  *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
             enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
             return FAIL;
           }
@@ -277,9 +277,9 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     }
     if (HydroMethod == MHD_RK) {
       DataLabel[count++] = PhiName;
-      if (UsePoissonDivergenceCleaning) {
-        DataLabel[count++] = Phi_pName;
-      }
+    }
+    if (UsePoissonDivergenceCleaning) {
+      DataLabel[count++] = Phi_pName;
     }
     if (MultiSpecies) {
       DataLabel[count++] = ElectronName;
@@ -303,19 +303,21 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     //if (PhotonTestUseColour)
     //DataLabel[count++] = ColourName;
 #ifdef TRANSFER
-    if (RadiativeTransfer)
-      if (MultiSpecies) {
-        DataLabel[count++] = kphHIName;
-        DataLabel[count++] = gammaHIName;
+    if (RadiativeTransfer && MultiSpecies) {
+      DataLabel[count++] = kphHIName;
+      DataLabel[count++] = gammaName;
+      if (RadiativeTransferHydrogenOnly == FALSE) {
         DataLabel[count++] = kphHeIName;
-        DataLabel[count++] = gammaHeIName;
         DataLabel[count++] = kphHeIIName;
-        DataLabel[count++] = gammaHeIIName;
-        if (MultiSpecies > 1)
-          DataLabel[count++] = kdissH2IName;
-      }  // if RadiativeTransfer
+      }
+      if (MultiSpecies > 1) {
+        DataLabel[count++] = kdissH2IName;
+        DataLabel[count++] = kdissH2IIName;
+        DataLabel[count++] = kphHMName;
+      }
+    }  // if RadiativeTransfer
 
-    if (RadiationPressure) {
+    if (RadiationPressure && RadiativeTransfer) {
       DataLabel[count++] = RadAccel1Name;
       DataLabel[count++] = RadAccel2Name;
       DataLabel[count++] = RadAccel3Name;

@@ -60,6 +60,26 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
         FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
       }
     }
+#ifdef TRANSFER
+    if (RadiativeTransfer && MultiSpecies) {
+      FieldType[NumberOfBaryonFields++] = kphHI;
+      FieldType[NumberOfBaryonFields++] = PhotoGamma;
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        FieldType[NumberOfBaryonFields++] = kphHeI;
+        FieldType[NumberOfBaryonFields++] = kphHeII;
+      }
+      if (MultiSpecies > 1) {
+        FieldType[NumberOfBaryonFields++] = kdissH2I;
+        FieldType[NumberOfBaryonFields++] = kdissH2II;
+        FieldType[NumberOfBaryonFields++] = kphHM;
+      }
+    }
+    if (RadiationPressure && RadiativeTransfer) {
+      FieldType[NumberOfBaryonFields++] = RadPressure0;
+      FieldType[NumberOfBaryonFields++] = RadPressure1;
+      FieldType[NumberOfBaryonFields++] = RadPressure2;
+    }
+#endif
   }
 
   if (WritePotential) {

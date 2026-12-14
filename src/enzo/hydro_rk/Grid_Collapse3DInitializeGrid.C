@@ -31,10 +31,6 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   Eint dim, i, j, k, sphere;
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-#ifdef TRANSFER
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0,
-       RPresNum2 = 0, RPresNum3 = 0;
-#endif
 
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
@@ -64,33 +60,39 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
     }
   }
 
+#ifdef TRANSFER
+  if (RadiativeTransfer && (MultiSpecies < 1)) {
+    enzo::print(stderr, "Grid_Collapse3DInitialize: Radiative Transfer but not MultiSpecies set");
+    return FAIL;
+  }
+  // Allocate fields for photo ionization and heating rates
+  if (RadiativeTransfer && MultiSpecies) {
+    FieldType[NumberOfBaryonFields++] = kphHI;
+    FieldType[NumberOfBaryonFields++] = PhotoGamma;
+    if (RadiativeTransferHydrogenOnly == FALSE) {
+      FieldType[NumberOfBaryonFields++] = kphHeI;
+      FieldType[NumberOfBaryonFields++] = kphHeII;
+    }
+    if (MultiSpecies > 1) {
+      FieldType[NumberOfBaryonFields++] = kdissH2I;
+      FieldType[NumberOfBaryonFields++] = kdissH2II;
+      FieldType[NumberOfBaryonFields++] = kphHM;
+    }
+  }
+
+  if (RadiationPressure && RadiativeTransfer) {
+    FieldType[NumberOfBaryonFields++] = RadPressure0;
+    FieldType[NumberOfBaryonFields++] = RadPressure1;
+    FieldType[NumberOfBaryonFields++] = RadPressure2;
+  }
+#endif
+
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 #ifdef TRANSFER
-  if (RadiativeTransfer && (MultiSpecies < 1)) {
-    enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
-    return FAIL;
-  }
-  //   Allocate fields for photo ionization and heating rates
-  if (RadiativeTransfer)
-    if (MultiSpecies) {
-      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
-      FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
-      FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
-      if (MultiSpecies > 1) {
-        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
-      }
-    }
-
-  if (RadiationPressure && RadiativeTransfer) {
-    FieldType[RPresNum1 = NumberOfBaryonFields++] = RadPressure0;
-    FieldType[RPresNum2 = NumberOfBaryonFields++] = RadPressure1;
-    FieldType[RPresNum3 = NumberOfBaryonFields++] = RadPressure2;
-  }
   NumberOfPhotonPackages = 0;
   PhotonPackages->NextPackage = NULL;
 #endif

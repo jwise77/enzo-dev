@@ -57,7 +57,6 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   Eint dim, i, j, k, sphere, activesize;
 
-  Eint phip_num = 0;
   NumberOfBaryonFields = 0;
   FieldType[NumberOfBaryonFields++] = Density;
   FieldType[NumberOfBaryonFields++] = Velocity1;
@@ -77,8 +76,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   }
 
   if (UsePoissonDivergenceCleaning) {
-    FieldType[phip_num = NumberOfBaryonFields++] = Phi_pField;
-    FieldType[NumberOfBaryonFields++] = DebugField;
+    FieldType[NumberOfBaryonFields++] = Phi_pField;
   }
 
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,

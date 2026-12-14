@@ -1821,9 +1821,6 @@ iveParticles;
   // Functions for Specific problems (usually problem generator functions).
   //
 
-  /* Generalized Extra Field Grid Initializer (returns NumberOfBaryonFields) */
-  Eint InitializeTestProblemGrid(Eint field_counter);
-
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
   Eint ProtostellarCollapseInitializeGrid(Real CoreDensity, Real CoreEnergy, Real CoreRadius,
                                           Real AngularVelocity);

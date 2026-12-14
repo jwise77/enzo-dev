@@ -76,6 +76,9 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
     FieldType[NumberOfBaryonFields++] = Bfield3;
     FieldType[NumberOfBaryonFields++] = PhiField;
   }
+  if (CRModel) {
+    FieldType[NumberOfBaryonFields++] = CRDensity;
+  }
 
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
@@ -109,9 +112,7 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  for (dim = 0; dim < GridRank; dim++)
-
-    this->AllocateGrids();
+  this->AllocateGrids();
 
   /* transform pressure to total energy */
   Real etotl, etotu, v2, B2;

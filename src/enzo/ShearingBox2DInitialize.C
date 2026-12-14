@@ -133,11 +133,14 @@ Eint ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (DualEnergyFormalism) {
     DataLabel[count++] = (char *)GEName;
   }
-  if (UseMHD) {
+  if (HydroMethod == MHD_RK) {
     DataLabel[count++] = (char *)BxName;
     DataLabel[count++] = (char *)ByName;
     // DataLabel[count++] =  (char*) BzName;
     DataLabel[count++] = (char *)PhiName;
+  }
+  if (UsePoissonDivergenceCleaning) {
+    DataLabel[count++] = "Phip";
   }
 
   for (Eint i = 0; i < count; i++) {
