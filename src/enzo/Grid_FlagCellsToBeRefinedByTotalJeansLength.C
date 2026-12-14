@@ -69,10 +69,12 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
     }
   }
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, GPotNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, GPotNum = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
@@ -192,17 +194,18 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   if (ProblemType == 60 || ProblemType == 61)
     JLSquared = double(4.0 * pi * pi) / GravitationalConstant;  //AK
 
-  if (EOSType > 0) {
-    Real cs = 0.0, dpdrho = 0.0, dpde = 0.0, eint = 0.0, h = 0.0, rho = 1.0, p = 1.0;
-    EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 1);
-    JLSquared = cs * cs * pi / GravConst / DensityUnits * VelocityUnits * VelocityUnits /
-                LengthUnits / LengthUnits;  // TA
-  };
-  //  printf("JLSquared %g\n", JLSquared);
-
   /* This is the safety factor to decrease the Jean's length by. */
 
-  JLSquared /= enzo::pow(RefineByJeansLengthSafetyFactor, 2);
+  const FLOAT safety_sq = enzo::pow(RefineByJeansLengthSafetyFactor, 2);
+  JLSquared /= safety_sq;
+
+  const FLOAT jl_cs2_factor = (double(pi) / (double(GravConst) * double(DensityUnits))) *
+                              (double(VelocityUnits) * double(VelocityUnits)) /
+                              (double(LengthUnits) * double(LengthUnits) * double(safety_sq));
+  const bool is_mhd =
+      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool is_zeus = (HydroMethod == Zeus_Hydro);
+  const bool is_barotropic_eos = (EOSType >= 1 && EOSType <= 5) || (EOSType == 7);
 
   /* printf("jl: JL, dx, t, d = %" GSYM" %" GSYM" %" GSYM" %" GSYM"\n", sqrt(JLSquared), CellWidth[0][3],
      temperature[(3 + 3*GridDimension[1])*GridDimension[0]+3],
@@ -215,13 +218,40 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
       for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++) {
         index = GRIDINDEX_NOGHOST(i, j, k);
         if (EOSType == 0) {
-          if (CellWidthSquared > JLSquared * temperature[index] / MaxDensity[index])
+          const Real temp_val = (temperature != NULL) ? temperature[index] : Real(1);
+          if (CellWidthSquared > JLSquared * temp_val / MaxDensity[index])
+            FlaggingField[index]++;
+        } else {
+          // Isothermal, polytropic, and EOS=6 sound speed evaluated per cell at cell density.
+          Real rho_eval = BaryonField[DensNum][index];
+          Real p = Real(0), eint = Real(0), h = Real(0), cs = Real(0), dpdrho = Real(0),
+               dpde = Real(0);
+          if (is_barotropic_eos) {
+            EOS(p, rho_eval, eint, h, cs, dpdrho, dpde, EOSType, 0, Time);
+          } else {
+            if (is_zeus) {
+              eint = BaryonField[TENum][index];
+            } else if (DualEnergyFormalism) {
+              eint = BaryonField[GENum][index];
+            } else {
+              const Real vx = BaryonField[Vel1Num][index];
+              const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][index] : Real(0);
+              const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][index] : Real(0);
+              Real b2_over_rho = Real(0);
+              if (is_mhd) {
+                b2_over_rho = (BaryonField[B1Num][index] * BaryonField[B1Num][index] +
+                               BaryonField[B2Num][index] * BaryonField[B2Num][index] +
+                               BaryonField[B3Num][index] * BaryonField[B3Num][index]) /
+                              rho_eval;
+              }
+              eint = BaryonField[TENum][index] - Real(0.5) * (vx * vx + vy * vy + vz * vz) -
+                     Real(0.5) * b2_over_rho;
+            }
+            EOS(p, rho_eval, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
+          }
+          if (CellWidthSquared > (jl_cs2_factor * cs * cs) / MaxDensity[index])
             FlaggingField[index]++;
         }
-        // isothermal and polytropic sound speed version
-        if (EOSType > 0)
-          if (CellWidthSquared > JLSquared / MaxDensity[index])
-            FlaggingField[index]++;
       }
     };
   };

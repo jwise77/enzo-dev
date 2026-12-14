@@ -69,10 +69,55 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     ENZO_FAIL("Error in GetUnits.");
   }
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
+
+  const bool is_zeus = (HydroMethod == Zeus_Hydro);
+  const bool is_mhd =
+      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
+  auto cell_old_ge = [&](Eint idx, Real rho_old) -> Real {
+    if (is_zeus)
+      return this->BaryonField[TENum][idx];
+    if (use_dual)
+      return this->BaryonField[GENum][idx];
+    const Real vx = this->BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
+    Real b2_over_rho = Real(0);
+    if (is_mhd) {
+      b2_over_rho = (this->BaryonField[B1Num][idx] * this->BaryonField[B1Num][idx] +
+                     this->BaryonField[B2Num][idx] * this->BaryonField[B2Num][idx] +
+                     this->BaryonField[B3Num][idx] * this->BaryonField[B3Num][idx]) /
+                    rho_old;
+    }
+    return this->BaryonField[TENum][idx] - Real(0.5) * (vx * vx + vy * vy + vz * vz) -
+           Real(0.5) * b2_over_rho;
+  };
+  auto cell_write_energy = [&](Eint idx, Real rho_new, Real ge_val) {
+    if (use_dual)
+      this->BaryonField[GENum][idx] = ge_val;
+    if (is_zeus) {
+      this->BaryonField[TENum][idx] = ge_val;
+      return;
+    }
+    const Real vx = this->BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
+    Real te = ge_val + Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    if (is_mhd) {
+      te += Real(0.5) *
+            (this->BaryonField[B1Num][idx] * this->BaryonField[B1Num][idx] +
+             this->BaryonField[B2Num][idx] * this->BaryonField[B2Num][idx] +
+             this->BaryonField[B3Num][idx] * this->BaryonField[B3Num][idx]) /
+            rho_new;
+    }
+    this->BaryonField[TENum][idx] = te;
+  };
 
   /* Find Multi-species fields. */
 
@@ -173,37 +218,11 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             Real factor = 0.578704;
 
             Real Density = this->BaryonField[DensNum][index];
-            /* Get specific energy */
-            if (GENum >= 0 && DualEnergyFormalism) {
-              /* When injected energy is uniform throughout the volume;
-		 EjectaThermalEnergy in EnergyUnits/VolumeUnits */
-              newGE = (Density * this->BaryonField[GENum][index] +
-                       ramp * factor * EjectaThermalEnergy) /
-                      Density;
-
-              newGE = enzo::min(newGE, maxGE);
-              //printf("%s: Energy Before = %e\t Energy injected = %e\t Increase = %e\n", __FUNCTION__,
-              //	     oldGE,ramp * factor * EjectaThermalEnergy / Density, (newGE - oldGE)/oldGE);
-              fflush(stdout);
-
-              this->BaryonField[GENum][index] = newGE;
-              this->BaryonField[TENum][index] = newGE;
-
-              for (Eint dim = 0; dim < GridRank; dim++)
-                this->BaryonField[TENum][index] += 0.5 * this->BaryonField[Vel1Num + dim][index] *
-                                                   this->BaryonField[Vel1Num + dim][index];
-
-              //printf("%s: Increase in GE energy is %e\n", __FUNCTION__, (newGE - oldGE)/oldGE);
-
-            } else {
-              newGE = (Density * this->BaryonField[TENum][index] +
-                       ramp * factor * EjectaThermalEnergy) /
-                      Density;
-
-              newGE = enzo::min(newGE, maxGE);
-              this->BaryonField[TENum][index] = newGE;
-
-            }  //end if(GENum >= 0 && DualEnergyFormalism)
+            /* Get specific thermal energy and cap thermal energy only */
+            const Real oldGE = cell_old_ge(index, Density);
+            newGE = (Density * oldGE + ramp * factor * EjectaThermalEnergy) / Density;
+            newGE = enzo::min(newGE, maxGE);
+            cell_write_energy(index, Density, newGE);
 
             /* Update species and colour fields */
 
@@ -492,35 +511,27 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
 
 #if DENSITY_WEIGHTED
 
-    Eint dim = 0;
-    if (GENum >= 0 && DualEnergyFormalism)
-      for (dim = 0; dim < GridRank; dim++)
-        this->BaryonField[TENum][index] -=
-            0.5 * this->BaryonField[Vel1Num + dim][index] * this->BaryonField[Vel1Num + dim][index];
+    const Real pre_jet_density = this->BaryonField[DensNum][index];
+    const Real oldGE = cell_old_ge(index, pre_jet_density);
 
     this->BaryonField[Vel1Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel1Num][index] +
+        (pre_jet_density * this->BaryonField[Vel1Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * nx_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
     this->BaryonField[Vel2Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel2Num][index] +
+        (pre_jet_density * this->BaryonField[Vel2Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * ny_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
     this->BaryonField[Vel3Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel3Num][index] +
+        (pre_jet_density * this->BaryonField[Vel3Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * nz_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
 
-    if (GENum >= 0 && DualEnergyFormalism)
-      for (dim = 0; dim < GridRank; dim++)
-        this->BaryonField[TENum][index] +=
-            0.5 * this->BaryonField[Vel1Num + dim][index] * this->BaryonField[Vel1Num + dim][index];
+    const Real post_jet_density = pre_jet_density + rho_jet;
+    cell_write_energy(index, post_jet_density, oldGE);
 
 #elif SINE_WAVE
     this->BaryonField[Vel1Num][index] += sign * nx_L * MBHJetsVelocity * angle;

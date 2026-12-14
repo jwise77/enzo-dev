@@ -76,12 +76,57 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
+
+  const bool is_zeus = (HydroMethod == Zeus_Hydro);
+  const bool is_mhd =
+      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
+  auto cell_old_ge = [&](Eint idx, Real rho_old) -> Real {
+    if (is_zeus)
+      return BaryonField[TENum][idx];
+    if (use_dual)
+      return BaryonField[GENum][idx];
+    const Real vx = BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
+    Real b2_over_rho = Real(0);
+    if (is_mhd) {
+      b2_over_rho = (BaryonField[B1Num][idx] * BaryonField[B1Num][idx] +
+                     BaryonField[B2Num][idx] * BaryonField[B2Num][idx] +
+                     BaryonField[B3Num][idx] * BaryonField[B3Num][idx]) /
+                    rho_old;
+    }
+    return BaryonField[TENum][idx] - Real(0.5) * (vx * vx + vy * vy + vz * vz) -
+           Real(0.5) * b2_over_rho;
+  };
+  auto cell_write_energy = [&](Eint idx, Real rho_new, Real ge_val) {
+    if (use_dual)
+      BaryonField[GENum][idx] = ge_val;
+    if (is_zeus) {
+      BaryonField[TENum][idx] = ge_val;
+      return;
+    }
+    const Real vx = BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
+    Real te = ge_val + Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    if (is_mhd) {
+      te += Real(0.5) *
+            (BaryonField[B1Num][idx] * BaryonField[B1Num][idx] +
+             BaryonField[B2Num][idx] * BaryonField[B2Num][idx] +
+             BaryonField[B3Num][idx] * BaryonField[B3Num][idx]) /
+            rho_new;
+    }
+    BaryonField[TENum][idx] = te;
+  };
 
   /* Find Multi-species fields. */
 
@@ -212,32 +257,16 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
             factor = 0.578704;
 
             OldDensity = BaryonField[DensNum][index];
+            const Real oldGE = cell_old_ge(index, OldDensity);
             BaryonField[DensNum][index] += factor * EjectaDensity;
 
-            /* Add total energies of spheres together, then divide by
-	       density to get specific energy */
+            /* Add thermal energies of spheres together, divide by new density,
+               and reconstruct TotalEnergy at fixed B. */
 
-            if (GENum >= 0 && DualEnergyFormalism) {
-              newGE = (OldDensity * BaryonField[GENum][index] +
-                       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
-                      BaryonField[DensNum][index];
-              newGE = enzo::min(newGE, maxGE);
-              BaryonField[GENum][index] = newGE;
-              BaryonField[TENum][index] = newGE;
-
-              for (dim = 0; dim < GridRank; dim++)
-                BaryonField[TENum][index] +=
-                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
-
-            } else {
-              newGE = (OldDensity * BaryonField[TENum][index] +
-                       ramp * factor * EjectaDensity * EjectaThermalEnergy) /
-                      BaryonField[DensNum][index];
-
-              newGE = enzo::min(newGE, maxGE);
-              BaryonField[TENum][index] = newGE;
-
-            }  //end if(GENum >= 0 && DualEnergyFormalism)
+            newGE = (OldDensity * oldGE + ramp * factor * EjectaDensity * EjectaThermalEnergy) /
+                    BaryonField[DensNum][index];
+            newGE = enzo::min(newGE, maxGE);
+            cell_write_energy(index, BaryonField[DensNum][index], newGE);
 
             /* Update species and colour fields */
 
@@ -326,69 +355,32 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
             factor = 0.578704;
 
             OldDensity = BaryonField[DensNum][index];
+            const Real oldGE = cell_old_ge(index, OldDensity);
             BaryonField[DensNum][index] += factor * EjectaDensity;
 
-            /* Get specific energy */
+            /* Get specific thermal energy and reconstruct TotalEnergy at fixed B */
 
-            if (GENum >= 0 && DualEnergyFormalism) {
-              /* When injected energy is uniform throughout the volume;
-		 EjectaThermalEnergy in ergs/cm3 */
-              newGE =
-                  (OldDensity * BaryonField[GENum][index] + ramp * factor * EjectaThermalEnergy) /
-                  BaryonField[DensNum][index];
+            newGE = (OldDensity * oldGE + ramp * factor * EjectaThermalEnergy) /
+                    BaryonField[DensNum][index];
 
 #ifdef USE_ONE_OVER_RSQUARED
-              /* When injected energy is proportional to 1/R^2;
-		 EjectaThermalEnergy in ergs/cm3/(1/cm^2) */
-              newGE =
-                  (OldDensity * BaryonField[GENum][index] +
-                   ramp * factor * EjectaThermalEnergy *
-                       enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
-                  BaryonField[DensNum][index];
+            /* When injected energy is proportional to 1/R^2;
+               EjectaThermalEnergy in ergs/cm3/(1/cm^2) */
+            newGE =
+                (OldDensity * oldGE +
+                 ramp * factor * EjectaThermalEnergy *
+                     enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
+                BaryonField[DensNum][index];
 #endif
 
 #ifdef CONSTANT_SPECIFIC
-              /* When injected energy is proportional to the cell mass;
-		 EjectaThermalEnergy in ergs/g = cm2/s2 */
-              newGE = (BaryonField[GENum][index] + EjectaThermalEnergy) * OldDensity /
-                      BaryonField[DensNum][index];
+            /* When injected energy is proportional to the cell mass;
+               EjectaThermalEnergy in ergs/g = cm2/s2 */
+            newGE = (oldGE + EjectaThermalEnergy) * OldDensity / BaryonField[DensNum][index];
 #endif
 
-              newGE = enzo::min(newGE, maxGE);
-
-              BaryonField[GENum][index] = newGE;
-              BaryonField[TENum][index] = newGE;
-
-              for (dim = 0; dim < GridRank; dim++)
-                BaryonField[TENum][index] +=
-                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
-
-            } else {
-              newGE =
-                  (OldDensity * BaryonField[TENum][index] + ramp * factor * EjectaThermalEnergy) /
-                  BaryonField[DensNum][index];
-
-#ifdef USE_ONE_OVER_RSQUARED
-              newGE =
-                  (OldDensity * BaryonField[TENum][index] +
-                   ramp * factor * EjectaThermalEnergy *
-                       enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
-                  BaryonField[DensNum][index];
-#endif
-
-#ifdef CONSTANT_SPECIFIC
-              newGE = (BaryonField[TENum][index] + EjectaThermalEnergy) * OldDensity /
-                      BaryonField[DensNum][index];
-#endif
-
-              //	      printf("grid::AddFS: rho= %" GSYM"->%" GSYM", TE= %" GSYM"->%" GSYM", drho= %" GSYM", dE= %" GSYM"\n",
-              //		     OldDensity, BaryonField[DensNum][index],
-              //		     BaryonField[TENum][index], newGE, EjectaDensity, EjectaThermalEnergy * 1/radius2);
-
-              newGE = enzo::min(newGE, maxGE);
-              BaryonField[TENum][index] = newGE;
-
-            }  //end if(GENum >= 0 && DualEnergyFormalism)
+            newGE = enzo::min(newGE, maxGE);
+            cell_write_energy(index, BaryonField[DensNum][index], newGE);
 
             /* Update species and colour fields */
 
@@ -641,43 +633,37 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     for (ic = 0; ic < n_cell_edge; ic++) {
       index = ind_cell_edge[ic];
 
-      /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
-	 for DualEnergyFormalism = 0 you don't have to update any energy field */
+      /* Extract pre-jet thermal energy, update velocities & density, and
+         reconstruct TotalEnergy at fixed B so jet kinetic energy and magnetic
+         energy are consistent for both DualEnergyFormalism == 0 and 1. */
 
       sign =
           enzo::sign(nx_cell_edge[ic] * nx_L + ny_cell_edge[ic] * ny_L + nz_cell_edge[ic] * nz_L);
 
-      if (GENum >= 0 && DualEnergyFormalism)
-        for (dim = 0; dim < GridRank; dim++)
-          BaryonField[TENum][index] -=
-              0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
+      OldDensity = BaryonField[DensNum][index];
+      const Real oldGE = cell_old_ge(index, OldDensity);
 
-      /* Calculate grid velocity: the actual veloctiy injected in supercell edges.
-	 This is different from MBHJetsVelocity because it is the mass-weighted average 
-	 between MBHJetsVelocity and the original veloctiy in grid */
+      /* Calculate grid velocity: the actual velocity injected in supercell edges.
+	 This is different from MBHJetsVelocity because it is the mass-weighted average
+	 between MBHJetsVelocity and the original velocity in grid */
 
       BaryonField[Vel1Num][index] =
-          (BaryonField[DensNum][index] * BaryonField[Vel1Num][index] +
+          (OldDensity * BaryonField[Vel1Num][index] +
            EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * nx_L * MBHJetsVelocity) /
-          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+          (OldDensity + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
       BaryonField[Vel2Num][index] =
-          (BaryonField[DensNum][index] * BaryonField[Vel2Num][index] +
+          (OldDensity * BaryonField[Vel2Num][index] +
            EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * ny_L * MBHJetsVelocity) /
-          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+          (OldDensity + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
       BaryonField[Vel3Num][index] =
-          (BaryonField[DensNum][index] * BaryonField[Vel3Num][index] +
+          (OldDensity * BaryonField[Vel3Num][index] +
            EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)) * sign * nz_L * MBHJetsVelocity) /
-          (BaryonField[DensNum][index] + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
+          (OldDensity + EjectaMass / (n_cell_edge * pow(CellWidth[0][0], 3)));
 
-      if (GENum >= 0 && DualEnergyFormalism)
-        for (dim = 0; dim < GridRank; dim++)
-          BaryonField[TENum][index] +=
-              0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
+      /* Update density, energy, species and colour fields */
 
-      /* Update density, species and colour fields */
-
-      OldDensity = BaryonField[DensNum][index];
       BaryonField[DensNum][index] = rho_jet;
+      cell_write_energy(index, rho_jet, oldGE);
       increase = rho_jet / OldDensity;
       //      printf("grid::AFS: increase = %lf\n", increase);
 
@@ -779,14 +765,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
               BaryonField[Vel3Num][index] = cstar->vel[2];
             }
 
-            BaryonField[TENum][index] = EjectaThermalEnergy * ramp;
-            if (GENum >= 0 && DualEnergyFormalism)
-              BaryonField[GENum][index] = EjectaThermalEnergy * ramp;
-
-            if (HydroMethod != Zeus_Hydro)
-              for (dim = 0; dim < GridRank; dim++)
-                BaryonField[TENum][index] +=
-                    0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
+            cell_write_energy(index, BaryonField[DensNum][index], EjectaThermalEnergy * ramp);
 
             CellsModified++;
 
@@ -856,9 +835,14 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
             fhez = (1 - fh) * (1 - metallicity);
 
             // Save ratio to adjust metal densities accordingly to keep the
-            // metallicities unchanged
-            rho_change = EjectaDensity / BaryonField[DensNum][index];
+            // metallicities unchanged, preserving volumetric 0.5*B^2 under MHD.
+            OldDensity = BaryonField[DensNum][index];
+            const Real oldGE = cell_old_ge(index, OldDensity);
+            rho_change = EjectaDensity / OldDensity;
             BaryonField[DensNum][index] = EjectaDensity;
+            if (is_mhd && !is_zeus) {
+              cell_write_energy(index, EjectaDensity, oldGE);
+            }
 
             if (MultiSpecies) {
               BaryonField[DeNum][index] = BaryonField[DensNum][index] * ionizedFraction;

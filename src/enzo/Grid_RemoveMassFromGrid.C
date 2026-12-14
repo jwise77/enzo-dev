@@ -38,8 +38,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
   Eint index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
-  Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], etot, eint, ke,
-       etotnew, eintnew, kenew;
+  Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], eint, eintnew;
   double maccreted = 0, mnew = 0.0, cumulative_accreted_mass = 0.0;
 
   Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
@@ -64,10 +63,15 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
                        ThisParticle->ReturnVelocity()[2]};
   double mparticle = ThisParticle->ReturnMass() * CellVolume;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
+  const bool is_mhd =
+      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool is_cell_centered = (HydroMethod == PPM_DirectEuler) || (HydroMethod == MHD_Li);
   DeltaV[0] = 0.0;
   DeltaV[1] = 0.0;
   DeltaV[2] = 0.0;
@@ -96,7 +100,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
                   enzo::pow((CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - xparticle[2], 2);
         FLOAT radius = sqrt(radius2);
         // useful shorthand
-        if (HydroMethod == PPM_DirectEuler) {
+        if (is_cell_centered) {
           vgas[0] = BaryonField[Vel1Num][index];
           vgas[1] = BaryonField[Vel2Num][index];
           vgas[2] = BaryonField[Vel3Num][index];
@@ -113,21 +117,26 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
           ;
         } else {  //Inside accretion radius
 
+          const Real b2_half_vol = is_mhd
+                                       ? (Real(0.5) *
+                                          (BaryonField[B1Num][index] * BaryonField[B1Num][index] +
+                                           BaryonField[B2Num][index] * BaryonField[B2Num][index] +
+                                           BaryonField[B3Num][index] * BaryonField[B3Num][index]) *
+                                          Real(CellVolume))
+                                       : Real(0);
+
           // TE and GE are stored per unit mass
-          if (HydroMethod == PPM_DirectEuler) {
-            etot = mcell * BaryonField[TENum][index];
+          if (is_cell_centered) {
             if (DualEnergyFormalism)
               eint = mcell * BaryonField[GENum][index];
             else
-              eint =
-                  etot - 0.5 * mcell * (vgas[0] * vgas[0] + vgas[1] * vgas[1] + vgas[2] * vgas[2]);
+              eint = mcell * BaryonField[TENum][index] -
+                     0.5 * mcell * (vgas[0] * vgas[0] + vgas[1] * vgas[1] + vgas[2] * vgas[2]) -
+                     b2_half_vol;
           } else if (HydroMethod == Zeus_Hydro) {  // total energy is really internal energy
             eint = mcell * BaryonField[TENum][index];
-            etot = eint + 0.5 * mcell * (vgas[0] * vgas[0] + vgas[1] * vgas[1] + vgas[2] * vgas[2]);
           } else
             ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
-
-          ke = 0.5 * mcell * (vgas[0] * vgas[0] + vgas[1] * vgas[1] + vgas[2] * vgas[2]);
 #if ANGULAR_MOMENTUM_ACCRETION
           /* 
 	   * Calculate the specific angular momentum of each point particle 
@@ -197,26 +206,10 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
           // accretion
           eintnew = eint * (1.0 - maccreted / mcell);
 
-          //
-          // Compute new total kinetic energy
-          kenew = ke * (1.0 - maccreted / mcell);
-
-          // Compute the new total energy
-          etotnew = eintnew + kenew;
-
           // Update the densities
           BaryonField[DensNum][index] -= maccreted / CellVolume;
 
-          // Update the energies
-          if (HydroMethod == PPM_DirectEuler) {
-            BaryonField[TENum][index] = etotnew / mnew;
-          } else if (HydroMethod == Zeus_Hydro) {
-            ;  // Do nothing, internal energy is unchanged.
-          } else
-            ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
-
-          //break;
-          // Check if mass or energy is too small, correct if necessary
+          // Check if mass is too small, correct if necessary before energy reconstruction
           if (BaryonField[DensNum][index] < SmallRhoFac * SmallRho) {
             BaryonField[DensNum][index] = SmallRhoFac * SmallRho;
             BaryonField[Vel1Num][index] = vgas[0];
@@ -224,24 +217,25 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
             BaryonField[Vel3Num][index] = vgas[2];
           }
 
-          if (HydroMethod == PPM_DirectEuler) {
+          // Reconstruct thermal and total energy at fixed B, co-updating GENum & TENum under floor
+          const Real rho_new = BaryonField[DensNum][index];
+          Real ge_spec = eintnew / mnew;
+          if (!(ge_spec >= SmallEFac * SmEint)) {
+            ge_spec = SmallEFac * SmEint;
+          }
+          if (is_cell_centered) {
             if (DualEnergyFormalism) {
-              if (BaryonField[GENum][index] < SmallEFac * SmEint) {
-                BaryonField[GENum][index] = SmallEFac * SmEint;
-              }
-            } else if (BaryonField[TENum][index] -
-                           0.5 * (enzo::pow(BaryonField[Vel1Num][index], 2) +
-                                  enzo::pow(BaryonField[Vel2Num][index], 2) +
-                                  enzo::pow(BaryonField[Vel3Num][index], 2)) <
-                       SmallEFac * SmEint) {
-              BaryonField[TENum][index] =
-                  SmallEFac * SmEint + 0.5 * (enzo::pow(BaryonField[Vel1Num][index], 2) +
-                                              enzo::pow(BaryonField[Vel2Num][index], 2) +
-                                              enzo::pow(BaryonField[Vel3Num][index], 2));
+              BaryonField[GENum][index] = ge_spec;
             }
+            const Real ke_spec =
+                Real(0.5) * (BaryonField[Vel1Num][index] * BaryonField[Vel1Num][index] +
+                             BaryonField[Vel2Num][index] * BaryonField[Vel2Num][index] +
+                             BaryonField[Vel3Num][index] * BaryonField[Vel3Num][index]);
+            const Real mag_spec = is_mhd ? (b2_half_vol / (rho_new * Real(CellVolume))) : Real(0);
+            BaryonField[TENum][index] = ge_spec + ke_spec + mag_spec;
           } else if (HydroMethod == Zeus_Hydro) {
             // Total energy is gas energy for Zeus.
-            if (BaryonField[TENum][index] < SmallEFac * SmEint)
+            if (!(BaryonField[TENum][index] >= SmallEFac * SmEint))
               BaryonField[TENum][index] = SmallEFac * SmEint;
           } else
             ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");

@@ -358,7 +358,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   /* initialize */
 
   Eint dim, i, j, k, index, size, field, GhostZones = NumberOfGhostZones;
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
   Eint CRNum = 0;
 
   /* Find Multi-species fields. */
@@ -398,23 +399,35 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     if ((CRNum = FindField(CRDensity, FieldType, NumberOfBaryonFields)) < 0)
       ENZO_FAIL("Cannot Find Cosmic Rays");
 
-  /* If using MHD, subtract magnetic energy from total energy because 
-     density may be modified in star_maker8. */
+  /* Expose magnetic field pointers for MHD star makers; magnetic energy is
+     stripped from TENum only after ComputeTemperatureField and
+     ComputeCoolingTime complete so neither double-subtracts 0.5*B^2/rho, and
+     restored unconditionally after all star_maker* and star_feedback* calls
+     so density updates keep volumetric 0.5*B^2 fixed. */
 
+  const bool is_mhd =
+      (HydroMethod != Zeus_Hydro) &&
+      ((UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li));
   Real *Bfieldx = NULL, *Bfieldy = NULL, *Bfieldz = NULL;
-  if (HydroMethod == MHD_RK) {
+  if (is_mhd) {
     Bfieldx = BaryonField[B1Num];
     Bfieldy = BaryonField[B2Num];
     Bfieldz = BaryonField[B3Num];
-    for (Eint n = 0; n < size; n++) {
-      Real den = BaryonField[DensNum][n];
-      Real Bx = BaryonField[B1Num][n];
-      Real By = BaryonField[B2Num][n];
-      Real Bz = BaryonField[B3Num][n];
-      Real B2 = Bx * Bx + By * By + Bz * Bz;
-      BaryonField[TENum][n] -= 0.5 * B2 / den;
-    }
   }
+  bool mhd_energy_stripped = false;
+  auto strip_mhd_energy = [&]() {
+    if (is_mhd && !mhd_energy_stripped) {
+      for (Eint n = 0; n < size; n++) {
+        Real den = BaryonField[DensNum][n];
+        Real Bx = BaryonField[B1Num][n];
+        Real By = BaryonField[B2Num][n];
+        Real Bz = BaryonField[B3Num][n];
+        Real B2 = Bx * Bx + By * By + Bz * Bz;
+        BaryonField[TENum][n] -= Real(0.5) * B2 / den;
+      }
+      mhd_energy_stripped = true;
+    }
+  };
 
   if (MultiSpecies > 1) {
     H2INum = FindField(H2IDensity, FieldType, NumberOfBaryonFields);
@@ -579,10 +592,12 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     Eint MaximumNumberOfNewParticles = Eint(0.25 * Real(size)) + 5;
     tg->AllocateNewParticles(MaximumNumberOfNewParticles);
 
-    /* Compute the cooling time. */
+    /* Compute the cooling time before stripping magnetic energy. */
 
     Real *cooling_time = new Real[size];
     this->ComputeCoolingTime(cooling_time);
+
+    strip_mhd_energy();
 
     /* Call FORTRAN routine to do the actual work. */
 
@@ -1113,17 +1128,6 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     delete[] cooling_time;
 
-    /* Add magnetic energy to total energy with the new density field */
-    if (HydroMethod == MHD_RK)
-      for (Eint n = 0; n < size; n++) {
-        Real den = BaryonField[DensNum][n];
-        Real Bx = BaryonField[B1Num][n];
-        Real By = BaryonField[B2Num][n];
-        Real Bz = BaryonField[B3Num][n];
-        Real B2 = Bx * Bx + By * By + Bz * Bz;
-        BaryonField[TENum][n] += 0.5 * B2 / den;
-      }
-
     /* Move any new particles into their new homes. */
 
     if (NumberOfNewParticles > 0) {
@@ -1153,6 +1157,10 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     //    if (debug) printf("StarParticle: end\n");
   }
+
+  /* Ensure magnetic energy is stripped before feedback routines modify density
+     even when StarParticleCreation == 0. */
+  strip_mhd_energy();
 #ifdef EMISSIVITY
   if (StarMakerEmissivityField > 0) {
     /* where values of the emissivity field is calculated */
@@ -1564,6 +1572,19 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
         ParticleType, &RadiationData.IntegratedStarFormation, &StarMakerPlanetaryNebulae,
         &StarMakerTypeIaSNe, BaryonField[MetalIaNum]);
+  }
+
+  /* Restore magnetic energy to total energy using the post-creation/feedback density
+     so volumetric magnetic energy 0.5*B^2 remains invariant under gas mass changes. */
+  if (mhd_energy_stripped) {
+    for (Eint n = 0; n < size; n++) {
+      Real den = BaryonField[DensNum][n];
+      Real Bx = BaryonField[B1Num][n];
+      Real By = BaryonField[B2Num][n];
+      Real Bz = BaryonField[B3Num][n];
+      Real B2 = Bx * Bx + By * By + Bz * Bz;
+      BaryonField[TENum][n] += Real(0.5) * B2 / den;
+    }
   }
 
   /* Convert the species back from fractional densities to real densities. */

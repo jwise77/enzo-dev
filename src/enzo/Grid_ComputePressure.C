@@ -59,19 +59,17 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Find fields: density, total energy, velocity1-3. */
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, CRNum;
-  if (CRModel) {
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
-        FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
-  } else {
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                         B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
+  /* Find fields: density, total energy, velocity1-3, magnetic fields, cosmic rays. */
+  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
+
+  const bool is_mhd =
+      (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  const bool is_barotropic_eos = (EOSType >= 1 && EOSType <= 5) || (EOSType == 7);
 
   /* If using Zeus_Hydro, then TotalEnergy is really GasEnergy so don't
      subtract the kinetic energy term. */
@@ -100,46 +98,39 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
         if (MaxVelocityIndex > 2)
           velocity3 = BaryonField[Vel3Num][i];
 
-        if (EOSType > 0) {
-          /* If using polytropic EOS, calculate pressure directly from density */
-
-          Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
-
-          /* also reset energy */
-          Real kineticE =
-              OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
-          BaryonField[TENum][i] = e + kineticE;
-
-          if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                      pow(BaryonField[B3Num][i], 2);
-            BaryonField[TENum][i] += OneHalf * B2 / density;
-          }
-
+        if (is_barotropic_eos) {
+          /* If using barotropic/polytropic EOS, calculate pressure directly from density */
+          Real e = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0, time);
         } else {
           if (DualEnergyFormalism == 0) {
-            /* gas energy = E - 1/2 v^2. */
+            /* gas energy = E - 1/2 v^2 - 1/2 B^2 / rho. */
             gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
                                                    velocity3 * velocity3);
 
-            if (UseMHD) {
-              Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                        pow(BaryonField[B3Num][i], 2);
+            if (is_mhd && HydroMethod != Zeus_Hydro) {
+              Real B2 = BaryonField[B1Num][i] * BaryonField[B1Num][i] +
+                        BaryonField[B2Num][i] * BaryonField[B2Num][i] +
+                        BaryonField[B3Num][i] * BaryonField[B3Num][i];
               gas_energy -= OneHalf * B2 / density;
             }
           } else {
             gas_energy = BaryonField[GENum][i];
           }
 
-          pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          if (EOSType == 6) {
+            Real h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+            EOS(pressure[i], density, gas_energy, h, cs, dpdrho, dpde, EOSType, 2, time);
+          } else {
+            pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          }
 
-          if (pressure[i] < tiny_number)
+          if (!(pressure[i] >= tiny_number))
             pressure[i] = tiny_number;
 
           min_pressure = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * density * density;
 
-          if (pressure[i] < min_pressure)
+          if (!(pressure[i] >= min_pressure))
             pressure[i] = min_pressure;
         }
 
@@ -165,46 +156,50 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
         if (MaxVelocityIndex > 2)
           velocity3 = coef * BaryonField[Vel3Num][i] + coefold * OldBaryonField[Vel3Num][i];
 
-        if (EOSType > 0) {
-          /* If using polytropic EOS, calculate pressure directly from density */
-          Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0);
-
-          /* also reset energy */
-          Real kineticE =
-              OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
-          BaryonField[TENum][i] = e + kineticE;
-
-          if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                      pow(BaryonField[B3Num][i], 2);
-            BaryonField[TENum][i] += OneHalf * B2 / density;
-          }
-
+        if (is_barotropic_eos) {
+          /* If using barotropic/polytropic EOS, calculate pressure directly from density */
+          Real e = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+          EOS(pressure[i], density, e, h, cs, dpdrho, dpde, EOSType, 0, time);
         } else {
-          /* gas energy = E - 1/2 v^2. */
+          /* gas energy = E - 1/2 v^2 - 1/2 B^2 / rho. */
           if (DualEnergyFormalism == 0) {
             Real kineticE =
                 OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 + velocity3 * velocity3);
             gas_energy = total_energy - kineticE;
 
-            if (HydroMethod == MHD_RK || UseMHDCT) {
-              Real B2 = pow(BaryonField[B1Num][i], 2) + pow(BaryonField[B2Num][i], 2) +
-                        pow(BaryonField[B3Num][i], 2);
+            if (is_mhd && HydroMethod != Zeus_Hydro) {
+              const Real bx =
+                  (OldBaryonField[B1Num] != NULL)
+                      ? (coef * BaryonField[B1Num][i] + coefold * OldBaryonField[B1Num][i])
+                      : BaryonField[B1Num][i];
+              const Real by =
+                  (OldBaryonField[B2Num] != NULL)
+                      ? (coef * BaryonField[B2Num][i] + coefold * OldBaryonField[B2Num][i])
+                      : BaryonField[B2Num][i];
+              const Real bz =
+                  (OldBaryonField[B3Num] != NULL)
+                      ? (coef * BaryonField[B3Num][i] + coefold * OldBaryonField[B3Num][i])
+                      : BaryonField[B3Num][i];
+              Real B2 = bx * bx + by * by + bz * bz;
               gas_energy -= OneHalf * B2 / density;
             }
           } else {
             gas_energy = coef * BaryonField[GENum][i] + coefold * OldBaryonField[GENum][i];
           }
 
-          pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          if (EOSType == 6) {
+            Real h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+            EOS(pressure[i], density, gas_energy, h, cs, dpdrho, dpde, EOSType, 2, time);
+          } else {
+            pressure[i] = (Gamma - 1.0) * density * gas_energy;
+          }
 
-          if (pressure[i] < tiny_number)
+          if (!(pressure[i] >= tiny_number))
             pressure[i] = tiny_number;
 
           min_pressure = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * density * density;
 
-          if (pressure[i] < min_pressure)
+          if (!(pressure[i] >= min_pressure))
             pressure[i] = min_pressure;
         }
       }  //EquationOfState == 0
