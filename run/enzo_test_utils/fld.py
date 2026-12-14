@@ -19,7 +19,7 @@ from .analytical import (
 from .loaders import load_hdf5_grid_field, parse_enzo_param_file
 
 
-def _register_fld_yt_fields(include_temp=False, convert_loge=False):
+def _register_fld_yt_fields(include_temp=False, convert_loge=False, energy_field="TotalEnergy"):
     """Register standard FLD derived fields on yt."""
     import yt
 
@@ -67,7 +67,7 @@ def _register_fld_yt_fields(include_temp=False, convert_loge=False):
         def _logt(field, data):
             gamma = 5.0 / 3.0
             tmp = (
-                data[("enzo", "TotalEnergy")]
+                data[("enzo", energy_field)]
                 * data[("enzo", "Density")]
                 / (2.0 * data[("enzo", "Density")] - data[("enzo", "HI_Density")])
             )
@@ -371,6 +371,7 @@ def run_iliev(
     nh=1.0e-3,
     alpha2=ALPHA_B_HII,
     ref_file="r_sol.npy",
+    energy_field="TotalEnergy",
 ):
     """Run Iliev et al. Test 1 (isothermal) or Test 2 (evolving T) check/plot suite."""
     trec = 1.0 / (alpha2 * nh)
@@ -383,7 +384,9 @@ def run_iliev(
         from yt.config import ytcfg
 
         ytcfg["yt", "loglevel"] = "50"
-        _register_fld_yt_fields(include_temp=(test_num == 2), convert_loge=True)
+        _register_fld_yt_fields(
+            include_temp=(test_num == 2), convert_loge=True, energy_field=energy_field
+        )
 
     plot_labels = {1: "010", 5: "050", 10: "100", 20: "200", 50: "500"}
 
