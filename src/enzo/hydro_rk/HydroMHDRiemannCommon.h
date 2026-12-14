@@ -233,8 +233,7 @@ inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[]
 
 inline void ApplyDednerGLMFlux(Real **FluxLine, Eint n, const Real Ul[], const Real Ur[],
                                bool accumulate_bx) {
-  const Real bx_glm =
-      Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
+  const Real bx_glm = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
   if (accumulate_bx) {
     FluxLine[iBx][n] += bx_glm;
   } else {

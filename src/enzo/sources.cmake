@@ -212,7 +212,6 @@ set(ENZO_CORE_SOURCES
     FindSubgrids.C
     flow.C
     flux_hll.F
-    flux_hllc.F
     flux_twoshock.F
     FofLib.C
     FOF.C
@@ -669,9 +668,7 @@ set(ENZO_CORE_SOURCES
     Grid_ZeldovichPancakeInitializeGrid.C
     Grid_ZeroSolutionUnderSubgrid.C
     Grid_ZeusSolver.C
-    Grid_xEulerSweep.C
-    Grid_yEulerSweep.C
-    Grid_zEulerSweep.C
+    Grid_EulerSweep.C
     Group_ReadAllData.C
     Group_ReadDataHierarchy.C
     Group_WriteAllData.C
@@ -974,9 +971,7 @@ set(ENZO_CORE_SOURCES
     ZeldovichPancakeInitialize.C
     ZeusUtilities.C
     ZeusSource.C
-    Zeus_xTransport.C
-    Zeus_yTransport.C
-    Zeus_zTransport.C
+    ZeusTransport.C
     Grid_MHD_Diagnose.C
     Grid_MHDCTEnergyToggle.C
     MHDBlastInitialize.C
@@ -1022,9 +1017,6 @@ set(ENZO_CORE_SOURCES
     LightBosonInitialize.C
     Grid_LightBosonInitialize.C
     ZeusFDM.C
-    Zeus_xTransport_FDM.C
-    Zeus_yTransport_FDM.C
-    Zeus_zTransport_FDM.C
     Grid_SchrodingerSolver.C
     rk4.C
     SchrodingerAddPotential.C

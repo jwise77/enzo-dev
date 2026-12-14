@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 #ifdef ECUDA
 #include "cuPPM.h"
 #endif
@@ -46,7 +47,8 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  Real *Pressure = new Real[size]();
+  enzo::ScratchScope scratch;
+  Real *Pressure = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   this->ComputePressure(Time, Pressure, MinimumSupportEnergyCoefficient);
 
 #ifdef ECUDA
@@ -135,8 +137,6 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   // make energies consistent for polytropic equations of state
   if (EOSType > 0)
     this->ComputePressure(Time, Pressure);
-
-  delete[] Pressure;
 
   return SUCCESS;
 }

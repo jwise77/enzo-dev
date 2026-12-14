@@ -214,8 +214,10 @@ inline void AddCartesianDualEnergyPdV(Real *BaryonField[], Real **dU, Eint DensN
         const Eint im1 = igrid - 1;
         const Eint jp1 = (GridRank > 1) ? i + GridDimension[0] * (j + 1 + k * GridDimension[1]) : 0;
         const Eint jm1 = (GridRank > 1) ? i + GridDimension[0] * (j - 1 + k * GridDimension[1]) : 0;
-        const Eint kp1 = (GridRank > 2) ? i + GridDimension[0] * (j + (k + 1) * GridDimension[1]) : 0;
-        const Eint km1 = (GridRank > 2) ? i + GridDimension[0] * (j + (k - 1) * GridDimension[1]) : 0;
+        const Eint kp1 =
+            (GridRank > 2) ? i + GridDimension[0] * (j + (k + 1) * GridDimension[1]) : 0;
+        const Eint km1 =
+            (GridRank > 2) ? i + GridDimension[0] * (j + (k - 1) * GridDimension[1]) : 0;
         const Real divVdt = dtdx * (BaryonField[Vel1Num][ip1] - BaryonField[Vel1Num][im1]) +
                             dtdy * (BaryonField[Vel2Num][jp1] - BaryonField[Vel2Num][jm1]) +
                             dtdz * (BaryonField[Vel3Num][kp1] - BaryonField[Vel3Num][km1]);
@@ -312,9 +314,8 @@ inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
         FLOAT xPos[3];
         xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
         xPos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0;
-        xPos[2] = (GridRank == 3)
-                      ? (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0)
-                      : FLOAT(0);
+        xPos[2] = (GridRank == 3) ? (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0)
+                                  : FLOAT(0);
 
         Real vels[3];
         vels[0] = BaryonField[ivx_field][igrid];

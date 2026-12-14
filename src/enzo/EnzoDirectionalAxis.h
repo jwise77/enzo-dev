@@ -58,8 +58,8 @@ inline void apply_strided_laplacian(const T *input, T *output, const Int dims[3]
   const std::array<Int, 3> diff = strides_3d(dims[0], dims[1], rank);
   const CoordT inv_step2 = static_cast<CoordT>(1) / static_cast<CoordT>(step * step);
   CoordT dx_inv2[3] = {static_cast<CoordT>(0), static_cast<CoordT>(0), static_cast<CoordT>(0)};
-  dx_inv2[0] = (static_cast<CoordT>(1) / cell_width[0]) *
-               (static_cast<CoordT>(1) / cell_width[0]) * inv_step2;
+  dx_inv2[0] = (static_cast<CoordT>(1) / cell_width[0]) * (static_cast<CoordT>(1) / cell_width[0]) *
+               inv_step2;
   if (rank > 1) {
     dx_inv2[1] = (static_cast<CoordT>(1) / cell_width[1]) *
                  (static_cast<CoordT>(1) / cell_width[1]) * inv_step2;

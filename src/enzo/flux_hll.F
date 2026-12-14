@@ -1,7 +1,15 @@
 #include "fortran.def"
 #include "error.def"
 c=======================================================================
-c////////////////////////  SUBROUTINE FLUX_HLL \\\\\\\\\\\\\\\\\\\\\\\\
+c/////////////////////  SUBROUTINE FLUX_HLL / HLLC  \\\\\\\\\\\\\\\\\\\\
+c
+c  RIEMANN SOLVERS USING HLL AND HLLC APPROXIMATIONS
+c
+c  written by: John Wise
+c  date:       June/July, 2010
+c  modified1:  Unified HLL and HLLC into flux_hll_common
+c
+c-----------------------------------------------------------------------
 
       subroutine flux_hll(
      &     dslice, eslice, geslice, uslice, vslice, wslice, dx,diffcoef,
@@ -11,60 +19,94 @@ c////////////////////////  SUBROUTINE FLUX_HLL \\\\\\\\\\\\\\\\\\\\\\\\
      &     df, uf, vf, wf, ef, gef, ges,
      &     ncolor, colslice, colls, colrs, colf
      &     )
+        implicit NONE
+#include "fortran_types.def"
+        INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
+     $       ifallback
+        R_PREC gamma, dt, eta1
+        R_PREC dx(idim)
+        R_PREC uls(idim,jdim), vls(idim,jdim), wls(idim,jdim),
+     $       urs(idim,jdim), vrs(idim,jdim), wrs(idim,jdim),
+     $       pls(idim,jdim), dls(idim,jdim), gels(idim,jdim),
+     $       prs(idim,jdim), drs(idim,jdim), gers(idim,jdim),
+     $       colls(idim,jdim,ncolor), colrs(idim,jdim,ncolor),
+     $       diffcoef(idim,jdim), dslice(idim,jdim),
+     $       uslice(idim,jdim), vslice(idim,jdim), wslice(idim,jdim),
+     $       eslice(idim,jdim), geslice(idim,jdim),
+     $       colslice(idim,jdim,ncolor)
+        R_PREC df(idim,jdim), ef(idim,jdim), gef(idim,jdim),
+     $       ges(idim,jdim), uf(idim,jdim), vf(idim,jdim),
+     $       wf(idim,jdim), colf(idim,jdim,ncolor)
+        INTG_PREC ihllc
+        ihllc = 0_IKIND
+        call flux_hll_common(
+     &       dslice, eslice, geslice, uslice, vslice, wslice, dx,
+     &       diffcoef, idim, jdim, i1, i2, j1, j2, dt, gamma,
+     &       idiff, idual, eta1, ifallback, ihllc,
+     &       dls, drs, pls, prs, uls, urs, vls, vrs, wls, wrs,
+     &       gels, gers, df, uf, vf, wf, ef, gef, ges,
+     &       ncolor, colslice, colls, colrs, colf)
+      end
 
-c  RIEMANN SOLVER USING HLL APPROXIMATION
-c
-c  written by: John Wise
-c  date:       July, 2010
-c  modified1:
-c
-c  PURPOSE:
-c     This routine performs an approximate Riemann solution for each
-c     zone edge described by dls, drs (etc) where dls(i) is the density
-c     on the left side of zone interface (i), and drs(i) is the density
-c     on the right side of zone interface (i).  Note that this differs
-c     from the zone-centered way of indexing things.  See Toro's book
-c     (Ch. 10) for more details.
-c
-c  INPUT:
-c    dt     - timestep in problem time
-c    eta1   - (dual) selection parameter for total energy (typically ~0.001)
-c    gamma  - ideal gas law constant
-c    gravity - gravity flag (0 = off, 1 = on)
-c    grslice - acceleration in this direction in this slice
-c    i1,i2  - starting and ending addresses for dimension 1
-c    idim   - declared leading dimension of slices
-c    idual  - dual energy formalism flag (0 = off)
-c    ipresfree - pressure free flag (0 = off, 1 = on, i.e. p=0)
-c    j1,j2  - starting and ending addresses for dimension 2
-c    jdim   - declared second dimension of slices
-c    dl,rs  - density at left and right edges of each cell
-c    pl,rs  - pressure at left and right edges of each cell
-c    pmin   - minimum allowed pressure
-c    ul,rs  - 1-velocity at left and right edges of each cell
-c
-c  OUTPUT:
-c
-c  EXTERNALS:
-c
-c  LOCALS:
-c    tolerance - close iteration to tolerance
-c
-c  PARAMETERS:
-c    numiter - max number of Newton iterations to perform [8]
-c
-c-----------------------------------------------------------------------
+c=======================================================================
+
+      subroutine flux_hllc(
+     &     dslice, eslice, geslice, uslice, vslice, wslice, dx,diffcoef,
+     &     idim, jdim, i1, i2, j1, j2, dt, gamma,
+     &     idiff, idual, eta1, ifallback,
+     &     dls, drs, pls, prs, uls, urs, vls, vrs, wls, wrs, gels, gers,
+     &     df, uf, vf, wf, ef, gef, ges,
+     &     ncolor, colslice, colls, colrs, colf
+     &     )
+        implicit NONE
+#include "fortran_types.def"
+        INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
+     $       ifallback
+        R_PREC gamma, dt, eta1
+        R_PREC dx(idim)
+        R_PREC uls(idim,jdim), vls(idim,jdim), wls(idim,jdim),
+     $       urs(idim,jdim), vrs(idim,jdim), wrs(idim,jdim),
+     $       pls(idim,jdim), dls(idim,jdim), gels(idim,jdim),
+     $       prs(idim,jdim), drs(idim,jdim), gers(idim,jdim),
+     $       colls(idim,jdim,ncolor), colrs(idim,jdim,ncolor),
+     $       diffcoef(idim,jdim), dslice(idim,jdim),
+     $       uslice(idim,jdim), vslice(idim,jdim), wslice(idim,jdim),
+     $       eslice(idim,jdim), geslice(idim,jdim),
+     $       colslice(idim,jdim,ncolor)
+        R_PREC df(idim,jdim), ef(idim,jdim), gef(idim,jdim),
+     $       ges(idim,jdim), uf(idim,jdim), vf(idim,jdim),
+     $       wf(idim,jdim), colf(idim,jdim,ncolor)
+        INTG_PREC ihllc
+        ihllc = 1_IKIND
+        call flux_hll_common(
+     &       dslice, eslice, geslice, uslice, vslice, wslice, dx,
+     &       diffcoef, idim, jdim, i1, i2, j1, j2, dt, gamma,
+     &       idiff, idual, eta1, ifallback, ihllc,
+     &       dls, drs, pls, prs, uls, urs, vls, vrs, wls, wrs,
+     &       gels, gers, df, uf, vf, wf, ef, gef, ges,
+     &       ncolor, colslice, colls, colrs, colf)
+      end
+
+c=======================================================================
+
+      recursive subroutine flux_hll_common(
+     &     dslice, eslice, geslice, uslice, vslice, wslice, dx,diffcoef,
+     &     idim, jdim, i1, i2, j1, j2, dt, gamma,
+     &     idiff, idual, eta1, ifallback, ihllc,
+     &     dls, drs, pls, prs, uls, urs, vls, vrs, wls, wrs, gels, gers,
+     &     df, uf, vf, wf, ef, gef, ges,
+     &     ncolor, colslice, colls, colrs, colf
+     &     )
         implicit NONE
 #include "fortran_types.def"
 c
         INTG_PREC ijkn
         parameter (ijkn=MAX_ANY_SINGLE_DIRECTION)
-c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
         INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
-     $       ifallback
+     $       ifallback, ihllc
         R_PREC gamma, dt, eta1
         R_PREC dx(idim)
         R_PREC uls(idim,jdim), vls(idim,jdim), wls(idim,jdim),
@@ -84,8 +126,7 @@ c  local declarations
 c
         INTG_PREC i, j, n
         R_PREC sqrtdl, sqrtdr, gamma1, isdlpdr, vroe1, vroe2, vroe3, v2,
-     $       hroe, tl, tr, dl, dr, q1, dub, delu, energy, qc,
-     $       gamma1i, csl0, csr0
+     $       hroe, tl, tr, dl, dr, q1, qc, gamma1i, csl0, csr0
         R_PREC cs(ijkn), char1(ijkn), char2(ijkn), csl(ijkn), csr(ijkn),
      $       cw(ijkn), cp(ijkn), diffd(ijkn), diffuu(ijkn), diffuv(ijkn),
      $       diffuw(ijkn), diffue(ijkn), diffuge(ijkn),
@@ -119,7 +160,6 @@ c
 c
 c     The enthalpy H=(E+P)/d is averaged for adiabatic flows, rather
 c     than E or P directly.
-c     sqrtql*hl = sqrtdl*(el+pl)/dl = (el+pl)/sqrtdl
 c
             el(i) = gamma1i * pls(i,j) + 0.5_RKIND*dls(i,j)*
      $           (uls(i,j)**2 + vls(i,j)**2 + wls(i,j)**2)
@@ -138,7 +178,6 @@ c
 c     Compute the min/max wave speeds
 c
           do i = i1,i2+1
-
             csl0 = sqrt(gamma*pls(i,j)/dls(i,j))
             csr0 = sqrt(gamma*prs(i,j)/drs(i,j))
 
@@ -150,16 +189,37 @@ c
 
             bm0(i) = uls(i,j) - bm(i)
             bp0(i) = urs(i,j) - bp(i)
-
           enddo
 c
 c     Weights for different (left, right, star) regions in the cell
 c
-          do i = i1,i2+1
-            q1 = (bp(i) + bm(i)) / (bp(i) - bm(i))
-            sl(i) = 0.5_RKIND * (1._RKIND + q1)
-            sr(i) = 0.5_RKIND * (1._RKIND - q1)
-          enddo
+          if (ihllc .eq. 0) then
+            do i = i1,i2+1
+              q1 = (bp(i) + bm(i)) / (bp(i) - bm(i))
+              sl(i) = 0.5_RKIND * (1._RKIND + q1)
+              sr(i) = 0.5_RKIND * (1._RKIND - q1)
+            enddo
+          else
+            do i = i1,i2+1
+              tl = pls(i,j) - (csl(i) - uls(i,j)) * dls(i,j) * uls(i,j)
+              tr = prs(i,j) - (csr(i) - urs(i,j)) * drs(i,j) * urs(i,j)
+              dl =  dls(i,j) * (csl(i) - uls(i,j))
+              dr = -drs(i,j) * (csr(i) - urs(i,j))
+              q1 = 1._RKIND / (dl+dr)
+              cw(i) = (tr - tl)*q1
+              cp(i) = (dl*tr + dr*tl)*q1
+              if (cw(i) .ge. 0._RKIND) then
+                sl(i) =  cw(i) / (cw(i) - bm(i))
+                sr(i) = 0._RKIND
+                sm(i) = -bm(i) / (cw(i) - bm(i))
+              else
+                sl(i) = 0._RKIND
+                sr(i) = -cw(i) / (bp(i) - cw(i))
+                sm(i) =  bp(i) / (bp(i) - cw(i))
+              endif
+              cp(i) = max(cp(i), 0._RKIND)
+            enddo
+          endif
 c
 c     Compute diffusion terms
 c
@@ -194,17 +254,19 @@ c
           endif
 c
 c     Compute the left and right fluxes along the characteristics.
-c     Compute the color fluxes afterwards (loop n, then i) for cache
-c     efficiency.  For dual energy formalism, do not include the source
-c     term.  Treat like an advected quantity.
+c     Preserve exact HLL vs HLLC density flux factoring for 0-ULP parity.
 c
           do i = i1,i2+1
-
             dubl = dls(i,j) * uls(i,j)
             dubr = drs(i,j) * urs(i,j)
 
-            dfl(i) = dls(i,j) * bm0(i)
-            dfr(i) = drs(i,j) * bp0(i)
+            if (ihllc .eq. 0) then
+              dfl(i) = dls(i,j) * bm0(i)
+              dfr(i) = drs(i,j) * bp0(i)
+            else
+              dfl(i) = dubl - bm(i)*dls(i,j)
+              dfr(i) = dubr - bp(i)*drs(i,j)
+            endif
 
             ufl(i) = dubl * bm0(i) + pls(i,j)
             ufr(i) = dubr * bp0(i) + prs(i,j)
@@ -217,8 +279,7 @@ c
 
             efl(i) = el(i) * bm0(i) + pls(i,j)*uls(i,j)
             efr(i) = er(i) * bp0(i) + prs(i,j)*urs(i,j)
-
-          enddo                     ! i
+          enddo
 c
 c     Gas energy is treated like an advected quantity
 c
@@ -237,10 +298,10 @@ c
             do i=i1,i2+1
               colfl(i,n) = bm0(i) * colls(i,j,n)
               colfr(i,n) = bp0(i) * colrs(i,j,n)
-            enddo                  ! i
-          enddo                     ! colors
+            enddo
+          enddo
 c
-c     Compute HLL flux at interface plus diffusion
+c     Compute interface flux plus diffusion
 c
           do i = i1,i2+1
             df(i,j) = sl(i)*dfl(i) + sr(i)*dfr(i) + diffd(i)
@@ -262,35 +323,15 @@ c
             enddo
           enddo
 c
-c     If in the star region (sm<0), add flux from the intermediate waves
+c     For HLLC, add the weighted contribution of the flux along the
+c     contact for the x-velocity and energy
 c
-#ifdef UNUSED
-          do i = i1,i2+1
-            if (sm(i) .lt. 0._RKIND) then
-              df(i,j) = df(i,j) + sm(i) * (drs(i,j) - dls(i,j))
-              uf(i,j) = uf(i,j) + sm(i) *
-     $             (drs(i,j)*urs(i,j) - dls(i,j)*uls(i,j))
-              vf(i,j) = vf(i,j) + sm(i) *
-     $             (drs(i,j)*vrs(i,j) - dls(i,j)*vls(i,j))
-              wf(i,j) = wf(i,j) + sm(i) *
-     $             (drs(i,j)*wrs(i,j) - dls(i,j)*wls(i,j))
-              ef(i,j) = ef(i,j) + sm(i) * (er(i) - el(i))
-              if (idual .eq. 1) then
-                gef(i,j) = gef(i,j) + sm(i) *
-     $               (drs(i,j)*gers(i,j) - dls(i,j)*gels(i,j))
-              endif
-            endif
-          enddo
-
-          do n = 1, ncolor
+          if (ihllc .ne. 0) then
             do i = i1,i2+1
-              if (sm(i) .lt. 0._RKIND) then
-                colf(i,j,n) = colf(i,j,n) + sm(i) *
-     $               (colrs(i,j,n) - colls(i,j,n))
-              endif
+              uf(i,j) = uf(i,j) + sm(i) * cp(i)
+              ef(i,j) = ef(i,j) + sm(i) * cp(i) * cw(i)
             enddo
-          enddo
-#endif
+          endif
 c
 c     Calculate source term for gas energy
 c
@@ -336,11 +377,21 @@ c
           do i=i1, i2
             if (dslice(i,j)+df(i,j)-df(i+1,j) .le. 0._RKIND) then
               if (eslice(i,j) .lt. 0._RKIND) then
-                write (6,*) 'flux_hll: eslice < 0: ', i, j
-                write (6,*) qc*(ef(i,j)-ef(i+1,j)),
-     &               eslice(i,j)*dslice(i,j)
+                if (ihllc .eq. 0) then
+                  write (6,*) 'flux_hll: eslice < 0: ', i, j
+                  write (6,*) qc*(ef(i,j)-ef(i+1,j)),
+     &                 eslice(i,j)*dslice(i,j)
+                else
+                  write (6,*) 'flux_hllc: eslice < 0: ', i, j
+                  write (6,*) ef(i,j)-ef(i+1,j),
+     &                 eslice(i,j)*dslice(i,j)
+                endif
               else
-                write (6,*) 'flux_hll: dnu <= 0:', i, j
+                if (ihllc .eq. 0) then
+                  write (6,*) 'flux_hll: dnu <= 0:', i, j
+                else
+                  write (6,*) 'flux_hllc: dnu <= 0:', i, j
+                endif
               endif
               write (6,*) 'a', dslice(i,j) + df(i,j)-df(i+1,j),
      $             df(i,j)-df(i+1,j), dslice(i,j), dt/dx(i), dt
@@ -348,10 +399,16 @@ c
               write (6,*) 'c', csr(i-1), csr(i), csr(i+1)
               write (6,*) 'd', char1(i-1), char1(i), char1(i+1)
               write (6,*) 'e', char2(i-1), char2(i), char2(i+1)
-              write (6,*) 'f', sl(i-1), sl(i), sl(i+1)
-              write (6,*) 'g', sr(i-1), sr(i), sr(i+1)
-              write (6,*) 'h1', dfl(i-1), dfl(i), dfl(i+1)
-              write (6,*) 'h2', dfr(i-1), dfr(i), dfr(i+1)
+              if (ihllc .eq. 0) then
+                write (6,*) 'f', sl(i-1), sl(i), sl(i+1)
+                write (6,*) 'g', sr(i-1), sr(i), sr(i+1)
+                write (6,*) 'h1', dfl(i-1), dfl(i), dfl(i+1)
+                write (6,*) 'h2', dfr(i-1), dfr(i), dfr(i+1)
+              else
+                write (6,*) 'f', cp(i-1), cp(i), cp(i+1)
+                write (6,*) 'g', cw(i-1), cw(i), cw(i+1)
+                write (6,*) 'h', sm(i-1), sm(i), sm(i+1)
+              endif
               write (6,*) 'i', df(i-1,j), df(i,j), df(i+1,j)
               write (6,*) 'j', uf(i-1,j), uf(i,j), uf(i+1,j)
               write (6,*) 'k', vf(i-1,j), vf(i,j), vf(i+1,j)
@@ -374,12 +431,28 @@ c
      &               geslice(i  ,j)*dslice(i  ,j)*(gamma-1.0),
      &               geslice(i+1,j)*dslice(i+1,j)*(gamma-1.0)
               endif
-c     if (gravity .eq. 1)
-c     &        write (6,*) grslice(i-1,j), grslice(i,j), grslice(i+1,j)
-              if (ifallback .eq. 1)
-     $             write(0,*) 'Cannot fallback anymore.  Already in HLL.'
-              write(0,*) 'stop in euler with e < 0'
-              ERROR_MESSAGE
+              if (ihllc .eq. 0) then
+                if (ifallback .eq. 1)
+     $               write(0,*) 'Cannot fallback anymore.  Already in HLL.'
+                write(0,*) 'stop in euler with e < 0'
+                ERROR_MESSAGE
+              else
+                if (ifallback .eq. 0) then
+                  write(0,*) 'stop in euler with e < 0'
+                  ERROR_MESSAGE
+                else
+                  write(0,*) 'Falling back to a more diffusive Riemann',
+     $                 'solver, HLL'
+                  WARNING_MESSAGE
+                  call flux_hll(dslice, eslice, geslice,
+     $                 uslice, vslice, wslice,
+     $                 dx, diffcoef, idim, jdim, i, i, j, j, dt, gamma,
+     $                 idiff, idual, eta1, ifallback,
+     $                 dls, drs, pls, prs, uls, urs, vls, vrs, wls, wrs,
+     $                 gels, gers, df, uf, vf, wf, ef, gef, ges,
+     $                 ncolor, colslice, colls, colrs, colf)
+                endif
+              endif
             endif
           enddo
 c
@@ -390,7 +463,11 @@ c
               if (colslice(i,j,n) +
      $             (colf(i,j,n)-colf(i+1,j,n))/dx(i)
      $             .lt. 0._RKIND) then
-                write(6,*) 'flux_hll: negative color',i,j,n
+                if (ihllc .eq. 0) then
+                  write(6,*) 'flux_hll: negative color',i,j,n
+                else
+                  write(6,*) 'flux_hllc: negative color',i,j,n
+                endif
                 write(6,*) 'a', dx(i), colf(i-1,j,n),colf(i,j,n),
      $               colf(i+1,j,n)
                 write(6,*) 'b', colslice(i,j,n)+(colf(i,j,n)-

@@ -14,8 +14,9 @@
 Eint HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
                Real **FluxLine, Eint ActiveSize, Real dtdx, char direc, Eint ij, Eint ik,
                Eint fallback);
-Eint MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors, Real **FluxLine,
-             Eint ActiveSize, Real dtdx, char direc, Eint jj, Eint kk, Eint fallback);
+Eint MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
+             Real **FluxLine, Eint ActiveSize, Real dtdx, char direc, Eint jj, Eint kk,
+             Eint fallback);
 
 namespace enzo {
 namespace rk {

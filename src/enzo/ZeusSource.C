@@ -151,133 +151,75 @@ Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
 
   /* 2) Substep 2 -- artificial viscosity */
 
-  //      nstep = 1;
+  auto apply_art_visc_line = [&](Eint base, Eint stride, Eint s_start, Eint s_end, Real *vel,
+                                 const Real *ds) {
+    /* a) Quadratic viscosity */
+    for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
+      const Eint idx = base + s * stride;
+      const Real dv = vel[idx + stride] - vel[idx];
+      if (dv < 0.0) {
+        q[s] = C2 * d[idx] * pow(dv, 2.0);
+      } else {
+        q[s] = 0.0;
+      }
+    }
+
+    /* b) Linear viscosity */
+    if (C1 != 0.0) {
+      if (igamfield == 1) {
+        for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
+          const Eint idx = base + s * stride;
+          q[s] = q[s] +
+                 C1 * d[idx] * (vel[idx + stride] - vel[idx]) * sqrt(gamma[idx] * p[idx] / d[idx]);
+        }
+      } else {
+        for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
+          const Eint idx = base + s * stride;
+          q[s] =
+              q[s] + C1 * d[idx] * (vel[idx + stride] - vel[idx]) * sqrt(gamma1 * p[idx] / d[idx]);
+        }
+      }
+    }
+
+    q[s_start - 3] = q[s_start - 2];
+    q[s_end + 3] = q[s_end + 2];
+
+    /* Update energy and velocity along this line */
+    for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
+      const Eint idx = base + s * stride;
+      e[idx] = e[idx] + dt1 * q[s] / d[idx] * (vel[idx] - vel[idx + stride]) / ds[s];
+    }
+    for (Eint s = s_start - 2; s <= s_end + 3; ++s) {
+      const Eint idx = base + s * stride;
+      vel[idx] = vel[idx] + dt1 * (q[s - 1] - q[s]) / (ds[s] * 0.5 * (d[idx] + d[idx - stride]));
+    }
+  };
+
   nstep = 5;
   dt1 = dt / Real(nstep);
 
   for (n = 0; n < nstep; n++) {
     for (k = ksm2; k < kn; k++) {
       for (j = jsm2; j < jn; j++) {
-        /* a) Quadratic viscosity */
-
-        for (i = is - 2; i <= ie + 2; i++) {
-          if ((u[IDX(i + 1, j, k)] - u[IDX(i, j, k)]) < 0.0)
-            q[i] = C2 * d[IDX(i, j, k)] * pow(u[IDX(i + 1, j, k)] - u[IDX(i, j, k)], 2.0);
-          else
-            q[i] = 0.0;
-        }
-
-        /* b) linear viscosity */
-
-        if (C1 != 0.0) {
-          if (igamfield == 1) {
-            for (i = is - 2; i <= ie + 2; i++)
-              q[i] = q[i] + C1 * d[IDX(i, j, k)] * (u[IDX(i + 1, j, k)] - u[IDX(i, j, k)]) *
-                                sqrt(gamma[IDX(i, j, k)] * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-          } else {
-            for (i = is - 2; i <= ie + 2; i++)
-              q[i] = q[i] + C1 * d[IDX(i, j, k)] * (u[IDX(i + 1, j, k)] - u[IDX(i, j, k)]) *
-                                sqrt(gamma1 * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-          }
-        }
-
-        q[is - 3] = q[is - 2];
-        q[ie + 3] = q[ie + 2];
-
-        /* update velocity1 and energy */
-
-        for (i = is - 2; i <= ie + 2; i++)
-          e[IDX(i, j, k)] = e[IDX(i, j, k)] + dt1 * q[i] / d[IDX(i, j, k)] *
-                                                  (u[IDX(i, j, k)] - u[IDX(i + 1, j, k)]) / dx[i];
-
-        for (i = is - 2; i <= ie + 3; i++)
-          u[IDX(i, j, k)] =
-              u[IDX(i, j, k)] +
-              dt1 * (q[i - 1] - q[i]) / (dx[i] * 0.5 * (d[IDX(i, j, k)] + d[IDX(i - 1, j, k)]));
-
-      }  // end loop over j
-    }  // end loop over k
-
-    /* update velocity2 and energy */
+        apply_art_visc_line(IDX(0, j, k), 1, is, ie, u, dx);
+      }
+    }
 
     if (rank > 1) {
       for (k = ksm2; k < kn; k++) {
         for (i = is - 2; i < in; i++) {
-          for (j = js - 2; j <= je + 2; j++) {
-            if ((v[IDX(i, j + 1, k)] - v[IDX(i, j, k)]) < 0.0)
-              q[j] = C2 * d[IDX(i, j, k)] * pow(v[IDX(i, j + 1, k)] - v[IDX(i, j, k)], 2.0);
-            else
-              q[j] = 0.0;
-          }
-
-          if (C1 != 0.0) {
-            if (igamfield == 1) {
-              for (j = js - 2; j <= je + 2; j++)
-                q[j] = q[j] + C1 * d[IDX(i, j, k)] * (v[IDX(i, j + 1, k)] - v[IDX(i, j, k)]) *
-                                  sqrt(gamma[IDX(i, j, k)] * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-            } else {
-              for (j = js - 2; j <= je + 2; j++)
-                q[j] = q[j] + C1 * d[IDX(i, j, k)] * (v[IDX(i, j + 1, k)] - v[IDX(i, j, k)]) *
-                                  sqrt(gamma1 * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-            }
-          }
-
-          q[js - 3] = q[js - 2];
-          q[je + 3] = q[je + 2];
-
-          for (j = js - 2; j <= je + 2; j++)
-            e[IDX(i, j, k)] = e[IDX(i, j, k)] + dt1 * q[j] / d[IDX(i, j, k)] *
-                                                    (v[IDX(i, j, k)] - v[IDX(i, j + 1, k)]) / dy[j];
-
-          for (j = js - 2; j <= je + 3; j++)
-            v[IDX(i, j, k)] =
-                v[IDX(i, j, k)] +
-                dt1 * (q[j - 1] - q[j]) / (dy[j] * 0.5 * (d[IDX(i, j, k)] + d[IDX(i, j - 1, k)]));
-
-        }  // end: loop over i
-      }  // end: loop over k
-    }  // end: if (rank > 1)
-
-    /*  update velocity3 and energy */
+          apply_art_visc_line(IDX(i, 0, k), in, js, je, v, dy);
+        }
+      }
+    }
 
     if (rank > 2) {
       for (j = jsm2; j < jn; j++) {
         for (i = is - 2; i < in; i++) {
-          for (k = ks - 2; k <= ke + 2; k++) {
-            if ((w[IDX(i, j, k + 1)] - w[IDX(i, j, k)]) < 0.0)
-              q[k] = C2 * d[IDX(i, j, k)] * pow(w[IDX(i, j, k + 1)] - w[IDX(i, j, k)], 2.0);
-            else
-              q[k] = 0.0;
-          }
-
-          if (C1 != 0.0) {
-            if (igamfield == 1) {
-              for (k = ks - 2; k <= ke + 2; k++)
-                q[k] = q[k] + C1 * d[IDX(i, j, k)] * (w[IDX(i, j, k + 1)] - w[IDX(i, j, k)]) *
-                                  sqrt(gamma[IDX(i, j, k)] * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-            } else {
-              for (k = ks - 2; k <= ke + 2; k++)
-                q[k] = q[k] + C1 * d[IDX(i, j, k)] * (w[IDX(i, j, k + 1)] - w[IDX(i, j, k)]) *
-                                  sqrt(gamma1 * p[IDX(i, j, k)] / d[IDX(i, j, k)]);
-            }
-          }
-
-          q[ks - 3] = q[ks - 2];
-          q[ke + 3] = q[ke + 2];
-
-          for (k = ks - 2; k <= ke + 2; k++)
-            e[IDX(i, j, k)] = e[IDX(i, j, k)] + dt1 * q[k] / d[IDX(i, j, k)] *
-                                                    (w[IDX(i, j, k)] - w[IDX(i, j, k + 1)]) / dz[k];
-
-          for (k = ks - 2; k <= ke + 3; k++)
-            w[IDX(i, j, k)] =
-                w[IDX(i, j, k)] +
-                dt1 * (q[k - 1] - q[k]) / (dz[k] * 0.5 * (d[IDX(i, j, k)] + d[IDX(i, j, k - 1)]));
-
-        }  // end loop over i
-      }  // end loop over j
-    }  // end: if (rank > 2)
-
+          apply_art_visc_line(IDX(i, j, 0), in * jn, ks, ke, w, dz);
+        }
+      }
+    }
   }  // end: loop over nstep (end of artificial viscosity)
 
   /*  3) Substep 3 -- compression term */
