@@ -10,34 +10,29 @@
 /              May 2008
 /
 /  PURPOSE:
+/    Shared HDF5 field and attribute reader for inits / cosmology ICs.
 /
 /  RETURNS: SUCCESS or FAIL
 /
 ************************************************************************/
 
-// This routine reads the HDF5 parameter file in the argument and sets
-// parameters based on it.
-
 #include <hdf5.h>
 #include <stdio.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(Eint status);
+#include "InitsReadFile.h"
 
-// function prototypes
+namespace enzo {
 
-void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
-void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,
-                   Eint io_log);
-
-Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart) {
+template <typename OutT, typename FileBufT>
+Eint ReadInitsHdf5Field(const char *name, const char *log_prefix, Eint Rank, Eint Dim[],
+                        Eint StartIndex[], Eint EndIndex[], Eint BufferOffset[], OutT *buffer,
+                        FileBufT **tempbuffer, Eint Part, Eint Npart) {
   hid_t file_id, dset_id;
   hid_t file_dsp_id, mem_dsp_id;
   hid_t mem_type_id;
@@ -80,68 +75,43 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     char pid[MAX_TASK_TAG_SIZE];
     enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
-    char *logname = new char[MAX_NAME_LENGTH];
-    strcpy(logname, "RHlog.");
-    strcat(logname, pid);
-
-    if (io_log)
-      log_fptr = fopen(logname, "a");
-
-    delete[] logname;
+    char logname[MAX_NAME_LENGTH];
+    enzo::format_to_buf(logname, "RHlog.{}", pid);
+    log_fptr = fopen(logname, "a");
 
     enzo::print(log_fptr, "\n");
-    enzo::print(log_fptr, "RHDF file {}\n", name);
-    enzo::print(log_fptr, "RHDF rank {}\n", Rank);
+    enzo::print(log_fptr, "{} file {}\n", log_prefix, name);
+    enzo::print(log_fptr, "{} rank {}\n", log_prefix, Rank);
 
     for (i = 0; i < Rank; i++)
       enzo::print(log_fptr, "{}  {}  {}  {}\n", Dim[i], StartIndex[i], EndIndex[i],
                   BufferOffset[i]);
-  }  // end: if (io_log)
-
-  // This routine reads only data from Inits: inits_type is 32- or 64-bit
-
-  Eint ii = sizeof(enzo::InitsReal);
-
-  if (io_log)
-    enzo::print(log_fptr, "RHDF size of inits_type is {}\n", ii);
-
-  switch (ii) {
-    case 4:
-      mem_type_id = enzo::hdf5_mem_type<float>();
-      break;
-
-    case 8:
-      mem_type_id = enzo::hdf5_mem_type<double>();
-      break;
-
-    default:
-      mem_type_id = enzo::hdf5_mem_type<float>();
   }
 
-  // Error check name
+  mem_type_id = enzo::hdf5_mem_type<FileBufT>();
+  if (io_log)
+    enzo::print(log_fptr, "{} size of file buffer type is {}\n", log_prefix,
+                (Eint)sizeof(FileBufT));
 
   if (name == NULL) {
     ENZO_FAIL("Undefined Name!\n");
   }
 
-  // Open the HDF5 file
+  /* Open the HDF5 file and dataset with the same name. */
 
   if (io_log)
     enzo::print(log_fptr, "H5Fopen with Name = {}\n", name);
   file_id = H5Fopen(name, H5F_ACC_RDONLY, H5P_DEFAULT);
   if (debug1)
-    enzo::print(stderr, "RHDF H5Fopen {} on CPU {}\n", name, MyProcessorNumber);
+    enzo::print(stderr, "{} H5Fopen {} on CPU {}\n", log_prefix, name, MyProcessorNumber);
   if (io_log)
     enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
   if (file_id == h5_error) {
     ENZO_FAIL("IO Problem");
   }
 
-  // Open the dataset with the same name
-
   if (io_log)
     enzo::print(log_fptr, "H5Dopen with Name = {}\n", name);
-
   dset_id = H5Dopen(file_id, name);
   if (io_log)
     enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
@@ -149,7 +119,7 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     ENZO_FAIL("IO Problem");
   }
 
-  // Read attributes
+  /* Read required dataset attributes. */
 
   ReadAttribute(dset_id, &component_rank_attr, "Component_Rank", log_fptr, io_log);
   if (io_log)
@@ -164,40 +134,34 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
 
   ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
-  if (io_log)
+  if (io_log) {
     for (dim = 0; dim < field_rank_attr; dim++)
       enzo::print(log_fptr, "DIMS {}:  {}\n", dim, (Eint)field_dims_attr[dim]);
-
-  // Compute number of elements
+  }
 
   xfer_size = 1;
   for (dim = 0; dim < field_rank_attr; dim++)
-    xfer_size = xfer_size * field_dims_attr[dim];
+    xfer_size *= field_dims_attr[dim];
 
   if (io_log)
     enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
 
-  // Size of ENTIRE array for non-parallel IO
-
   TempInt = field_rank_attr;
-
   for (dim = 0; dim < Rank; dim++)
     TempIntArray[dim] = field_dims_attr[dim];
 
   Slab_Rank = field_rank_attr + 1;
-
   Slab_Dims[0] = component_rank_attr;
-
   for (dim = 1; dim < Slab_Rank; dim++)
     Slab_Dims[dim] = field_dims_attr[Rank - dim];
 
-  if (io_log)
+  if (io_log) {
     enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
-  for (dim = 0; dim < Slab_Rank; dim++)
-    if (io_log)
+    for (dim = 0; dim < Slab_Rank; dim++)
       enzo::print(log_fptr, "    {}:  {}\n", dim, (Eint)Slab_Dims[dim]);
+  }
 
-  // Error check
+  /* Error checks. */
 
   if (Rank < 1 || Rank > 3) {
     ENZO_VFAIL("Rank {} not supported.\n", Rank)
@@ -211,10 +175,8 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     ENZO_VFAIL("Rank mismatch in {}.\n", name)
   }
 
-  // Check dimensions
-
-  if (ParallelRootGridIO == FALSE)
-    for (dim = 0; dim < Rank; dim++)
+  if (ParallelRootGridIO == FALSE) {
+    for (dim = 0; dim < Rank; dim++) {
       if (TempIntArray[dim] != (EndIndex[dim] - StartIndex[dim] + 1)) {
         enzo::print(stderr, "Dimension mismatch in {}.\n", name);
         enzo::print(stderr, "dim: {}:  {} {} {} | {} {} {}\n", dim, TempIntArray[0],
@@ -222,26 +184,23 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
                     EndIndex[1] - StartIndex[1] + 1, EndIndex[2] - StartIndex[2] + 1);
         ENZO_VFAIL("Dimension mismatch in {}!\n", name)
       }
+    }
+  }
 
-  // Compute size of HDF5 field
+  /* Compute active transfer size and allocate temporary read buffer. */
 
   Eint size = 1;
-
   for (dim = 0; dim < Rank; dim++)
     size *= (EndIndex[dim] - StartIndex[dim] + 1);
 
-  // Allocate space for temp buffer
-
   if (io_log)
-    enzo::print(log_fptr, "Allocate {} inits_types for *tempbuffer\n", size);
+    enzo::print(log_fptr, "Allocate {} elements for *tempbuffer\n", size);
 
-  (*tempbuffer) = new enzo::InitsReal[size];
+  (*tempbuffer) = new FileBufT[size];
 
   if (ParallelRootGridIO == TRUE) {
-    // If doing parallel IO, then just read this grid
-
     if (io_log)
-      enzo::print(log_fptr, "RHDF ParallelRootGridIO\n");
+      enzo::print(log_fptr, "{} ParallelRootGridIO\n", log_prefix);
 
     slab_offset[0] = Part;
     slab_stride[0] = 1;
@@ -249,34 +208,28 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     slab_block[0] = 1;
 
     xfer_size = 1;
-
     for (dim = 0; dim < Rank; dim++) {
       slab_offset[Rank - dim] = BufferOffset[dim];
       slab_stride[Rank - dim] = 1;
       slab_count[Rank - dim] = EndIndex[dim] - StartIndex[dim] + 1;
       slab_block[Rank - dim] = 1;
-      xfer_size = xfer_size * slab_count[Rank - dim];
+      xfer_size *= slab_count[Rank - dim];
     }
 
-    for (dim = 0; dim < Slab_Rank; dim++) {
-      if (io_log)
+    if (io_log) {
+      for (dim = 0; dim < Slab_Rank; dim++) {
         enzo::print(log_fptr, "File {}\n", name);
-      if (io_log)
         enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n", dim,
                     (Eint)slab_offset[dim], (Eint)slab_count[dim], (Eint)slab_stride[dim],
                     (Eint)slab_block[dim]);
-    }
-    if (io_log)
+      }
       enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
+    }
 
-    // Data in memory is considered 1D, stride 1, with zero offset
-
-    mem_stride = 1;         // contiguous elements
-    mem_count = xfer_size;  // number of elements in field
-    mem_offset = 0;         // zero offset in buffer
-    mem_block = 1;          // single element blocks
-
-    // 1D memory model
+    mem_stride = 1;
+    mem_count = xfer_size;
+    mem_offset = 0;
+    mem_block = 1;
 
     mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
     if (io_log)
@@ -330,42 +283,17 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
       ENZO_FAIL("IO Problem");
     }
 
-    // Reset TempIntArray for parallel IO
-
     for (dim = 0; dim < Rank; dim++)
       TempIntArray[dim] = EndIndex[dim] - StartIndex[dim] + 1;
 
   } else {
-    // Serial input
-
+    /* Serial input: read the entire component slab. */
     if (io_log)
-      enzo::print(log_fptr, "RHDF Serial I/O\n");
+      enzo::print(log_fptr, "{} Serial I/O\n", log_prefix);
 
-    // non-|| i/o, read whole file
-
-    Eint ii = sizeof(enzo::InitsReal);
-
-    switch (ii) {
-      case 4:
-        mem_type_id = enzo::hdf5_mem_type<float>();
-        break;
-
-      case 8:
-        mem_type_id = enzo::hdf5_mem_type<double>();
-        break;
-
-      default:
-        mem_type_id = enzo::hdf5_mem_type<float>();
-    }
-
-    // Data in memory is considered 1D, stride 1, with zero offset
-
-    mem_stride = 1;         // contiguous elements
-    mem_count = xfer_size;  // number of elements in field
-    mem_offset = 0;         // zero offset in buffer
-    mem_block = 1;          // single element blocks
-
-    // 1D memory model
+    mem_stride = 1;
+    mem_count = xfer_size;
+    mem_offset = 0;
 
     mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
     if (io_log)
@@ -382,18 +310,14 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
       ENZO_FAIL("IO Problem");
     }
 
-    // Data in the file is (1+Rank)D with Npart components per grid point.
-    // Offset[0] is the component Part of Npart components.  Data for each
-    // Part are contiguous in the file, so stride = 1.
-
-    file_stride[0] = 1;     // contiguous elements
-    file_count[0] = 1;      // one component per call
-    file_offset[0] = Part;  // component Part of Npart
+    file_stride[0] = 1;
+    file_count[0] = 1;
+    file_offset[0] = Part;
 
     for (dim = 1; dim < Slab_Rank; dim++) {
-      file_stride[dim] = 1;                     // contiguous elements
-      file_count[dim] = TempIntArray[dim - 1];  // field dimensions
-      file_offset[dim] = 0;                     // complete field, no offset
+      file_stride[dim] = 1;
+      file_count[dim] = TempIntArray[dim - 1];
+      file_offset[dim] = 0;
     }
 
     file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
@@ -432,8 +356,7 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
     if (h5_status == h5_error) {
       ENZO_FAIL("IO Problem");
     }
-
-  }  // end: if else (ParallelRootGridIO)
+  }
 
   h5_status = H5Dclose(dset_id);
   if (io_log)
@@ -452,25 +375,22 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
   if (io_log)
     enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (Eint)xfer_size);
 
-  //  fcol( (float *) (*tempbuffer), (int) xfer_size, 16, log_fptr);
-
-  // If buffer is not defined, then just return w/o clearing (*tempbuffer)
+  /* If buffer is NULL, return packed active data in *tempbuffer for the caller to free. */
 
   if (buffer == NULL) {
-    if (io_log)
+    if (io_log) {
       enzo::print(log_fptr, "NULL buffer, return data in *tempbuffer\n");
-    if (io_log)
       fclose(log_fptr);
+    }
     return SUCCESS;
   }
 
-  // Clear buffer (primarily to prevent errors in unused area)
+  /* Clear buffer (including ghost zones) and scatter active region. */
 
   if (io_log)
     enzo::print(log_fptr, "Non-NULL buffer, copy *tempbuffer to buffer\n");
 
   size = 1;
-
   for (dim = 0; dim < Rank; dim++)
     size *= Dim[dim];
 
@@ -480,48 +400,33 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
   for (i = 0; i < size; i++)
     buffer[i] = 0;
 
-  // Copy field into real array
-
-  if (Rank == 1)
+  if (Rank == 1) {
     for (i = StartIndex[0]; i <= EndIndex[0]; i++)
-      buffer[i] = (Real)((*tempbuffer)[i - StartIndex[0]]);
-
-  if (Rank == 2)
+      buffer[i] = (OutT)((*tempbuffer)[i - StartIndex[0]]);
+  } else if (Rank == 2) {
     for (j = StartIndex[1]; j <= EndIndex[1]; j++)
       for (i = StartIndex[0]; i <= EndIndex[0]; i++)
         buffer[j * Dim[0] + i] =
-            (Real)((*tempbuffer)[(j - StartIndex[1]) * TempIntArray[0] + (i - StartIndex[0])]);
-
-  if (Rank == 3)
+            (OutT)((*tempbuffer)[(j - StartIndex[1]) * TempIntArray[0] + (i - StartIndex[0])]);
+  } else if (Rank == 3) {
     for (k = StartIndex[2]; k <= EndIndex[2]; k++)
       for (j = StartIndex[1]; j <= EndIndex[1]; j++)
         for (i = StartIndex[0]; i <= EndIndex[0]; i++)
           buffer[k * Dim[0] * Dim[1] + j * Dim[0] + i] =
-              (Real)((*tempbuffer)[(k - StartIndex[2]) * TempIntArray[0] * TempIntArray[1] +
+              (OutT)((*tempbuffer)[(k - StartIndex[2]) * TempIntArray[0] * TempIntArray[1] +
                                    (j - StartIndex[1]) * TempIntArray[0] + (i - StartIndex[0])]);
+  }
 
-  if (Rank > 0)
-    if (io_log)
+  if (io_log) {
+    for (dim = 0; dim < Rank; dim++)
       enzo::print(log_fptr,
-                  "Dim[0] = {}, TempIntArray[0] = {}, StartIndex[0] = {}, EndIndex[0] = {}\n",
-                  Dim[0], TempIntArray[0], StartIndex[0], EndIndex[0]);
-  if (Rank > 1)
-    if (io_log)
-      enzo::print(log_fptr,
-                  "Dim[1] = {}, TempIntArray[1] = {}, StartIndex[1] = {}, EndIndex[1] = {}\n",
-                  Dim[1], TempIntArray[1], StartIndex[1], EndIndex[1]);
-  if (Rank > 2)
-    if (io_log)
-      enzo::print(log_fptr,
-                  "Dim[2] = {}, TempIntArray[2] = {}, StartIndex[2] = {}, EndIndex[2] = {}\n",
-                  Dim[2], TempIntArray[2], StartIndex[2], EndIndex[2]);
-
-  // clean up
-
-  if (io_log)
+                  "Dim[{}] = {}, TempIntArray[{}] = {}, StartIndex[{}] = {}, EndIndex[{}] = {}\n",
+                  dim, Dim[dim], dim, TempIntArray[dim], dim, StartIndex[dim], dim, EndIndex[dim]);
     enzo::print(log_fptr, "De-Allocate (*tempbuffer)\n");
+  }
 
   delete[] (*tempbuffer);
+  (*tempbuffer) = NULL;
 
   if (io_log)
     fclose(log_fptr);
@@ -529,7 +434,21 @@ Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint E
   return SUCCESS;
 }
 
-// Routine to read an attribute
+template Eint ReadInitsHdf5Field<Real, enzo::InitsReal>(const char *, const char *, Eint, Eint[],
+                                                        Eint[], Eint[], Eint[], Real *,
+                                                        enzo::InitsReal **, Eint, Eint);
+
+template Eint ReadInitsHdf5Field<Eint, Eint>(const char *, const char *, Eint, Eint[], Eint[],
+                                             Eint[], Eint[], Eint *, Eint **, Eint, Eint);
+
+}  // namespace enzo
+
+Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
+              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
+              Eint Npart) {
+  return enzo::ReadInitsHdf5Field<Real, enzo::InitsReal>(
+      name, "RHDF", Rank, Dim, StartIndex, EndIndex, BufferOffset, buffer, tempbuffer, Part, Npart);
+}
 
 void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,
                    Eint io_log) {

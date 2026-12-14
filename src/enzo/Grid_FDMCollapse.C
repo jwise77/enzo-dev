@@ -26,23 +26,11 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
+#include "InitsReadFile.h"
 
 #define NTHETA 1000
 #define NR 1000
 
-/********************* PROTOTYPES *********************/
-Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
-
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
-
-void ReadAttribute(hid_t dset_id, Eint *Attribute, char *AttributeName, FILE *log_fptr,
-                   Eint io_log);
-Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
-
-/*******************************************************/
 #define READFILE ReadFile
 
 Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity) {

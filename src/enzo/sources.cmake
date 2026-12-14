@@ -133,6 +133,7 @@ set(ENZO_CORE_SOURCES
     CosmologyComputeTimeFromRedshift.C
     CosmologyGetUnits.C
     CosmologyReadParameters.C
+    CosmologySimulationHelpers.C
     CosmologySimulationInitialize.C
     CosmologyTable.C
     CosmologyWriteParameters.C

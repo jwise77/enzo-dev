@@ -4,6 +4,7 @@
 
 #define ENZO_PROBLEM_INIT_PURE_ONLY
 #include "EnzoProblemInitHelpers.h"
+#include "CosmologySimulationHelpers.h"
 
 namespace {
 
@@ -249,6 +250,68 @@ void TestComputeDefaultMinMassForRefinement() {
   CheckClose(mp2, Real(0.03125), Real(1e-6), "3D non-cubic power=2 min mass");
 }
 
+void TestCosmologyGridFileNameResolution() {
+  using enzo::cosmo_init::CosmologyGridFileNames;
+  using enzo::cosmo_init::ResolveCosmologyGridFileName;
+
+  char buf[MAX_LINE_LENGTH] = {};
+  const char *null_res = ResolveCosmologyGridFileName((const char *)NULL, 0, true, buf);
+  CheckTrue(null_res == NULL, "NULL base returns NULL");
+
+  const char *single_res = ResolveCosmologyGridFileName("GridDensity", 0, false, buf);
+  CheckEqStr(single_res, "GridDensity", "single-grid keeps base name unchanged");
+
+  const char *multi0 = ResolveCosmologyGridFileName("GridDensity", 0, true, buf);
+  CheckEqStr(multi0, "GridDensity.0", "multi-grid gridnum=0 suffix");
+
+  const char *multi12 = ResolveCosmologyGridFileName("ParticlePositions", 12, true, buf);
+  CheckEqStr(multi12, "ParticlePositions.12", "multi-grid gridnum=12 suffix");
+
+  struct MockCosmoCfg {
+    char *DensityName = NULL;
+    char *TotalEnergyName = NULL;
+    char *GasEnergyName = NULL;
+    char *VelocityNames[MAX_DIMENSION] = {NULL, NULL, NULL};
+    char *ParticlePositionName = NULL;
+    char *ParticleVelocityName = NULL;
+    char *ParticleDisplacementName = NULL;
+    char *ParticleMassName = NULL;
+    char *ParticleTypeName = NULL;
+    char *ParticlePositionNames[MAX_DIMENSION] = {NULL, NULL, NULL};
+    char *ParticleVelocityNames[MAX_DIMENSION] = {NULL, NULL, NULL};
+    char *ParticleDisplacementNames[MAX_DIMENSION] = {NULL, NULL, NULL};
+  };
+
+  char dens[] = "GridDensity";
+  char vel0[] = "GridVelX";
+  char vel1[] = "GridVelY";
+  char ppos[] = "ParticlePositions";
+  char ptype[] = "PartType";
+  MockCosmoCfg cfg;
+  cfg.DensityName = dens;
+  cfg.VelocityNames[0] = vel0;
+  cfg.VelocityNames[1] = vel1;
+  cfg.ParticlePositionName = ppos;
+  cfg.ParticleTypeName = ptype;
+
+  CosmologyGridFileNames f_single;
+  f_single.resolve(cfg, 1, false, 2);
+  CheckEqStr(f_single.DensityName, "GridDensity", "struct single DensityName");
+  CheckEqStr(f_single.VelocityNames[0], "GridVelX", "struct single Vel[0]");
+  CheckEqStr(f_single.VelocityNames[1], "GridVelY", "struct single Vel[1]");
+  CheckTrue(f_single.VelocityNames[2] == NULL, "struct single Vel[2] NULL");
+  CheckTrue(f_single.GasEnergyName == NULL, "struct single GasEnergyName NULL");
+
+  CosmologyGridFileNames f_multi;
+  f_multi.resolve(cfg, 1, true, 2);
+  CheckEqStr(f_multi.DensityName, "GridDensity.1", "struct multi DensityName");
+  CheckEqStr(f_multi.VelocityNames[0], "GridVelX.1", "struct multi Vel[0]");
+  CheckEqStr(f_multi.VelocityNames[1], "GridVelY.1", "struct multi Vel[1]");
+  CheckEqStr(f_multi.ParticlePositionName, "ParticlePositions.1", "struct multi ParticlePos");
+  CheckEqStr(f_multi.ParticleTypeName, "PartType.1", "struct multi ParticleType");
+  CheckTrue(f_multi.ParticleMassName == NULL, "struct multi ParticleMass NULL");
+}
+
 }  // namespace
 
 int main() {
@@ -256,6 +319,7 @@ int main() {
   TestPhysicsExtensionsAndApply();
   TestGloverAndTransferSchemas();
   TestComputeDefaultMinMassForRefinement();
+  TestCosmologyGridFileNameResolution();
   if (g_failures == 0) {
     std::printf("PASS: test_problem_init_helpers\n");
     return 0;

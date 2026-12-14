@@ -4,16 +4,15 @@
 /
 /  written by: Greg Bryan
 /  date:       May, 1995
-/  modified1:  Robert Harkness, March 2004
-/              Changed default initialization of Total_Energy
-/              The divisors DEFAULT_MU and Gamma-1.0 were missing,
-/              leading to an effectively incorrect initial T.
-/              64-bit Inits
-/  modified2:  Robert Harkness, March 2006
-/              Use MPICH V1.x Dims_create code
-/  modified3:  Robert Harkness, April 2008
+/  modified1:  Robert Harkness
+/  date:       September 2004
+/  modified2:  Unified CosmologySimulationInitializeGrid and
+/              NestedCosmologySimulationInitializeGrid with shared HDF5
+/              Ring/BitMask/Serial particle helpers.
 /
 /  PURPOSE:
+/    Initializes baryon fields and particles for both standard and
+/    partitioned nested cosmology simulations.
 /
 /  RETURNS: FAIL or SUCCESS
 /
@@ -21,58 +20,190 @@
 
 #ifdef USE_MPI
 #include "mpi.h"
-#endif
+#endif /* USE_MPI */
 
+#include <assert.h>
 #include <hdf5.h>
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
-#include "CommunicationUtilities.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
-#include "EnzoProblemInitHelpers.h"
 #include "fortran.def"
-void my_exit(Eint status);
+#include "flowdefs.h"
+#include "error.h"
+#include "CommunicationUtilities.h"
+#include "EnzoProblemInitHelpers.h"
+#include "InitsReadFile.h"
 
-#ifdef PROTO  // Remove troublesome HDF PROTO declaration
+#ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
 #endif
 
-#define DEFAULT_MU 0.6  // for temperature field
+#define DEFAULT_MU 0.6
 #define DENSITY_FLOOR 0.01
-
-#define READFILE ReadFile
-
-// HDF5 function prototypes
-
-// Function prototypes
-
-Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
-
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
-
-Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
-
-void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
-void pcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
-void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 
-Eint grid::CosmologySimulationInitializeGrid(
-    Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+namespace {
+
+// Read one component from a 2D pre-sorted Ring HDF5 dataset [n_components, num_particles].
+template <typename FileBufT>
+void ReadRingParticleSlab(const char *fname, Eint component, Eint n_components, Eint num_particles,
+                          FileBufT *out_buf, FILE *log_fptr, Eint io_log, bool log_open_stderr) {
+  const herr_t h5_error = -1;
+  const hsize_t count = (num_particles > 0) ? (hsize_t)num_particles : 1;
+
+  hsize_t Slab_Dims[2] = {(hsize_t)n_components, count};
+  hsize_t mem_stride = 1, mem_count = count, mem_offset = 0;
+  hsize_t slab_stride[2] = {1, 1};
+  hsize_t slab_count[2] = {1, count};
+  hsize_t slab_offset[2] = {(hsize_t)component, 0};
+
+  hid_t mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_count, NULL);
+  if (io_log)
+    enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
+  if (mem_dsp_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  herr_t h5_status =
+      H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count, NULL);
+  if (io_log)
+    enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
+  if (h5_status == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  hid_t file_dsp_id = H5Screate_simple((std::int32_t)2, Slab_Dims, NULL);
+  if (io_log)
+    enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
+  if (file_dsp_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  h5_status =
+      H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count, NULL);
+  if (io_log)
+    enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
+  if (h5_status == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  hid_t file_id = H5Fopen(fname, H5F_ACC_RDONLY, H5P_DEFAULT);
+  if (log_open_stderr)
+    enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", fname, MyProcessorNumber, file_id);
+  if (io_log)
+    enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
+  if (file_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  hid_t dset_id = H5Dopen(file_id, fname);
+  if (io_log)
+    enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
+  if (dset_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  if (num_particles > 0) {
+    h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<FileBufT>(), mem_dsp_id, file_dsp_id,
+                        H5P_DEFAULT, (void *)out_buf);
+    if (io_log)
+      enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
+    if (h5_status == h5_error) {
+      ENZO_FAIL("IO Problem");
+    }
+  }
+
+  if (H5Dclose(dset_id) == h5_error || H5Sclose(mem_dsp_id) == h5_error ||
+      H5Sclose(file_dsp_id) == h5_error || H5Fclose(file_id) == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+}
+
+// Read a contiguous slice [offset, offset + count) of component `part` from an unsorted
+// 1D-particle Inits HDF5 dataset [Component_Rank, Dimensions[0]].
+template <typename FileBufT>
+void ReadUnsortedParticleSlice(const char *fname, Eint part, Eint offset, Eint count,
+                               FileBufT *out_buf, FILE *log_fptr, Eint io_log) {
+  const herr_t h5_error = -1;
+
+  if (io_log)
+    enzo::print(log_fptr, "H5Fopen with Name = {}\n", fname);
+  hid_t file_id = H5Fopen(fname, H5F_ACC_RDONLY, H5P_DEFAULT);
+  if (file_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  if (io_log)
+    enzo::print(log_fptr, "H5Dopen with Name = {}\n", fname);
+  hid_t dset_id = H5Dopen(file_id, fname);
+  if (dset_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  Eint component_rank_attr = 0;
+  Eint component_size_attr = 0;
+  Eint field_rank_attr = 0;
+  Eint field_dims_attr[3] = {0, 0, 0};
+
+  ReadAttribute(dset_id, &component_rank_attr, "Component_Rank", log_fptr, io_log);
+  ReadAttribute(dset_id, &component_size_attr, "Component_Size", log_fptr, io_log);
+  ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
+  ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
+
+  hsize_t xfer_size = (hsize_t)count;
+  hsize_t Slab_Dims[2] = {(hsize_t)component_rank_attr, (hsize_t)field_dims_attr[0]};
+  hsize_t slab_offset[2] = {(hsize_t)part, (hsize_t)offset};
+  hsize_t slab_stride[2] = {1, 1};
+  hsize_t slab_count[2] = {1, xfer_size};
+  hsize_t slab_block[2] = {1, 1};
+
+  hsize_t mem_stride = 1, mem_count = xfer_size, mem_offset = 0, mem_block = 1;
+
+  hid_t mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
+  if (mem_dsp_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+  if (H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride, &mem_count,
+                          &mem_block) == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  hid_t file_dsp_id = H5Screate_simple((std::int32_t)(field_rank_attr + 1), Slab_Dims, NULL);
+  if (file_dsp_id == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+  if (H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride, slab_count,
+                          slab_block) == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  if (H5Dread(dset_id, enzo::hdf5_mem_type<FileBufT>(), mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+              (void *)out_buf) == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+
+  if (H5Sclose(mem_dsp_id) == h5_error || H5Sclose(file_dsp_id) == h5_error ||
+      H5Dclose(dset_id) == h5_error || H5Fclose(file_id) == h5_error) {
+    ENZO_FAIL("IO Problem");
+  }
+}
+
+}  // namespace
+
+Eint grid::CosmologySimulationInitializeGridImpl(
+    bool is_nested, Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
     char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
     char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
@@ -92,8 +223,8 @@ Eint grid::CosmologySimulationInitializeGrid(
     Eint UseMetallicityField, PINT &CurrentParticleNumber,
     Eint CosmologySimulationManuallySetParticleMassRatio,
     Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+    FLOAT SubDomainLeftEdge[], FLOAT SubDomainRightEdge[],
     Real CosmologySimulationInitialUniformBField[]) {
-
   Eint idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0;
@@ -104,42 +235,15 @@ Eint grid::CosmologySimulationInitializeGrid(
   Eint EtaNum = 0;
 #endif
   Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
-
   Eint ExtraField[2] = {0, 0};
-  Eint ForbidNum = 0, iTE = 0, iCRD = 0;
+  Eint ForbidNum = 0, iTE = is_nested ? ietot : 0, iGE = 0, iCRD = 0;
+  Eint RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
   enzo::InitsReal *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
 
-  hid_t file_id, dset_id, attr_id, type_id, int_type_id;
-  hid_t mem_dsp_id, file_dsp_id, attr_dsp_id;
-
-  herr_t h5_status;
-  herr_t h5_error = -1;
-
-  hsize_t xfer_size;
-  hsize_t Slab_Dims[4];
-  Eint Slab_Rank;
-
-  hsize_t mem_stride, mem_count, mem_block;
-  hsize_t slab_stride[4], slab_count[4], slab_block[4];
-  hsize_t attr_count;
-
-  hsize_t mem_offset;
-  hsize_t slab_offset[4];
-
-  Eint NSeg, LSeg, Part;
-
-  Eint component_rank_attr;
-  Eint component_size_attr;
-  Eint field_rank_attr;
-  Eint field_dims_attr[3];
-
-  Eint AA, BB, CC, II, JJ, KK, MM;
-  Eint enzo_layout[3];
-
-  //  MPI_Arg NOP,RNK;
-  //  MPI_Arg mpi_layout[3];
+  const herr_t h5_error = -1;
+  Eint NSeg = 0, LSeg = 0;
 
   FILE *log_fptr = NULL;
 
@@ -150,71 +254,165 @@ Eint grid::CosmologySimulationInitializeGrid(
 #endif
 
   if (NumberOfProcessors > 64) {
-    if ((ParallelRootGridIO != TRUE) ||
-        (ParallelParticleIO != TRUE && !CosmologySimulationCalculatePositions)) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-        enzo::print(stderr,
-                    "WARNING: ParallelRootGridIO and ParallelParticleIO are recommended for > 64 "
-                    "cpus to shrink data read-in time.");
+    const bool warn_serial =
+        is_nested ? ((ParallelRootGridIO != TRUE) && (ParallelParticleIO != TRUE))
+                  : ((ParallelRootGridIO != TRUE) ||
+                     (ParallelParticleIO != TRUE && !CosmologySimulationCalculatePositions));
+    if (warn_serial && MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr,
+                  "WARNING: ParallelRootGridIO and ParallelParticleIO are recommended for > 64 "
+                  "cpus to shrink data read-in time.");
     }
   }
 
   char pid[MAX_TASK_TAG_SIZE];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
-  char *logname = new char[MAX_NAME_LENGTH];
-  strcpy(logname, "CSlog.");
-  strcat(logname, pid);
-
-  if (io_log)
+  if (io_log) {
+    char logname[MAX_NAME_LENGTH];
+    enzo::format_to_buf(logname, "CSlog.{}", pid);
     log_fptr = fopen(logname, "a");
-
-  delete[] logname;
-
-  if (io_log)
     enzo::print(log_fptr, "\n");
-  if (io_log)
     enzo::print(log_fptr, "CSIG ParallelRootGridIO = {}\n", ParallelRootGridIO);
-  if (io_log)
     enzo::print(log_fptr, "Processor {}, Target processor {}\n", MyProcessorNumber,
                 ProcessorNumber);
-  if (io_log)
     enzo::print(log_fptr, "TotalRefinement = {}\n", TotalRefinement);
+  }
 
-  // Determine if the data should be loaded in or not
+  /* Determine whether to read data now and compute buffer offsets. */
 
-  Eint ReadData = TRUE, Offset[] = {0, 0, 0};
+  Eint ReadData = TRUE;
+  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
 
-  if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
-    ReadData = FALSE;
+  if (is_nested) {
+    if (ParallelRootGridIO == TRUE && TotalRefinement > 0)
+      ReadData = FALSE;
+  } else {
+    if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
+      ReadData = FALSE;
+  }
 
   if (io_log)
     enzo::print(log_fptr, "ReadData = {}\n", ReadData);
 
-  // Calculate buffer Offset (same as Grid unless doing ParallelRootGridIO
-  // (TotalRefinement = -1 if used as a signal that we should really load
-  // in the data regardless of the value of ParallelRootGridIO)
+  if (!is_nested) {
+    if (ParallelRootGridIO == TRUE && TotalRefinement == -1) {
+      for (dim = 0; dim < GridRank; dim++)
+        Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
+    }
+  } else if (ParallelRootGridIO == TRUE && TotalRefinement < 0) {
+    const char *meta_fname = NULL;
+    if (CosmologySimulationDensityName != NULL) {
+      meta_fname = CosmologySimulationDensityName;
+    } else if (CosmologySimulationParticleVelocityName != NULL) {
+      meta_fname = CosmologySimulationParticleVelocityName;
+    } else if (CosmologySimulationParticleVelocityNames[0] != NULL) {
+      meta_fname = CosmologySimulationParticleVelocityNames[0];
+    } else {
+      ENZO_FAIL(
+          "Cannot find initial density or particle velocity datafile"
+          " for nested cosmology run.");
+    }
 
-  if (ParallelRootGridIO == TRUE && TotalRefinement == -1)
-    for (dim = 0; dim < GridRank; dim++)
-      Offset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
+    hid_t file_id = H5Fopen(meta_fname, H5F_ACC_RDONLY, H5P_DEFAULT);
+    if (io_log)
+      enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
+    if (file_id == h5_error) {
+      ENZO_FAIL("IO Problem");
+    }
 
-  // if (io_log) fprintf(log_fptr, "CSIG Offsets %" ISYM" %" ISYM" %" ISYM"\n", Offset[0], Offset[1], Offset[2]);
+    hid_t dset_id = H5Dopen(file_id, meta_fname);
+    if (io_log)
+      enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
+    if (dset_id == h5_error) {
+      ENZO_FAIL("IO Problem");
+    }
+
+    Eint field_rank_attr = 0;
+    Eint field_dims_attr[3] = {0, 0, 0};
+    Eint TopGridStart[3] = {0, 0, 0};
+    Eint TopGridEnd[3] = {0, 0, 0};
+    Eint TopGridDims[3] = {0, 0, 0};
+
+    ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
+    ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
+    ReadAttribute(dset_id, TopGridStart, "TopGridStart", log_fptr, io_log);
+    ReadAttribute(dset_id, TopGridEnd, "TopGridEnd", log_fptr, io_log);
+    ReadAttribute(dset_id, TopGridDims, "TopGridDims", log_fptr, io_log);
+
+    if (H5Dclose(dset_id) == h5_error || H5Fclose(file_id) == h5_error) {
+      ENZO_FAIL("IO Problem");
+    }
+
+    for (dim = 0; dim < GridRank; dim++) {
+      if (TopGridStart[dim] == INT_UNDEFINED)
+        TopGridStart[dim] = 0;
+      if (TopGridEnd[dim] == INT_UNDEFINED)
+        TopGridEnd[dim] = TopGridDims[dim] - 1;
+      if (CosmologySimulationCalculatePositions)
+        TopGridEnd[dim] -= 1;
+    }
+
+    Real SubCellWidth[MAX_DIMENSION] = {0.0, 0.0, 0.0};
+    for (dim = 0; dim < GridRank; dim++) {
+      SubCellWidth[dim] =
+          (SubDomainRightEdge[dim] - SubDomainLeftEdge[dim]) / ((Real)field_dims_attr[dim]);
+      Offset[dim] = enzo::nint((GridLeftEdge[dim] - SubDomainLeftEdge[dim]) / SubCellWidth[dim]);
+    }
+    if (io_log)
+      enzo::print(log_fptr, "CSIG Offsets {} {} {}\n", Offset[0], Offset[1], Offset[2]);
+  }
 
   level = (InitialGridNumber > 0) ? StaticRefineRegionLevel[InitialGridNumber - 1] + 1 : 0;
 
-  // Create baryon fields (unless they are not needed)
+  /* Set up baryon field schema. */
 
   NumberOfBaryonFields = 0;
-  if (CosmologySimulationDensityName != NULL) {
-    if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
-      enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
+  if (CosmologySimulationDensityName != NULL && STARMAKE_METHOD(COLORED_POP3_STAR)) {
+    enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
+  }
+
+  if (is_nested) {
+    const enzo::init::FieldSchema schema = enzo::init::BuildNestedCosmologySimulationFieldSchema(
+        GridRank, CosmologySimulationDensityName != NULL, UseMetallicityField != 0);
+    this->ApplyFieldSchema(schema);
+    if (CosmologySimulationDensityName != NULL) {
+      vel = schema.find_or_zero(Velocity1);
+      iTE = schema.find_or_zero(TotalEnergy);
+      iGE = schema.find_or_zero(InternalEnergy);
+      DeNum = schema.find_or_zero(ElectronDensity);
+      HINum = schema.find_or_zero(HIDensity);
+      HIINum = schema.find_or_zero(HIIDensity);
+      HeINum = schema.find_or_zero(HeIDensity);
+      HeIINum = schema.find_or_zero(HeIIDensity);
+      HeIIINum = schema.find_or_zero(HeIIIDensity);
+      HMNum = schema.find_or_zero(HMDensity);
+      H2INum = schema.find_or_zero(H2IDensity);
+      H2IINum = schema.find_or_zero(H2IIDensity);
+      DINum = schema.find_or_zero(DIDensity);
+      DIINum = schema.find_or_zero(DIIDensity);
+      HDINum = schema.find_or_zero(HDIDensity);
+      MetalNum = schema.find_or_zero(Metallicity);
+      MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
+      ExtraField[0] = schema.find_or_zero(ExtraType0);
+      ExtraField[1] = schema.find_or_zero(ExtraType1);
+      ForbidNum = schema.find_or_zero(ForbiddenRefinement);
+      MachNum = schema.find_or_zero(Mach);
+      PSTempNum = schema.find_or_zero(PreShockTemperature);
+      PSDenNum = schema.find_or_zero(PreShockDensity);
     }
+    if (QuantumPressure == 1) {
+      RePsiNum = schema.find_or_zero(RePsi);
+      ImPsiNum = schema.find_or_zero(ImPsi);
+      FDMDensNum = schema.find_or_zero(FDMDensity);
+    }
+  } else if (CosmologySimulationDensityName != NULL) {
     const enzo::init::FieldSchema schema =
         enzo::init::BuildCosmologySimulationFieldSchema(UseMetallicityField != 0);
     this->ApplyFieldSchema(schema);
     vel = schema.find_or_zero(Velocity1);
     iTE = schema.find_or_zero(TotalEnergy);
+    iGE = schema.find_or_zero(InternalEnergy);
     iCRD = schema.find_or_zero(CRDensity);
 #ifdef TRANSFER
     EgNum = schema.find_or_zero(RadiationFreq0);
@@ -244,55 +442,37 @@ Eint grid::CosmologySimulationInitializeGrid(
     PSDenNum = schema.find_or_zero(PreShockDensity);
   }
 
-  // Set the subgrid static flag
-
   SubgridsAreStatic = CosmologySimulationSubgridsAreStatic;
 
-  // Return if this doesn't concern us
+  /* Populate baryon fields and particles on the owning processor. */
 
   if (ProcessorNumber == MyProcessorNumber) {
-    // Skip following if NumberOfBaryonFields == 0
-
     if (NumberOfBaryonFields > 0) {
-      // Get the cosmology units so we can convert temperature later
-
       Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
            VelocityUnits = 1;
-
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                    InitialTimeInCodeUnits) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
 
-      // Determine the size of the fields
-
       Eint size = 1;
-
       for (dim = 0; dim < GridRank; dim++)
         size *= GridDimension[dim];
 
-      // Allocate space for the fields
-
       if (ReadData == TRUE) {
-        if (io_log)
+        if (io_log) {
           enzo::print(log_fptr, "Allocate {} fields, {} floats per field\n", NumberOfBaryonFields,
                       size);
-        for (dim = 0; dim < GridRank; dim++) {
-          if (io_log)
+          for (dim = 0; dim < GridRank; dim++)
             enzo::print(log_fptr, "  Field dim {} size {}\n", dim, GridDimension[dim]);
         }
+        if (debug)
+          enzo::print("Allocating {} baryon fields of size {}\n", NumberOfBaryonFields, size);
+        this->AllocateGrids();
       }
 
-      if (ReadData == TRUE && debug)
-        enzo::print("Allocating {} baryon fields of size {}\n", NumberOfBaryonFields, size);
-
-      if (ReadData == TRUE)
-        this->AllocateGrids();
-
-      // Read the density field
-
       if (CosmologySimulationDensityName != NULL && ReadData) {
-        if (READFILE(CosmologySimulationDensityName, GridRank, GridDimension, GridStartIndex,
+        if (ReadFile(CosmologySimulationDensityName, GridRank, GridDimension, GridStartIndex,
                      GridEndIndex, Offset, BaryonField[0], &tempbuffer, 0, 1) == FAIL) {
           ENZO_FAIL("Error reading density field.");
         }
@@ -300,69 +480,69 @@ Eint grid::CosmologySimulationInitializeGrid(
           BaryonField[0][i] = enzo::max(BaryonField[0][i], DENSITY_FLOOR);
       }
 
-      // Read the total energy field
+      if (is_nested && QuantumPressure == 1) {
+        if (ReadFile("GridRePsi", GridRank, GridDimension, GridStartIndex, GridEndIndex, Offset,
+                     BaryonField[RePsiNum], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading real part of wave function.\n");
+        }
+        if (ReadFile("GridImPsi", GridRank, GridDimension, GridStartIndex, GridEndIndex, Offset,
+                     BaryonField[ImPsiNum], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading imaginary part of wave function.\n");
+        }
+        if (ReadFile("GridFDMDensity", GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                     Offset, BaryonField[FDMDensNum], &tempbuffer, 0, 1) == FAIL) {
+          ENZO_FAIL("Error reading FDM density.\n");
+        }
+        enzo::print(stderr, "Successfully Read Wave Function.\n");
+      }
 
-      if (CosmologySimulationTotalEnergyName != NULL && ReadData)
-        if (READFILE(CosmologySimulationTotalEnergyName, GridRank, GridDimension, GridStartIndex,
+      if (CosmologySimulationTotalEnergyName != NULL && ReadData) {
+        if (ReadFile(CosmologySimulationTotalEnergyName, GridRank, GridDimension, GridStartIndex,
                      GridEndIndex, Offset, BaryonField[iTE], &tempbuffer, 0, 1) == FAIL) {
           ENZO_FAIL("Error reading total energy field.");
         }
+      }
 
-      // set the CR energy density field to small fraction of density
-      if (CRModel) {
+      if (!is_nested && CRModel && ReadData) {
         for (i = 0; i < size; i++)
           BaryonField[iCRD][i] = CosmologySimulationUniformCR;
-      }  // end CR if
+      }
 
-      // Read the gas energy field
-
-      if (CosmologySimulationGasEnergyName != NULL && DualEnergyFormalism && ReadData)
-        if (READFILE(CosmologySimulationGasEnergyName, GridRank, GridDimension, GridStartIndex,
-                     GridEndIndex, Offset, BaryonField[iTE + 1], &tempbuffer, 0, 1) == FAIL) {
+      if (CosmologySimulationGasEnergyName != NULL && DualEnergyFormalism && ReadData) {
+        if (ReadFile(CosmologySimulationGasEnergyName, GridRank, GridDimension, GridStartIndex,
+                     GridEndIndex, Offset, BaryonField[iGE], &tempbuffer, 0, 1) == FAIL) {
           ENZO_FAIL("Error reading gas energy field.");
         }
-
-      // Read the velocity fields
+      }
 
       if (CosmologySimulationVelocityNames[0] != NULL && ReadData) {
-        // Determine if we're reading different files for each component
         if (GridRank > 1) {
-          if (strstr(CosmologySimulationVelocityNames[0], CosmologySimulationVelocityNames[1]) ==
-              NULL) {
-            OneComponentPerFile = TRUE;
-          } else {
-            OneComponentPerFile = FALSE;
-          }
+          OneComponentPerFile = (strstr(CosmologySimulationVelocityNames[0],
+                                        CosmologySimulationVelocityNames[1]) == NULL)
+                                    ? TRUE
+                                    : FALSE;
         }
-
         for (dim = 0; dim < GridRank; dim++) {
-          if (OneComponentPerFile) {
-            ndim = 1;
-            idim = 0;
-          } else {
-            ndim = 3;
-            idim = dim;
-          }
-          if (READFILE(CosmologySimulationVelocityNames[dim], GridRank, GridDimension,
+          ndim = OneComponentPerFile ? 1 : 3;
+          idim = OneComponentPerFile ? 0 : dim;
+          if (ReadFile(CosmologySimulationVelocityNames[dim], GridRank, GridDimension,
                        GridStartIndex, GridEndIndex, Offset, BaryonField[vel + dim], &tempbuffer,
                        idim, ndim) == FAIL) {
             ENZO_VFAIL("Error reading velocity field {}.\n", dim)
           }
-        }  // ENDFOR dim
-      }  // ENDIF grid velocities
+        }
+      }
 
 #ifdef TRANSFER
-      // if using FLD-based radiation energy density, set the field
-      if ((RadiativeTransferFLD > 1) && ReadData) {
+      if (!is_nested && (RadiativeTransferFLD > 1) && ReadData) {
         Real RadScaled = RadHydroRadiation / DensityUnits / VelocityUnits / VelocityUnits;
         for (i = 0; i < size; i++)
           BaryonField[EgNum][i] = RadScaled;
       }
 #endif
 
-      // If using multi-species, set the fields
-
-      if (MultiSpecies && ReadData)
+      if (MultiSpecies && ReadData) {
+        const Real hdi_factor = is_nested ? Real(1.0) : Real(0.75);
         for (i = 0; i < size; i++) {
           BaryonField[HIINum][i] = CosmologySimulationInitialFractionHII *
                                    CoolData.HydrogenFractionByMass * BaryonField[0][i] *
@@ -399,26 +579,14 @@ Eint grid::CosmologySimulationInitializeGrid(
           if (MultiSpecies > 1)
             BaryonField[DeNum][i] += 0.5 * BaryonField[H2IINum][i] - BaryonField[HMNum][i];
 
-          // Set Deuterium species (assumed to be negligible)
-
           if (MultiSpecies > 2) {
             BaryonField[DINum][i] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HINum][i];
             BaryonField[DIINum][i] = CoolData.DeuteriumToHydrogenRatio * BaryonField[HIINum][i];
             BaryonField[HDINum][i] =
-                0.75 * CoolData.DeuteriumToHydrogenRatio * BaryonField[H2INum][i];
-          }
-
-          //Shock/Cosmic Ray Model
-          if (ShockMethod && ReadData) {
-            BaryonField[MachNum][i] = tiny_number;
-            if (StorePreShockFields) {
-              BaryonField[PSTempNum][i] = tiny_number;
-              BaryonField[PSDenNum][i] = tiny_number;
-            }
+                hdi_factor * CoolData.DeuteriumToHydrogenRatio * BaryonField[H2INum][i];
           }
         }
-
-      // If using metallicity, set the field
+      }
 
       if (UseMetallicityField && ReadData) {
         for (i = 0; i < size; i++)
@@ -438,34 +606,30 @@ Eint grid::CosmologySimulationInitializeGrid(
           }
         }
 
-        if (STARMAKE_METHOD(COLORED_POP3_STAR) && ReadData) {
+        if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
           for (i = 0; i < size; i++)
             BaryonField[ForbidNum][i] = 0.0;
         }
-      }  // ENDIF UseMetallicityField
+      }
 
 #ifdef EMISSIVITY
-      // If using an emissivity field, initialize to zero
-      if ((StarMakerEmissivityField > 0) && ReadData)
+      if (!is_nested && (StarMakerEmissivityField > 0) && ReadData) {
         for (i = 0; i < size; i++)
           BaryonField[EtaNum][i] = 0.0;
+      }
 #endif
 
-      // If they were not read in above, set the total & gas energy fields now
-
       if (CosmologySimulationDensityName != NULL && ReadData) {
-        if (StringKick > 0.) {  // gives only baryons a uniform kick velocity in x direction
-          // models http://adsabs.harvard.edu/abs/2010PhRvD..82h3520T
+        if (StringKick > 0.) {
           enzo::print("adding string kick {:f} {:f}\n", StringKick,
                       StringKick / VelocityUnits * 1e5);
           Eint dim0 = vel + StringKickDimension;
           Eint dim1 = vel + (StringKickDimension + 1) % GridRank;
           Eint dim2 = vel + (StringKickDimension + 2) % GridRank;
           for (i = 0; i < size; i++) {
-            BaryonField[0][i] = (CosmologySimulationOmegaBaryonNow) / (OmegaMatterNow);
-            BaryonField[dim0][i] = StringKick / VelocityUnits * 1e5;  // input in km/s
-            BaryonField[dim1][i] =
-                0.;  // do not neglect initial perturbations. (below jeans length)
+            BaryonField[0][i] = CosmologySimulationOmegaBaryonNow / OmegaMatterNow;
+            BaryonField[dim0][i] = StringKick / VelocityUnits * 1e5;
+            BaryonField[dim1][i] = 0.;
             BaryonField[dim2][i] = 0.;
           }
         }
@@ -477,19 +641,17 @@ Eint grid::CosmologySimulationInitializeGrid(
           }
         }
 
-        /*          * POW(BaryonField[0][i]/CosmologySimulationOmegaBaryonNow,Gamma-1)
-                / (Gamma-1); */
-
-        if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism)
+        if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism) {
           for (i = 0; i < size; i++)
-            BaryonField[iTE + 1][i] = BaryonField[iTE][i];
+            BaryonField[iGE][i] = BaryonField[iTE][i];
+        }
 
         if (CosmologySimulationTotalEnergyName == NULL && HydroMethod != Zeus_Hydro) {
           for (i = 0; i < size; i++) {
             for (dim = 0; dim < GridRank; dim++) {
               BaryonField[iTE][i] += 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
             }
-            if (UseMHD) {
+            if (is_nested ? (HydroMethod == MHD_RK) : (UseMHD != 0)) {
               BaryonField[iBx][i] = CosmologySimulationInitialUniformBField[0];
               BaryonField[iBy][i] = CosmologySimulationInitialUniformBField[1];
               BaryonField[iBz][i] = CosmologySimulationInitialUniformBField[2];
@@ -504,2512 +666,414 @@ Eint grid::CosmologySimulationInitializeGrid(
             }
           }
 
-          if (UseMHDCT) {
+          if (!is_nested && UseMHDCT) {
             for (Eint field = 0; field < 3; field++)
               for (Eint k = 0; k < MagneticDims[field][2]; k++)
-                for (Eint j = 0; j < MagneticDims[field][1]; j++)
-                  for (Eint i = 0; i < MagneticDims[field][0]; i++) {
-                    Eint index = i + MagneticDims[field][0] * (j + MagneticDims[field][1] * k);
+                for (Eint jj = 0; jj < MagneticDims[field][1]; jj++)
+                  for (Eint ii = 0; ii < MagneticDims[field][0]; ii++) {
+                    Eint index = ii + MagneticDims[field][0] * (jj + MagneticDims[field][1] * k);
                     MagneticField[field][index] = CosmologySimulationInitialUniformBField[field];
                   }
-          }  // if(UseMHDCT == TRUE)
+          }
         }
       }
 
+      if (ShockMethod && ReadData && (is_nested || MultiSpecies)) {
+        for (i = 0; i < size; i++) {
+          BaryonField[MachNum][i] = tiny_number;
+          if (StorePreShockFields) {
+            BaryonField[PSTempNum][i] = tiny_number;
+            BaryonField[PSDenNum][i] = tiny_number;
+          }
+        }
+      }
     }  // end: if (NumberOfBaryonFields > 0)
 
-    // Read particle fields if the was a name specified
+    /* Read particle fields if specified. */
 
-    // This routine reads data from Inits and Ring: 32- or 64-bit
+    const bool has_3d_pos_files = !is_nested && CosmologySimulationParticlePositionNames != NULL &&
+                                  CosmologySimulationParticlePositionNames[0] != NULL;
 
-    Eint ii = sizeof(enzo::InitsReal);
-
-    //  fprintf(stderr, "CSIG size of inits_type is %" ISYM"\n", ii);
-
-    switch (ii) {
-      case 4:
-        type_id = enzo::hdf5_mem_type<float>();
-        break;
-
-      case 8:
-        type_id = enzo::hdf5_mem_type<double>();
-        break;
-
-      default:
-        type_id = enzo::hdf5_mem_type<float>();
-    }
-
-    int_type_id = enzo::hdf5_mem_type<Eint>();
-
-    if ((CosmologySimulationParticlePositionName != NULL ||
-         CosmologySimulationParticlePositionNames[0] != NULL ||
+    if ((CosmologySimulationParticlePositionName != NULL || has_3d_pos_files ||
          CosmologySimulationCalculatePositions) &&
         ReadData) {
-      // Get the number of particles by reading the file attributes
-
       Eint TempInt = 0, Dim[1], Start[1] = {0}, End[1], Zero[1] = {0};
-
       Eint TempIntArray[MAX_DIMENSION] = {0, 0, 0}, TotalParticleCount = 0;
 
-      if (!CosmologySimulationCalculatePositions &&
-          CosmologySimulationParticlePositionNames[0] == NULL) {
+      if (!CosmologySimulationCalculatePositions && !has_3d_pos_files) {
         ReadAttr(CosmologySimulationParticlePositionName, &TempInt, TempIntArray, &NSeg, &LSeg,
                  log_fptr);
-
-        // Error check
-
         if (TempInt != 1) {
           ENZO_VFAIL("Rank ({}) is not one in file {}.\n", TempInt,
                      CosmologySimulationParticlePositionName)
         }
-
-        // If doing parallel root grid IO then read in the full list of particle
-        // positions and construct a mask of those within this grid
-
         TotalParticleCount = TempIntArray[0];
+      }
 
-        /*
-    Eunsigned_int *BitMask = NULL;
-    Eunsigned_int BitsPerInt;
-    Eunsigned_int BitMaskSize;
-    Eunsigned_int BitMaskTrue;
-    Eunsigned_int *BitArray = NULL;
-    Eunsigned_int TestBit;
-    int XMask;
- 
-    BitsPerInt = 8 * sizeof(BitsPerInt);
-    BitMaskSize = (TotalParticleCount/BitsPerInt)+1;
-*/
+      const bool use_ring_io = (ParallelRootGridIO == TRUE) && (ParallelParticleIO != 0) &&
+                               !CosmologySimulationCalculatePositions && !has_3d_pos_files &&
+                               (is_nested || TotalRefinement == -1);
 
-      }  // ENDIF ! calculate positions
+      const bool use_unsorted_bitmask_io =
+          !is_nested && (ParallelRootGridIO == TRUE) && (TotalRefinement == -1) &&
+          !ParallelParticleIO && !CosmologySimulationCalculatePositions && !has_3d_pos_files;
 
-      if (ParallelRootGridIO == TRUE && TotalRefinement == -1 &&
-          CosmologySimulationParticlePositionNames[0] == NULL &&
-          !CosmologySimulationCalculatePositions) {
-        //    for(i=0; i<GridRank;i++)
-        //    {
-        //      if (io_log) fprintf(log_fptr, "Proc %" ISYM" Offset %" ISYM" Left %10.4" FSYM" Right %10.4" FSYM"\n",
-        //                  MyProcessorNumber, Offset[i], GridLeftEdge[i], GridRightEdge[i]);
-        //    }
+      if (use_ring_io) {
+        /* Pre-sorted Ring particle I/O (shared by standard and nested cosmology runs). */
+        int mpi_size = 1;
+#ifdef USE_MPI
+        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+#endif
+        Eint mpi_layout[3] = {0, 0, 0};
+        Enzo_Dims_create(mpi_size, 3, mpi_layout);
 
-        Eint PreSortedParticles = 0;
+        Eint enzo_layout[3];
+        for (idim = 0; idim < GridRank; idim++)
+          enzo_layout[idim] = mpi_layout[GridRank - 1 - idim];
+
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          enzo::print(stderr, "ENZO_layout {} x {} x {}\n", enzo_layout[0], enzo_layout[1],
+                      enzo_layout[2]);
+        }
+
+        const Eint A = enzo_layout[0];
+        const Eint B = enzo_layout[1];
+        const Eint C = enzo_layout[2];
+        Eint II, JJ, KK;
+        if (is_nested) {
+          II = enzo::nint((GridLeftEdge[0] - SubDomainLeftEdge[0]) /
+                          ((SubDomainRightEdge[0] - SubDomainLeftEdge[0]) / ((Real)A)));
+          JJ = enzo::nint((GridLeftEdge[1] - SubDomainLeftEdge[1]) /
+                          ((SubDomainRightEdge[1] - SubDomainLeftEdge[1]) / ((Real)B)));
+          KK = enzo::nint((GridLeftEdge[2] - SubDomainLeftEdge[2]) /
+                          ((SubDomainRightEdge[2] - SubDomainLeftEdge[2]) / ((Real)C)));
+        } else {
+          II = enzo::nint(GridLeftEdge[0] / ((DomainRightEdge[0] - DomainLeftEdge[0]) / ((Real)A)));
+          JJ = enzo::nint(GridLeftEdge[1] / ((DomainRightEdge[1] - DomainLeftEdge[1]) / ((Real)B)));
+          KK = enzo::nint(GridLeftEdge[2] / ((DomainRightEdge[2] - DomainLeftEdge[2]) / ((Real)C)));
+        }
+        const Eint MM = ((KK * B * A) + JJ * A) + II;
+
+        if (io_log)
+          enzo::print(log_fptr, "ABC {} {} {};  IJK {} {} {};  M = {}\n", A, B, C, II, JJ, KK, MM);
+
+        enzo::format_to_buf(pid, "{:04d}", MM);
+        enzo::print("PreSortedParticles - ParallelRootGridIO\n");
+
+        const char *ext = strchr(CosmologySimulationParticlePositionName, '.');
+        const char *ext_str = (ext != NULL) ? ext : "";
+
+        char PPos[MAX_NAME_LENGTH], PVel[MAX_NAME_LENGTH], PMass[MAX_NAME_LENGTH],
+            PType[MAX_NAME_LENGTH];
+        enzo::format_to_buf(PPos, "PPos{}{}", pid, ext_str);
+        enzo::format_to_buf(PVel, "PVel{}{}", pid, ext_str);
+        enzo::format_to_buf(PMass, "PMass{}{}", pid, ext_str);
+        enzo::format_to_buf(PType, "PType{}{}", pid, ext_str);
+
+        if (io_log) {
+          enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PPos);
+          enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PVel);
+        }
+
         Eint NumSortedParticles = 0;
         Eint TotParticleCount = 0;
 
-        if (ParallelParticleIO) {
-          PreSortedParticles = 1;
-        }
-
-        if (PreSortedParticles == 1) {
-          //  This section only used with
-          //  Pre-sorted particle input (ring i/o)
-
-          //  Generate subgrid to MPI task map for filenames
-
-          int mpi_size;
-
-#ifdef USE_MPI
-          MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-#else
-          mpi_size = 1;
-#endif
-
-          /*
-      MPI_Arg NOP,RNK;
-      MPI_Arg mpi_layout[3];
-
-      NOP = mpi_size;
-      RNK = 3;
- 
-      mpi_layout[0] = 0;
-      mpi_layout[1] = 0;
-      mpi_layout[2] = 0;
- 
-      MPI_Dims_create(NOP, RNK, mpi_layout);
-*/
-
-          Eint NOP, RNK;
-          Eint mpi_layout[3];
-
-          NOP = mpi_size;
-          RNK = 3;
-
-          mpi_layout[0] = 0;
-          mpi_layout[1] = 0;
-          mpi_layout[2] = 0;
-
-          Enzo_Dims_create(NOP, RNK, mpi_layout);
-
-          /*
-      if (RNK == 3 && NOP == 8)
-      {
-        for(idim = 0; idim < GridRank; idim++)
-        {
-          mpi_layout[idim] = 2;
-        }
-        if (MyProcessorNumber == 0) printf("NCPU = 8 ==> coerced to 2x2x2\n");
-      }
- 
-      if (RNK == 3 && NOP == 64)
-      {
-        for(idim = 0; idim < GridRank; idim++)
-        {
-          mpi_layout[idim] = 4;
-        }
-        if (MyProcessorNumber == 0) printf("NCPU = 64 ==> coerced to 4x4x4\n");
-      }
-
-      if (RNK == 3 && NOP == 125)
-      {
-        for(idim = 0; idim < GridRank; idim++)
-        {
-          mpi_layout[idim] = 5;
-        }
-        if (MyProcessorNumber == 0) printf("NCPU = 125 ==> coerced to 5x5x5\n");
-      }
-
-      if (RNK == 3 && NOP == 216)
-      {
-        for(idim = 0; idim < GridRank; idim++)
-        {
-          mpi_layout[idim] = 6;
-        }
-        if (MyProcessorNumber == 0) printf("NCPU = 216 ==> coerced to 6x6x6\n");
-      }
-*/
-
-          for (idim = 0; idim < GridRank; idim++) {
-            enzo_layout[idim] = mpi_layout[GridRank - 1 - idim];
-          }
-
-          if (MyProcessorNumber == ROOT_PROCESSOR) {
-            enzo::print(stderr, "ENZO_layout {} x {} x {}\n", enzo_layout[0], enzo_layout[1],
-                        enzo_layout[2]);
-          }
-
-          AA = enzo_layout[0];
-          BB = enzo_layout[1];
-          CC = enzo_layout[2];
-          II =
-              enzo::nint(GridLeftEdge[0] / ((DomainRightEdge[0] - DomainLeftEdge[0]) / ((Real)AA)));
-          JJ =
-              enzo::nint(GridLeftEdge[1] / ((DomainRightEdge[1] - DomainLeftEdge[1]) / ((Real)BB)));
-          KK =
-              enzo::nint(GridLeftEdge[2] / ((DomainRightEdge[2] - DomainLeftEdge[2]) / ((Real)CC)));
-          //    MM = ((II*BB*CC) + JJ*CC) + KK;
-          MM = ((KK * BB * AA) + JJ * AA) + II;
-
-          //    if (io_log) fprintf(log_fptr, "ABC %" ISYM" %" ISYM" %" ISYM";  IJK %" ISYM" %" ISYM" %" ISYM";  M = %" ISYM"\n", AA,BB,CC,II,JJ,KK,MM);
-
-          enzo::format_to_buf(pid, "{:04d}", MM);
-
-          enzo::print("PreSortedParticles - ParallelRootGridIO\n");
-
-          Eint fln, ext, lex;
-          char *Extension = NULL;
-
-          lex = 0;
-          fln = strlen(CosmologySimulationParticlePositionName);
-          ext = strcspn(CosmologySimulationParticlePositionName, ".");
-
-          if (fln - ext > 0) {
-            lex = strlen(strstr(CosmologySimulationParticlePositionName, "."));
-            Extension = new char[lex + 1];
-            strcpy(Extension, strstr(CosmologySimulationParticlePositionName, "."));
-            lex = strlen(Extension);
-          }
-
-          char *PPos = new char[MAX_NAME_LENGTH];
-          strcpy(PPos, "PPos");
-          strcat(PPos, pid);
-          if (lex > 0)
-            strcat(PPos, Extension);
-
-          char *PVel = new char[MAX_NAME_LENGTH];
-          strcpy(PVel, "PVel");
-          strcat(PVel, pid);
-          if (lex > 0)
-            strcat(PVel, Extension);
-
-          char *PPro = new char[MAX_NAME_LENGTH];
-          strcpy(PPro, "PPro");
-          strcat(PPro, pid);
-          if (lex > 0)
-            strcat(PPro, Extension);
-
-          char *PMass = new char[MAX_NAME_LENGTH];
-          strcpy(PMass, "PMass");
-          strcat(PMass, pid);
-          if (lex > 0)
-            strcat(PMass, Extension);
-
-          char *PType = new char[MAX_NAME_LENGTH];
-          strcpy(PType, "PType");
-          strcat(PType, pid);
-          if (lex > 0)
-            strcat(PType, Extension);
-
-          if (io_log)
-            enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PPos);
-          if (io_log)
-            enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PVel);
-
-          if (fln - ext > 0)
-            delete[] Extension;
-
-          // Read attributes for parallel particle I/O
-
-          file_id = H5Fopen(PPos, H5F_ACC_RDONLY, H5P_DEFAULT);
+        hid_t file_id = H5Fopen(PPos, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (is_nested)
           enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PPos, MyProcessorNumber,
                       file_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-          if (file_id == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          dset_id = H5Dopen(file_id, PPos);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-          if (dset_id == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          attr_id = H5Aopen_name(dset_id, "NumberOfParticles");
-          if (io_log)
-            enzo::print(log_fptr, "H5Aopen (NumberOfParticles) id: {}\n", attr_id);
-          if (attr_id == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &NumSortedParticles);
-          if (io_log)
-            enzo::print(log_fptr, "H5Aread NumSortedParticles: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Aclose(attr_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          attr_id = H5Aopen_name(dset_id, "TotalParticleCount");
-          if (io_log)
-            enzo::print(log_fptr, "H5Aopen (TotalParticleCount) id: {}\n", attr_id);
-          if (attr_id == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &TotParticleCount);
-          if (io_log)
-            enzo::print(log_fptr, "H5Aread TotParticleCount: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Aclose(attr_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Dclose(dset_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          h5_status = H5Fclose(file_id);
-          if (io_log)
-            enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            ENZO_FAIL("IO Problem");
-          }
-
-          if (TotParticleCount != TotalParticleCount) {
-            ENZO_FAIL("DISASTER! Inconsistent particle count\n");
-          }
-
-          NumberOfParticles = NumSortedParticles;
-
-          // Allocate space for the particles
-
-          enzo::print("Calling AllocateNewParticles with {}\n", NumberOfParticles);
-
-          this->AllocateNewParticles(NumberOfParticles);
-
-          // Allocate 32- or 64-bit buffer for ring input
-
-          if (io_log)
-            enzo::print(log_fptr, "Allocate {} inits_type for RingTemp\n", NumberOfParticles);
-
-          if (debug)
-            enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
-
-          // Allocate buffer for floating point particle data
-
-          enzo::InitsReal *RingTemp = new enzo::InitsReal[NumberOfParticles];
-
-          // Allocate buffer for integer particle data
-
-          Eint *IntRingTemp = new Eint[NumberOfParticles];
-
-          // Read pre-sorted particle positions
-
-          if (CosmologySimulationParticlePositionName != NULL) {
-            for (dim = 0; dim < GridRank; dim++) {
-              Slab_Rank = 2;
-              Slab_Dims[0] = 3;
-              Slab_Dims[1] = NumSortedParticles;
-
-              if (NumSortedParticles == 0) {
-                Slab_Dims[1] = 1;
-              }
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;                  // contiguous elements
-              mem_count = NumSortedParticles;  // number of elements in field
-              mem_offset = 0;                  // zero offset in buffer
-
-              if (NumSortedParticles == 0) {
-                mem_count = 1;
-              }
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              // Data in the file is (1+Rank)D with Npart components per grid point.
-              // Offset[0] is the component Part of Npart components.  Data for each
-              // Part are contiguous in the file, so stride = 1.
-
-              slab_stride[0] = 1;    // contiguous elements
-              slab_count[0] = 1;     // one component per call
-              slab_offset[0] = dim;  // component Part of Npart
-
-              slab_stride[1] = 1;                  // contiguous elements
-              slab_count[1] = NumSortedParticles;  // field dimensions
-              slab_offset[1] = 0;                  // complete field, no offset
-
-              if (NumSortedParticles == 0) {
-                slab_count[1] = 1;
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_id = H5Fopen(PPos, H5F_ACC_RDWR, H5P_DEFAULT);
-              enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PPos, MyProcessorNumber,
-                          file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              dset_id = H5Dopen(file_id, PPos);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (dset_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (NumSortedParticles > 0) {
-                h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                    (void *)RingTemp);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              // Convert to FLOAT
-
-              for (j = 0; j < NumberOfParticles; j++) {
-                ParticlePosition[dim][j] = RingTemp[j];
-              }
-
-            }  // end of loop over dims
-
-          }  // ENDIF particle positions
-
-          // Read pre-sorted particle velocities
-
-          if (CosmologySimulationParticleVelocityName != NULL) {
-            for (dim = 0; dim < GridRank; dim++) {
-              Slab_Rank = 2;
-              Slab_Dims[0] = 3;
-              Slab_Dims[1] = NumSortedParticles;
-
-              if (NumSortedParticles == 0) {
-                Slab_Dims[1] = 1;
-              }
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;                  // contiguous elements
-              mem_count = NumSortedParticles;  // number of elements in field
-              mem_offset = 0;                  // zero offset in buffer
-
-              if (NumSortedParticles == 0) {
-                mem_count = 1;
-              }
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              // Data in the file is (1+Rank)D with Npart components per grid point.
-              // Offset[0] is the component Part of Npart components.  Data for each
-              // Part are contiguous in the file, so stride = 1.
-
-              slab_stride[0] = 1;    // contiguous elements
-              slab_count[0] = 1;     // one component per call
-              slab_offset[0] = dim;  // component Part of Npart
-
-              slab_stride[1] = 1;                  // contiguous elements
-              slab_count[1] = NumSortedParticles;  // field dimensions
-              slab_offset[1] = 0;                  // complete field, no offset
-
-              if (NumSortedParticles == 0) {
-                slab_count[1] = 1;
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_id = H5Fopen(PVel, H5F_ACC_RDWR, H5P_DEFAULT);
-              enzo::print(stderr, "H5Fopen {} on proc {} status {}\n", PVel, MyProcessorNumber,
-                          file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              dset_id = H5Dopen(file_id, PVel);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (NumSortedParticles > 0) {
-                h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                    (void *)RingTemp);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              // Convert to float
-
-              for (j = 0; j < NumberOfParticles; j++) {
-                ParticleVelocity[dim][j] = RingTemp[j];
-              }
-
-            }  // end of loop over dims
-
-          }  // ENDIF read pre-sorted particle velocities
-
-          // Read pre-sorted particle mass
-
-          if (CosmologySimulationParticleMassName != NULL) {
-            dim = 0;
-
-            Slab_Rank = 2;
-            Slab_Dims[0] = 1;
-            Slab_Dims[1] = NumSortedParticles;
-
-            if (NumSortedParticles == 0) {
-              Slab_Dims[1] = 1;
-            }
-
-            // Data in memory is considered 1D, stride 1, with zero offset
-
-            mem_stride = 1;                  // contiguous elements
-            mem_count = NumSortedParticles;  // number of elements in field
-            mem_offset = 0;                  // zero offset in buffer
-
-            if (NumSortedParticles == 0) {
-              mem_count = 1;
-            }
-
-            // 1D memory model
-
-            mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-            if (mem_dsp_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                            &mem_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            // Data in the file is (1+Rank)D with Npart components per grid point.
-            // Offset[0] is the component Part of Npart components.  Data for each
-            // Part are contiguous in the file, so stride = 1.
-
-            slab_stride[0] = 1;    // contiguous elements
-            slab_count[0] = 1;     // one component per call
-            slab_offset[0] = dim;  // component Part of Npart
-
-            slab_stride[1] = 1;                  // contiguous elements
-            slab_count[1] = NumSortedParticles;  // field dimensions
-            slab_offset[1] = 0;                  // complete field, no offset
-
-            if (NumSortedParticles == 0) {
-              slab_count[1] = 1;
-            }
-
-            file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-            if (file_dsp_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                            slab_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            file_id = H5Fopen(PMass, H5F_ACC_RDWR, H5P_DEFAULT);
-            if (io_log)
-              enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-            if (file_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            dset_id = H5Dopen(file_id, PMass);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-            if (file_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            if (NumSortedParticles > 0) {
-              h5_status =
-                  H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)RingTemp);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-            }
-
-            h5_status = H5Dclose(dset_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sclose(mem_dsp_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sclose(file_dsp_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Fclose(file_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            // Convert to float
-
-            for (j = 0; j < NumberOfParticles; j++) {
-              ParticleMass[j] = RingTemp[j];
-            }
-
-          }  // ENDIF particle mass
-
-          // Read pre-sorted particle type
-
-          if (CosmologySimulationParticleTypeName != NULL) {
-            dim = 0;
-
-            Slab_Rank = 2;
-            Slab_Dims[0] = 1;
-            Slab_Dims[1] = NumSortedParticles;
-
-            if (NumSortedParticles == 0) {
-              Slab_Dims[1] = 1;
-            }
-
-            // Data in memory is considered 1D, stride 1, with zero offset
-
-            mem_stride = 1;                  // contiguous elements
-            mem_count = NumSortedParticles;  // number of elements in field
-            mem_offset = 0;                  // zero offset in buffer
-
-            if (NumSortedParticles == 0) {
-              mem_count = 1;
-            }
-
-            // 1D memory model
-
-            mem_dsp_id = H5Screate_simple((std::int32_t)1, &mem_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-            if (mem_dsp_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                            &mem_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            // Data in the file is (1+Rank)D with Npart components per grid point.
-            // Offset[0] is the component Part of Npart components.  Data for each
-            // Part are contiguous in the file, so stride = 1.
-
-            slab_stride[0] = 1;    // contiguous elements
-            slab_count[0] = 1;     // one component per call
-            slab_offset[0] = dim;  // component Part of Npart
-
-            slab_stride[1] = 1;                  // contiguous elements
-            slab_count[1] = NumSortedParticles;  // field dimensions
-            slab_offset[1] = 0;                  // complete field, no offset
-
-            if (NumSortedParticles == 0) {
-              slab_count[1] = 1;
-            }
-
-            file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-            if (file_dsp_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                            slab_count, NULL);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            file_id = H5Fopen(PType, H5F_ACC_RDWR, H5P_DEFAULT);
-            if (io_log)
-              enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-            if (file_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            dset_id = H5Dopen(file_id, PType);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-            if (file_id == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            if (NumSortedParticles > 0) {
-              h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                  (void *)IntRingTemp);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-            }
-
-            h5_status = H5Dclose(dset_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sclose(mem_dsp_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Sclose(file_dsp_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            h5_status = H5Fclose(file_id);
-            if (io_log)
-              enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("IO Problem");
-            }
-
-            // Convert to float
-
-            for (j = 0; j < NumberOfParticles; j++) {
-              ParticleType[j] = IntRingTemp[j];
-            }
-
-          }  // ENDIF particle types
-
-          enzo::print("De-allocate (TotalParticleCount)\n");
-
-          delete[] RingTemp;
-          delete[] IntRingTemp;
-
-        }  // End of || particle i/o
-
-        // Normal ||rgio
-
-        if (PreSortedParticles == 0 && !CosmologySimulationCalculatePositions &&
-            CosmologySimulationParticlePositionNames[0] == NULL) {
-          enzo::print("UnsortedParticles - ParallelRootGridIO\n");
-
-          if (io_log)
-            enzo::print(log_fptr, "CSIG ParallelRootGridIO\n");
-          if (io_log)
-            enzo::print(log_fptr, "TotalParticleCount {}\n", TotalParticleCount);
-
-          Euint *BitMask = NULL;
-          Euint BitsPerInt;
-          Euint BitMaskSize;
-          Euint BitMaskTrue;
-          Euint *BitArray = NULL;
-          Euint TestBit;
-          Eint XMask;
-
-          BitsPerInt = 8 * sizeof(BitsPerInt);
-          BitMaskSize = (TotalParticleCount / BitsPerInt) + 1;
-
-          // Generate a mask indicating if the particle is inside or outside
-
-          if (io_log)
-            enzo::print(log_fptr, "Allocate {} ints for Mask\n", TotalParticleCount);
-
-          BitMask = new Euint[BitMaskSize];
-
-          BitArray = new Euint[BitsPerInt];
-
-          for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
-            BitMask[ibm] = 0;
-
-          BitArray[BitsPerInt - 1] = 1;
-          BitMaskTrue = 1;
-          for (i = BitsPerInt - 1; i > 0; i--) {
-            BitArray[i - 1] = 2 * BitArray[i];
-            BitMaskTrue = (BitMaskTrue | BitArray[i - 1]);
-          }
-
-          //    fprintf(log_fptr, "All true %16o\n", BitMaskTrue);
-
-          for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
-            BitMask[ibm] = BitMaskTrue;
-
-          Euint MaskAddr;
-          Euint WordAddr;
-          Euint BitAddr;
-
-          //    if (io_log) fprintf(log_fptr, "Allocate %" ISYM" inits_type for TempField\n", TotalParticleCount);
-
-          //    inits_type *TempField = new inits_type[TotalParticleCount];
-
-          End[0] = TotalParticleCount - 1;
-          Dim[0] = TotalParticleCount;
-
-          Eint ppbuffsize, pp1, pp2, ppoffset, ppcount;
-
-          ppbuffsize = enzo::min(1024, TotalParticleCount);
-
-          //    printf("ppbuffsize = %" ISYM"\n", ppbuffsize);
-
-          if (io_log)
-            enzo::print(log_fptr, "Allocate {} inits_type for TempField\n", ppbuffsize);
-
-          enzo::InitsReal *TempField = new enzo::InitsReal[ppbuffsize];
-          Eint *IntTempField = new Eint[ppbuffsize];
-
-          for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-            pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-            ppoffset = pp1;
-            ppcount = pp2 - pp1 + 1;
-            //      if (io_log) fprintf(log_fptr, "PP1 = %" ISYM", PP2 = %" ISYM", PPoffset = %" ISYM", PPCount = %" ISYM"\n", pp1, pp2, ppoffset, ppcount);
-          }
-
-          Eint n;
-
-          for (dim = 0; dim < GridRank; dim++) {
-            n = 0;  // counter for particles in grid
-
-            for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-              pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-              ppoffset = pp1;
-              ppcount = pp2 - pp1 + 1;
-
-              //      for (dim = 0; dim < GridRank; dim++) {
-
-              Part = dim;
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen with Name = {}\n",
-                            CosmologySimulationParticlePositionName);
-
-              file_id =
-                  H5Fopen(CosmologySimulationParticlePositionName, H5F_ACC_RDONLY, H5P_DEFAULT);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen with Name = {}\n",
-                            CosmologySimulationParticlePositionName);
-
-              dset_id = H5Dopen(file_id, CosmologySimulationParticlePositionName);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (dset_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_RANK {}\n", component_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Size\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Size");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_SIZE {}\n", component_size_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Dimensions\n");
-
-              attr_id = H5Aopen_name(dset_id, "Dimensions");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              attr_count = field_rank_attr;
-
-              attr_dsp_id = H5Screate_simple((std::int32_t)1, &attr_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
-              if (attr_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(attr_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint)field_dims_attr[idim]);
-              }
-
-              xfer_size = 1;
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                xfer_size = xfer_size * field_dims_attr[idim];
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
-
-              Slab_Rank = field_rank_attr + 1;
-
-              if (Slab_Rank != 2) {
-                ENZO_FAIL(" MAJOR ERROR!! Particle Slab_Rank != 2\n");
-              }
-
-              Slab_Dims[0] = component_rank_attr;
-              Slab_Dims[1] = field_dims_attr[0];
-
-              if (io_log)
-                enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
-
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint)Slab_Dims[idim]);
-              }
-
-              slab_offset[0] = Part;
-              slab_stride[0] = 1;
-              slab_count[0] = 1;
-              slab_block[0] = 1;
-
-              xfer_size = ppcount;
-
-              slab_offset[1] = ppoffset;
-              slab_stride[1] = 1;
-              slab_count[1] = ppcount;
-              slab_block[1] = 1;
-
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n",
-                              idim, (Eint)slab_offset[idim], (Eint)slab_count[idim],
-                              (Eint)slab_stride[idim], (Eint)slab_block[idim]);
-              }
-              if (io_log)
-                enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
-              if (io_log)
-                enzo::print(log_fptr, "Comp_size {}\n", (Eint)component_size_attr);
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;
-              mem_count = xfer_size;
-              mem_offset = 0;
-              mem_block = 1;
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, &mem_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, slab_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                  (void *)TempField);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose mem_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose file_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-                //        if (TempField[i] < GridLeftEdge[dim] || TempField[i] > GridRightEdge[dim] )
-                //        {
-                //          Mask[i] = FALSE;
-                //        }
-
-                if (TempField[j] < GridLeftEdge[dim] || TempField[j] > GridRightEdge[dim]) {
-                  MaskAddr = i;
-                  WordAddr = MaskAddr / BitsPerInt;
-                  BitAddr = MaskAddr % BitsPerInt;
-                  TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-                  if (TestBit != 0)
-                    BitMask[WordAddr] = (BitMask[WordAddr] ^ BitArray[BitAddr]);
-                  //            fprintf(log_fptr, "%4" ISYM"  %4u  %4u  %16o %16o\n", i, WordAddr, BitAddr, BitMask[WordAddr], BitArray[BitAddr]);
-                }
-              }
-
-            }  // End of loop over particle position slices
-
-          }  // End of loop over particle position dimensions
-
-          //      for (i=0; i<BitMaskSize; i++)
-          //        fprintf(log_fptr, "%4" ISYM"  %16o\n", i, BitMask[i]);
-          //
-          //      icol(Mask, TotalParticleCount, 128, log_fptr);
-
-          NumberOfParticles = 0;
-
-          for (i = 0; i < TotalParticleCount; i++) {
-            XMask = 1;
-            MaskAddr = i;
-            WordAddr = MaskAddr / BitsPerInt;
-            BitAddr = MaskAddr % BitsPerInt;
-            TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-            if (TestBit == 0)
-              XMask = 0;
-            NumberOfParticles += XMask;
-
-            //        fprintf(log_fptr, "%4" ISYM"    %2" ISYM" %2" ISYM"    %16o  %16o  %16o\n",
-            //                i, Mask[i], XMask[i], BitMask[WordAddr], BitArray[BitAddr], TestBit);
-          }
-
-          //      icol(XMask, TotalParticleCount, 128, log_fptr);
-
-          // Compute the number of particles left
-
-          //      NumberOfParticles = 0;
-          //      for (i = 0; i < TotalParticleCount; i++)
-          //	NumberOfParticles += Mask[i];
-
-          if (io_log)
-            enzo::print(log_fptr, "NumberOfParticles {}\n", NumberOfParticles);
-
-          // Allocate space for the particles
-
-          this->AllocateNewParticles(NumberOfParticles);
-
-          // Read particle positions using mask and delete temp positions
-
-          for (dim = 0; dim < GridRank; dim++) {
-            n = 0;  // counter for particles in grid
-
-            for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-              pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-              ppoffset = pp1;
-              ppcount = pp2 - pp1 + 1;
-
-              Part = dim;
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen with Name = {}\n",
-                            CosmologySimulationParticlePositionName);
-
-              file_id =
-                  H5Fopen(CosmologySimulationParticlePositionName, H5F_ACC_RDONLY, H5P_DEFAULT);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen with Name = {}\n",
-                            CosmologySimulationParticlePositionName);
-
-              dset_id = H5Dopen(file_id, CosmologySimulationParticlePositionName);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (dset_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              slab_offset[0] = Part;
-              slab_stride[0] = 1;
-              slab_count[0] = 1;
-              slab_block[0] = 1;
-
-              xfer_size = ppcount;
-
-              slab_offset[1] = ppoffset;
-              slab_stride[1] = 1;
-              slab_count[1] = ppcount;
-              slab_block[1] = 1;
-
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n",
-                              idim, (Eint)slab_offset[idim], (Eint)slab_count[idim],
-                              (Eint)slab_stride[idim], (Eint)slab_block[idim]);
-              }
-              if (io_log)
-                enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
-              if (io_log)
-                enzo::print(log_fptr, "Comp_size {}\n", (Eint)component_size_attr);
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;
-              mem_count = xfer_size;
-              mem_offset = 0;
-              mem_block = 1;
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, &mem_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, slab_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                  (void *)TempField);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose mem_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose file_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-                XMask = TRUE;
-                MaskAddr = i;
-                WordAddr = MaskAddr / BitsPerInt;
-                BitAddr = MaskAddr % BitsPerInt;
-                TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-
-                if (TestBit == 0)
-                  XMask = FALSE;
-
-                if (XMask)
-                  ParticlePosition[dim][n++] = TempField[j];
-              }
-
-            }  // End of loop over particle position slices
-
-          }  // End of loop over particle position dimensions
-
-          // Read particle velocities using mask
-
-          if (CosmologySimulationParticleVelocityName != NULL) {
-            for (dim = 0; dim < GridRank; dim++) {
-              n = 0;  // counter for particles in grid
-
-              for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-                pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-                ppoffset = pp1;
-                ppcount = pp2 - pp1 + 1;
-
-                Part = dim;
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Fopen with Name = {}\n",
-                              CosmologySimulationParticleVelocityName);
-
-                file_id =
-                    H5Fopen(CosmologySimulationParticleVelocityName, H5F_ACC_RDONLY, H5P_DEFAULT);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-                if (file_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dopen with Name = {}\n",
-                              CosmologySimulationParticleVelocityName);
-
-                dset_id = H5Dopen(file_id, CosmologySimulationParticleVelocityName);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-                if (dset_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name with Name = Component_Rank\n");
-
-                attr_id = H5Aopen_name(dset_id, "Component_Rank");
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-                if (attr_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aclose(attr_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "COMPONENT_RANK {}\n", component_rank_attr);
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name with Name = Component_Size\n");
-
-                attr_id = H5Aopen_name(dset_id, "Component_Size");
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-                if (attr_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aclose(attr_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "COMPONENT_SIZE {}\n", component_size_attr);
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name with Name = Rank\n");
-
-                attr_id = H5Aopen_name(dset_id, "Rank");
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-                if (attr_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aclose(attr_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
-
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name with Name = Dimensions\n");
-
-                attr_id = H5Aopen_name(dset_id, "Dimensions");
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-                if (attr_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                attr_count = field_rank_attr;
-
-                attr_dsp_id = H5Screate_simple((std::int32_t)1, &attr_count, NULL);
-                if (io_log)
-                  enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
-                if (attr_dsp_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Aclose(attr_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Sclose(attr_dsp_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Sclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                for (idim = 0; idim < field_rank_attr; idim++) {
-                  if (io_log)
-                    enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint)field_dims_attr[idim]);
-                }
-
-                xfer_size = 1;
-
-                for (idim = 0; idim < field_rank_attr; idim++) {
-                  xfer_size = xfer_size * field_dims_attr[idim];
-                }
-
-                if (io_log)
-                  enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
-
-                Slab_Rank = field_rank_attr + 1;
-
-                Slab_Dims[0] = component_rank_attr;
-                Slab_Dims[1] = field_dims_attr[0];
-
-                if (io_log)
-                  enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
-                for (idim = 0; idim < Slab_Rank; idim++) {
-                  if (io_log)
-                    enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint)Slab_Dims[idim]);
-                }
-
-                slab_offset[0] = Part;
-                slab_stride[0] = 1;
-                slab_count[0] = 1;
-                slab_block[0] = 1;
-
-                xfer_size = ppcount;
-
-                slab_offset[1] = ppoffset;
-                slab_stride[1] = 1;
-                slab_count[1] = ppcount;
-                slab_block[1] = 1;
-
-                for (idim = 0; idim < Slab_Rank; idim++) {
-                  if (io_log)
-                    enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n",
-                                idim, (Eint)slab_offset[idim], (Eint)slab_count[idim],
-                                (Eint)slab_stride[idim], (Eint)slab_block[idim]);
-                }
-                if (io_log)
-                  enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
-                if (io_log)
-                  enzo::print(log_fptr, "Comp_size {}\n", (Eint)component_size_attr);
-
-                // Data in memory is considered 1D, stride 1, with zero offset
-
-                mem_stride = 1;
-                mem_count = xfer_size;
-                mem_offset = 0;
-                mem_block = 1;
-
-                // 1D memory model
-
-                mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-                if (mem_dsp_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset,
-                                                &mem_stride, &mem_count, &mem_block);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-                if (file_dsp_id == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset,
-                                                slab_stride, slab_count, slab_block);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                    (void *)TempField);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Sclose(mem_dsp_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Sclose mem_dsp: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Sclose(file_dsp_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Sclose file_dsp: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Dclose(dset_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                h5_status = H5Fclose(file_id);
-                if (io_log)
-                  enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-                if (h5_status == h5_error) {
-                  ENZO_FAIL("IO Problem");
-                }
-
-                for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-                  XMask = TRUE;
-                  MaskAddr = i;
-                  WordAddr = MaskAddr / BitsPerInt;
-                  BitAddr = MaskAddr % BitsPerInt;
-                  TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-
-                  if (TestBit == 0)
-                    XMask = FALSE;
-
-                  if (XMask)
-                    ParticleVelocity[dim][n++] = TempField[j];
-                }
-
-              }  // End of loop over particle velocity slices
-
-            }  // End of loop over particle velocity dimensions
-          }
-
-          // Read particle mass
-
-          if (CosmologySimulationParticleMassName != NULL) {
-            n = 0;  // counter for particles in grid
-
-            for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-              pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-              ppoffset = pp1;
-              ppcount = pp2 - pp1 + 1;
-
-              Part = 0;
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen with Name = {}\n",
-                            CosmologySimulationParticleMassName);
-
-              file_id = H5Fopen(CosmologySimulationParticleMassName, H5F_ACC_RDONLY, H5P_DEFAULT);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen with Name = {}\n",
-                            CosmologySimulationParticleMassName);
-
-              dset_id = H5Dopen(file_id, CosmologySimulationParticleMassName);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (dset_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_RANK {}\n", component_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Size\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Size");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_SIZE {}\n", component_size_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Dimensions\n");
-
-              attr_id = H5Aopen_name(dset_id, "Dimensions");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              attr_count = field_rank_attr;
-
-              attr_dsp_id = H5Screate_simple((std::int32_t)1, &attr_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
-              if (attr_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint)field_dims_attr[idim]);
-              }
-
-              xfer_size = 1;
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                xfer_size = xfer_size * field_dims_attr[idim];
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
-
-              Slab_Rank = field_rank_attr + 1;
-
-              Slab_Dims[0] = component_rank_attr;
-              Slab_Dims[1] = field_dims_attr[0];
-
-              if (io_log)
-                enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint)Slab_Dims[idim]);
-              }
-
-              slab_offset[0] = Part;
-              slab_stride[0] = 1;
-              slab_count[0] = 1;
-              slab_block[0] = 1;
-
-              xfer_size = ppcount;
-
-              slab_offset[1] = ppoffset;
-              slab_stride[1] = 1;
-              slab_count[1] = ppcount;
-              slab_block[1] = 1;
-
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n",
-                              idim, (Eint)slab_offset[idim], (Eint)slab_count[idim],
-                              (Eint)slab_stride[idim], (Eint)slab_block[idim]);
-              }
-              if (io_log)
-                enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
-              if (io_log)
-                enzo::print(log_fptr, "Comp_size {}\n", (Eint)component_size_attr);
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;
-              mem_count = xfer_size;
-              mem_offset = 0;
-              mem_block = 1;
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, &mem_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, slab_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dread(dset_id, type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                  (void *)TempField);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose mem_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose file_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-                XMask = TRUE;
-                MaskAddr = i;
-                WordAddr = MaskAddr / BitsPerInt;
-                BitAddr = MaskAddr % BitsPerInt;
-                TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-
-                if (TestBit == 0)
-                  XMask = FALSE;
-
-                if (XMask)
-                  ParticleMass[n++] = TempField[j];
-              }
-
-            }  // End of loop over particle mass slices
-
-          }  // If there are particle masses
-
-          // Read particle type
-
-          if (CosmologySimulationParticleTypeName != NULL) {
-            n = 0;  // counter for particles in grid
-
-            for (pp1 = 0; pp1 < TotalParticleCount; pp1 = pp1 + ppbuffsize) {
-              pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-              ppoffset = pp1;
-              ppcount = pp2 - pp1 + 1;
-
-              Part = 0;
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen with Name = {}\n",
-                            CosmologySimulationParticleTypeName);
-
-              file_id = H5Fopen(CosmologySimulationParticleTypeName, H5F_ACC_RDONLY, H5P_DEFAULT);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-              if (file_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen with Name = {}\n",
-                            CosmologySimulationParticleTypeName);
-
-              dset_id = H5Dopen(file_id, CosmologySimulationParticleTypeName);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-              if (dset_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_RANK {}\n", component_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Component_Size\n");
-
-              attr_id = H5Aopen_name(dset_id, "Component_Size");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "COMPONENT_SIZE {}\n", component_size_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Rank\n");
-
-              attr_id = H5Aopen_name(dset_id, "Rank");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "RANK {}\n", field_rank_attr);
-
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name with Name = Dimensions\n");
-
-              attr_id = H5Aopen_name(dset_id, "Dimensions");
-              if (io_log)
-                enzo::print(log_fptr, "H5Aopen_name id: {}\n", attr_id);
-              if (attr_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              attr_count = field_rank_attr;
-
-              attr_dsp_id = H5Screate_simple((std::int32_t)1, &attr_count, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "Attr_dsp_id: {}\n", attr_dsp_id);
-              if (attr_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Aclose(attr_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Aclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "DIMS {}:  {}\n", idim, (Eint)field_dims_attr[idim]);
-              }
-
-              xfer_size = 1;
-
-              for (idim = 0; idim < field_rank_attr; idim++) {
-                xfer_size = xfer_size * field_dims_attr[idim];
-              }
-
-              if (io_log)
-                enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
-
-              Slab_Rank = field_rank_attr + 1;
-
-              Slab_Dims[0] = component_rank_attr;
-              Slab_Dims[1] = field_dims_attr[0];
-
-              if (io_log)
-                enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "    {}:  {}\n", idim, (Eint)Slab_Dims[idim]);
-              }
-
-              slab_offset[0] = Part;
-              slab_stride[0] = 1;
-              slab_count[0] = 1;
-              slab_block[0] = 1;
-
-              xfer_size = ppcount;
-
-              slab_offset[1] = ppoffset;
-              slab_stride[1] = 1;
-              slab_count[1] = ppcount;
-              slab_block[1] = 1;
-
-              for (idim = 0; idim < Slab_Rank; idim++) {
-                if (io_log)
-                  enzo::print(log_fptr, "Slab [{}] Offset {}, Count {}, Stride {}, Block {}\n",
-                              idim, (Eint)slab_offset[idim], (Eint)slab_count[idim],
-                              (Eint)slab_stride[idim], (Eint)slab_block[idim]);
-              }
-              if (io_log)
-                enzo::print(log_fptr, "Xfer_size {}\n", (Eint)xfer_size);
-              if (io_log)
-                enzo::print(log_fptr, "Comp_size {}\n", (Eint)component_size_attr);
-
-              // Data in memory is considered 1D, stride 1, with zero offset
-
-              mem_stride = 1;
-              mem_count = xfer_size;
-              mem_offset = 0;
-              mem_block = 1;
-
-              // 1D memory model
-
-              mem_dsp_id = H5Screate_simple((std::int32_t)1, &xfer_size, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate mem_dsp_id: {}\n", mem_dsp_id);
-              if (mem_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(mem_dsp_id, H5S_SELECT_SET, &mem_offset, &mem_stride,
-                                              &mem_count, &mem_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect mem slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              file_dsp_id = H5Screate_simple((std::int32_t)Slab_Rank, Slab_Dims, NULL);
-              if (io_log)
-                enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
-              if (file_dsp_id == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sselect_hyperslab(file_dsp_id, H5S_SELECT_SET, slab_offset, slab_stride,
-                                              slab_count, slab_block);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sselect file slab: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dread(dset_id, int_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                                  (void *)IntTempField);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(mem_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose mem_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Sclose(file_dsp_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Sclose file_dsp: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Dclose(dset_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              h5_status = H5Fclose(file_id);
-              if (io_log)
-                enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
-              if (h5_status == h5_error) {
-                ENZO_FAIL("IO Problem");
-              }
-
-              for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-                XMask = TRUE;
-                MaskAddr = i;
-                WordAddr = MaskAddr / BitsPerInt;
-                BitAddr = MaskAddr % BitsPerInt;
-                TestBit = (BitMask[WordAddr] & BitArray[BitAddr]);
-
-                if (TestBit == 0)
-                  XMask = FALSE;
-
-                if (XMask)
-                  ParticleType[n++] = IntTempField[j];
-              }
-
-            }  // End of loop over particle type slices
-
-          }  // If there is particle type
-
-          /*
-      for (idim = 0; idim < GridRank; idim++)
-      {
-        pcol(ParticlePosition[idim], NumberOfParticles, 10, log_fptr);
-      }
-      for (idim = 0; idim < GridRank; idim++)
-      {
-        fcol(ParticleVelocity[idim], NumberOfParticles, 10, log_fptr);
-      }
-      fcol(ParticleMass, NumberOfParticles, 10, log_fptr);
-*/
-
-          // Delete mask and temp field
-
-          if (io_log)
-            enzo::print(log_fptr, "De-Allocate Mask and TempField\n");
-
-          delete[] TempField;
-          delete[] IntTempField;
-
-          delete[] BitMask;
-          delete[] BitArray;
-
-        }  // End of normal ||rgio (Particles NOT pre-sorted)
-
-        // ENDIF: ||RootGridIO && TotalRefinement == -1 && !calculate positions
-      } else {
-        // If provided particle positions and velocity in components,
-        // assume they're in a 3D data structure
-        if (CosmologySimulationParticlePositionNames[0] != NULL &&
-            CosmologySimulationParticleVelocityNames[0] != NULL) {
-          if (CosmologyReadParticles3D(
-                  CosmologySimulationParticleVelocityName, CosmologySimulationParticleMassName,
-                  CosmologySimulationParticleTypeName, CosmologySimulationParticlePositionNames,
-                  CosmologySimulationParticleVelocityNames, CosmologySimulationOmegaBaryonNow,
-                  Offset, level) == FAIL)
-            ENZO_FAIL("Error in grid::CosmologyReadParticles3D.");
+        if (file_id == h5_error) {
+          ENZO_FAIL("IO Problem");
+        }
+        hid_t dset_id = H5Dopen(file_id, PPos);
+        if (dset_id == h5_error) {
+          ENZO_FAIL("IO Problem");
+        }
+        ReadAttribute(dset_id, &NumSortedParticles, "NumberOfParticles", log_fptr, io_log);
+        ReadAttribute(dset_id, &TotParticleCount, "TotalParticleCount", log_fptr, io_log);
+        if (H5Dclose(dset_id) == h5_error || H5Fclose(file_id) == h5_error) {
+          ENZO_FAIL("IO Problem");
         }
 
-        // Calculate particle positions from velocities
-        else if (CosmologySimulationCalculatePositions) {
-          if (CosmologyInitializeParticles(
-                  CosmologySimulationParticleVelocityName,
-                  CosmologySimulationParticleDisplacementName, CosmologySimulationParticleMassName,
-                  CosmologySimulationParticleTypeName, CosmologySimulationParticleVelocityNames,
-                  CosmologySimulationParticleDisplacementNames, CosmologySimulationOmegaBaryonNow,
-                  Offset, level) == FAIL) {
-            ENZO_FAIL("Error in grid::CosmologyInitializePositions.");
+        if (TotParticleCount != TotalParticleCount) {
+          ENZO_FAIL("DISASTER! Inconsistent particle count\n");
+        }
+
+        NumberOfParticles = NumSortedParticles;
+        enzo::print("Calling AllocateNewParticles with {}\n", NumberOfParticles);
+        this->AllocateNewParticles(NumberOfParticles);
+
+        if (debug)
+          enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
+
+        enzo::InitsReal *RingTemp = new enzo::InitsReal[NumberOfParticles];
+        Eint *IntRingTemp = new Eint[NumberOfParticles];
+
+        if (CosmologySimulationParticlePositionName != NULL) {
+          for (dim = 0; dim < GridRank; dim++) {
+            ReadRingParticleSlab(PPos, dim, 3, NumSortedParticles, RingTemp, log_fptr, io_log,
+                                 is_nested);
+            for (j = 0; j < NumberOfParticles; j++)
+              ParticlePosition[dim][j] = RingTemp[j];
           }
+        }
+
+        if (CosmologySimulationParticleVelocityName != NULL) {
+          for (dim = 0; dim < GridRank; dim++) {
+            ReadRingParticleSlab(PVel, dim, 3, NumSortedParticles, RingTemp, log_fptr, io_log,
+                                 is_nested);
+            for (j = 0; j < NumberOfParticles; j++)
+              ParticleVelocity[dim][j] = RingTemp[j];
+          }
+        }
+
+        if (CosmologySimulationParticleMassName != NULL) {
+          ReadRingParticleSlab(PMass, 0, 1, NumSortedParticles, RingTemp, log_fptr, io_log, false);
+          for (j = 0; j < NumberOfParticles; j++)
+            ParticleMass[j] = RingTemp[j];
+        }
+
+        if (CosmologySimulationParticleTypeName != NULL) {
+          ReadRingParticleSlab(PType, 0, 1, NumSortedParticles, IntRingTemp, log_fptr, io_log,
+                               false);
+          for (j = 0; j < NumberOfParticles; j++)
+            ParticleType[j] = IntRingTemp[j];
+        }
+
+        enzo::print("De-allocate (TotalParticleCount)\n");
+        delete[] RingTemp;
+        delete[] IntRingTemp;
+
+      } else if (use_unsorted_bitmask_io) {
+        /* Unsorted ParallelRootGridIO: BitMask spatial filter across 1024-particle chunks. */
+        enzo::print("UnsortedParticles - ParallelRootGridIO\n");
+
+        const Euint BitsPerInt = 8 * sizeof(Euint);
+        const Euint BitMaskSize = (TotalParticleCount / BitsPerInt) + 1;
+
+        Euint *BitMask = new Euint[BitMaskSize];
+        Euint *BitArray = new Euint[BitsPerInt];
+
+        BitArray[BitsPerInt - 1] = 1;
+        Euint BitMaskTrue = 1;
+        for (i = BitsPerInt - 1; i > 0; i--) {
+          BitArray[i - 1] = 2 * BitArray[i];
+          BitMaskTrue |= BitArray[i - 1];
+        }
+        for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
+          BitMask[ibm] = BitMaskTrue;
+
+        const Eint ppbuffsize = enzo::min(Eint(1024), TotalParticleCount);
+        enzo::InitsReal *TempField = new enzo::InitsReal[ppbuffsize];
+        Eint *IntTempField = new Eint[ppbuffsize];
+
+        auto is_masked_in = [&](Eint idx) -> bool {
+          const Euint WordAddr = (Euint)idx / BitsPerInt;
+          const Euint BitAddr = (Euint)idx % BitsPerInt;
+          return (BitMask[WordAddr] & BitArray[BitAddr]) != 0;
+        };
+
+        /* Pass 1: build BitMask by scanning particle positions along each dimension. */
+        Eint n = 0;
+        for (dim = 0; dim < GridRank; dim++) {
+          n = 0;
+          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const Eint ppcount = pp2 - pp1 + 1;
+            ReadUnsortedParticleSlice(CosmologySimulationParticlePositionName, dim, pp1, ppcount,
+                                      TempField, log_fptr, io_log);
+            for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
+              const Euint WordAddr = (Euint)i / BitsPerInt;
+              const Euint BitAddr = (Euint)i % BitsPerInt;
+              if (TempField[j] < GridLeftEdge[dim] || TempField[j] > GridRightEdge[dim]) {
+                if ((BitMask[WordAddr] & BitArray[BitAddr]) != 0)
+                  BitMask[WordAddr] ^= BitArray[BitAddr];
+              }
+              if ((BitMask[WordAddr] & BitArray[BitAddr]) != 0)
+                n++;
+            }
+          }
+        }
+
+        NumberOfParticles = n;
+        this->AllocateNewParticles(NumberOfParticles);
+
+        /* Pass 2: gather masked positions, velocities, optional mass, and optional types. */
+        for (dim = 0; dim < GridRank; dim++) {
+          n = 0;
+          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const Eint ppcount = pp2 - pp1 + 1;
+            ReadUnsortedParticleSlice(CosmologySimulationParticlePositionName, dim, pp1, ppcount,
+                                      TempField, log_fptr, io_log);
+            for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
+              if (is_masked_in(i))
+                ParticlePosition[dim][n++] = FLOAT(TempField[j]);
+            }
+          }
+        }
+
+        if (CosmologySimulationParticleVelocityName != NULL) {
+          for (dim = 0; dim < GridRank; dim++) {
+            n = 0;
+            for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+              const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+              const Eint ppcount = pp2 - pp1 + 1;
+              ReadUnsortedParticleSlice(CosmologySimulationParticleVelocityName, dim, pp1, ppcount,
+                                        TempField, log_fptr, io_log);
+              for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
+                if (is_masked_in(i))
+                  ParticleVelocity[dim][n++] = Real(TempField[j]);
+              }
+            }
+          }
+        }
+
+        if (CosmologySimulationParticleMassName != NULL) {
+          n = 0;
+          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const Eint ppcount = pp2 - pp1 + 1;
+            ReadUnsortedParticleSlice(CosmologySimulationParticleMassName, 0, pp1, ppcount,
+                                      TempField, log_fptr, io_log);
+            for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
+              if (is_masked_in(i))
+                ParticleMass[n++] = Real(TempField[j]);
+            }
+          }
+        }
+
+        if (CosmologySimulationParticleTypeName != NULL) {
+          n = 0;
+          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const Eint ppcount = pp2 - pp1 + 1;
+            ReadUnsortedParticleSlice(CosmologySimulationParticleTypeName, 0, pp1, ppcount,
+                                      IntTempField, log_fptr, io_log);
+            for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
+              if (is_masked_in(i))
+                ParticleType[n++] = IntTempField[j];
+            }
+          }
+        }
+
+        delete[] TempField;
+        delete[] IntTempField;
+        delete[] BitMask;
+        delete[] BitArray;
+
+      } else if (has_3d_pos_files && CosmologySimulationParticleVelocityNames[0] != NULL) {
+        if (CosmologyReadParticles3D(
+                CosmologySimulationParticleVelocityName, CosmologySimulationParticleMassName,
+                CosmologySimulationParticleTypeName, CosmologySimulationParticlePositionNames,
+                CosmologySimulationParticleVelocityNames, CosmologySimulationOmegaBaryonNow, Offset,
+                level) == FAIL) {
+          ENZO_FAIL("Error in grid::CosmologyReadParticles3D.");
+        }
+      } else if (CosmologySimulationCalculatePositions) {
+        if (CosmologyInitializeParticles(
+                CosmologySimulationParticleVelocityName,
+                CosmologySimulationParticleDisplacementName, CosmologySimulationParticleMassName,
+                CosmologySimulationParticleTypeName, CosmologySimulationParticleVelocityNames,
+                CosmologySimulationParticleDisplacementNames, CosmologySimulationOmegaBaryonNow,
+                Offset, level) == FAIL) {
+          ENZO_FAIL("Error in grid::CosmologyInitializePositions.");
+        }
+      } else {
+        /* Standard serial 1D particle I/O, or nested processor-even 1D particle slice. */
+        Eint PartOffset[MAX_DIMENSION] = {0, 0, 0};
+        if (is_nested) {
+          enzo::print("Standard Parallel or Serial I/O\n");
+          if (ParallelRootGridIO == TRUE) {
+            Start[0] = enzo::nint(double(MyProcessorNumber) * double(TotalParticleCount) /
+                                  double(NumberOfProcessors));
+            End[0] = enzo::nint(double(MyProcessorNumber + 1) * double(TotalParticleCount) /
+                                double(NumberOfProcessors)) -
+                     1;
+            enzo::print("P({}): ParticleCount = {}\n", MyProcessorNumber, TotalParticleCount);
+            enzo::print("P({}): reading particles {} to {}\n", MyProcessorNumber, Start[0], End[0]);
+            if (MyProcessorNumber + 1 == NumberOfProcessors)
+              assert(End[0] + 1 == TotalParticleCount);
+          } else {
+            End[0] = TotalParticleCount - 1;
+          }
+          Dim[0] = End[0] - Start[0] + 1;
+          NumberOfParticles = Dim[0];
+          PartOffset[0] = Start[0];
+          Offset[0] = Start[0];
+          Start[0] = 0;
+          End[0] = Dim[0] - 1;
         } else {
-          // For regular IO (non-parallel)
-
           enzo::print("Standard Serial I/O\n");
-
-          if (io_log)
-            enzo::print(log_fptr, "CSIG Serial I/O\n");
-
-          // Set Number Of particles
-
           NumberOfParticles = TempIntArray[0];
-
           End[0] = NumberOfParticles - 1;
           Dim[0] = NumberOfParticles;
+          PartOffset[0] = Zero[0];
+        }
 
-          // Allocate space for the particles
+        this->AllocateNewParticles(NumberOfParticles);
 
-          this->AllocateNewParticles(NumberOfParticles);
+        for (dim = 0; dim < GridRank; dim++) {
+          if (ReadFile(CosmologySimulationParticlePositionName, 1, Dim, Start, End, PartOffset,
+                       NULL, &tempbuffer, dim, 3) == FAIL) {
+            ENZO_VFAIL("Error reading particle position {}.\n", dim)
+          }
+          for (i = Start[0]; i <= End[0]; i++)
+            ParticlePosition[dim][i] = FLOAT(tempbuffer[i]);
+          delete[] tempbuffer;
+          tempbuffer = NULL;
+        }
 
-          // Read particle positions
-
+        if (CosmologySimulationParticleVelocityName != NULL) {
           for (dim = 0; dim < GridRank; dim++) {
-            if (READFILE(CosmologySimulationParticlePositionName, 1, Dim, Start, End, Zero, NULL,
-                         &tempbuffer, dim, 3) == FAIL) {
-              ENZO_VFAIL("Error reading particle position {}.\n", dim)
+            if (ReadFile(CosmologySimulationParticleVelocityName, 1, Dim, Start, End, PartOffset,
+                         ParticleVelocity[dim], &tempbuffer, dim, 3) == FAIL) {
+              ENZO_VFAIL("Error reading particle velocity {}.\n", dim)
             }
-            for (i = Start[0]; i <= End[0]; i++)
-              ParticlePosition[dim][i] = FLOAT(tempbuffer[i]);
-
-            if (io_log)
-              enzo::print(log_fptr, "De-Allocate [] tempbuffer for dim = {}\n", dim);
-
-            delete[] tempbuffer;
           }
+        }
 
-          // Read particle velocities
-
-          if (CosmologySimulationParticleVelocityName != NULL)
-            for (dim = 0; dim < GridRank; dim++) {
-              if (READFILE(CosmologySimulationParticleVelocityName, 1, Dim, Start, End, Zero,
-                           ParticleVelocity[dim], &tempbuffer, dim, 3) == FAIL) {
-                ENZO_VFAIL("Error reading particle velocity {}.\n", dim)
-              }
-              //        fcol(ParticleVelocity[dim], NumberOfParticles, 10, log_fptr);
-            }
-
-          // Read particle mass
-
-          if (CosmologySimulationParticleMassName != NULL) {
-            if (READFILE(CosmologySimulationParticleMassName, 1, Dim, Start, End, Zero,
-                         ParticleMass, &tempbuffer, 0, 1) == FAIL) {
-              ENZO_FAIL("Error reading particle masses.");
-            }
-            //      fcol(ParticleMass, NumberOfParticles, 10, log_fptr);
+        if (CosmologySimulationParticleMassName != NULL) {
+          if (ReadFile(CosmologySimulationParticleMassName, 1, Dim, Start, End, PartOffset,
+                       ParticleMass, &tempbuffer, 0, 1) == FAIL) {
+            ENZO_FAIL("Error reading particle masses.");
           }
+        }
 
-          // Read particle type
-
-          if (CosmologySimulationParticleTypeName != NULL) {
-            if (ReadIntFile(CosmologySimulationParticleTypeName, 1, Dim, Start, End, Zero,
-                            ParticleType, &int_tempbuffer, 0, 1) == FAIL) {
-              ENZO_FAIL("Error reading particle types.");
-            }
-            //      icol(ParticleType, NumberOfParticles, 10, log_fptr);
+        if (CosmologySimulationParticleTypeName != NULL) {
+          if (ReadIntFile(CosmologySimulationParticleTypeName, 1, Dim, Start, End, PartOffset,
+                          ParticleType, &int_tempbuffer, 0, 1) == FAIL) {
+            ENZO_FAIL("Error reading particle types.");
           }
+        }
+      }
 
-        }  // ENDELSE calculate positions
-
-      }  // end: if ParallelRootGridIO == TRUE
-
-      // If there are particles, but no velocity file, then set the velocities to zero
+      /* Validate particle velocities and finalize uniform mass / attributes / types / IDs. */
 
       if (NumberOfParticles > 0 && (CosmologySimulationParticleVelocityName == NULL &&
                                     CosmologySimulationParticleVelocityNames[0] == NULL)) {
         ENZO_FAIL("Error -- no velocity field specified.");
-        //  printf("CosmologySimulation warning: setting velocities to zero.\n");
-        //      for (dim = 0; dim < GridRank; dim++)
-        //	for (i = 0; i < NumberOfParticles; i++)
-        //	  ParticleVelocity[dim][i] = 0.0;
       }
 
-      // If there are particles, but a mass file name wasn't specified, make
-      // up the particles mass
-
       if (NumberOfParticles > 0 && CosmologySimulationParticleMassName == NULL) {
-        // Compute mass of each particle
-
         Real UniformParticleMass = CosmologySimulationOmegaCDMNow / OmegaMatterNow;
 
-        // if user wants to manually specify the mass ratio, great.  Otherwise,
-        // go ahead and try to figure out what's going on.
         if (CosmologySimulationManuallySetParticleMassRatio == FALSE) {
-          // If there are exactly 1/8 as many particles as cells, then set the
-          // particle mass to 8 times the usual
+          if (!is_nested) {
+            Eint NumberOfActiveCells = (GridEndIndex[0] - GridStartIndex[0] + 1) *
+                                       (GridEndIndex[1] - GridStartIndex[1] + 1) *
+                                       (GridEndIndex[2] - GridStartIndex[2] + 1);
+            if (NumberOfParticles * 8 == NumberOfActiveCells)
+              UniformParticleMass *= 8;
+            if (NumberOfParticles == NumberOfActiveCells * 8)
+              UniformParticleMass /= 8;
+          }
 
-          Eint NumberOfActiveCells = (GridEndIndex[0] - GridStartIndex[0] + 1) *
-                                     (GridEndIndex[1] - GridStartIndex[1] + 1) *
-                                     (GridEndIndex[2] - GridStartIndex[2] + 1);
-          if (NumberOfParticles * 8 == NumberOfActiveCells)
-            UniformParticleMass *= 8;
-          if (NumberOfParticles == NumberOfActiveCells * 8)
-            UniformParticleMass /= 8;
-
-          //      UniformParticleMass *= float(POW(TotalRefinement, GridRank));
-          /*      for (dim = 0; dim < GridRank; dim++)
-		UniformParticleMass *= float(GridEndIndex[dim]-GridStartIndex[dim]+1);
-		UniformParticleMass /= float(NumberOfParticles); */
-
-          // Issue a warning if PPIO or PRGIO are on (possibility of errors
-          // being caused)
           if (((ParallelParticleIO == TRUE) || (ParallelRootGridIO == TRUE)) &&
               MyProcessorNumber == ROOT_PROCESSOR) {
             enzo::print(stderr, "\n\n\n*********************************************\n");
-            enzo::print(stderr, "CosmologySimulationInitializeGrid: WARNING!\n");
+            enzo::print(stderr, "{}CosmologySimulationInitializeGrid: WARNING!\n",
+                        is_nested ? "Nested" : "");
             enzo::print(stderr, "ParallelParticleIO or ParallelRootGridIO are ON and\n");
             enzo::print(stderr, "you are not manually setting particle mass.  You want\n");
             enzo::print(stderr, "to double-check that particle masses are being \n");
@@ -3018,58 +1082,62 @@ Eint grid::CosmologySimulationInitializeGrid(
                         UniformParticleMass);
             enzo::print(stderr, "\n*********************************************\n\n\n");
           }
-
         } else {
           UniformParticleMass *= CosmologySimulationManualParticleMassRatio;
-
-          enzo::print("Particle mass ratio is: {:g} so particle mass is {:g}\n",
-                      CosmologySimulationManualParticleMassRatio, UniformParticleMass);
-          fflush(stdout);
+          if (!is_nested || debug) {
+            enzo::print("Particle mass ratio is: {:g} so particle mass is {:g}\n",
+                        CosmologySimulationManualParticleMassRatio, UniformParticleMass);
+            fflush(stdout);
+          }
         }
 
-        // Set all particle masses to this value
-
         if (debug)
-          enzo::print("CosmologySimulationInitializeGrid: particle mass = {:g}\n",
-                      UniformParticleMass);
+          enzo::print("{}CosmologySimulationInitializeGrid: particle mass = {:g}\n",
+                      is_nested ? "Nested" : "", UniformParticleMass);
+
         for (i = 0; i < NumberOfParticles; i++)
           ParticleMass[i] = UniformParticleMass;
       }
-
-      // Set Particle attributes to FLOAT_UNDEFINED
 
       for (j = 0; j < NumberOfParticleAttributes; j++)
         for (i = 0; i < NumberOfParticles; i++)
           ParticleAttribute[j][i] = FLOAT_UNDEFINED;
 
-      // If no type file was read, then set all particles to dm particles
-
-      if (CosmologySimulationParticleTypeName == NULL)
+      if (CosmologySimulationParticleTypeName == NULL) {
         for (i = 0; i < NumberOfParticles; i++)
           ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
+      }
 
-      // Assign particles unique identifiers
-
-      if (ParallelRootGridIO == TRUE)
-        CurrentParticleNumber = 0;  // Unique ID's will be added later
-
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleNumber[i] = CurrentParticleNumber + i;
-
-      CurrentParticleNumber += NumberOfParticles;
-
-    }  // end: if (CosmologySimulationParticleName != NULL)
-
+      if (is_nested) {
+        if (ParallelRootGridIO == TRUE) {
+          if (ParallelParticleIO || CosmologySimulationCalculatePositions) {
+            for (i = 0; i < NumberOfParticles; i++)
+              ParticleNumber[i] = i;
+            CurrentParticleNumber += NumberOfParticles;
+          } else {
+            for (i = 0; i < NumberOfParticles; i++)
+              ParticleNumber[i] = CurrentParticleNumber + i + Offset[0];
+            enzo::print("P({}): CurrentParticleNumber = {}  Offset = {}\n", MyProcessorNumber,
+                        CurrentParticleNumber, Offset[0]);
+            CurrentParticleNumber += TotalParticleCount;
+          }
+        } else {
+          for (i = 0; i < NumberOfParticles; i++)
+            ParticleNumber[i] = CurrentParticleNumber + i;
+          CurrentParticleNumber += NumberOfParticles;
+        }
+      } else {
+        if (ParallelRootGridIO == TRUE)
+          CurrentParticleNumber = 0;
+        for (i = 0; i < NumberOfParticles; i++)
+          ParticleNumber[i] = CurrentParticleNumber + i;
+        CurrentParticleNumber += NumberOfParticles;
+      }
+    }  // end: if particle file specified
   }  // end: if (ProcessorNumber == MyProcessorNumber)
 
-  // Share number of particles amoung processors
-
-  //  The following causes I/O serialization and should be bypassed
-  //  for ParallelRootGridIO = 1
-
-  if (ParallelRootGridIO != TRUE) {
-    if (ReadData == TRUE)
-      CommunicationBroadcastValue(&NumberOfParticles, ProcessorNumber);
+  if (!is_nested && ParallelRootGridIO != TRUE && ReadData == TRUE) {
+    CommunicationBroadcastValue(&NumberOfParticles, ProcessorNumber);
   }
 
   OldTime = Time;
@@ -3078,4 +1146,48 @@ Eint grid::CosmologySimulationInitializeGrid(
     fclose(log_fptr);
 
   return SUCCESS;
+}
+
+Eint grid::CosmologySimulationInitializeGrid(
+    Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+    Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
+    char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
+    char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
+    char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
+    char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+    char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+    char *CosmologySimulationParticleVelocityNames[],
+    char *CosmologySimulationParticleDisplacementNames[], Eint CosmologySimulationSubgridsAreStatic,
+    Eint TotalRefinement, Real CosmologySimulationInitialFractionHII,
+    Real CosmologySimulationInitialFractionHeII, Real CosmologySimulationInitialFractionHeIII,
+    Real CosmologySimulationInitialFractionHM, Real CosmologySimulationInitialFractionH2I,
+    Real CosmologySimulationInitialFractionH2II, Real CosmologySimulationInitialFractionMetal,
+    Real CosmologySimulationInitialFractionMetalIa,
+#ifdef TRANSFER
+    Real RadHydroRadiation,
+#endif
+    Eint UseMetallicityField, PINT &CurrentParticleNumber,
+    Eint CosmologySimulationManuallySetParticleMassRatio,
+    Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+    Real CosmologySimulationInitialUniformBField[]) {
+  return this->CosmologySimulationInitializeGridImpl(
+      false, InitialGridNumber, CosmologySimulationOmegaBaryonNow, CosmologySimulationOmegaCDMNow,
+      CosmologySimulationInitialTemperature, CosmologySimulationDensityName,
+      CosmologySimulationTotalEnergyName, CosmologySimulationGasEnergyName,
+      CosmologySimulationVelocityNames, CosmologySimulationParticlePositionName,
+      CosmologySimulationParticleVelocityName, CosmologySimulationParticleDisplacementName,
+      CosmologySimulationParticleMassName, CosmologySimulationParticleTypeName,
+      CosmologySimulationParticlePositionNames, CosmologySimulationParticleVelocityNames,
+      CosmologySimulationParticleDisplacementNames, CosmologySimulationSubgridsAreStatic,
+      TotalRefinement, CosmologySimulationInitialFractionHII,
+      CosmologySimulationInitialFractionHeII, CosmologySimulationInitialFractionHeIII,
+      CosmologySimulationInitialFractionHM, CosmologySimulationInitialFractionH2I,
+      CosmologySimulationInitialFractionH2II, CosmologySimulationInitialFractionMetal,
+      CosmologySimulationInitialFractionMetalIa,
+#ifdef TRANSFER
+      RadHydroRadiation,
+#endif
+      UseMetallicityField, CurrentParticleNumber, CosmologySimulationManuallySetParticleMassRatio,
+      CosmologySimulationManualParticleMassRatio, CosmologySimulationCalculatePositions, NULL, NULL,
+      CosmologySimulationInitialUniformBField);
 }

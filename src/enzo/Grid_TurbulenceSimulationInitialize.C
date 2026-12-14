@@ -40,19 +40,12 @@
 #include "fortran.def"
 #include "flowdefs.h"
 #include "error.h"
+#include "InitsReadFile.h"
 void my_exit(Eint status);
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
 #endif
-
-// HDF5 function prototypes
-
-// function prototypes
-
-Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
 
 Eint grid::TurbulenceSimulationInitializeGrid(
     Real TurbulenceSimulationInitialDensity,

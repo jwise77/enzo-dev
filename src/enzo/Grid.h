@@ -2086,15 +2086,23 @@ iveParticles;
                                     Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
                                     Eint level);
 
+  /* Shared implementation for CosmologyInitializeParticles and CosmologyReadParticles3D. */
+  Eint CosmologyReadGridParticlesImpl(
+      bool calculate_positions, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+      char *CosmologySimulationParticleVelocityNames[],
+      char *CosmologySimulationParticleDisplacementNames[], Real CosmologySimulationOmegaBaryonNow,
+      Eint *Offset, Eint level);
+
   /* CosmologySimulation: initialize partitioned nested grids. */
   Eint NestedCosmologySimulationInitializeGrid(
       Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
       Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
       char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
       char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
-      char *CosmologySimulationParticlePositionName,
-      char *CosmologySimulationParticleDisplacementName,
-      char *CosmologySimulationParticleVelocityName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
       char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticleVelocityNames[],
       char *CosmologySimulationParticleDisplacementNames[],
       Eint CosmologySimulationSubgridsAreStatic, Eint TotalRefinement,
@@ -2102,6 +2110,32 @@ iveParticles;
       Real CosmologySimulationInitialFractionHeIII, Real CosmologySimulationInitialFractionHM,
       Real CosmologySimulationInitialFractionH2I, Real CosmologySimulationInitialFractionH2II,
       Real CosmologySimulationInitialFractionMetal, Real CosmologySimulationInitialFractionMetalIa,
+      Eint CosmologySimulationUseMetallicityField, PINT &CurrentNumberOfParticles,
+      Eint CosmologySimulationManuallySetParticleMassRatio,
+      Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+      FLOAT SubDomainLeftEdge[], FLOAT SubDomainRightEdge[],
+      Real CosmologySimulationInitialUniformBField[]);
+
+  /* Shared implementation for CosmologySimulationInitializeGrid and
+     NestedCosmologySimulationInitializeGrid. */
+  Eint CosmologySimulationInitializeGridImpl(
+      bool is_nested, Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+      Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
+      char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
+      char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
+      char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+      char *CosmologySimulationParticleVelocityNames[],
+      char *CosmologySimulationParticleDisplacementNames[],
+      Eint CosmologySimulationSubgridsAreStatic, Eint TotalRefinement,
+      Real CosmologySimulationInitialFractionHII, Real CosmologySimulationInitialFractionHeII,
+      Real CosmologySimulationInitialFractionHeIII, Real CosmologySimulationInitialFractionHM,
+      Real CosmologySimulationInitialFractionH2I, Real CosmologySimulationInitialFractionH2II,
+      Real CosmologySimulationInitialFractionMetal, Real CosmologySimulationInitialFractionMetalIa,
+#ifdef TRANSFER
+      Real RadHydroInitialRadiationEnergy,
+#endif
       Eint CosmologySimulationUseMetallicityField, PINT &CurrentNumberOfParticles,
       Eint CosmologySimulationManuallySetParticleMassRatio,
       Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
