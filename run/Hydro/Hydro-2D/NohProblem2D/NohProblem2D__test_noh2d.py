@@ -57,7 +57,7 @@ class TestRadialDensity(AnswerTestingTest):
         assert_allclose(new_result, old_result, rtol=10**-tolerance, atol=0)
 
     def plot(self):
-        dd = self.ds.h.all_data()
+        dd = self.ds.all_data()
         t = self.ds.parameters['InitialTime']
         x = dd[('index', 'x')]
         y = dd[('index', 'y')]

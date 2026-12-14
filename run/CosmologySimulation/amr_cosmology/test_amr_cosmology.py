@@ -116,7 +116,7 @@ def test_dark_matter_mass():
     # sum masses
     MDM   = np.sum(data[('all', 'particle_mass')][ data[('all', 'particle_type')] == 1 ].to('Msun'))
 
-    output_data    = {(('data', 'mass') : MDM}
+    output_data    = {('data', 'mass') : MDM}
 
     # save
     filename = "DM_mass_results.h5"

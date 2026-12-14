@@ -19,7 +19,7 @@ class TestLVariation(AnswerTestingTest):
 
     def run(self):
         ad = self.ds.all_data()
-        return na.array(ad.quantities['TotalQuantity'](["AngularMomentumX", 
+        return np.array(ad.quantities['TotalQuantity'](["AngularMomentumX", 
                                                         "AngularMomentumY", 
                                                         "AngularMomentumZ"]))
 

@@ -58,7 +58,7 @@ class TestRadialDensity(AnswerTestingTest):
 
     def plot(self):
         dd = self.ds.all_data()
-        t = self.ps.parameters['InitialTime']
+        t = self.ds.parameters['InitialTime']
         x = dd['x']
         y = dd['y']
         z = dd['z']
