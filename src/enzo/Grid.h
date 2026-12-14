@@ -1237,6 +1237,11 @@ gradient force to gravitational force for one-zone collapse test. */
   Eint SolveForPotential(Eint level, FLOAT PotentialTime = -1);
   static Eint SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
                                      FLOAT PotentialTime = -1);
+  static Eint SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
+                                              FLOAT PotentialTime, Eint NumIterations,
+                                              const void *pot_dests, Eint num_pot_dests,
+                                              const void *pot_overlaps, Eint num_pot_overlaps,
+                                              Eint max_pot_shell);
 
   /* Gravity: Prepare the Greens Function. */
 

@@ -34,6 +34,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "PotentialBatchTypes.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -847,151 +848,220 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       for (Eint idx = 0; idx < nloc_pot; idx++)
         batch_pot_ptrs.push_back(Grids[local_pot_grids[idx]]->GridData);
     }
-    for (iterate = 0; iterate < PotentialIterations; iterate++) {
-      if (iterate > 0)
-        CopyPotentialFieldAverage = 2;
-
-      if (use_pot_batch) {
-        grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
-        if (CopyGravPotential) {
-          for (Eint idx = 0; idx < nloc_pot; idx++)
-            batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
-        }
-      } else {
-        if (nheavy_pot > 0) {
-          enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
-          for (Eint idx = 0; idx < nheavy_pot; idx++) {
-            Eint g1 = heavy_pot_grids[idx];
-            Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
-            if (CopyGravPotential)
-              Grids[g1]->GridData->CopyPotentialToBaryonField();
-          }
-        }
-        if (nlight_pot > 0) {
-          enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
-#ifdef _OPENMP
-#pragma omp parallel for if (light_pot_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
+#ifdef FORCE_MSG_PROGRESS
+    const bool pot_mpi_barriers_safe = (NumberOfProcessors == 1);
+#else
+    const bool pot_mpi_barriers_safe = true;
 #endif
-          for (Eint idx = 0; idx < nlight_pot; idx++) {
-            Eint g1 = light_pot_grids[idx];
-            Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
-            if (CopyGravPotential)
-              Grids[g1]->GridData->CopyPotentialToBaryonField();
+    const bool use_fused_pot_iters = pot_mpi_barriers_safe && use_pot_batch && use_gpu_pdf &&
+                                     nloc_pot == NumberOfGrids && PotentialIterations >= 1 &&
+                                     enzo::grav::QueryPersistentMultigridTeams() > 0;
+    if (use_fused_pot_iters) {
+      /* All subgrids on this level live on this rank and persistent all-SM GPU
+         multigrid is available: record outer-shell sibling/self potential
+         overlaps once and execute all PotentialIterations (fused RhsScale +
+         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch. */
+      bool need_pot_overlap_check = (NumberOfGrids > 1);
+      if (!need_pot_overlap_check && NumberOfGrids == 1) {
+        grid *g0 = Grids[0]->GridData;
+        const FLOAT dx = g0->ReturnGravitatingMassFieldCellSize();
+        for (Eint d = 0; d < MetaData->TopGridRank; ++d) {
+          if (MetaData->LeftFaceBoundaryCondition[d] == periodic) {
+            const FLOAT g_left = g0->ReturnGravitatingMassFieldLeftEdge(d);
+            const FLOAT g_right =
+                g_left + static_cast<FLOAT>(g0->ReturnGravitatingMassFieldDimension(d)) * dx;
+            if (g_left <= DomainLeftEdge[d] || g_right >= DomainRightEdge[d]) {
+              need_pot_overlap_check = true;
+              break;
+            }
           }
         }
       }
-
-      if (traceMPI)
-        enzo::print(tracePtr, "ITPOT post-recv\n");
-
-#ifdef FORCE_MSG_PROGRESS
-      CommunicationBarrier();
-#endif
-
-      TIME_MSG("CopyPotentialField");
-      for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-        EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
-
-#ifdef BITWISE_IDENTICALITY
-        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-#else
-        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-#endif
-        CommunicationReceiveIndex = 0;
-        CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      std::vector<enzo::grav::PotDestDesc> pot_dests;
+      std::vector<enzo::grav::PotOverlapDesc> pot_overlaps;
+      Eint max_pot_shell = 0;
+      if (need_pot_overlap_check) {
+        CommunicationDirection = COMMUNICATION_SEND;
+        grid::BeginCopyPotentialBatch();
 #ifdef FAST_SIB
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          //fprintf(stderr, "#SIBSend on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
-
-          // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-            Grids[grid1]->GridData->CheckForOverlap(
-                SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
-                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-
-          grid2 = grid1;
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+            grid *sib = SiblingList[grid1].GridList[grid2];
+            Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                    MetaData->RightFaceBoundaryCondition,
+                                                    &grid::CopyPotentialField);
+          }
           Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+              Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
               MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-
-        }  // ENDFOR grid1
+        }
 #else
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
           for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
             Grids[grid1]->GridData->CheckForOverlap(
                 Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
                 MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
 #endif
+        enzo::grav::ExtractCopyPotentialBatch(pot_dests, pot_overlaps, max_pot_shell);
+      }
 
-#ifndef BITWISE_IDENTICALITY
+      if (grid::SolveForPotentialIterativeBatch(
+              batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
+              pot_dests.data(), static_cast<Eint>(pot_dests.size()), pot_overlaps.data(),
+              static_cast<Eint>(pot_overlaps.size()), max_pot_shell) == FAIL) {
+        ENZO_FAIL("Error in grid::SolveForPotentialIterativeBatch.\n");
+      }
+      if (CopyGravPotential) {
+        for (Eint idx = 0; idx < nloc_pot; idx++)
+          batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
+      }
+    } else {
+      for (iterate = 0; iterate < PotentialIterations; iterate++) {
+        if (iterate > 0)
+          CopyPotentialFieldAverage = 2;
+
+        if (use_pot_batch) {
+          grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
+          if (CopyGravPotential) {
+            for (Eint idx = 0; idx < nloc_pot; idx++)
+              batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
+          }
+        } else {
+          if (nheavy_pot > 0) {
+            enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
+            for (Eint idx = 0; idx < nheavy_pot; idx++) {
+              Eint g1 = heavy_pot_grids[idx];
+              Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+              if (CopyGravPotential)
+                Grids[g1]->GridData->CopyPotentialToBaryonField();
+            }
+          }
+          if (nlight_pot > 0) {
+            enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (light_pot_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
+#endif
+            for (Eint idx = 0; idx < nlight_pot; idx++) {
+              Eint g1 = light_pot_grids[idx];
+              Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+              if (CopyGravPotential)
+                Grids[g1]->GridData->CopyPotentialToBaryonField();
+            }
+          }
+        }
+
+        if (traceMPI)
+          enzo::print(tracePtr, "ITPOT post-recv\n");
+
 #ifdef FORCE_MSG_PROGRESS
         CommunicationBarrier();
 #endif
 
-        if (traceMPI)
-          enzo::print(tracePtr, "ITPOT send\n");
+        TIME_MSG("CopyPotentialField");
+        for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
+          EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
-        CommunicationDirection = COMMUNICATION_SEND;
+#ifdef BITWISE_IDENTICALITY
+          CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+#else
+          CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+#endif
+          CommunicationReceiveIndex = 0;
+          CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+#ifdef FAST_SIB
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            //fprintf(stderr, "#SIBSend on cpu %" ISYM": %" ISYM"\n", MyProcessorNumber, SiblingList[grid1].NumberOfSiblings);
+
+            // for (grid2 = SiblingList[grid1].NumberOfSiblings-1; grid2 = 0; grid2--)
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
+              Grids[grid1]->GridData->CheckForOverlap(
+                  SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+            grid2 = grid1;
+            Grids[grid1]->GridData->CheckForOverlap(
+                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+
+          }  // ENDFOR grid1
+#else
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+            for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+              Grids[grid1]->GridData->CheckForOverlap(
+                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+#endif
+
+#ifndef BITWISE_IDENTICALITY
+#ifdef FORCE_MSG_PROGRESS
+          CommunicationBarrier();
+#endif
+
+          if (traceMPI)
+            enzo::print(tracePtr, "ITPOT send\n");
+
+          CommunicationDirection = COMMUNICATION_SEND;
 
 #ifdef FAST_SIB
-        if (NumberOfProcessors > 1) {
+          if (NumberOfProcessors > 1) {
+            for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+              const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+              for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+                grid *sib = SiblingList[grid1].GridList[grid2];
+                const Eint p2 = sib->ReturnProcessorNumber();
+                if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+                  Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                          MetaData->RightFaceBoundaryCondition,
+                                                          &grid::CopyPotentialField);
+                }
+              }
+            }
+          }
+          if (use_gpu_pdf) {
+            grid::BeginCopyPotentialBatch();
+          }
+#ifdef _OPENMP
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
+    schedule(dynamic, 1) private(grid2)
+#endif
           for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-            const Eint p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
+            if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+              continue;
             for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
               grid *sib = SiblingList[grid1].GridList[grid2];
-              const Eint p2 = sib->ReturnProcessorNumber();
-              if (p1 != p2 && (p1 == MyProcessorNumber || p2 == MyProcessorNumber)) {
+              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
                 Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
                                                         MetaData->RightFaceBoundaryCondition,
                                                         &grid::CopyPotentialField);
               }
             }
-          }
-        }
-        if (use_gpu_pdf) {
-          grid::BeginCopyPotentialBatch();
-        }
-#ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
-    schedule(dynamic, 1) private(grid2)
-#endif
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-            continue;
-          for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-            grid *sib = SiblingList[grid1].GridList[grid2];
-            if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-              Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                      MetaData->RightFaceBoundaryCondition,
-                                                      &grid::CopyPotentialField);
-            }
-          }
-          Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-        }  // ENDFOR grid1
-        if (use_gpu_pdf) {
-          grid::FlushCopyPotentialBatch();
-        }
-#else
-        if (use_gpu_pdf) {
-          grid::BeginCopyPotentialBatch();
-        }
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-          for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
             Grids[grid1]->GridData->CheckForOverlap(
-                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
                 MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-        if (use_gpu_pdf) {
-          grid::FlushCopyPotentialBatch();
-        }
+          }  // ENDFOR grid1
+          if (use_gpu_pdf) {
+            grid::FlushCopyPotentialBatch();
+          }
+#else
+          if (use_gpu_pdf) {
+            grid::BeginCopyPotentialBatch();
+          }
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
+            for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
+              Grids[grid1]->GridData->CheckForOverlap(
+                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                  MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+          if (use_gpu_pdf) {
+            grid::FlushCopyPotentialBatch();
+          }
 #endif
 
-        CommunicationReceiveHandler();
+          CommunicationReceiveHandler();
 #endif
 
-      }  // ENDFOR grid batches
-    }  // ENDFOR iterations
+        }  // ENDFOR grid batches
+      }  // ENDFOR iterations
+    }  // ENDIF use_fused_pot_iters
     CopyPotentialFieldAverage = 0;
     TIMER_STOP("SolveForPotential");
     LCAPERF_STOP("SolveForPotential");
