@@ -910,6 +910,7 @@ set(ENZO_CORE_SOURCES
     Star_SphereContained.C
     Star_SubtractAccretedMassFromCell.C
     star_feedback_pn_snia.F
+    star_maker_common.F90
     star_maker1.F
     star_maker2.F
     star_maker3mom.F

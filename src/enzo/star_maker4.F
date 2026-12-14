@@ -90,11 +90,8 @@ c
 c  Locals:
 c
         INTG_PREC  i, j, k, ii
-        R_PREC   div, tdyn, dtot
-        R_PREC   sndspdC
-        R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
+        R_PREC   starmass
         R_PREC   densthresh, timeconstant, gasfrac
-        parameter (sndspdC=1.3095e8_RKIND)
 c
         ii = np
 c
@@ -149,39 +146,17 @@ c              If both of these criteria are met, create a star particle
 c
               ii = ii + 1
 
-
 c            fill in star particle attributes
 
-              mp(ii)  = gasfrac * d(i,j,k)
-              tcp(ii) = t
-              tdp(ii) = timeconstant
-              xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
-              yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
-              zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
-              if (imethod .eq. 2) then
-                up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-                vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-                wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-              else
-                up(ii) = u(i,j,k)
-                vp(ii) = v(i,j,k)
-                wp(ii) = w(i,j,k)
-              endif
-c
-c              Set the particle metal fraction
-c
-              if (imetal .eq. 1) then
-                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
-              else
-                metalf(ii) = 0._RKIND
-              endif
+              call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
+     &             i, j, k, imetal, imethod, dx, t,
+     &             xstart, ystart, zstart,
+     &             gasfrac, 1.0_RKIND, timeconstant,
+     &             xp(ii), yp(ii), zp(ii), up(ii), vp(ii), wp(ii),
+     &             mp(ii), tcp(ii), tdp(ii), metalf(ii))
               if (imetalSNIa .eq. 1) then
                 metalfSNIa(ii) = metalSNIa(i,j,k)
               endif
-
-c              Remove mass from grid
-c
-              d(i,j,k) = (1._RKIND - gasfrac)*d(i,j,k)
 c
 c              Do not generate more star particles than available
 c
@@ -284,10 +259,8 @@ c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n
-        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
-     &       m_eject, yield, minitial, xv1, xv2, dratio
-        parameter (msolar_e51 = 1800.0_RKIND)
+        INTG_PREC i, j, k, n, in_bounds
+        R_PREC mform, energy, sn_param, m_eject, yield, delta_metal
 c
 c-----------------------------------------------------------------------
 c
@@ -295,20 +268,13 @@ c     Loop over particles
 c
         do n=1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
-
 c
-c         Compute index of the cell that the star particle
-c           resides in.
+c         Compute index of the cell that the star particle resides in.
 c
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
-c
-c         check bounds - if star particle is outside of this grid
-c         then exit and give a warning.
-c
-            if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
-     &          .or. k .lt. 1 .or. k .gt. nz) then
+            call sf_locate_host_cell(xp(n), yp(n), zp(n),
+     &           xstart, ystart, zstart, dx, nx, ny, nz,
+     &           i, j, k, in_bounds)
+            if (in_bounds .eq. 0) then
               write(6,*) 'warning: star particle out of grid',i,j,k
               goto 100
             endif
@@ -336,57 +302,16 @@ c
      &                 (d(i,j,k)+mform)
 
 c
-c           subtract ejected mass from particle (ejection due
-c           to winds, supernovae, etc.)
+c           subtract ejected mass from particle
 c
             mp(n) = mp(n) - mform
 
-c
-c           Add energy to energy field
-c
-            dratio = d(i,j,k)/(d(i,j,k) + mform)
-            te(i,j,k) = te(i,j,k)*dratio + energy
-            if (idual .eq. 1)
-     &          ge(i,j,k) = ge(i,j,k)*dratio + energy
-
-c
-c           Metal feedback (note that in this function gas metal is
-c             a fraction (rho_metal/rho_gas) rather than a density.
-c             The conversion has been done in the handling routine)
-c
-            if (imetal .eq. 1) then
-c
-c  "Cen method".  This takes into account gas recycling.
-c   Basically what this equation does is say:
-c
-c   new_metal_fraction = ((old metal in gas) + (newly processed metal ejected
-c                          from star) + (metal already in star that's ejected))
-c                          / ((old metal density)  +
-c                             (gas density added from star))
-c
-              metal(i,j,k) = (metal(i,j,k)*d(i,j,k) + mform *
-     &             (yield * (1._RKIND-metalf(n)) + metalf(n)))
-     &             / (d(i,j,k)+mform)  ! metal is a fraction
-c
-            endif
-c
-c           Mass and momentum feedback
-c
-            u(i,j,k) = u(i,j,k)*d(i,j,k) + mform * up(n)
-            v(i,j,k) = v(i,j,k)*d(i,j,k) + mform * vp(n)
-            w(i,j,k) = w(i,j,k)*d(i,j,k) + mform * wp(n)
-            d(i,j,k) = d(i,j,k) + mform
-            u(i,j,k) = u(i,j,k)/d(i,j,k)
-            v(i,j,k) = v(i,j,k)/d(i,j,k)
-            w(i,j,k) = w(i,j,k)/d(i,j,k)
-c
-c           If te is really total energy (and it is unless imethod=2),
-c             then just set this value
-c
-            if (imethod .ne. 2 .and. idual .eq. 1) then
-              te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 +
-     &                         w(i,j,k)**2) + ge(i,j,k)
-            endif
+            delta_metal = mform *
+     &           (yield * (1._RKIND-metalf(n)) + metalf(n))
+            call sf_deposit_cell_feedback(d(i,j,k), u(i,j,k), v(i,j,k),
+     &           w(i,j,k), te(i,j,k), ge(i,j,k), metal(i,j,k),
+     &           mform, energy, delta_metal,
+     &           up(n), vp(n), wp(n), idual, imetal, imethod)
 c
    10       continue
           endif

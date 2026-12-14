@@ -116,18 +116,14 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii
-        R_PREC   div, tdyn, dtot
-        R_PREC   dvx, dvy, dvz, gradscale
-        R_PREC   divvel2, curlvel2
-        R_PREC   alpha, betaprime
+        INTG_PREC  i, j, k, ii, make_star
+        R_PREC   div, tdyn
+        R_PREC   dvx, dvy, dvz
+        R_PREC   alpha
         R_PREC   thish2frac, h2mass
-        R_PREC   sndspdC
-        R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
-        parameter (sndspdC=1.3095e8_RKIND)
+        R_PREC   starfraction, bmass, jeanmass
 c
         ii = np
-        betaprime = 0.5_RKIND
 c
 c  for each zone, : "star" particle is created if answers to all the
 c  following questions are affirmative:
@@ -152,66 +148,34 @@ c
               if (d(i,j,k) .lt. odthresh) goto 10
 c
 c              3) is divergence negative?
-c                 (the first calculation is face centered for ZEUS,
-c                  the second is cell-centered for PPM)
 c
               if (veldivcrit .eq. 1 .or. selfboundcrit .eq. 1) then
-                if (imethod .eq. 2) then
-                  dvx = u(i+1,j  ,k  ) - u(i,j,k)
-                  dvy = v(i  ,j+1,k  ) - v(i,j,k)
-                  dvz = w(i  ,j  ,k+1) - w(i,j,k)
-                else
-                  dvx = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-                  dvy = v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-                  dvz = w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
-                endif
-                div = dvx + dvy + dvz
-
+                call sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod,
+     &                          dvx, dvy, dvz, div)
                 if (veldivcrit .eq. 1 .and. div .ge. 0._RKIND) goto 10
               endif
 c
 c              4) t_cool < t_free-fall (if T < TempThresh skip this check)
+c              5) is M > M_Jeans?
 c
-              dtot = ( d(i,j,k) + dm(i,j,k) )*d1
-              tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
-     &                     GravConst/dtot)/t1
+              call sm_tdyn_and_jeans(d(i,j,k), dm(i,j,k), temp(i,j,k),
+     &                               dx, d1, x1, t1, tdyn, bmass,
+     &                               jeanmass)
 
               if (thermalcrit .eq. 1) then
                 if (tdyn .lt. cooltime(i,j,k) .and.
      &              temp(i,j,k) .gt. tempthresh) goto 10
               endif
-c
-c              5) is M > M_Jeans? (this definition involves only baryons under
-c                 the assumption that the dark matter is stable, which
-c                 implies that the dark matter velocity dispersion is >>
-c                 the sound speed.  This will be true for small perturbations
-c                 within large halos).
-c
-              bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3 / SolarMass
-              isosndsp2 = sndspdC * temp(i,j,k)
-              if (usejeans .eq. 1) then
-                jeanmass = pi_val/(6._RKIND*
-     &               sqrt(d(i,j,k)*dble(d1)))*
-     &               dble(pi_val * isosndsp2 /
-     &               GravConst)**1.5_RKIND / SolarMass
 
+              if (usejeans .eq. 1) then
                 if (bmass .lt. jeanmass) goto 10
               endif
 c
 c              6) gravitationally self-bound? (from Hopkins et al 2013 eq 3)
 c
               if (selfboundcrit .eq. 1) then
-                if (imethod .eq. 2) then
-                  gradscale = (v1 / (x1 * dx))**2
-                else
-                  gradscale = 0.25_RKIND * (v1 / (x1 * dx))**2
-                endif
-                divvel2 = div * div * gradscale
-                curlvel2 = 2._RKIND * gradscale *
-     &                     (dvx*dvx + dvy*dvy + dvz*dvz
-     &                      - dvy*dvz - dvx*dvz - dvy*dvx)
-                alpha = betaprime * (divvel2 + curlvel2)
-     &                / (GravConst * d(i,j,k) * d1)
+                call sm_hopkins_selfbound(dvx, dvy, dvz, div, d(i,j,k),
+     &               d1, x1, v1, dx, imethod, alpha)
                 if (alpha .ge. 1._RKIND) goto 10
               endif
 c
@@ -235,70 +199,25 @@ c
                 tdyn = max(tdyn, mintdyn*3.15e7_RKIND/t1)
               endif
 
-c
-c  13 Nov. 2002:  stochastic star formation has been turned OFF by
-c    bwo, since the algorithm is a bit suspect.  This encourages
-c    rational settings of the minimum star mass!
-c
-#define NO_STOCHASTIC_STAR_FORMATION
-c
-#ifdef STOCHASTIC_STAR_FORMATION
-c
-c                 Keep global count of "unfullfilled" star formation
-c                 and when total is larger than threshold, then create
-c                 a star particle with the threshold mass or 1/2 the
-c                 gas in the cell, whichever is smaller.
-c
-              if (starfraction*bmass .lt. smthresh) then
-                sformsum = sformsum + starfraction*bmass
-                if (sformsum .lt. smthresh) goto 10
-                starfraction = min(smthresh/bmass, 0.5_RKIND)
-                sformsum = sformsum - starfraction*bmass
-              endif
-#else
-c
-c              is star mass greater than threshold, then make it.
-c              if it's less than threshold, go to the next cell.
-c
-              if (starfraction*bmass .lt. smthresh) goto 10
-#endif
+              call sm_star_fraction_threshold(bmass, smthresh, 0_IKIND,
+     &             starfraction, sformsum, make_star)
+              if (make_star .eq. 0) goto 10
 c
 c              Create a star particle
 c
               ii = ii + 1
-              mp(ii)  = starfraction * thish2frac * d(i,j,k)
-              tcp(ii) = t
-              tdp(ii) = tdyn
-              xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
-              yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
-              zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
-              if (imethod .eq. 2) then
-                up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-                vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-                wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-              else
-                up(ii) = u(i,j,k)
-                vp(ii) = v(i,j,k)
-                wp(ii) = w(i,j,k)
-              endif
-c
-c              Set the particle metal fraction
-c
-              if (imetal .eq. 1) then
-                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
-              else
-                metalf(ii) = 0._RKIND
-              endif
+              call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
+     &             i, j, k, imetal, imethod, dx, t,
+     &             xstart, ystart, zstart,
+     &             starfraction, thish2frac, tdyn,
+     &             xp(ii), yp(ii), zp(ii), up(ii), vp(ii), wp(ii),
+     &             mp(ii), tcp(ii), tdp(ii), metalf(ii))
 
 c              Metallicity from Type Ia SNe
 
               if (imetalSNIa .eq. 1) then
                 metalfSNIa(ii) = metalSNIa(i,j,k)    ! in here metal is a fraction
               endif
-c
-c              Remove mass from grid
-c
-              d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
 c
 c               write(7+procnum,1000) level,bmass*starfraction,tcp(ii),
 c     &                           tdp(ii)*t1,d(i,j,k)*d1,z,metalf(ii)
@@ -425,63 +344,29 @@ c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
-        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
-     &       m_eject, yield, minitial, xv1, xv2, dratio,
-     &       distmass
-        parameter (msolar_e51 = 1800._RKIND)
+        INTG_PREC i, j, k, n, active, in_bounds
+        R_PREC mform, energy, sn_param, m_eject, yield, minitial,
+     &       distmass, delta_metal
 c
 c-----------------------------------------------------------------------
 c
 c     Loop over particles
 c
-c      write(6,*) 'star_feedback2: start'
         do n=1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
 c
-
-
-c        The star particle creation algorithm partnered with this
-c          feedback algorithm creates a star particle instantaneously.
-c          However, we do feedback as if the star particles are created
-c          over a long period of time (in code units), so the particle
-c          actually loses mass over time in an exponentially decaying
-c          way.
-
-c        Determine how much of a given star particle would have been
-c          turned into stars during this timestep.  Then calculate the mass
-c          which should have formed during this timestel dt using the integral
-c          form of the Cen & Ostriker formula.
-
-            xv1 = (t      - tcp(n))/tdp(n)
-            if (xv1 .gt. 12._RKIND) goto 10     ! t-tcp >> tdp so ignore
-            xv2 = (t + dt - tcp(n))/tdp(n)
-
-c        First calculate the initial mass of the star particle
-c          in question.
-            minitial = mp(n) /
-     &           (1._RKIND - m_eject*(1._RKIND - (1._RKIND + xv1)
-     &           *exp(-xv1)))
+c        Calculate mass formed during dt using the Cen & Ostriker integral.
 c
-c       Then, calculate the amount of mass that would have formed in
-c         this timestep.
+            call sf_cen_ostriker_mform(t, dt, tcp(n), tdp(n), mp(n),
+     &           m_eject, 1_IKIND, minitial, mform, active)
+            if (active .eq. 0) goto 10
 c
-            mform = minitial * ((1._RKIND + xv1)*exp(-xv1) -
-     &                          (1._RKIND + xv2)*exp(-xv2))
-            mform = max(min(mform, mp(n)), 0._RKIND)
+c         Compute index of the cell that the star particle resides in.
 c
-c         Compute index of the cell that the star particle
-c           resides in.
-c
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
-c
-c         check bounds - if star particle is outside of this grid
-c         then exit and give a warning.
-c
-            if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
-     &          .or. k .lt. 1 .or. k .gt. nz) then
+            call sf_locate_host_cell(xp(n), yp(n), zp(n),
+     &           xstart, ystart, zstart, dx, nx, ny, nz,
+     &           i, j, k, in_bounds)
+            if (in_bounds .eq. 0) then
               write(6,*) 'warning: star particle out of grid',i,j,k
               goto 100
             endif
@@ -494,20 +379,12 @@ c          calculate mass added to each cell
 c
             distmass = (mform * m_eject) / distcells
 c
-c          if using distributed feedback, check if particle is
-c          too close to the boundary
+c          if using distributed feedback, clamp center away from boundary
 c
-            if (distrad .gt. 0) then
-              i = max((1 + ibuff + distrad),
-     &             min((nx - ibuff - distrad), i))
-              j = max((1 + ibuff + distrad),
-     &             min((ny - ibuff - distrad), j))
-              k = max((1 + ibuff + distrad),
-     &             min((nz - ibuff - distrad), k))
-            endif
+            call sf_clamp_dist_center(i, j, k, nx, ny, nz, ibuff,
+     &           distrad)
 c
-c           subtract ejected mass from particle (ejection due
-c           to winds, supernovae)
+c           subtract ejected mass from particle
 c
             mp(n) = mp(n) - mform * m_eject
 c
@@ -515,89 +392,18 @@ c           Record amount of star formation in this grid.
 c
             justburn = justburn + mform * dt * dx**3
 c
-c           Calculate how much of the star formation in this
-c           timestep would have gone into supernova energy.
+c           Calculate supernova energy and metal increment per cell.
 c
             energy = sn_param * mform * (c_light/v1)**2/distcells
+            delta_metal = (mform / distcells) *
+     &           (yield * (1._RKIND-metalf(n)) + m_eject * metalf(n))
 c
-c             (aug 7/00 addition: share ejected energy between gas
-c              being ejected and that remaining in star particle)
-c
-#define NO_SHARE_ENERGY
-#ifdef SHARE_ENERGY
-            energy = energy*mform*m_eject/
-     &           (mform*m_eject + minitial*exp(-xv2)*(1._RKIND + xv2))
-#endif /* SHARE_ENERGY */
-c
-c           Add energy to energy field
-c
-            do kc = k-distrad,k+distrad
-              stepk = abs(kc-k)
-              do jc = j-distrad,j+distrad
-                stepj = stepk + abs(jc-j)
-                do ic = i-distrad,i+distrad
-                  cellstep = stepj + abs(ic-i)
-                  if (cellstep .le. diststep) then
-                    dratio = 1._RKIND/(d(ic,jc,kc) + distmass)
-                    if( crmodel .gt. 0 ) then
-                      te(ic,jc,kc) = ((te(ic,jc,kc)*d(ic,jc,kc)) +
-     &                      energy*(1._RKIND-crfeedback)) * dratio
-                      if (idual .eq. 1)
-     &                  ge(ic,jc,kc) =
-     &                     ((ge(ic,jc,kc)*d(ic,jc,kc)) +
-     &                     energy*(1._RKIND-crfeedback)) * dratio
-                      cr(ic,jc,kc) = cr(ic,jc,kc)+energy*crfeedback
-                    else
-                      te(ic,jc,kc) = ((te(ic,jc,kc)*d(ic,jc,kc)) +
-     &                     energy) * dratio
-                      if (idual .eq. 1)
-     &                     ge(ic,jc,kc) =
-     &                     ((ge(ic,jc,kc)*d(ic,jc,kc)) +
-     &                     energy) * dratio
-                    endif
-c
-c           Metal feedback (note that in this function gas metal is
-c             a fraction (rho_metal/rho_gas) rather than a density.
-c             The conversion has been done in the handling routine)
-c
-                    if (imetal .eq. 1) then
-c
-c           "Cen method".  This takes into account gas recycling.
-c
-                      metal(ic,jc,kc) =
-     &                     (metal(ic,jc,kc)*d(ic,jc,kc) +
-     &                     (mform / distcells) *
-     &                     (yield * (1._RKIND-metalf(n)) +
-     &                     m_eject * metalf(n))) * dratio
-                      !metal is a fraction
-c
-                    endif
-c
-c           Mass and momentum feedback
-c
-                    u(ic,jc,kc) = u(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * up(n)
-                    v(ic,jc,kc) = v(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * vp(n)
-                    w(ic,jc,kc) = w(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * wp(n)
-                    d(ic,jc,kc) = d(ic,jc,kc) + distmass
-                    u(ic,jc,kc) = u(ic,jc,kc)/d(ic,jc,kc)
-                    v(ic,jc,kc) = v(ic,jc,kc)/d(ic,jc,kc)
-                    w(ic,jc,kc) = w(ic,jc,kc)/d(ic,jc,kc)
-c
-c           If te is really total energy (and it is unless imethod=2),
-c             then just set this value
-c
-                    if (imethod .ne. 2 .and. idual .eq. 1) then
-                      te(ic,jc,kc) = 0.5_RKIND*(u(ic,jc,kc)**2 +
-     &                     v(ic,jc,kc)**2 + w(ic,jc,kc)**2) +
-     &                     ge(ic,jc,kc)
-                    endif
-                  endif
-                enddo
-              enddo
-            enddo
+            call sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge,
+     &           u, v, w, metal, dm, dm, dm, cr,
+     &           i, j, k, distrad, diststep,
+     &           distmass, energy, delta_metal, 0._RKIND,
+     &           up(n), vp(n), wp(n), idual, imetal,
+     &           0_IKIND, 0_IKIND, imethod, crmodel, crfeedback)
 c
    10       continue
           endif

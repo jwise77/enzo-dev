@@ -100,38 +100,19 @@ c
         R_PREC    up(nmax), vp(nmax), wp(nmax)
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
         INTG_PREC type(nmax)
-        R_PREC    odthresh, masseff, starmass, min_tdyn, efficiency
+        R_PREC    odthresh, efficiency
         R_PREC    lifetime
         R_PREC    metalcrit
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, irad, ib, jb, kb, maxradius, radius2
-        INTG_PREC  dim
-        R_PREC   div, tdyn, dtot, wgt
-        R_PREC   pi, G, sndspdC, m1
-        R_PREC   isosndsp2, bmass, jeanmass, lum, min_temp
+        INTG_PREC  i, j, k, ii, dim
+        R_PREC   div, dvx, dvy, dvz, tdyn
+        R_PREC   bmass, jeanmass, min_temp
+        R_PREC   tdp_val, up_avg, vp_avg, wp_avg
         P_PREC this_pos(3)
-        real*8 msolar, mh
-        parameter (pi=pi_val,
-     &             G=GravConst,
-     &             sndspdC=1.3095e8_RKIND,
-     &             msolar=SolarMass,
-     &             mh=mass_h)
-c
-c      if (iradtrans .eq. 0) then
-c         write(6,*) 'Radiative transfer required for cluster_maker!'
-c         write(6,*) 'Check parameter file.'
-c         stop
-c      endif
-
-c      write(6,*) 'cluster maker:'
-c      write(6,*) odthresh
 
         ii = np
-c
-c     calculate how many solar masses are in d1*x1^3
-        m1 = dble(x1*dx)**3 * dble(d1) / msolar
 c
 c     Different minimum temperature when to ignore tcool < tdyn
         if (imulti.le.1) min_temp = 1.e4_RKIND
@@ -168,25 +149,15 @@ c              3) divergence negative
 c                 (the first calculation is face centered for ZEUS,
 c                  the second is cell-centered for PPM)
 c
-              if (imethod .eq. 2) then
-                div = u(i+1,j  ,k  ) - u(i,j,k)
-     &              + v(i  ,j+1,k  ) - v(i,j,k)
-     &              + w(i  ,j  ,k+1) - w(i,j,k)
-              else
-                div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-     &              + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-     &              + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
-              endif
+              call sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod,
+     &                        dvx, dvy, dvz, div)
               if (div .ge. 0._RKIND) goto 10
 c
-c              4) t_cool < t_free-fall (if T < 8000.0 skip this check)
+c              4) t_cool < t_free-fall (if T < min_temp skip this check)
 c
-              dtot = ( d(i,j,k) + dm(i,j,k) )*d1
-              tdyn  = sqrt(3._RKIND*pi/32._RKIND/G/dtot)/t1
-c               if (tdyn .gt. cooltime(i,j,k) .or.
-c     &            temp(i,j,k) .lt. 1.1e4)
-c     &            write(6,*) 'C',i,j,k,tdyn,cooltime(i,j,k),temp(i,j,k)
-c               if (tdyn .lt. cooltime(i,j,k)) goto 10
+              call sm_tdyn_and_jeans(d(i,j,k), dm(i,j,k), temp(i,j,k),
+     &                               dx, d1, x1, t1, tdyn, bmass,
+     &                               jeanmass)
 
 c     Lifetime > 0 (resolved SF. Don't use tdyn)
               if (temp(i,j,k) .gt. min_temp .and.
@@ -195,31 +166,8 @@ c     Lifetime < 0 means unresolved SF.  Use tcool<tdyn.
               if (lifetime.lt.0 .and.
      &             tdyn .lt. cooltime(i,j,k) .and.
      &             temp(i,j,k) .gt. min_temp) goto 10
-
-c               if (tdyn .lt. cooltime(i,j,k) .and.
-c     &             temp(i,j,k) .gt. min_temp) goto 10
 c
 c              JHW (30 AUG 2005) : REMOVED JEANS MASS CRITERION
-c
-c              5) M > M_Jeans (this definition involves only baryons under
-c                 the assumption that the dark matter is stable, which
-c                 implies that the dark matter velocity dispersion is >>
-c                 the sound speed.  This will be true for small perturbations
-c                 within large halos).
-c
-              bmass = d(i,j,k) * m1
-c               isosndsp2 = sndspdC * temp(i,j,k)
-c               jeanmass = pi/(6.0*sqrt(d(i,j,k)*dble(d1))) *
-c     &                    dble(pi * isosndsp2 / G)**1.5 / msolar
-c
-c               if (bmass .lt. jeanmass)
-c     &            write(40,*) '2',bmass,jeanmass
-c               if (bmass .lt. jeanmass) goto 10
-c
-c
-c              6) If baryon mass is greater than threshold, then make it
-c
-c               if (bmass .lt. starmass) goto 10
 c
 c              7) Check if metallicity is greater than critical value
 c
@@ -242,120 +190,30 @@ c
 c              Create a star particle
 c
               ii = ii + 1
-c               mp(ii)   = efficiency*bmass
-              mp(ii)  = efficiency*d(i,j,k)
               if (lifetime.lt.0._RKIND) then
-                tdp(ii) = 4._RKIND*tdyn
+                tdp_val = 4._RKIND*tdyn
               else
-                tdp(ii) = lifetime*3.15e7_RKIND/t1 ! yr -> code
+                tdp_val = lifetime*3.15e7_RKIND/t1 ! yr -> code
               endif
 
+              call sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w,
+     &             i, j, k, imethod, up_avg, vp_avg, wp_avg)
+              call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
+     &             i, j, k, imetal, imethod, dx, t,
+     &             xstart, ystart, zstart,
+     &             efficiency, 1.0_RKIND, tdp_val,
+     &             xp(ii), yp(ii), zp(ii), up(ii), vp(ii), wp(ii),
+     &             mp(ii), tcp(ii), tdp(ii), metalf(ii))
+              up(ii) = up_avg
+              vp(ii) = vp_avg
+              wp(ii) = wp_avg
               type(ii) = -ctype
-              tcp(ii) = t
-              xp(ii) = this_pos(1)
-              yp(ii) = this_pos(2)
-              zp(ii) = this_pos(3)
 c
 c     Record amount of star formation
               justburn = justburn + mp(ii)
-c
-c              Star velocities averaged over multiple cells to
-c              avoid "runaway star particle" phenomenon
-c              imethod = 2 is zeus, otherwise PPM
-c
-              if (imethod .eq. 2) then
-c                  up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-c                  vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-c                  wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-
-                up(ii) = ( 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))*d(i,j,k) +
-     &            0.5_RKIND*(u(i-1,j,k)+u(i,j,k))*d(i-1,j,k)        +
-     &            0.5_RKIND*(u(i+1,j,k)+u(i+2,j,k))*d(i+1,j,k)      +
-     &            0.5_RKIND*(u(i,j+1,k)+u(i+1,j+1,k))*d(i,j+1,k)    +
-     &            0.5_RKIND*(u(i,j-1,k)+u(i+1,j-1,k))*d(i,j-1,k)    +
-     &            0.5_RKIND*(u(i,j,k+1)+u(i+1,j,k+1))*d(i,j,k+1)    +
-     &            0.5_RKIND*(u(i,j,k-1)+u(i+1,j,k-1))*d(i,j,k-1) ) /
-     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &             d(i,j-1,k)+d(i,j+1,k)           +
-     &             d(i,j,k-1)+d(i,j,k+1) )
-
-                vp(ii) = ( 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))*d(i,j,k) +
-     &            0.5_RKIND*(v(i-1,j,k)+v(i-1,j+1,k))*d(i-1,j,k)    +
-     &            0.5_RKIND*(v(i+1,j,k)+v(i+1,j+1,k))*d(i+1,j,k)    +
-     &            0.5_RKIND*(v(i,j+1,k)+v(i,j+2,k))*d(i,j+1,k)      +
-     &            0.5_RKIND*(v(i,j-1,k)+v(i,j,k))*d(i,j-1,k)        +
-     &            0.5_RKIND*(v(i,j,k+1)+v(i,j+1,k+1))*d(i,j,k+1)    +
-     &            0.5_RKIND*(v(i,j,k-1)+v(i,j+1,k-1))*d(i,j,k-1) ) /
-     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &             d(i,j-1,k)+d(i,j+1,k)           +
-     &             d(i,j,k-1)+d(i,j,k+1) )
-
-                wp(ii) = ( 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))*d(i,j,k) +
-     &            0.5_RKIND*(w(i-1,j,k)+w(i-1,j,k+1))*d(i-1,j,k)    +
-     &            0.5_RKIND*(w(i+1,j,k)+w(i+1,j,k+1))*d(i+1,j,k)    +
-     &            0.5_RKIND*(w(i,j+1,k)+w(i,j+1,k+1))*d(i,j+1,k)    +
-     &            0.5_RKIND*(w(i,j-1,k)+w(i,j-1,k+1))*d(i,j-1,k)    +
-     &            0.5_RKIND*(w(i,j,k+1)+w(i,j,k+2))*d(i,j,k+1)      +
-     &            0.5_RKIND*(w(i,j,k-1)+w(i,j,k))*d(i,j,k-1) ) /
-     &            ( d(i,j,k)+d(i-1,j,k)+d(i+1,j,k) +
-     &             d(i,j-1,k)+d(i,j+1,k)           +
-     &             d(i,j,k-1)+d(i,j,k+1) )
-
-              else
-c                  up(ii) = u(i,j,k)
-c                  vp(ii) = v(i,j,k)
-c                  wp(ii) = w(i,j,k)
-
-                up(ii) = (u(i,j,k)*d(i,j,k) +
-     &                    u(i-1,j,k)*d(i-1,j,k) +
-     &                    u(i+1,j,k)*d(i+1,j,k) +
-     &                    u(i,j-1,k)*d(i,j-1,k) +
-     &                    u(i,j+1,k)*d(i,j+1,k) +
-     &                    u(i,j,k-1)*d(i,j,k-1) +
-     &                    u(i,j,k+1)*d(i,j,k+1) ) /
-     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                    d(i,j,k+1) )
-
-                vp(ii) = (v(i,j,k)*d(i,j,k) +
-     &                    v(i-1,j,k)*d(i-1,j,k) +
-     &                    v(i+1,j,k)*d(i+1,j,k) +
-     &                    v(i,j-1,k)*d(i,j-1,k) +
-     &                    v(i,j+1,k)*d(i,j+1,k) +
-     &                    v(i,j,k-1)*d(i,j,k-1) +
-     &                    v(i,j,k+1)*d(i,j,k+1) ) /
-     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                    d(i,j,k+1) )
-
-                wp(ii) = (w(i,j,k)*d(i,j,k) +
-     &                    w(i-1,j,k)*d(i-1,j,k) +
-     &                    w(i+1,j,k)*d(i+1,j,k) +
-     &                    w(i,j-1,k)*d(i,j-1,k) +
-     &                    w(i,j+1,k)*d(i,j+1,k) +
-     &                    w(i,j,k-1)*d(i,j,k-1) +
-     &                    w(i,j,k+1)*d(i,j,k+1) ) /
-     &                  ( d(i,j,k) + d(i-1,j,k) + d(i+1,j,k) +
-     &                    d(i,j-1,k) + d(i,j+1,k) + d(i,j,k-1) +
-     &                    d(i,j,k+1) )
-
-              endif
-c
-c              Set the particle metal fraction
-c
-              if (imetal .eq. 1) then
-                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
-c                  metalf(ii) = metal(i,j,k)/d(i,j,k)
-              else
-                metalf(ii) = 0._RKIND
-              endif
               if (imetalSNIa .eq. 1) then
                 metalfSNIa(ii) = metalSNIa(i,j,k)
               endif
-c
-c              Remove mass from grid
-
-              d(i,j,k) = (1._RKIND - efficiency) * d(i,j,k)
 
 c               write(6,777) d(i,j,k), xp(ii), yp(ii), zp(ii)
 c               write(6,7777) i, j, k

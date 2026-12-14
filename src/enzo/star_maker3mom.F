@@ -89,15 +89,11 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii
-        R_PREC   div, tdyn, dtot
-        R_PREC   sndspdC
-        R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
-        parameter (sndspdC=1.3095e8_RKIND)
+        INTG_PREC  i, j, k, ii, make_star
+        R_PREC   div, tdyn, dvx, dvy, dvz
+        R_PREC   starfraction, bmass, jeanmass
 c
         ii = np
-
-!     print*,'star_maker3: imetal is:',imetal
 
 c
 c  for each zone, : "star" particle is created if answers to all the
@@ -107,7 +103,6 @@ c    is this the finest level of refinement ?
 c    is the density greater than a critical density ?
 c    is the flow convergent ?
 c    is the cooling time less than a dynamical time ?
-c    is the gas mass greater than the Jeans mass?
 c
         do k=1+ibuff,nz-ibuff
           do j=1+ibuff,ny-ibuff
@@ -122,46 +117,19 @@ c              2) is density greater than threshold?
               if (d(i,j,k) .lt. odthresh) goto 10
 c
 c              3) is divergence negative?
-c                 (the first calculation is face centered for ZEUS,
-c                  the second is cell-centered for PPM)
 c
-              if (imethod .eq. 2) then
-                div = u(i+1,j  ,k  ) - u(i,j,k)
-     &              + v(i  ,j+1,k  ) - v(i,j,k)
-     &              + w(i  ,j  ,k+1) - w(i,j,k)
-              else
-                div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-     &              + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-     &              + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
-              endif
+              call sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod,
+     &                        dvx, dvy, dvz, div)
               if (div .ge. 0._RKIND) goto 10
 c
 c              4) t_cool < t_free-fall (if T < 1.1e4 skip this check)
 c
-              dtot = ( d(i,j,k) + dm(i,j,k) )*dunits
-              tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
-     &                     GravConst/dtot)/t1
+              call sm_tdyn_and_jeans(d(i,j,k), dm(i,j,k), temp(i,j,k),
+     &                               dx, dunits, x1, t1, tdyn, bmass,
+     &                               jeanmass)
 
               if (tdyn .lt. cooltime(i,j,k) .and.
      &            temp(i,j,k) .gt. 1.1e4_RKIND) goto 10
-c
-c              5) is M > M_Jeans? (this definition involves only baryons under
-c                 the assumption that the dark matter is stable, which
-c                 implies that the dark matter velocity dispersion is >>
-c                 the sound speed.  This will be true for small perturbations
-c                 within large halos).
-c
-              bmass = d(i,j,k)*dble(dunits)*dble(x1*dx)**3 / SolarMass
-              isosndsp2 = sndspdC * temp(i,j,k)
-              jeanmass = pi_val/(6._RKIND*
-     &             sqrt(d(i,j,k)*dble(dunits))) *
-     &             dble(pi_val * isosndsp2 /
-     &             GravConst)**1.5_RKIND / SolarMass
-
-c
-c  THIS IS COMMENTED OUT - NO JEANS MASS CRITERION IN THIS ALGORITHM!!!
-c  BWO, 13 NOV 02 (fix 3 dec 02)
-c               if (bmass .lt. jeanmass) goto 10
 c
 c              6) Check to see if star is above threshold (given
 c                 in units of M_solar)
@@ -169,70 +137,24 @@ c
               starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
               tdyn = max(tdyn, mintdyn*3.15e7_RKIND/t1)
 
-c
-c  STOCHASTIC STAR FORMATION HAS BEEN ADDED AGAIN - BWO 20 Dec 2002
-c
-#define STOCHASTIC_STAR_FORMATION
-c
-#ifdef STOCHASTIC_STAR_FORMATION
-c
-c                 Keep global count of "unfullfilled" star formation
-c                 and when total is larger than threshold, then create
-c                 a star particle with the threshold mass or 1/2 the
-c                 gas in the cell, whichever is smaller.
-c
-              if (starfraction*bmass .lt. smthresh) then
-                sformsum = sformsum + starfraction*bmass
-                if (sformsum .lt. smthresh) goto 10
-                starfraction = min(smthresh/bmass, 0.5_RKIND)
-                sformsum = sformsum - starfraction*bmass
-              endif
-#else
-c
-c              is star mass greater than threshold, then make it.
-c              if it's less than threshold, go to the next cell.
-c
-              if (starfraction*bmass .lt. smthresh) goto 10
-#endif
+              call sm_star_fraction_threshold(bmass, smthresh, 1_IKIND,
+     &             starfraction, sformsum, make_star)
+              if (make_star .eq. 0) goto 10
 c
 c              Create a star particle
 c
               ii = ii + 1
-              mp(ii)  = starfraction * d(i,j,k)
-              tcp(ii) = t
-              tdp(ii) = tdyn
+              call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
+     &             i, j, k, imetal, imethod, dx, t,
+     &             xstart, ystart, zstart,
+     &             starfraction, 1.0_RKIND, tdyn,
+     &             xp(ii), yp(ii), zp(ii), up(ii), vp(ii), wp(ii),
+     &             mp(ii), tcp(ii), tdp(ii), metalf(ii))
 c              If discrete explosions are used, then use tdp as
 c              a flag indicating whether the particle has done
 c              feedback rather than dynamical time field
               if (exptime .ge. 0._RKIND) then
                 tdp(ii) = 1._RKIND
-              endif
-              xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
-              yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
-              zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
-c
-c              Star velocities averaged over multiple cells to
-c              avoid "runaway star particle" phenomenon
-c              imethod = 2 is zeus, otherwise PPM
-
-              if (imethod .eq. 2) then
-                up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-                vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-                wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-              else
-                up(ii) = u(i,j,k)
-                vp(ii) = v(i,j,k)
-                wp(ii) = w(i,j,k)
-              endif
-c
-c              Set the particle metal fraction
-c
-              if (imetal .eq. 1) then
-!                 write(*,'("Setting metal fraction")')
-                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
-              else
-!                 write(*,'("Zero metal fraction")')
-                metalf(ii) = 0._RKIND
               endif
 c
 c              MKRJ 2/20/08 Do the same for particle metal fraction from SN Ia
@@ -240,10 +162,6 @@ c
               if (imetalSNIa .eq. 1) then
                 metalfSNIa(ii) = metalSNIa(i,j,k)    ! in here metal is a fraction
               endif
-c
-c              Remove mass from grid
-c
-              d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
 c
 c               write(7+procnum,1000) level,bmass*starfraction,tcp(ii),
 c     &                           tdp(ii)*t1,d(i,j,k)*dunits,z,metalf(ii)

@@ -107,19 +107,17 @@ c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
-        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
-     &       m_eject, yield, minitial, xv1, xv2, dratio,
-     &       distmass, delta_z, delta_z_pn
-        parameter (msolar_e51 = 1800._RKIND)
+        INTG_PREC i, j, k, n, in_bounds, apply_metal
+        R_PREC mform, energy, sn_param, m_eject, yield, minitial,
+     &       distmass, delta_z, delta_z_pn, delta_metal
 c     TSK variables for stellar feedback fitting formula
-        R_PREC EdotSNII, EdotSNIa, EdotPN
+        R_PREC EdotSNIa, EdotPN
         R_PREC MdotSNII, MdotSNIa, MdotPN
-        R_PREC Edota, Edotb, Mdota, Mdotb, dvol
-        R_PREC tau, rmf, dtt, madd, madd_cell, delta_e, tmid, tnow
-        real*8 esnIa, eSNII
+        R_PREC Mdota, Mdotb
+        R_PREC tau, rmf, dtt, delta_e, tmid, tnow
+        real*8 esnIa
         parameter (tau=1.0e9_RKIND) ! tau in years
-        parameter (eSNIa=5.D-6, eSNII=5.D-6)
+        parameter (eSNIa=5.D-6)
 c-----------------------------------------------------------------------
 c
 c     The star particle creation algorithm partnered with this feedback
@@ -200,15 +198,10 @@ c
 c
 c        Compute index of the cell that the star particle resides in.
 c
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
-c
-c         check bounds - if star particle is outside of this grid
-c         then exit and give a warning.
-c
-            if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
-     &           .or. k .lt. 1 .or. k .gt. nz) then
+            call sf_locate_host_cell(xp(n), yp(n), zp(n),
+     &           xstart, ystart, zstart, dx, nx, ny, nz,
+     &           i, j, k, in_bounds)
+            if (in_bounds .eq. 0) then
               write(6,*) 'warning: star particle out of grid',i,j,k
               goto 100
             endif
@@ -221,20 +214,12 @@ c        calculate mass added to each cell
 c
             distmass = m_eject * mform / distcells
 c
-c        if using distributed feedback, check if particle is too close
-c        to the boundary
+c        if using distributed feedback, clamp center away from boundary
 c
-            if (distrad .gt. 0) then
-              i = max((1 + ibuff + distrad),
-     &             min((nx - ibuff - distrad), i))
-              j = max((1 + ibuff + distrad),
-     &             min((ny - ibuff - distrad), j))
-              k = max((1 + ibuff + distrad),
-     &             min((nz - ibuff - distrad), k))
-            endif
+            call sf_clamp_dist_center(i, j, k, nx, ny, nz, ibuff,
+     &           distrad)
 c
-c        subtract ejected mass from particle (ejection due
-c        to winds, supernovae)
+c        subtract ejected mass from particle
 c
             mp(n) = mp(n) - mform * m_eject
 c
@@ -242,88 +227,34 @@ c        Record amount of star formation in this grid.
 c
             justburn = justburn + mform * dt * dx**3
 c
-c        Calculate how much of the star formation in this
-c        timestep would have gone into supernova energy.
+c        Calculate energy and metal increments per cell.
 c
             energy = delta_e / distcells
-
-c         write(6,*) 'feed:', t, n, mform, mp(n), tnow, dtt, MdotSNIa,
-c     &        energy, d(i,j,k), te(i,j,k), ge(i,j,k)
+            delta_z_pn = 0._RKIND
+            if (iPN .eq. 1) then
+              delta_z_pn = (MdotPN / distcells) *
+     &             (m_eject * metalf(n))
+            endif
+            delta_z = 0._RKIND
+            if (imetalSNIa .eq. 1) then
+              delta_z = (MdotSNIa / distcells) *
+     &             (1._RKIND * (1._RKIND-metalf(n)) +
+     &             m_eject * metalf(n))
+            endif
+            delta_metal = delta_z_pn + delta_z
+            if (imetal .eq. 1 .and.
+     &          (iPN .eq. 1 .or. imetalSNIa .eq. 1)) then
+              apply_metal = 1_IKIND
+            else
+              apply_metal = 0_IKIND
+            endif
 c
-c        Add energy to energy field
-c
-            do kc = k-distrad,k+distrad
-              stepk = abs(kc-k)
-              do jc = j-distrad,j+distrad
-                stepj = stepk + abs(jc-j)
-                do ic = i-distrad,i+distrad
-                  cellstep = stepj + abs(ic-i)
-                  if (cellstep .le. diststep) then
-                    dratio = 1._RKIND/(d(ic,jc,kc) + distmass)
-                    te(ic,jc,kc) = ((te(ic,jc,kc)*d(ic,jc,kc)) +
-     &                   energy) * dratio
-                    if (idual .eq. 1)
-     &                   ge(ic,jc,kc) =
-     &                   ((ge(ic,jc,kc)*d(ic,jc,kc)) + energy) * dratio
-c
-c        Metal feedback (note that in this function gas metal is a
-c        fraction (rho_metal/rho_gas) rather than a density.  The
-c        conversion has been done in the handling routine).  This only
-c        applies the planetary nebulae feedback because the Type II SNe
-c        were done in the original star_feedback routines.
-c        !metal is a fraction
-c
-c        "Cen method".  This takes into account gas recycling.
-c
-                    delta_z_pn = 0._RKIND
-                    if (iPN .eq. 1) then
-                      delta_z_pn = (MdotPN / distcells) *
-     &                     (m_eject * metalf(n))
-                    endif
-c
-c         Type Ia SNe ejecta are nearly all metals, i.e. yield = 1.0
-c
-                    delta_z = 0._RKIND
-                    if (imetalSNIa .eq. 1) then
-                      delta_z = (mdotSNIa / distcells) *
-     &                     (1._RKIND * (1._RKIND-metalf(n)) +
-     &                     m_eject * metalf(n))
-                      metalSNIa(ic,jc,kc) =
-     &                     (metalSNIa(ic,jc,kc)*d(ic,jc,kc) +
-     &                     delta_z) * dratio
-                    endif
-                    if (imetal .eq. 1 .and.
-     &                  (iPN .eq. 1 .or. imetalSNIa .eq. 1)) then
-                      metal(ic,jc,kc) =
-     &                     (metal(ic,jc,kc)*d(ic,jc,kc) +
-     &                     delta_z_pn + delta_z) * dratio
-                    endif
-c
-c           Mass and momentum feedback
-c
-                    u(ic,jc,kc) = u(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * up(n)
-                    v(ic,jc,kc) = v(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * vp(n)
-                    w(ic,jc,kc) = w(ic,jc,kc)*d(ic,jc,kc) +
-     &                   distmass * wp(n)
-                    d(ic,jc,kc) = d(ic,jc,kc) + distmass
-                    u(ic,jc,kc) = u(ic,jc,kc)/d(ic,jc,kc)
-                    v(ic,jc,kc) = v(ic,jc,kc)/d(ic,jc,kc)
-                    w(ic,jc,kc) = w(ic,jc,kc)/d(ic,jc,kc)
-c
-c           If te is really total energy (and it is unless imethod=2),
-c             then just set this value
-c
-                    if (imethod .ne. 2 .and. idual .eq. 1) then
-                      te(ic,jc,kc) = 0.5_RKIND*(u(ic,jc,kc)**2 +
-     &                     v(ic,jc,kc)**2 + w(ic,jc,kc)**2) +
-     &                     ge(ic,jc,kc)
-                    endif
-                  endif
-                enddo
-              enddo
-            enddo
+            call sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge,
+     &           u, v, w, metal, dm, dm, metalSNIa, dm,
+     &           i, j, k, distrad, diststep,
+     &           distmass, energy, delta_metal, delta_z,
+     &           up(n), vp(n), wp(n), idual, apply_metal,
+     &           0_IKIND, imetalSNIa, imethod, 0_IKIND, 0._RKIND)
 c
    10       continue
           endif

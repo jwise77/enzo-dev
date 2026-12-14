@@ -95,10 +95,9 @@ c
 c  Locals:
 c
         INTG_PREC  i, j, k, ii
-        R_PREC   div, tdyn, dtot
-        R_PREC   sndspdC
-        R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
-        parameter (sndspdC=1.3095e8_RKIND)
+        R_PREC   div, tdyn, dvx, dvy, dvz
+        R_PREC   starfraction, bmass, jeanmass
+        P_PREC   t_p, xstart_p, ystart_p, zstart_p, xp_p, yp_p, zp_p
 
 
 !     external random
@@ -106,6 +105,10 @@ c
 
         call random_seed
 c
+        t_p = REAL(t, PKIND)
+        xstart_p = REAL(xstart, PKIND)
+        ystart_p = REAL(ystart, PKIND)
+        zstart_p = REAL(zstart, PKIND)
         ii = 0
 c
 c  for each zone, : "star" particle is created if answers to all the
@@ -130,41 +133,20 @@ c
               if (d(i,j,k) .lt. odthresh) goto 10
 c
 c              3) divergence negative
-c                 (the first calculation is face centered for ZEUS,
-c                  the second is cell-centered for PPM)
 c
-              if (imethod .eq. 2) then
-                div = u(i+1,j  ,k  ) - u(i,j,k)
-     &              + v(i  ,j+1,k  ) - v(i,j,k)
-     &              + w(i  ,j  ,k+1) - w(i,j,k)
-              else
-                div = u(i+1,j  ,k  ) - u(i-1,j  ,k  )
-     &              + v(i  ,j+1,k  ) - v(i  ,j-1,k  )
-     &              + w(i  ,j  ,k+1) - w(i  ,j  ,k-1)
-              endif
+              call sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod,
+     &                        dvx, dvy, dvz, div)
               if (div .ge. 0._RKIND) goto 10
 c
 c              4) t_cool < t_free-fall (if T < 1.1e4 skip this check)
+c              5) M > M_Jeans
 c
-              dtot = ( d(i,j,k) + dm(i,j,k) )*d1
-              tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
-     &                    GravConst/dtot) / t1
+              call sm_tdyn_and_jeans(d(i,j,k), dm(i,j,k), temp(i,j,k),
+     &                               dx, d1, x1, t1, tdyn, bmass,
+     &                               jeanmass)
 
               if (tdyn .lt. cooltime(i,j,k) .and.
      &            temp(i,j,k) .gt. 1.1e4_RKIND) goto 10
-c
-c              5) M > M_Jeans (this definition involves only baryons under
-c                 the assumption that the dark matter is stable, which
-c                 implies that the dark matter velocity dispersion is >>
-c                 the sound speed.  This will be true for small perturbations
-c                 within large halos).
-c
-              bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3 / SolarMass
-              isosndsp2 = sndspdC * temp(i,j,k)
-              jeanmass = pi_val/(6._RKIND*
-     &             sqrt(d(i,j,k)*dble(d1)))*
-     &             dble(pi_val * isosndsp2 /
-     &             GravConst)**1.5_RKIND / SolarMass
 
               if (bmass .lt. jeanmass) goto 10
 c
@@ -190,34 +172,15 @@ c
 c              Create a star particle
 c
               ii = ii + 1
-              mp(ii)  = starfraction * d(i,j,k)
-              tcp(ii) = t
-              tdp(ii) = tdyn
-              xp(ii) = xstart + (REAL(i,RKIND)-0.5_RKIND)*dx
-              yp(ii) = ystart + (REAL(j,RKIND)-0.5_RKIND)*dx
-              zp(ii) = zstart + (REAL(k,RKIND)-0.5_RKIND)*dx
-              if (imethod .eq. 2) then
-                up(ii) = 0.5_RKIND*(u(i,j,k)+u(i+1,j,k))
-                vp(ii) = 0.5_RKIND*(v(i,j,k)+v(i,j+1,k))
-                wp(ii) = 0.5_RKIND*(w(i,j,k)+w(i,j,k+1))
-              else
-                up(ii) = u(i,j,k)
-                vp(ii) = v(i,j,k)
-                wp(ii) = w(i,j,k)
-              endif
-c
-c              Set the particle metal fraction
-c
-              if (imetal .eq. 1) then
-                metalf(ii) = metal(i,j,k)    ! in here metal is a fraction
-c                  metalf(ii) = metal(i,j,k)/d(i,j,k)
-              else
-                metalf(ii) = 0._RKIND
-              endif
-c
-c              Remove mass from grid
-c
-              d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
+              call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
+     &             i, j, k, imetal, imethod, dx, t_p,
+     &             xstart_p, ystart_p, zstart_p,
+     &             starfraction, 1.0_RKIND, tdyn,
+     &             xp_p, yp_p, zp_p, up(ii), vp(ii), wp(ii),
+     &             mp(ii), tcp(ii), tdp(ii), metalf(ii))
+              xp(ii) = REAL(xp_p, RKIND)
+              yp(ii) = REAL(yp_p, RKIND)
+              zp(ii) = REAL(zp_p, RKIND)
 c
 c               write(7+procnum,1000) bmass*starfraction,tdp(ii),tcp(ii),
 c     &                       metalf(ii)
@@ -324,52 +287,46 @@ c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n
-        R_PREC mform, tfactor, energy, sn_param, msolar_e51,
-     &       m_eject, yield, minitial, xv1, xv2, dratio
-        parameter (msolar_e51 = 1800._RKIND)
-c      parameter (sn_param = 4e-6)    ! this seems a bit high
-c      parameter (m_eject = 0.3, yield = 0.02)
+        INTG_PREC i, j, k, n, active, in_bounds
+        R_PREC mform, energy, sn_param, m_eject, yield, minitial
+        R_PREC dm_cell, delta_metal
+        P_PREC t_p, xstart_p, ystart_p, zstart_p, xp_p, yp_p, zp_p
 c
 c-----------------------------------------------------------------------
 c
 c     Loop over particles
 c
-c      write(6,*) 'star_feedback2: start'
+        t_p = REAL(t, PKIND)
+        xstart_p = REAL(xstart, PKIND)
+        ystart_p = REAL(ystart, PKIND)
+        zstart_p = REAL(zstart, PKIND)
         do n=1, npart
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0) then
 c
 c           Determine amount of particle to be turned into stars
-c               during this timestep (first, calculate minitial,
-c               the initial mass before any ejection).  Then
-c               calculate the mass formed during dt using the
-c               integral form on Cen & Ostriker formula.
+c               during this timestep using the Cen & Ostriker integral.
 c
-            xv1 = (t      - tcp(n))/tdp(n)
-            if (xv1 .gt. 12._RKIND) goto 10     ! t-tcp >> tdp so ignore
-            xv2 = (t + dt - tcp(n))/tdp(n)
-            minitial = mp(n) /
-     &           (1._RKIND - m_eject*(1._RKIND - (1._RKIND + xv1)
-     &           *exp(-xv1)))
-            mform = minitial * ((1._RKIND + xv1)*exp(-xv1) -
-     &                          (1._RKIND + xv2)*exp(-xv2))
-            mform = min(mform, mp(n))
+            call sf_cen_ostriker_mform(t_p, dt, tcp(n), tdp(n), mp(n),
+     &           m_eject, 0_IKIND, minitial, mform, active)
+            if (active .eq. 0) goto 10
 c
 c           Compute index of nearest cell
 c
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
-c
-            if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny
-     &          .or. k .lt. 1 .or. k .gt. nz) then
+            xp_p = REAL(xp(n), PKIND)
+            yp_p = REAL(yp(n), PKIND)
+            zp_p = REAL(zp(n), PKIND)
+            call sf_locate_host_cell(xp_p, yp_p, zp_p,
+     &           xstart_p, ystart_p, zstart_p, dx, nx, ny, nz,
+     &           i, j, k, in_bounds)
+            if (in_bounds .eq. 0) then
               write(6,*) 'warning: star particle out of grid',i,j,k
               goto 100
             endif
 c
             if (mform/d(i,j,k) .lt. 1.e-10_RKIND) goto 10
 c
-            mp(n) = mp(n) - mform * m_eject
+            dm_cell = mform * m_eject
+            mp(n) = mp(n) - dm_cell
 c
 c           Record amount of star formation
 c
@@ -378,64 +335,14 @@ c
 c           Convert to supernovae energy
 c
             energy = sn_param * mform * (c_light/v1)**2 /
-     &                (d(i,j,k)+mform*m_eject)
+     &                (d(i,j,k)+dm_cell)
 c
-c             (aug 7/00 addition: share ejected energy between gas
-c              being ejected and that remaining in star particle)
-c
-#define NO_SHARE_ENERGY
-#ifdef SHARE_ENERGY
-            energy = energy*mform*m_eject/
-     &           (mform*m_eject + minitial*exp(-xv2)*(1._RKIND + xv2))
-#endif /* SHARE_ENERGY */
-c
-c           Add energy to energy field
-c
-            dratio = d(i,j,k)/(d(i,j,k) + mform * m_eject)
-            te(i,j,k) = te(i,j,k)*dratio + energy
-            if (idual .eq. 1)
-     &          ge(i,j,k) = ge(i,j,k)*dratio + energy
-c
-c           Metal feedback
-c
-            if (imetal .eq. 1) then
-c
-c             (assume 1 solar mass of metals per 10^51 erg)
-c
-c               metal(i,j,k) = metal(i,j,k) +
-c     &                        sn_param * mform * msolar_e51
-c
-c             Cen method
-c              (the second form includes the effect of recycling)
-c
-c               metal(i,j,k) = metal(i,j,k) + mform * yield
-c               metal(i,j,k) = metal(i,j,k) + mform *
-c     &              (yield * (1.0-metalf(n)) + m_eject * metalf(n))
-c     &              / (d(i,j,k)+mform*m_eject)  ! metal is a fraction
-
-              metal(i,j,k) = (metal(i,j,k)*d(i,j,k) + mform *
-     &             (yield * (1._RKIND-metalf(n)) + m_eject *metalf(n)))
-     &             / (d(i,j,k)+mform*m_eject)  ! metal is a fraction
-c
-            endif
-c
-c           Mass and momentum feedback
-c
-            u(i,j,k) = u(i,j,k)*d(i,j,k) + mform * m_eject * up(n)
-            v(i,j,k) = v(i,j,k)*d(i,j,k) + mform * m_eject * vp(n)
-            w(i,j,k) = w(i,j,k)*d(i,j,k) + mform * m_eject * wp(n)
-            d(i,j,k) = d(i,j,k) + mform * m_eject
-            u(i,j,k) = u(i,j,k)/d(i,j,k)
-            v(i,j,k) = v(i,j,k)/d(i,j,k)
-            w(i,j,k) = w(i,j,k)/d(i,j,k)
-c
-c           If te is really total energy (and it is unless imethod=2),
-c             then just set this value
-c
-            if (imethod .ne. 2 .and. idual .eq. 1) then
-              te(i,j,k) = 0.5_RKIND*(u(i,j,k)**2 + v(i,j,k)**2 +
-     &                           w(i,j,k)**2) + ge(i,j,k)
-            endif
+            delta_metal = mform *
+     &           (yield * (1._RKIND-metalf(n)) + m_eject * metalf(n))
+            call sf_deposit_cell_feedback(d(i,j,k), u(i,j,k), v(i,j,k),
+     &           w(i,j,k), te(i,j,k), ge(i,j,k), metal(i,j,k),
+     &           dm_cell, energy, delta_metal,
+     &           up(n), vp(n), wp(n), idual, imetal, imethod)
 c
    10       continue
           endif
