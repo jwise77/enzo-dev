@@ -38,7 +38,7 @@ Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   /* Add the physical quantities */
 
   if (HydroMethod == HD_RK) {
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
+    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum);
     nfield = n0 = NEQ_HYDRO;
   }
 

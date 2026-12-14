@@ -26,6 +26,7 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
+#include "EnzoEOS.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -80,7 +81,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     return SUCCESS;
 
   Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+      HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
 
   /* Compute the size of the fields. */
 
@@ -89,9 +90,10 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
@@ -138,9 +140,6 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
 
     aUnits = 1.0 / (1.0 + InitialRedshift);
-  } else if (RadiationFieldRedshift > -1) {
-    a = 1.0 / (1.0 + RadiationFieldRedshift);
-    aUnits = 1.0;
   }
   Real afloat = Real(a);
 
@@ -203,15 +202,13 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     grackle_units.time_units = (double)TimeUnits;
     grackle_units.velocity_units = (double)VelocityUnits;
     grackle_units.a_units = (double)aUnits;
-    grackle_units.a_value = (double)a;
+    grackle_units.a_value =
+        ComovingCoordinates
+            ? (double)a
+            : ((RadiationFieldRedshift > -1) ? 1.0 / (1.0 + (double)RadiationFieldRedshift) : 1.0);
 
     Eint temp_thermal = FALSE;
     Real *thermal_energy;
-    if (UseMHD) {
-      iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-      iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-      iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
-    }
 
     if (HydroMethod == Zeus_Hydro) {
       thermal_energy = BaryonField[TENum];
@@ -220,6 +217,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     } else {
       temp_thermal = TRUE;
       thermal_energy = new Real[size];
+      const bool is_mhd = enzo::eos::is_mhd_active();
       for (i = 0; i < size; i++) {
         thermal_energy[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
         if (GridRank > 1)
@@ -227,12 +225,10 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
         if (GridRank > 2)
           thermal_energy[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
-        if (UseMHD) {
+        if (is_mhd) {
           thermal_energy[i] -=
-              0.5 *
-              (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
-               enzo::pow(BaryonField[iBz][i], 2.0)) /
-              BaryonField[DensNum][i];
+              enzo::eos::magnetic_specific(BaryonField[DensNum][i], BaryonField[B1Num][i],
+                                           BaryonField[B2Num][i], BaryonField[B3Num][i], true);
         }
       }  // for (int i = 0; i < size; i++)
     }
@@ -337,6 +333,20 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     return SUCCESS;
   }
 #endif  // USE_GRACKLE
+
+  /* Strip magnetic energy from totalenergy for native MHD cooling time */
+
+  Real *mhd_totalenergy = NULL;
+  if (enzo::eos::is_mhd_active() && !enzo::eos::is_zeus_hydro()) {
+    mhd_totalenergy = new Real[size];
+    for (Eint n = 0; n < size; n++) {
+      mhd_totalenergy[n] =
+          BaryonField[TENum][n] -
+          enzo::eos::magnetic_specific(BaryonField[DensNum][n], BaryonField[B1Num][n],
+                                       BaryonField[B2Num][n], BaryonField[B3Num][n], true);
+    }
+    totalenergy = mhd_totalenergy;
+  }
 
   /* Calculate the rates due to the radiation field. */
 
@@ -466,16 +476,17 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     }
   } else {  // if not multispecies or Gadget cooling, must be generic cooling.
     FORTRAN_NAME(cool_time)(
-        BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num],
-        BaryonField[Vel2Num], BaryonField[Vel3Num], cooling_time, GridDimension, GridDimension + 1,
-        GridDimension + 2, &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod,
-        &DualEnergyFormalism, &GridRank, &PhotoelectricHeating, &GridStartIndexX, &GridStartIndexY,
-        &GridStartIndexZ, &GridEndIndexX, &GridEndIndexY, &GridEndIndexZ, &dtFixed, &afloat,
-        &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &CoolData.HydrogenFractionByMass,
-        &TemperatureUnits, &DensityUnits, &DualEnergyFormalismEta1, &DualEnergyFormalismEta2,
-        &Gamma, CoolData.EquilibriumRate, &CoolData.gammah, &Mu);
+        density, totalenergy, gasenergy, velocity1, velocity2, velocity3, cooling_time,
+        GridDimension, GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins,
+        &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism, &GridRank, &PhotoelectricHeating,
+        &GridStartIndexX, &GridStartIndexY, &GridStartIndexZ, &GridEndIndexX, &GridEndIndexY,
+        &GridEndIndexZ, &dtFixed, &afloat, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
+        &CoolData.HydrogenFractionByMass, &TemperatureUnits, &DensityUnits,
+        &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma, CoolData.EquilibriumRate,
+        &CoolData.gammah, &Mu);
   }
 
+  delete[] mhd_totalenergy;
   delete[] TotalMetals;
 
   return SUCCESS;

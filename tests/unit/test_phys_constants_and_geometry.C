@@ -39,10 +39,10 @@ int main() {
   FORTRAN_NAME(enzo_phys_const_probe)(fvals);
 
   const double expected[16] = {
-      enzo::phys::kboltz,    enzo::phys::mh,        enzo::phys::me,     enzo::phys::pi,
-      enzo::phys::h_planck,  enzo::phys::erg_eV,    enzo::phys::clight, enzo::phys::GravConst,
-      enzo::phys::sigma_sb,  enzo::phys::SolarMass, enzo::phys::Mpc_cm, enzo::phys::kpc_cm,
-      enzo::phys::pc_cm,     enzo::phys::Myr_s,     enzo::phys::yr_s,   enzo::phys::km_cm,
+      enzo::phys::kboltz,   enzo::phys::mh,        enzo::phys::me,     enzo::phys::pi,
+      enzo::phys::h_planck, enzo::phys::erg_eV,    enzo::phys::clight, enzo::phys::GravConst,
+      enzo::phys::sigma_sb, enzo::phys::SolarMass, enzo::phys::Mpc_cm, enzo::phys::kpc_cm,
+      enzo::phys::pc_cm,    enzo::phys::Myr_s,     enzo::phys::yr_s,   enzo::phys::km_cm,
   };
   for (int i = 0; i < 16; ++i) {
     const Real exp_r = static_cast<Real>(expected[i]);
@@ -61,9 +61,9 @@ int main() {
   // 4. Verify periodic minimum-image and Euclidean geometry helpers
   const Coord period[3] = {static_cast<Coord>(1.0), static_cast<Coord>(2.0),
                            static_cast<Coord>(4.0)};
-  ENZO_TEST_NEAR(enzo::geo::periodic_delta(static_cast<Coord>(0.05), static_cast<Coord>(0.95),
-                                           period[0]),
-                 static_cast<Coord>(0.1), static_cast<Coord>(10));
+  ENZO_TEST_NEAR(
+      enzo::geo::periodic_delta(static_cast<Coord>(0.05), static_cast<Coord>(0.95), period[0]),
+      static_cast<Coord>(0.1), static_cast<Coord>(10));
   ENZO_TEST_NEAR(
       enzo::geo::periodic_dist2(static_cast<Coord>(0.05), static_cast<Coord>(0.1),
                                 static_cast<Coord>(0.2), static_cast<Coord>(0.95),
@@ -80,8 +80,8 @@ int main() {
   for (Eint i = 0; i < n; ++i) {
     const Real x = static_cast<Real>(i);
     xs[i] = x;
-    ys[i] = static_cast<Real>(2) * x * x * x - static_cast<Real>(3) * x * x + x +
-            static_cast<Real>(5);
+    ys[i] =
+        static_cast<Real>(2) * x * x * x - static_cast<Real>(3) * x * x + x + static_cast<Real>(5);
   }
   // Exact derivative y'(x) = 6 x^2 - 6 x + 1 -> y'(0) = 1, y'(4) = 73
   Real yp1 = static_cast<Real>(1.0);

@@ -31,6 +31,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 /* function prototypes */
 
@@ -70,10 +71,11 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
 
@@ -82,16 +84,12 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   double MassUnits = 1;
 
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
+               &MassUnits, time) == FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  /* If using Zeus_Hydro, then TotalEnergy is really GasEnergy so don't
-     subtract the kinetic energy term. */
-
-  Real OneHalf = 0.5;
-  if (HydroMethod == Zeus_Hydro)
-    OneHalf = 0.0;
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_mhd = enzo::eos::is_mhd_active();
 
   /* Loop over the grid, compute the thermal energy, then the temperature,
      the timestep and finally the implied timestep. */
@@ -104,14 +102,18 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
       total_energy = BaryonField[TENum][i];
       density = BaryonField[DensNum][i];
       velocity1 = BaryonField[Vel1Num][i];
-      if (GridRank > 1)
+      if (MaxVelocityIndex > 1)
         velocity2 = BaryonField[Vel2Num][i];
-      if (GridRank > 2)
+      if (MaxVelocityIndex > 2)
         velocity3 = BaryonField[Vel3Num][i];
 
-      /* gas energy = E - 1/2 v^2. */
-      gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
-                                             velocity3 * velocity3);
+      const Real bx = is_mhd ? BaryonField[B1Num][i] : Real(0);
+      const Real by = is_mhd ? BaryonField[B2Num][i] : Real(0);
+      const Real bz = is_mhd ? BaryonField[B3Num][i] : Real(0);
+
+      gas_energy =
+          enzo::eos::extract_internal_energy(total_energy, Real(0), density, velocity1, velocity2,
+                                             velocity3, bx, by, bz, false, is_zeus, is_mhd);
 
       // convert energy, density to CGS
       gas_energy *= (VelocityUnits * VelocityUnits);
@@ -134,14 +136,21 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
       density = coef * BaryonField[DensNum][i] + coefold * OldBaryonField[DensNum][i];
       velocity1 = coef * BaryonField[Vel1Num][i] + coefold * OldBaryonField[Vel1Num][i];
 
-      if (GridRank > 1)
+      if (MaxVelocityIndex > 1)
         velocity2 = coef * BaryonField[Vel2Num][i] + coefold * OldBaryonField[Vel2Num][i];
-      if (GridRank > 2)
+      if (MaxVelocityIndex > 2)
         velocity3 = coef * BaryonField[Vel3Num][i] + coefold * OldBaryonField[Vel3Num][i];
 
-      /* gas energy = E - 1/2 v^2. */
-      gas_energy = total_energy - OneHalf * (velocity1 * velocity1 + velocity2 * velocity2 +
-                                             velocity3 * velocity3);
+      const Real bx =
+          is_mhd ? (coef * BaryonField[B1Num][i] + coefold * OldBaryonField[B1Num][i]) : Real(0);
+      const Real by =
+          is_mhd ? (coef * BaryonField[B2Num][i] + coefold * OldBaryonField[B2Num][i]) : Real(0);
+      const Real bz =
+          is_mhd ? (coef * BaryonField[B3Num][i] + coefold * OldBaryonField[B3Num][i]) : Real(0);
+
+      gas_energy =
+          enzo::eos::extract_internal_energy(total_energy, Real(0), density, velocity1, velocity2,
+                                             velocity3, bx, by, bz, false, is_zeus, is_mhd);
 
       // convert energy, density to CGS
       gas_energy *= (VelocityUnits * VelocityUnits);

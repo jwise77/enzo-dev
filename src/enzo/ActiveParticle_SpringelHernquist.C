@@ -157,7 +157,7 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
 	  otherwise PPM
 	*/
 
-        Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
+        const auto tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
         np->vel[0] = tvel[0];
         np->vel[1] = tvel[1];
         np->vel[2] = tvel[2];

@@ -21,12 +21,13 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Real *grid::AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num) {
+std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(Eint index, Eint DensNum,
+                                                             Eint Vel1Num) {
   const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   Eint i, dim, indices[7];
   Real weight;
-  Real *vel = new Real[MAX_DIMENSION];
+  std::array<Real, MAX_DIMENSION> vel = {0, 0, 0};
   Real *rho = BaryonField[DensNum];
   Real *allv[] = {BaryonField[Vel1Num], BaryonField[Vel1Num + 1], BaryonField[Vel1Num + 2]};
 

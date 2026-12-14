@@ -47,22 +47,20 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
   Real bx_yface, by_yface, bz_yface;
   Real bx_zface, by_zface, bz_zface;
 
-  Real *dx = new Real[GridRank];
-
-  dx[0] = CellWidth[0][0];
-  dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
-  dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
+  Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
+                            (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
+                            (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
 
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  Real *dEcrdx = new Real[size];
-  Real *dEcrdy = new Real[size];
-  Real *dEcrdz = new Real[size];
-  Real *BdotDelEcr = new Real[size];
-  Real *BdotDelEcr_tan = new Real[size];
-  Real *bx = new Real[size];
-  Real *by = new Real[size];
-  Real *bz = new Real[size];
+  Real *dEcrdx = new Real[size]();
+  Real *dEcrdy = new Real[size]();
+  Real *dEcrdz = new Real[size]();
+  Real *BdotDelEcr = new Real[size]();
+  Real *BdotDelEcr_tan = new Real[size]();
+  Real *bx = new Real[size]();
+  Real *by = new Real[size]();
+  Real *bz = new Real[size]();
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
@@ -240,7 +238,6 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
         }  // end err if
       }  // triple for loop
 
-  delete[] dx;
   delete[] dEcrdx;
   delete[] dEcrdy;
   delete[] dEcrdz;

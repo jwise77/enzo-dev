@@ -38,7 +38,7 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   /* Add the physical quantities */
 
   if (HydroMethod == HD_RK) {
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
+    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum);
     nfield = n0 = NEQ_HYDRO;
   }
 
@@ -54,10 +54,8 @@ Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
 
   Prim[iden] = OldBaryonField[DensNum];
   Prim[ivx] = OldBaryonField[Vel1Num];
-  if (GridRank > 1)
-    Prim[ivy] = OldBaryonField[Vel2Num];
-  if (GridRank > 2)
-    Prim[ivz] = OldBaryonField[Vel3Num];
+  Prim[ivy] = OldBaryonField[Vel2Num];
+  Prim[ivz] = OldBaryonField[Vel3Num];
   Prim[ietot] = OldBaryonField[TENum];
   if (DualEnergyFormalism)
     Prim[ieint] = OldBaryonField[GENum];

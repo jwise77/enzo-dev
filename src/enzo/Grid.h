@@ -11,6 +11,7 @@
 ************************************************************************/
 #ifndef GRID_DEFINED__
 #define GRID_DEFINED__
+#include <array>
 #include <vector>
 #ifndef USE_HDF4
 #include <hdf5.h>
@@ -1721,6 +1722,11 @@ iveParticles;
                                   Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num, Eint &B3Num,
                                   Eint &PhiNum, Eint &CRNum);
 
+  /* Identify magnetic field indices */
+
+  Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num);
+  Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum);
+
   /* Identify driving fields */
 
   Eint IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3Num);
@@ -2370,7 +2376,7 @@ iveParticles;
 
   /* Returns averaged velocity from the 6 neighbor cells and itself */
 
-  Real *AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num);
+  std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num);
 
   /* Find the minumum of the angular momentum in a given region */
   Real FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, Eint DensNum, Eint Vel1Num,

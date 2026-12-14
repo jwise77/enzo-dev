@@ -68,18 +68,16 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
   Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
 
-  /* Compute the size of the fields. */
+  /* Find fields: density, total energy, velocity1-3. */
 
-  for (Eint dim = 0; dim < GridRank; dim++)
-
-    /* Find fields: density, total energy, velocity1-3. */
-
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-        FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+  }
 
   /* Find Multi-species fields. */
+
+  DeNum = HINum = HIINum = HeINum = HeIINum = HeIIINum = HMNum = H2INum = H2IINum = DINum = DIINum =
+      HDINum = 0;
 
   if (MultiSpecies)
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
@@ -105,7 +103,8 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
   /* Compute the cooling time. */
 
   FLOAT a = 1.0, dadt;
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits, aUnits = 1;
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
+       aUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   if (ComovingCoordinates) {
     CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
@@ -135,7 +134,7 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
     }
   }
   if (MetalCooling == CEN_METAL_COOLING) {
-    if (MetalNum != 1) {
+    if (MetalNum != -1) {
       MetalCoolingType = CEN_METAL_COOLING;
     } else {
       enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");

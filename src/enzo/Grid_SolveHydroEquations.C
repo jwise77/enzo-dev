@@ -291,10 +291,10 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
       for (dim = 0; dim < GridRank; dim++) {
         /* compute size (in floats) of flux storage */
 
-        size = 1;
+        Eint flux_size = 1;
         for (j = 0; j < GridRank; j++)
-          size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
-                  SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
+          flux_size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
+                       SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
 
         /* set unused dims (for the solver, which is hardwired for 3d). */
 
@@ -310,10 +310,10 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
         for (field = 0; field < NumberOfBaryonFields; field++) {
           //
           if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[size];
+            SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[flux_size];
           if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->RightFluxes[field][dim] = new Real[size];
-          for (n = 0; n < size; n++) {
+            SubgridFluxes[i]->RightFluxes[field][dim] = new Real[flux_size];
+          for (n = 0; n < flux_size; n++) {
             SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
             SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
           }
