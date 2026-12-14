@@ -32,9 +32,6 @@
 
 #define NO_MEAN_ENERGY
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 void DeleteGlobalRadiationSources(void);
 
 Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars) {

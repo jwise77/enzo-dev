@@ -31,9 +31,6 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 // Problem Initializer
 Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {

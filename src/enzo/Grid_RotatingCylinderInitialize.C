@@ -26,8 +26,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
                                           FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
                                           Real RotatingCylinderLambda,

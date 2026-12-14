@@ -29,9 +29,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ZeldovichPancakeInitializeGrid(
     Eint ZeldovichPancakeDirection, Real ZeldovichPancakeCentralOffset,
     Real ZeldovichPancakeOmegaBaryonNow, Real ZeldovichPancakeOmegaCDMNow,

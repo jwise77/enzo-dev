@@ -33,8 +33,6 @@ class RotatingCylinderGrid : private grid {
   friend class ProblemType_RotatingCylinder;
 };
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 void JustPrintSomething(HierarchyEntry *Grids[], TopGridData &MetaData) {
   std::cout << "I am being called!" << std::endl;
 }

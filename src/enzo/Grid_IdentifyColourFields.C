@@ -24,8 +24,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::IdentifyColourFields(Eint &SNColourNum, Eint &MetalNum, Eint &MetalIaNum,
                                 Eint &MetalIINum, Eint &MBHColourNum, Eint &Galaxy1ColourNum,
                                 Eint &Galaxy2ColourNum) {

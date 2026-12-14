@@ -43,8 +43,6 @@
 
 #define MAX_TEMPERATURE 1e8
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityUnits,
                              Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
                              Real TimeUnits, double EjectaDensity, double EjectaMetalDensity,

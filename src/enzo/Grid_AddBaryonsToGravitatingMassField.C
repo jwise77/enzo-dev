@@ -25,8 +25,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 #define INCLUDE_GHOST_ZONES
 
 Eint grid::AddBaryonsToGravitatingMassField() {

@@ -216,9 +216,6 @@ Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData
 
 void PrintMemoryUsage(const char *str);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 // Character strings
 
 char outfilename[] = "amr.out";

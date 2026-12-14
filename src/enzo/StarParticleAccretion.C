@@ -31,8 +31,6 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], Eint level,
                               Real &BondiRadius, Real &density,
                               Real &RecalibrateAccretingMassRatio);

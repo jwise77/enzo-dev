@@ -23,7 +23,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint HydroSweepX(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartIndex[],
                  FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
 Eint HydroSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartIndex[],

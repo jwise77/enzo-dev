@@ -27,11 +27,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::GrackleWrapper() {
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == FALSE)

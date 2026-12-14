@@ -30,8 +30,6 @@
 
 #define MAX_CHANGE 0.1
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
                                     Real aye, Real Ifront_kph) {
   /* Return if this doesn't concern us. */

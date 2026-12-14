@@ -75,7 +75,6 @@ struct yt_grid;
 //};
 
 extern Eint CommunicationDirection;
-Eint FindField(Eint f, Eint farray[], Eint n);
 struct LevelHierarchyEntry;
 class ActiveParticleType;
 class ActiveParticle_AccretingParticle;

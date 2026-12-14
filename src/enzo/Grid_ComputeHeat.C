@@ -32,9 +32,6 @@
 #include "CosmologyParameters.h"
 
 // Function prototypes
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* Limiter functions */
 static Real minmod(Real var1, Real var2); /* minmod limiter */

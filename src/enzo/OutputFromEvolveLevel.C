@@ -52,8 +52,6 @@ Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid
 // #endif
 void my_exit(Eint status);
 Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 #define TIME_MESSAGING
 

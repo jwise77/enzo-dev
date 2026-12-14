@@ -30,8 +30,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, Real DensityUnits,
                                           Real LengthUnits, Real VelocityUnits,
                                           Real TemperatureUnits, Real TimeUnits, double Subtraction,

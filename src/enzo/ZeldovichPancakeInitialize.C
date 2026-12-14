@@ -34,9 +34,6 @@
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint MHDCTSetupFieldLabels();
 Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {

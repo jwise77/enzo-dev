@@ -69,7 +69,6 @@
 Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region **OutRegion,
                               Eint *NumberOfOutRegions, Eint DomainDim[], Eint Rank, Eint direction,
                               Eint TransposeOnCompletion);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                  Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
                                  TopGridData *MetaData = NULL);

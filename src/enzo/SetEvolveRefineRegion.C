@@ -15,8 +15,6 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 void my_exit(Eint status);
 
 Eint SetEvolveRefineRegion(FLOAT time) {

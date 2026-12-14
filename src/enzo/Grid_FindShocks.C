@@ -27,9 +27,6 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 //Use Unsplit Temperature Jump Identification
 Eint grid::FindShocks() {
   /* Return if this doesn't concern us. */

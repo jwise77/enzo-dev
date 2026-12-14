@@ -27,9 +27,6 @@
 
 #define DEFAULT_MU 0.6
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::CoolingTestInitializeGrid() {
   /* declarations */
 

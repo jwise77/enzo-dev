@@ -26,8 +26,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2, Eint &RPresNum3) {
   RPresNum1 = RPresNum2 = RPresNum3 = 0;
 

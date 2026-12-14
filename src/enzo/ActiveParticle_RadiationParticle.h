@@ -36,10 +36,7 @@ struct InitData {  //LL used to store Radiation Particle Data
   InitData *next;
 };
 /* Function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 bool CheckForParticleAction(InitData *Root);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 class ActiveParticleType_RadiationParticle : public ActiveParticleType {
  public:

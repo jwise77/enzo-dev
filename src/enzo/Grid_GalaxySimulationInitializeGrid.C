@@ -36,14 +36,6 @@
 #define CM_PER_KPC (enzo::phys::kpc_cm)
 #define KEV_PER_ERG (6.242e8)
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
-                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
-
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 /* Internal routines */
 void setup_chem(Real density, Real temperature, Eint equilibrate, Real &DEdest, Real &HIdest,
                 Real &HIIdest, Real &HeIdest, Real &HeIIdest, Real &HeIIIdest, Real &HMdest,

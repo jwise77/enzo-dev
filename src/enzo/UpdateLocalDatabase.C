@@ -46,10 +46,6 @@ const char creation_query[] =
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MAssUnits, FLOAT Time);
-
 Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID, char *dset_uuid,
                          char *Filename) {
 #ifdef USE_SQLITE

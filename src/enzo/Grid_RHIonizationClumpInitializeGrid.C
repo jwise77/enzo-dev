@@ -27,8 +27,6 @@
 #include "phys_constants.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn, Real NumDensityOut,
                                            Real VxConst, Real VyConst, Real VzConst, Real IEConstIn,

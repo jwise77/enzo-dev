@@ -97,7 +97,6 @@ Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoun
 Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
 Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop);
 Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]);
 Eint PrepareGravitatingMassField(HierarchyEntry *Grid, TopGridData *MetaData,
                                  LevelHierarchyEntry *LevelArray[], Eint level);

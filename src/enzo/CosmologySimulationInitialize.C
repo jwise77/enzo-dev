@@ -49,8 +49,6 @@ void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 void PrintMemoryUsage(const char *str);
 Eint InitializeRateData(FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 // Cosmology Parameters (that need to be shared)
 

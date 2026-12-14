@@ -34,8 +34,6 @@
 /* normalisation factor for FT */
 #define FT_NORM 1.4142135623730951
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::FTStochasticForcing(Eint FieldDim) {
   Eint dim, m, mi, mj, mk;
   Eint size = Forcing.get_NumNonZeroModes();

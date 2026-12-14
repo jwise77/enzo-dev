@@ -27,8 +27,6 @@
 #include "phys_constants.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RHIonizationSteepInitializeGrid(Eint NumChemicals, Real NumDensity, Real DensityRadius,
                                            Real DensityCenter0, Real DensityCenter1,

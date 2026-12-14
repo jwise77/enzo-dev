@@ -26,3 +26,12 @@ enzo_add_unit_test(test_fortran_abi
 if (ENZO_USE_MPI)
     target_link_libraries(test_fortran_abi PRIVATE MPI::MPI_Fortran)
 endif()
+
+enzo_add_unit_test(test_phys_constants_and_geometry
+    unit/test_phys_constants_and_geometry.C
+    unit/test_phys_const_kernel.F90
+    "${CMAKE_SOURCE_DIR}/src/enzo/spline.F"
+)
+if (ENZO_USE_MPI)
+    target_link_libraries(test_phys_constants_and_geometry PRIVATE MPI::MPI_Fortran)
+endif()

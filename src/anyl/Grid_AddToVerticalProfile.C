@@ -30,12 +30,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
                                 FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
                                 FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],

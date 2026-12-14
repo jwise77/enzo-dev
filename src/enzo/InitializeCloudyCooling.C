@@ -35,10 +35,6 @@
 
 /**************************** Functions Prototypes ******************************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 // Initialize Cloudy Cooling
 Eint InitializeCloudyCooling(FLOAT Time) {
   FLOAT a = 1, dadt;

@@ -26,8 +26,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 #define N 8
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Real *vgas,
                                        Real msink, Real *vsink, Eint *numpoints) {
   /* Return if this doesn't concern us. */

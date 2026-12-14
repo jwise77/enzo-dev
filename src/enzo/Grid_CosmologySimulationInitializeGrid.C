@@ -68,9 +68,6 @@ void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
 void pcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
 void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 
 Eint grid::CosmologySimulationInitializeGrid(

@@ -30,9 +30,6 @@
 
 /* External routines */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 /* Internal routines */
 
 Real gas_velocity(FLOAT r, FLOAT cdensity, FLOAT totaldmmass, FLOAT rs, FLOAT hs, FLOAT dmc,

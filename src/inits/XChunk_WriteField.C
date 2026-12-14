@@ -23,10 +23,6 @@
 
 void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
 
-// HDF5 function prototypes
-
-#include "extern_hdf5.h"
-
 Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Eint Npart,
                 Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3]) {
   hid_t file_id, dset_id, attr_id;

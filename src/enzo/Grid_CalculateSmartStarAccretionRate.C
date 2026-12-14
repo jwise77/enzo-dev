@@ -33,9 +33,6 @@
 #define ACCRETION_LIMIT 1e-1
 #define C_VISC 2.1e6
 Real bondi_alpha(Real x);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                            FLOAT *KernelRadius, FLOAT *SumOfWeights) {

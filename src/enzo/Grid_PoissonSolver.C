@@ -27,7 +27,6 @@
 
 Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
                           Eint direction, Eint type);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[], Real &norm,
                      Real &mean, Eint start_depth, Real tolerance, Eint max_iter);

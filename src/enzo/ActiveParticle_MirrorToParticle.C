@@ -22,9 +22,6 @@
 #include "EnzoPhysConstants.h"
 #include "ActiveParticle.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 void ActiveParticleType::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;

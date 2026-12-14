@@ -31,9 +31,6 @@
 
 /********************* PROTOTYPES *********************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Real ph_gasdev();
 
 // Used to compute Bonner-Ebert density profile

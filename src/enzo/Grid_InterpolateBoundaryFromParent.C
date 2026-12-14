@@ -35,8 +35,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 extern "C" void FORTRAN_NAME(mhd_interpolate)(
     Real *parentx, Real *parenty, Real *parentz, Eint parentdim[], Eint refine[], Real *childx,
     Real *childy, Real *childz, Eint childdim[], Eint childstart[], Eint refinedim[], Real *otherbx,

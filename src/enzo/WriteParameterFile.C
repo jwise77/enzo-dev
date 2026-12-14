@@ -36,8 +36,6 @@ void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime);
 Eint WriteUnits(FILE *fptr);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 void get_uuid(char *buffer);
 #ifdef TRANSFER
 Eint RadiativeTransferWriteParameters(FILE *fptr);

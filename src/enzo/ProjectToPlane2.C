@@ -49,9 +49,6 @@ Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                           LevelHierarchyEntry *LevelArray[], Eint level);
 Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
                                        LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 #ifdef TRANSFER
 Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
                                  TopGridData &MetaData, ExternalBoundary &Exterior,

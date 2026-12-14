@@ -25,9 +25,6 @@
 #include "CosmologyParameters.h"
 
 /* function prototypes */
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint InitializeCloudyCooling(FLOAT Time);
 Eint InitializeLymanWernerTable();
 Eint InitializeHM12Photorates();

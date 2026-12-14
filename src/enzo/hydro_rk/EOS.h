@@ -1,8 +1,6 @@
 #include "EnzoPhysConstants.h"
 
 void my_exit(Eint status);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde,
                 Eint eostype, Eint mode)
 /* 

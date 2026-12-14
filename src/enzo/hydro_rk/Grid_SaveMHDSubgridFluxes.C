@@ -23,8 +23,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real *Flux3D[],
                                 Eint flux, Real fluxcoef, Real dt) {
   if (ProcessorNumber != MyProcessorNumber)

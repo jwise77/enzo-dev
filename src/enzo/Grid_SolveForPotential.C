@@ -26,7 +26,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint MultigridSolver(Real *RHS, Real *Solution, Eint Rank, Eint TopDims[], Real &norm, Real &mean,
                      Eint start_depth, Real tolerance, Eint max_iter);
 extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,

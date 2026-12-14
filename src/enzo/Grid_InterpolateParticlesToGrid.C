@@ -37,11 +37,6 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 #ifdef USE_MPI
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
                                MPI_Comm CommWorld, Eint BufferSize);

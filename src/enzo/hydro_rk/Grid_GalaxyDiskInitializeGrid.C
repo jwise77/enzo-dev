@@ -23,8 +23,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Real gasdev();
 
 double BESSI0(double X);

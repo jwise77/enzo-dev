@@ -31,8 +31,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
                                                       FLOAT CellWidth[]) {
   /* declarations */

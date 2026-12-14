@@ -27,9 +27,6 @@
 #include "phys_constants.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Eint grid::CosmoIonizationInitializeGrid(Eint NumChemicals, Real VxConstant, Real VyConstant,
                                          Real VzConstant, Real IEConstant, Real EgConstant,

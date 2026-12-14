@@ -25,9 +25,6 @@
 #include "RadiationSource.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE)
     return SUCCESS;

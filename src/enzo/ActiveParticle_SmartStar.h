@@ -38,9 +38,6 @@
 #define TIMEGAP 900                   //yrs
 /* Prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-static FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1);
 static Real R_ISCO(Real a);
 //Particle Classes
 #define POPIII 0
@@ -388,12 +385,6 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], Top
   }
 
   return SUCCESS;
-}
-
-static inline FLOAT Dist(FLOAT *tempPos, FLOAT *tempPos1) {
-  return sqrt((tempPos[0] - tempPos1[0]) * (tempPos[0] - tempPos1[0]) +
-              (tempPos[1] - tempPos1[1]) * (tempPos[1] - tempPos1[1]) +
-              (tempPos[2] - tempPos1[2]) * (tempPos[2] - tempPos1[2]));
 }
 
 /* Calculate the Innermost stable orbit (Abramowicz & Fragile (2013) Eqn 32) */

@@ -41,9 +41,6 @@
 
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], Eint level,
                               Real &BondiRadius, Real &density,
                               Real &RecalibrateAccretingMassRatio) {

@@ -34,10 +34,6 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
                          Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);

@@ -17,8 +17,6 @@
 
 #define RT_ENERGY_BINS 4
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 void ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
 Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
                                 LevelHierarchyEntry *LevelArray[]);

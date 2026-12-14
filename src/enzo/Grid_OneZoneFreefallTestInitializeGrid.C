@@ -24,9 +24,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::OneZoneFreefallTestInitializeGrid(Real InitialDensity, Real MinimumEnergy,
                                              Real MaximumEnergy, Real MinimumMetallicity,
                                              Real MaximumMetallicity) {

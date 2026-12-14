@@ -34,11 +34,7 @@ extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 double ReturnWallTime();
 extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,

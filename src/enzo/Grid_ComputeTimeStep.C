@@ -32,15 +32,11 @@
 #include "ActiveParticle.h"
 #include "RadiativeTransferParameters.h"
 #include "hydro_rk/EOS.h"
-#include "hydro_rk/tools.h"
 #include "phys_constants.h"
 
 /* function prototypes */
 
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 extern "C" void PFORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
                                        Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
                                        hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,
@@ -239,7 +235,7 @@ Real grid::ComputeTimeStep() {
           dt_y = v_signal_y * dyinv;
           dt_z = v_signal_z * dzinv;
 
-          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          dt_ltemp = enzo::max(dt_x, dt_y, dt_z);
 
           if (dt_ltemp > dt_temp) {
             dt_temp = dt_ltemp;
@@ -326,7 +322,7 @@ Real grid::ComputeTimeStep() {
           dt_y = v_signal_y * dyinv;
           dt_z = v_signal_z * dzinv;
 
-          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          dt_ltemp = enzo::max(dt_x, dt_y, dt_z);
 
           if (dt_ltemp > dt_temp) {
             dt_temp = dt_ltemp;

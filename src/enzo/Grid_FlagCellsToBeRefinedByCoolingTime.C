@@ -26,8 +26,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::FlagCellsToBeRefinedByCoolingTime() {
   /* declarations */
 

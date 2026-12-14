@@ -41,10 +41,6 @@ void ReadAttribute(hid_t dset_id, Eint *Attribute, char *AttributeName, FILE *lo
                    Eint io_log);
 Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 /*******************************************************/
 #define READFILE ReadFile
 

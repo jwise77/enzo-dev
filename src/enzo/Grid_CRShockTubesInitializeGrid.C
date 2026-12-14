@@ -12,9 +12,6 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
                                       Real vyr, Real vzl, Real vzr, Real pl, Real pr, Real crl,
                                       Real crr, Real bxl, Real bxr, Real byl, Real byr, Real bzl,

@@ -35,9 +35,6 @@
 void InsertPhotonAfter(PhotonPackageEntry *&Node, PhotonPackageEntry *&NewNode);
 PhotonPackageEntry *PopPhoton(PhotonPackageEntry *&Node);
 PhotonPackageEntry *DeletePhotonPackage(PhotonPackageEntry *PP);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::TransportPhotonPackages(Eint level, Eint finest_level,
                                    ListOfPhotonsToMove **PhotonsToMove, Eint GridNum, grid **Grids0,

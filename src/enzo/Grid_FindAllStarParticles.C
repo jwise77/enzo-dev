@@ -25,8 +25,6 @@
 #include "phys_constants.h"
 
 void InsertStarAfter(Star *&Node, Star *&NewNode);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 #define RESET_BH_LIFETIMES
 #define NO_RESET_MBH_MASS  //#####

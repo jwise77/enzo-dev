@@ -205,10 +205,22 @@ ENZO_HOST_DEVICE constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, 
   return static_cast<C>(a) < static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
+template <typename A, typename B, typename C, typename... Rest>
+ENZO_HOST_DEVICE constexpr auto min(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
+  return min(min(a, b), c, rest...);
+}
+
 template <typename A, typename B>
 ENZO_HOST_DEVICE constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) > static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
+}
+
+template <typename A, typename B, typename C, typename... Rest>
+ENZO_HOST_DEVICE constexpr auto max(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
+  return max(max(a, b), c, rest...);
 }
 
 template <typename T>

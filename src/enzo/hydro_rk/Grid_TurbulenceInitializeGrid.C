@@ -25,8 +25,6 @@
 #include "EOS.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
                           Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 

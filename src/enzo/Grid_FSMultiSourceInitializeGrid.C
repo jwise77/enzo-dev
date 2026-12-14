@@ -25,8 +25,6 @@
 #include "Grid.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Real VyConstant,
                                        Real VzConstant, Real TEConstant, Real RadConstant,

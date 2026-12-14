@@ -35,8 +35,6 @@
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 #define sigma_unit 2.08854e-4  //convert Msolar pc^-2 -> cm^-2
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 static double CalculateH2IICrossSection(Real Energy);
 static double CalculateIRCrossSection(Real Energy);
 static double JeansLength(Real T, Real dens, Real density_units);

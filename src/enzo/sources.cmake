@@ -61,6 +61,7 @@ set(ENZO_CORE_SOURCES
     CheckOverlap.C
     CheckShearingBoundaryConsistency.C
     chtable.F
+    spline.F
     cic_deposit.F
     cic_deposit_c.c
     cic_flag.F

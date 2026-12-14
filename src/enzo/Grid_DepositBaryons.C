@@ -31,8 +31,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 #ifdef USE_MPI
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
                                MPI_Comm CommWorld, Eint BufferSize);
@@ -59,7 +57,6 @@ extern "C" void FORTRAN_NAME(dep_grid_ngp)(Real *source, Real *dest, Real *temp,
 Eint RK2SecondStepBaryonDeposit = 0;
 
 /* InterpolateBoundaryFromParent function */
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   /* If this doesn't concern us, return. */

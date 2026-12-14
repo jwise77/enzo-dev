@@ -38,8 +38,6 @@ extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
     Eint *gravityon, Real *gravityx, FLOAT *a, Eint *EquationOfState, Real *SoundSpeed,
     Eint *hack2);
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Real *Bz, Real *F1,
                             Real *F2, Eint *CellDims, Eint *FaceDims) {
   //For GridRank<3, the electric field still needs to be computed from transverse velocity and magnetic field.

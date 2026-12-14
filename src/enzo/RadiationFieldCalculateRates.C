@@ -36,9 +36,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldLymanWernerTable(Real Redshift, Real *J21);
 
 Eint RadiationFieldCalculateRates(FLOAT Time) {

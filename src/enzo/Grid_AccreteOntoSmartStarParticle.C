@@ -29,8 +29,6 @@
 #define ACCRETE_DEBUG 0
 #define NO_ACCRETION 0
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                         Real *AccretionRate) {
   /* Return if this doesn't involve us */

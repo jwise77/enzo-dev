@@ -24,10 +24,6 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint GrackleSetDefaultParameters(FILE *fptr) {
   // Check if Grackle is being used. If so, copy over Grackle's
   // default parameters to their Enzo equivalents

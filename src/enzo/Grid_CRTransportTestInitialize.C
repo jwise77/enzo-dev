@@ -12,9 +12,6 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, Real rho, Real vx, Real vy,
                                          Real vz, Real pg, Real ecr, Real bx, Real by, Real bz) {
   NumberOfBaryonFields = 0;

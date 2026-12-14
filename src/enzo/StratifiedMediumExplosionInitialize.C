@@ -30,9 +30,6 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 // Problem Initializer
 Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                          TopGridData &MetaData) {

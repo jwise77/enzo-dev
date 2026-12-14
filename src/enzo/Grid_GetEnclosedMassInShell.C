@@ -26,9 +26,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
                                   Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
                                   Real AvgVelocity[]) {

@@ -177,9 +177,6 @@ Eint grid::AddViscosity() {
   return SUCCESS;
 }
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
        VelocityUnits = 1.0;

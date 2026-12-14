@@ -31,9 +31,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
     Real *d, Real *E, Real *u, Real *v, Real *w, Real *ge, Eint *grav, Real *gr_ax, Real *gr_ay,

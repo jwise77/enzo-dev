@@ -87,11 +87,6 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint
              Real *gamma, Real dt, Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc,
              Real *gr_yacc, Real *gr_zacc, Real minsupecoef, Real lapcoef);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[], Real dz[],
                       Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
                       fluxes *SubgridFluxes[], Eint NumberOfColours, Eint colnum[], Eint bottom,

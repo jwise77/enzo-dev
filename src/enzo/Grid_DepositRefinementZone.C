@@ -23,8 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-
-FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1, FLOAT x2, FLOAT y2, FLOAT z2, FLOAT width[]);
+#include "EnzoGeometry.h"
 
 Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT RefinementRadius) {
   /* Return if this grid is not on this processor. */
@@ -110,9 +109,10 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT Refi
     for (j = 0; j < GridDimension[1]; j++) {
       for (k = 0; k < GridDimension[2]; k++) {
         index = (k * GridDimension[1] + j) * GridDimension[0] + i;
-        dist2 = calc_dist2(CellLeftEdge[0][i] + CellSize / 2., CellLeftEdge[1][j] + CellSize / 2.,
-                           CellLeftEdge[2][k] + CellSize / 2., ParticlePosition[0],
-                           ParticlePosition[1], ParticlePosition[2], period);
+        dist2 = enzo::geo::periodic_dist2(CellLeftEdge[0][i] + CellSize / 2.,
+                                          CellLeftEdge[1][j] + CellSize / 2.,
+                                          CellLeftEdge[2][k] + CellSize / 2., ParticlePosition[0],
+                                          ParticlePosition[1], ParticlePosition[2], period);
         if (dist2 <= rad2) {
           FlaggingField[index] = 1;
         }

@@ -12,9 +12,6 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
                                     Real cs_sphere, Real omega_sphere, Eint sphere_type,
                                     Real rho_medium, Real p_medium) {

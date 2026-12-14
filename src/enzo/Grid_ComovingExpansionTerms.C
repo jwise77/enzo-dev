@@ -27,7 +27,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(expand_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
                                            Eint *imethod, Real *gamma, Real *p, Real *d, Real *e,
                                            Real *ge, Real *u, Real *v, Real *w, Real *dold,

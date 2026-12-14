@@ -26,8 +26,6 @@
 #include "Grid.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, Real REConstant,
                                           Real VelocityConstant, Eint ShockDir, Eint local) {

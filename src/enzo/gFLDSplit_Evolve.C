@@ -32,9 +32,6 @@
 #define NO_FAIL_ON_NAN
 
 /* function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 // This routine evolves the radiation and gas energy/chemistry equations in

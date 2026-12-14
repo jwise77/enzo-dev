@@ -29,11 +29,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
                                       Eint *sdim2, Eint *sdim3);
 

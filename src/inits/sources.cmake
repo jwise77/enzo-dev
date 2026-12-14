@@ -48,9 +48,9 @@ set(INITS_SOURCES
     s90_st1.F
     SetParameterDefaults.C
     shift.F
-    spline.F
+    ../enzo/spline.F
     stop_all_cpus.F
-    wall_clock.c
+    ../enzo/wall_clock.c
     wrapper1d.F
     wrapper2d.F
     wrapper3d.F

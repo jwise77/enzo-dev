@@ -41,10 +41,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 static Eint TableRead = FALSE;
 static Real *LookupTable, *TableDensity, *TableTemperature;
 static Eint TableSize[2];

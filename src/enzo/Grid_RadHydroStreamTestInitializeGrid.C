@@ -29,8 +29,6 @@
 #define DEFAULT_MU 0.6  // mean molecular mass for temperature field
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant,
                                             Eint RadStreamDim, Eint RadStreamDir, Eint local) {

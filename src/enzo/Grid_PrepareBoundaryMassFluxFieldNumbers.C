@@ -24,8 +24,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::PrepareBoundaryMassFluxFieldNumbers() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

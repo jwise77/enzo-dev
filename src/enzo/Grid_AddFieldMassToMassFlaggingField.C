@@ -25,8 +25,6 @@
 //
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::AddFieldMassToMassFlaggingField() {
   Eint i, DensField;
   Real CellVolume;

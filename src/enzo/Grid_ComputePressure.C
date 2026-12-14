@@ -30,9 +30,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient,
                            Eint IncludeCRs) {
   /* declarations */

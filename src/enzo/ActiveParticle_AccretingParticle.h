@@ -28,9 +28,6 @@
 #define DEBUG 1
 /* Prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 class ActiveParticleType_AccretingParticle : public ActiveParticleType {
  public:
   // Constructors

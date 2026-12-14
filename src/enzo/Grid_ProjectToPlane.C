@@ -35,9 +35,6 @@ extern "C" void FORTRAN_NAME(projplane)(Real *grid1, Real *grid2, Real *flaggrid
                                         FLOAT *gleft, FLOAT *gfarleft, FLOAT *gright, FLOAT *pleft,
                                         FLOAT *pright, Eint *npstart, Eint *npend, Real *fracleft,
                                         Real *fracright);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRightEdge[],
                           Eint ProjectedFieldDims[], Real *ProjectedField[],

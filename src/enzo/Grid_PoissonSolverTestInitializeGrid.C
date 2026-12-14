@@ -12,8 +12,6 @@
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
 Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl) {

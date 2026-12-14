@@ -19,19 +19,6 @@ class GalaxyParticleGrid : private grid {
   friend class ActiveParticleType_GalaxyParticle;
 };
 
-FLOAT calc_dist2(FLOAT x1, FLOAT y1, FLOAT z1, FLOAT x2, FLOAT y2, FLOAT z2, FLOAT period[]) {
-  Real part_dist2, xdist, ydist, zdist;
-  // Periodicity
-  xdist = fabs(x1 - x2);
-  xdist = enzo::min(xdist, period[0] - xdist);
-  ydist = fabs(y1 - y2);
-  ydist = enzo::min(ydist, period[1] - ydist);
-  zdist = fabs(z1 - z2);
-  zdist = enzo::min(zdist, period[2] - zdist);
-  part_dist2 = xdist * xdist + ydist * ydist + zdist * zdist;
-  return part_dist2;
-}
-
 /* Note that we only refer to GalaxyParticleGrid here. 
  * Given a grid object, we static cast to get this:
  *

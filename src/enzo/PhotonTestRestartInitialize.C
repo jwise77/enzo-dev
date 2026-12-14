@@ -45,8 +45,6 @@ Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
 Eint RadiativeTransferReadParameters(FILE *fptr);
 Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                  TopGridData &MetaData, ExternalBoundary &Exterior) {

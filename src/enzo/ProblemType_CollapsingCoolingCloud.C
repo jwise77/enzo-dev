@@ -34,11 +34,6 @@ class CollapsingCoolingCloudGrid : private grid {
   friend class ProblemType_CollapsingCoolingCloud;
 };
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 /* stuff from BWO for this problem type */
 void mt_init(unsigned int seed);
 

@@ -28,9 +28,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 #define MAX_RADIUS 5
 
 Eint grid::InitializeSource(RadiationSourceEntry *RS) {

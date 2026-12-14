@@ -32,8 +32,6 @@
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                               Real AccretionRate, Real *AccretedMass, Real *DeltaV,
                               FLOAT KernelRadius, FLOAT SumOfWeights, Real MaxAccretionRate) {

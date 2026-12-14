@@ -23,9 +23,6 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real RampWidth, Real rhol,
                                    Real rhou, Real vxl, Real vxu, Real vyl, Real vyu, Real pl,
                                    Real pu, Real Bxl, Real Bxu, Real Byl, Real Byu,

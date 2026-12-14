@@ -24,8 +24,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
                                       Eint &Vel3Num, Eint &TENum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;

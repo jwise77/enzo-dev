@@ -26,8 +26,6 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid);
 
 // the following HDF5 helper routines are defined in

@@ -33,9 +33,6 @@
 #include "CosmologyParameters.h"
 
 /* function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //  if (debug)  printf("Entering FSProb::Evolve routine\n");

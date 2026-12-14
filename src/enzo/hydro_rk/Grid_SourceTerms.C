@@ -25,11 +25,6 @@
 #include "Grid.h"
 #include "EOS.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::SourceTerms(Real **dU, Real min_coeff) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

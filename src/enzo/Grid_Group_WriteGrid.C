@@ -40,10 +40,6 @@ void my_exit(Eint status);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 #ifdef IO_64
 #define io_type double

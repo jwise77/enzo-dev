@@ -29,9 +29,6 @@
 #include "CosmologyParameters.h"
 
 // Function prototypes
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
 Real grid::ComputeConductionTimeStep(Real &dt) {

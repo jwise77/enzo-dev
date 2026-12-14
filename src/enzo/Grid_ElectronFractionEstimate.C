@@ -28,10 +28,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ElectronFractionEstimate(Real dt) {
   /* Return if this doesn't concern us. */
 

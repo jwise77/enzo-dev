@@ -34,9 +34,6 @@
 /* function prototypes */
 
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 extern "C" void FORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
                                       Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
                                       hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,

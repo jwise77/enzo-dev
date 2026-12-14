@@ -31,7 +31,6 @@
 /* function prototypes */
 
 void QuickSortAndDragFloat(Real List[], Eint left, Eint right, Eint NumberToDrag, Real *DragList[]);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 #define NUMBER_OF_BINS 18
 

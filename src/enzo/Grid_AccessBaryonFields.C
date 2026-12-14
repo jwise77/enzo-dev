@@ -24,8 +24,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 // Density field
 Real *grid::AccessDensity() {
   Eint DensNum = -1;

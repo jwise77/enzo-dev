@@ -1,8 +1,13 @@
-#include "../enzo/fortran.def"
+#include "fortran.def"
+
+c=======================================================================
+c     Shared natural/clamped cubic spline routines used by enzo and inits
+c=======================================================================
+
       subroutine spline(x,y,n,yp1,ypn,y2)
 
         implicit none
-#include "../enzo/fortran_types.def"
+#include "fortran_types.def"
 
 !     Parameters
 
@@ -54,11 +59,10 @@
       end
 
 
-
       subroutine splint(xa,ya,y2a,n,x,y)
 
         implicit none
-#include "../enzo/fortran_types.def"
+#include "fortran_types.def"
 
 !     Arguments
 
@@ -77,7 +81,7 @@
     1   continue
         if (khi-klo > 1) then
           k = (khi+klo)/2
-          if(xa(k) > x)then
+          if (xa(k) > x) then
             khi = k
           else
             klo = k
@@ -87,7 +91,10 @@
 
         h = xa(khi)-xa(klo)
 
-        if (h == 0.0_RKIND) stop 'bad xa input.'
+        if (h == 0.0_RKIND) then
+          write(0,'("Bad XA input in SPLINT")')
+          stop 1
+        endif
 
         a = (xa(khi)-x)/h
         b = (x-xa(klo))/h

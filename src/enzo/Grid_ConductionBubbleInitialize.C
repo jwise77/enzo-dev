@@ -25,10 +25,6 @@
 #include "phys_constants.h"
 
 // Function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 // routines, variables and definitions used to calculate density, temperature
 // as a function of distance from the bottom of the simulation volume.

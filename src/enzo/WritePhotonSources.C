@@ -13,8 +13,6 @@
 #include "RadiationSource.h"
 #include "TopGridData.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
 Eint WritePhotonSources(FILE *fptr, FLOAT CurrentTime) {

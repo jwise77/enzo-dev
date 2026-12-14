@@ -63,3 +63,8 @@ EXTERN FLOAT CosmologyTableLogaFinal;
 EXTERN FLOAT *CosmologyTableLoga;
 EXTERN FLOAT *CosmologyTableLogt;
 EXTERN Eint CosmologyTableLogtIndex;
+
+#if defined(__cplusplus) && !defined(ENZO_COSMOLOGY_PROTOS_DEFINED_)
+#define ENZO_COSMOLOGY_PROTOS_DEFINED_
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+#endif

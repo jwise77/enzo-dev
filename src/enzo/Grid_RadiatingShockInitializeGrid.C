@@ -25,17 +25,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 void mt_init(unsigned int seed);
 
 std::uint64_t mt_random();
 
 Real cell_fraction(FLOAT cellx, FLOAT celly, FLOAT cellz, FLOAT shockx, FLOAT shocky, FLOAT shockz,
                    FLOAT dx, FLOAT radius, Eint GridRank);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 void set_analytic_sedov(Eint Nbins, double *radius, double *density, double *pressure,
                         double *velocity, double timesolve, double gamma, double beta,

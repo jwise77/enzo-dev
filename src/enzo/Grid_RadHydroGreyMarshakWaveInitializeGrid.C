@@ -27,8 +27,6 @@
 #include "phys_constants.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IEConstant,
                                                  Real EgConstant, Eint GreyMarshDir, Eint local) {

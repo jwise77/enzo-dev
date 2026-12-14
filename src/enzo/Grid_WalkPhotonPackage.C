@@ -61,9 +61,6 @@ static void CalculateCrossSection(PhotonPackageEntry **PP, FLOAT *sigma, Real Le
                                   Real &nSecondaryHII, Real &nSecondaryHeII);
 static void ResetdPi(FLOAT *dPi);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::WalkPhotonPackage(PhotonPackageEntry **PP, grid **MoveToGrid, grid *ParentGrid,
                              grid *CurrentGrid, grid **Grids0, Eint nGrids0, Eint &DeleteMe,
                              Eint &PauseMe, Eint &DeltaLevel, Real LightCrossingTime,

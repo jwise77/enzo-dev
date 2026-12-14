@@ -25,9 +25,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
                                           FLOAT TestStarParticleStarVelocity[],
                                           FLOAT TestStarParticleStarPosition[]) {

@@ -79,11 +79,6 @@ void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
 void my_exit(Eint status);
 Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
 Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
-                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 int main(int argc, char *argv[]) {
   CommunicationInitialize(&argc, &argv);

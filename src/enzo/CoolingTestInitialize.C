@@ -30,9 +30,6 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData) {
   enzo::print(stderr, "Initializing cooling test.\n");

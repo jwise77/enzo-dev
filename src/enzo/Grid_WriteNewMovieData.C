@@ -55,7 +55,6 @@
 #include "CosmologyParameters.h"
 #include "AMRH5writer.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
 //  --JHK notes--

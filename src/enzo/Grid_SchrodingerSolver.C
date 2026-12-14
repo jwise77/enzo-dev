@@ -66,11 +66,6 @@ Eint SchrodingerAddPotential(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn
                              Eint gin, Eint gjn, Eint gkn, Real dt, double hmcoef, Real *p,
                              Eint start1, Eint start2, Eint start3);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::SchrodingerSolver(Eint nhy) {
   /*  Locals */
   if (ProcessorNumber != MyProcessorNumber)

@@ -28,9 +28,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::FindMeanVelocityAndCenter(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
                                      FLOAT NewCenter[MAX_DIMENSION], FLOAT &NewCenterWeight,
                                      FLOAT MeanVelocity[MAX_DIMENSION][3],

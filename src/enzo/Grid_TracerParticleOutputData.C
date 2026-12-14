@@ -35,8 +35,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
                              Eint *ParticleType, Eint NumberOfParticles,
                              FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,

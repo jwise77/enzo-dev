@@ -21,9 +21,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT *MassUnits, FLOAT Time);
-
 Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressure,
                                     Real DrivenFlowMagField, Eint SetBaryonFields) {
   /* create fields */

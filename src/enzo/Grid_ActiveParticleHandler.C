@@ -32,11 +32,6 @@
 #define H_DEBUG 0
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real dtLevelAbove,
                                  Eint &NumberOfNewParticles) {
   if (EnabledActiveParticlesCount == 0)

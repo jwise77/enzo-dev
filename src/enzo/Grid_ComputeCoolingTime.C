@@ -34,11 +34,7 @@ extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 Eint GadgetCoolingTime(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *cooltime,
                        Eint *in, Eint *jn, Eint *kn, Eint *iexpand, hydro_method *imethod,
                        Eint *idual, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je,

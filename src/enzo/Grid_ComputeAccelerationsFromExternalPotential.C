@@ -26,7 +26,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, Real *dest2, Real *dest3,
                                          Eint *ndim, Eint *iflag, Eint *sdim1, Eint *sdim2,
                                          Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,

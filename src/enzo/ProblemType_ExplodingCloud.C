@@ -34,11 +34,6 @@ class ExplodingCloudGrid : private grid {
   friend class ProblemType_ExplodingCloud;
 };
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
      VelocityUnits = 1.0, EnergyUnits = 1.0, TempToEnergyConversion = 1.0;
 double MassUnits = 1.0;

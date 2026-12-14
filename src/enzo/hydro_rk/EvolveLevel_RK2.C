@@ -36,7 +36,6 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "LevelHierarchy.h"
-#include "../hydro_rk/tools.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif

@@ -43,9 +43,6 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level) {
   if (MustRefineParticlesRefineToLevelAutoAdjust == FALSE || EL_level != 0)
     return SUCCESS;

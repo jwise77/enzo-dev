@@ -28,9 +28,6 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 void Star::SetFeedbackFlag(Eint flag) {
   this->FeedbackFlag = flag;
   return;

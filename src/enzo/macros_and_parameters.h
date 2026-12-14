@@ -424,4 +424,16 @@ using FLOAT = enzo::Coord;
 #define TIME_MSG(A) ;
 #endif
 
+#ifdef __cplusplus
+// Canonical shared prototypes for core Enzo unit/cosmology/field lookups.
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, double *MassUnits, FLOAT Time);
+Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+              Real *VelocityUnits, FLOAT Time);
+Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
+Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+Eint FindField(Eint field, Eint farray[], Eint numfields);
+#endif
+
 #endif

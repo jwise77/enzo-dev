@@ -12,8 +12,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Real gasdev();
 
 Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint DiskType,

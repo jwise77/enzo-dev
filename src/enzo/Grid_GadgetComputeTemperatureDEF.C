@@ -34,9 +34,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint grid::GadgetComputeTemperatureDEF(FLOAT time, Real *temperature) {
   /* declarations */
 

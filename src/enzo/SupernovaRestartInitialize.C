@@ -41,8 +41,6 @@ void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                  ExternalBoundary *Exterior, Real *Initialdt);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, ExternalBoundary &Exterior) {

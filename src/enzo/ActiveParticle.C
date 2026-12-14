@@ -36,11 +36,6 @@ template class ActiveParticleList<ActiveParticleType>;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
                                      Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
                                      Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,

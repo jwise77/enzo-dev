@@ -28,9 +28,6 @@
 #define GINDEX(i1, i2, i3) \
   (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint grid::AddExternalPotentialField(Real *potential) {
   /* Return if this grid is not on this processor. */
 

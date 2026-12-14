@@ -33,8 +33,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   /* Return if this doesn't concern us. */
   /* OffProcessorUpdate defaults to FALSE */

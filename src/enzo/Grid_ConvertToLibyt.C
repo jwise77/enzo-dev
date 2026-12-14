@@ -30,9 +30,6 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 /* Note that previously we allowed WriteTime to be supplied and we do not now */
 void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Eint level,
                           yt_grid &GridInfo) {

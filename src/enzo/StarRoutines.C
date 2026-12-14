@@ -39,9 +39,6 @@ void DeleteStar(Star *&Node);
 Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 /*******************************
 
    CONSTRUCTORS AND DESTRUCTOR

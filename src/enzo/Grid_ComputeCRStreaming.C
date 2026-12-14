@@ -27,9 +27,6 @@
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint grid::ComputeCRStreaming() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

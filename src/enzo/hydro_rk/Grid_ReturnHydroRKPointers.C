@@ -22,8 +22,6 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

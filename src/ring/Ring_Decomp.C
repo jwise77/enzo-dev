@@ -21,10 +21,6 @@
 
 #include "macros_and_parameters.h"
 
-// HDF5 prototypes
-
-#include "extern_hdf5.h"
-
 Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
 
 int main(int argc, char *argv[]) {

@@ -35,9 +35,6 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
                                          Eint level, Real &Radius, double &EjectaDensity,
                                          double &EjectaMetalDensity, double &EjectaThermalEnergy) {

@@ -29,7 +29,6 @@ Eint MHDSweepY(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartI
                FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
 Eint MHDSweepZ(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartIndex[],
                FLOAT **CellWidth, Real dtdx, Real min_coeff, Eint fallback);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Eint grid::MHD3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
                  Real fluxcoef, Real min_coeff, Eint fallback)

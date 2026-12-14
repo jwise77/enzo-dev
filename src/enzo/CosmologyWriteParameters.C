@@ -20,8 +20,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime) {
   FLOAT a, dadt, CurrentRedshift;
   /* Compute the current redshift (for information only). */

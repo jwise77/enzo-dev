@@ -29,9 +29,6 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
               Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
               Eint Npart);

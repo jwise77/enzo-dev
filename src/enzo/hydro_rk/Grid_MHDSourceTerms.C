@@ -28,11 +28,6 @@
 #include "EOS.h"
 #include "hydro_rk/SuperNova.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 

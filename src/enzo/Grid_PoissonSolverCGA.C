@@ -24,8 +24,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 template <typename T>
 Eint grid::multA(T *input, T *output, Eint *MatrixStartIndex, Eint *MatrixEndIndex) {
   Eint diff[3];

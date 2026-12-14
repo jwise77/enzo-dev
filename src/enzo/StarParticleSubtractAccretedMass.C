@@ -35,8 +35,6 @@
 
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], Eint level, FLOAT star_pos[],
                                     double star_mass, Real star_last_accretion_rate,
                                     star_type star_type, grid *star_CurrentGrid,

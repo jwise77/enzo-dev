@@ -64,8 +64,6 @@
 #include "Grid.h"
 #include "EnzoArray.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 struct field_map {
   field_type field;
   const char *field_name;

@@ -44,8 +44,6 @@ Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
 Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
                        ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData, ExternalBoundary &Exterior) {
