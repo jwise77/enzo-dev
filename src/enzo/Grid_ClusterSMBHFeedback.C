@@ -23,6 +23,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
+#include "EnzoSubgridKernels.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
@@ -158,43 +160,23 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   JetMdot = (ClusterSMBHJetMdot * SolarMass / yr_s) /
             (MassUnits / TimeUnits);  // from M_sun/yr to code units
   if (JetOnGrid == true) {
+    const enzo::subgrid::ClusterSMBHJetAxes ax = enzo::subgrid::GetClusterSMBHJetAxes(jet_dim);
+    const Eint vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
+    const Eint a_out = ax.norm_outer;
+    const Eint a_in = ax.norm_inner;
+
     Real JetNormalization = 0.0, density_normalization, radius, Tramp;
-    if (jet_dim == 2) {
-      for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
-        for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-          radius =
-              sqrt(
-                  enzo::pow((CellLeftEdge[0][0] + (i + 0.5) * CellWidth[0][0] - JetCenter[0]), 2) +
-                  enzo::pow((CellLeftEdge[1][0] + (j + 0.5) * CellWidth[1][0] - JetCenter[1]), 2)) /
-              CellWidth[0][0];
-          JetNormalization += exp(-enzo::pow(radius / JetScaleRadius, 2) /
-                                  2.0);  //add 2!!!!!!!!!!!!!!, print stqtement
-        }
-      }
-    } else if (jet_dim == 0) {
-      for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
-        for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
-          radius =
-              sqrt(
-                  enzo::pow((CellLeftEdge[2][0] + (k + 0.5) * CellWidth[2][0] - JetCenter[2]), 2) +
-                  enzo::pow((CellLeftEdge[1][0] + (j + 0.5) * CellWidth[1][0] - JetCenter[1]), 2)) /
-              CellWidth[0][0];
-          JetNormalization += exp(-enzo::pow(radius / JetScaleRadius, 2) /
-                                  2.0);  //add 2!!!!!!!!!!!!!!, print stqtement
-        }
-      }
-    }
-    if (jet_dim == 1) {
-      for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
-        for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-          radius =
-              sqrt(
-                  enzo::pow((CellLeftEdge[0][0] + (i + 0.5) * CellWidth[0][0] - JetCenter[0]), 2) +
-                  enzo::pow((CellLeftEdge[2][0] + (k + 0.5) * CellWidth[2][0] - JetCenter[2]), 2)) /
-              CellWidth[0][0];
-          JetNormalization += exp(-enzo::pow(radius / JetScaleRadius, 2) /
-                                  2.0);  //add 2!!!!!!!!!!!!!!, print stqtement
-        }
+    for (Eint o = JetStartIndex[a_out]; o <= JetEndIndex[a_out]; o++) {
+      for (Eint n = JetStartIndex[a_in]; n <= JetEndIndex[a_in]; n++) {
+        Eint coord[3] = {0, 0, 0};
+        coord[a_out] = o;
+        coord[a_in] = n;
+        const FLOAT d0 =
+            CellLeftEdge[ax.t0][0] + (coord[ax.t0] + 0.5) * CellWidth[ax.t0][0] - JetCenter[ax.t0];
+        const FLOAT d1 =
+            CellLeftEdge[ax.t1][0] + (coord[ax.t1] + 0.5) * CellWidth[ax.t1][0] - JetCenter[ax.t1];
+        radius = sqrt(enzo::pow(d0, 2) + enzo::pow(d1, 2)) / CellWidth[0][0];
+        JetNormalization += exp(-enzo::pow(radius / JetScaleRadius, 2) / 2.0);
       }
     }
 
@@ -216,289 +198,95 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
       }
     }
 
-    Real density_ratio, density_add, energy_add, xpos, ypos, zpos, JetVelocity_z, JetVelocity_zy,
-        JetVelocity_x, JetVelocity_y, JetVelocity_xy, JetVelocity_zx;
+    const Eint io_dim = ax.inj_outer;
+    const Eint ii_dim = ax.inj_inner;
+    for (Eint o = JetStartIndex[io_dim]; o <= JetEndIndex[io_dim]; o++) {
+      for (Eint n = JetStartIndex[ii_dim]; n <= JetEndIndex[ii_dim]; n++) {
+        Eint idx[3] = {0, 0, 0};
+        idx[io_dim] = o;
+        idx[ii_dim] = n;
 
-    if (jet_dim == 2) {
-      /* Loop over launch disks and set cell values (this code assumes jet_dim = 2). */
-      /* loop over cells to be modified, add jet mass, momentum, and energy. */
-      for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
-        for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-          xpos = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] -
-                 JetCenter[0];  //in the cell surface center
-          ypos = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - JetCenter[1];  //not in cellwidth
-          radius = sqrt(enzo::pow(xpos, 2) + enzo::pow(ypos, 2)) / CellWidth[0][0];  //in cell width
-          density_add = density_normalization * exp(-enzo::pow(radius / JetScaleRadius, 2) / 2.0);
-          energy_add = ((1.0 - ClusterSMBHKineticFraction) / ClusterSMBHKineticFraction) * 0.5 *
-                       density_add * enzo::pow(JetVelocity, 2.0);
-          //JetVelocity = (radius > ClusterSMBHFastJetRadius) ? SlowJetVelocity : FastJetVelocity;
-          if (ClusterSMBHJetOpenAngleRadius <
-              0.00001) {  // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
-            JetVelocity_z = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
-            JetVelocity_x = JetVelocity;  // mutiplied by sincos later
-            JetVelocity_y = JetVelocity;  // mutiplied by sincos later
-            if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
-                ClusterSMBHJetPrecessionPeriod < -0.00001)
-              ClusterSMBHJetAnglePhi =
-                  Time * 2.0 /
-                  (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s /
-                   TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
-          } else {
-            JetVelocity_z =
-                JetVelocity * ClusterSMBHJetOpenAngleRadius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_xy =
-                JetVelocity * radius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_x = JetVelocity_xy * (xpos / CellWidth[0][0]) / radius;
-            JetVelocity_y = JetVelocity_xy * (ypos / CellWidth[0][0]) / radius;
+        const Real pos_t0 =
+            CellLeftEdge[ax.t0][idx[ax.t0]] + 0.5 * CellWidth[ax.t0][idx[ax.t0]] - JetCenter[ax.t0];
+        const Real pos_t1 =
+            CellLeftEdge[ax.t1][idx[ax.t1]] + 0.5 * CellWidth[ax.t1][idx[ax.t1]] - JetCenter[ax.t1];
+        radius = sqrt(enzo::pow(pos_t0, 2) + enzo::pow(pos_t1, 2)) / CellWidth[0][0];
+        const Real density_add =
+            density_normalization * exp(-enzo::pow(radius / JetScaleRadius, 2) / 2.0);
+        const Real energy_add = ((1.0 - ClusterSMBHKineticFraction) / ClusterSMBHKineticFraction) *
+                                0.5 * density_add * enzo::pow(JetVelocity, 2.0);
+
+        Real v_axial = 0.0, v_t0 = 0.0, v_t1 = 0.0;
+        if (ClusterSMBHJetOpenAngleRadius < 0.00001) {
+          v_axial = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
+          v_t0 = JetVelocity;
+          v_t1 = JetVelocity;
+          if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
+              ClusterSMBHJetPrecessionPeriod < -0.00001) {
+            ClusterSMBHJetAnglePhi =
+                Time * 2.0 / (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s / TimeUnits);
           }
+        } else {
+          const Real denom =
+              sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
+          v_axial = JetVelocity * ClusterSMBHJetOpenAngleRadius / denom;
+          const Real v_trans = JetVelocity * radius / denom;
+          v_t0 = v_trans * (pos_t0 / CellWidth[0][0]) / radius;
+          v_t1 = v_trans * (pos_t1 / CellWidth[0][0]) / radius;
+        }
 
-          /*this is the bottom jet: */
+        /* Bottom jet */
+        if (JetStartIndex[jet_dim] >= 0) {
+          idx[jet_dim] = JetStartIndex[jet_dim];
+          const Eint cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
+          BaryonField[DensNum][cidx] += density_add;
+          const Real density_ratio = density_add / BaryonField[DensNum][cidx];
+          BaryonField[vel_num[ax.t0]][cidx] =
+              density_ratio * v_t0 * sin(ClusterSMBHJetAngleTheta * pi) *
+                  cos(ClusterSMBHJetAnglePhi * pi + pi) +
+              (1.0 - density_ratio) * BaryonField[vel_num[ax.t0]][cidx];
+          BaryonField[vel_num[ax.t1]][cidx] =
+              density_ratio * v_t1 * sin(ClusterSMBHJetAngleTheta * pi) *
+                  sin(ClusterSMBHJetAnglePhi * pi + pi) +
+              (1.0 - density_ratio) * BaryonField[vel_num[ax.t1]][cidx];
+          update_jet_cell_energy(cidx, BaryonField[DensNum][cidx], density_ratio, energy_add);
 
-          if (JetStartIndex[jet_dim] >= 0) {
-            k = JetStartIndex[jet_dim];  //start from the lower(outer) boundary of the cell
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            //printf("density_add and density_ratio upper jet= %g %g \n", density_add, density_ratio);
-            BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_x * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-
-            /* If Using Zeus, shift the index for z-velocity */
-
-            if (HydroMethod == Zeus_Hydro) {
-              if (k + 1 <=
-                  GridDimension[jet_dim] - 1) {  // update velocity if it is still on the grid
-                BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k + 1)] =
-                    -density_ratio * JetVelocity_z +
-                    (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k + 1)];
-              }
-            }  //end Zeus
-            else {
-              BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                  -density_ratio * JetVelocity_z +
-                  (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
+          if (HydroMethod == Zeus_Hydro) {
+            if (idx[jet_dim] + 1 <= GridDimension[jet_dim] - 1) {
+              Eint idx_shift[3] = {idx[0], idx[1], idx[2]};
+              idx_shift[jet_dim] += 1;
+              const Eint sidx = GRIDINDEX_NOGHOST(idx_shift[0], idx_shift[1], idx_shift[2]);
+              BaryonField[vel_num[jet_dim]][sidx] =
+                  -density_ratio * v_axial +
+                  (1.0 - density_ratio) * BaryonField[vel_num[jet_dim]][sidx];
             }
-          }  //end bottom jet
+          } else {
+            BaryonField[vel_num[jet_dim]][cidx] =
+                -density_ratio * v_axial +
+                (1.0 - density_ratio) * BaryonField[vel_num[jet_dim]][cidx];
+          }
+        }
 
-          /*this is the top jet: */
-          if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
-            k = JetEndIndex[jet_dim];
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_x * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_z +
-                (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-          }  //end top jet
+        /* Top jet */
+        if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
+          idx[jet_dim] = JetEndIndex[jet_dim];
+          const Eint cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
+          BaryonField[DensNum][cidx] += density_add;
+          const Real density_ratio = density_add / BaryonField[DensNum][cidx];
+          BaryonField[vel_num[ax.t0]][cidx] =
+              density_ratio * v_t0 * sin(ClusterSMBHJetAngleTheta * pi) *
+                  cos(ClusterSMBHJetAnglePhi * pi) +
+              (1.0 - density_ratio) * BaryonField[vel_num[ax.t0]][cidx];
+          BaryonField[vel_num[ax.t1]][cidx] =
+              density_ratio * v_t1 * sin(ClusterSMBHJetAngleTheta * pi) *
+                  sin(ClusterSMBHJetAnglePhi * pi) +
+              (1.0 - density_ratio) * BaryonField[vel_num[ax.t1]][cidx];
+          BaryonField[vel_num[jet_dim]][cidx] =
+              density_ratio * v_axial + (1.0 - density_ratio) * BaryonField[vel_num[jet_dim]][cidx];
+          update_jet_cell_energy(cidx, BaryonField[DensNum][cidx], density_ratio, energy_add);
         }
       }
-    }  //end if jet_dim == 2
-
-    if (jet_dim == 0) {
-      /* Loop over launch disks and set cell values (this code assumes jet_dim = 0). */
-      /* loop over cells to be modified, add jet mass, momentum, and energy. */
-      for (j = JetStartIndex[1]; j <= JetEndIndex[1]; j++) {
-        for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
-          zpos = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] -
-                 JetCenter[2];  //in the cell surface center
-          ypos = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - JetCenter[1];  //not in cellwidth
-          radius = sqrt(enzo::pow(zpos, 2) + enzo::pow(ypos, 2)) / CellWidth[0][0];  //in cell width
-          density_add = density_normalization * exp(-enzo::pow(radius / JetScaleRadius, 2) / 2.0);
-          energy_add = ((1.0 - ClusterSMBHKineticFraction) / ClusterSMBHKineticFraction) * 0.5 *
-                       density_add * enzo::pow(JetVelocity, 2.0);
-          if (ClusterSMBHJetOpenAngleRadius <
-              0.00001) {  // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
-            JetVelocity_x = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
-            JetVelocity_z = JetVelocity;  // mutiplied by sincos later
-            JetVelocity_y = JetVelocity;  // mutiplied by sincos later
-            if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
-                ClusterSMBHJetPrecessionPeriod < -0.00001)
-              ClusterSMBHJetAnglePhi =
-                  Time * 2.0 /
-                  (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s /
-                   TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
-          } else {
-            JetVelocity_x =
-                JetVelocity * ClusterSMBHJetOpenAngleRadius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_zy =
-                JetVelocity * radius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_z = JetVelocity_zy * (zpos / CellWidth[0][0]) / radius;
-            JetVelocity_y = JetVelocity_zy * (ypos / CellWidth[0][0]) / radius;
-          }
-
-          /*this is the bottom jet: */
-
-          if (JetStartIndex[jet_dim] >= 0) {
-            i = JetStartIndex[jet_dim];  //start from the lower(outer) boundary of the cell
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_z * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-
-            /* If Using Zeus, shift the index for z-velocity */
-
-            if (HydroMethod == Zeus_Hydro) {
-              if (i + 1 <=
-                  GridDimension[jet_dim] - 1) {  // update velocity if it is still on the grid
-                BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i + 1, j, k)] =
-                    -density_ratio * JetVelocity_x +
-                    (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i + 1, j, k)];
-              }
-            }  //end Zeus
-            else {
-              BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                  -density_ratio * JetVelocity_x +
-                  (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            }
-          }  //end bottom jet
-
-          /*this is the top jet: */
-          if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
-            i = JetEndIndex[jet_dim];
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_z * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_y * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_x +
-                (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-          }  //end top jet
-        }
-      }
-    }  //end if jet_dim == 0
-
-    if (jet_dim == 1) {
-      /* Loop over launch disks and set cell values (this code assumes jet_dim = 0). */
-      /* loop over cells to be modified, add jet mass, momentum, and energy. */
-      for (i = JetStartIndex[0]; i <= JetEndIndex[0]; i++) {
-        for (k = JetStartIndex[2]; k <= JetEndIndex[2]; k++) {
-          zpos = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] -
-                 JetCenter[2];  //in the cell surface center
-          xpos = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - JetCenter[0];  //not in cellwidth
-          radius = sqrt(enzo::pow(zpos, 2) + enzo::pow(xpos, 2)) / CellWidth[0][0];  //in cell width
-          density_add = density_normalization * exp(-enzo::pow(radius / JetScaleRadius, 2) / 2.0);
-          energy_add = ((1.0 - ClusterSMBHKineticFraction) / ClusterSMBHKineticFraction) * 0.5 *
-                       density_add * enzo::pow(JetVelocity, 2.0);
-          if (ClusterSMBHJetOpenAngleRadius <
-              0.00001) {  // if jet openning angle = 0, set ClusterSMBHJetOpenAngleRadius=0
-            JetVelocity_y = JetVelocity * cos(ClusterSMBHJetAngleTheta * pi);
-            JetVelocity_z = JetVelocity;  // mutiplied by sincos later
-            JetVelocity_x = JetVelocity;  // mutiplied by sincos later
-            if (ClusterSMBHJetPrecessionPeriod > 0.00001 ||
-                ClusterSMBHJetPrecessionPeriod < -0.00001)
-              ClusterSMBHJetAnglePhi =
-                  Time * 2.0 /
-                  (ClusterSMBHJetPrecessionPeriod * 1.0e6 * yr_s /
-                   TimeUnits);  // ClusterSMBHJetPrecessionPeriod from Myr to codeunit; *2.0 instead of 2*pi because pi is used later
-          } else {
-            JetVelocity_y =
-                JetVelocity * ClusterSMBHJetOpenAngleRadius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_zx =
-                JetVelocity * radius /
-                sqrt(enzo::pow(ClusterSMBHJetOpenAngleRadius, 2) + enzo::pow(radius, 2));
-            JetVelocity_z = JetVelocity_zx * (zpos / CellWidth[0][0]) / radius;
-            JetVelocity_x = JetVelocity_zx * (xpos / CellWidth[0][0]) / radius;
-          }
-
-          /*this is the bottom jet: */
-
-          if (JetStartIndex[jet_dim] >= 0) {
-            j = JetStartIndex[jet_dim];  //start from the lower(outer) boundary of the cell
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_z * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_x * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi + pi) +
-                (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-
-            /* If Using Zeus, shift the index for z-velocity */
-
-            if (HydroMethod == Zeus_Hydro) {
-              if (j + 1 <=
-                  GridDimension[jet_dim] - 1) {  // update velocity if it is still on the grid
-                BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j + 1, k)] =
-                    -density_ratio * JetVelocity_y +
-                    (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j + 1, k)];
-              }
-            }  //end Zeus
-            else {
-              BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                  -density_ratio * JetVelocity_y +
-                  (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            }
-          }  //end bottom jet
-
-          /*this is the top jet: */
-          if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
-            j = JetEndIndex[jet_dim];
-            BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] += density_add;
-            density_ratio = density_add / BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_z * sin(ClusterSMBHJetAngleTheta * pi) *
-                    cos(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel3Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_x * sin(ClusterSMBHJetAngleTheta * pi) *
-                    sin(ClusterSMBHJetAnglePhi * pi) +
-                (1.0 - density_ratio) * BaryonField[Vel1Num][GRIDINDEX_NOGHOST(i, j, k)];
-            BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)] =
-                density_ratio * JetVelocity_y +
-                (1.0 - density_ratio) * BaryonField[Vel2Num][GRIDINDEX_NOGHOST(i, j, k)];
-            update_jet_cell_energy(GRIDINDEX_NOGHOST(i, j, k),
-                                   BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)], density_ratio,
-                                   energy_add);
-          }  //end top jet
-        }
-      }
-    }  //end if jet_dim == 1
+    }
   }  // end JetOnGrid==true
 
   /* loop over cells of disk, remove mass. */
@@ -514,9 +302,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
     if (ClusterSMBHCalculateGasMass == 4) {
       ColdGasTemperature = 3.0e8;  //basically whatever--everything gets accreted
     }
-    Real *BaryonFieldTemperature = new Real[size];  // i.e. temperature
-    if (BaryonFieldTemperature == NULL)
-      ENZO_FAIL("Unable to allocate Temperature field in Grid_ClusterSMBHEachGridGasMass.");
+    enzo::ScratchScope scratch;
+    Real *BaryonFieldTemperature = scratch.alloc<Real>(size);
     this->ComputeTemperatureField(BaryonFieldTemperature);
     for (k = DiskStartIndex[2]; k <= DiskEndIndex[2]; k++) {
       for (j = DiskStartIndex[1]; j <= DiskEndIndex[1]; j++) {
@@ -533,7 +320,6 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
         }
       }
     }
-    delete[] BaryonFieldTemperature;
   }
 
   return SUCCESS;

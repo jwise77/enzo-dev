@@ -8,6 +8,7 @@
 ************************************************************************/
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
+#include "EnzoSubgridKernels.h"
 
 Real PopIIIEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
 Real PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.3686, 0.1965, 0.0};
@@ -203,9 +204,8 @@ Eint DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT 
                      yr_s;  //Msolar/yr
     double BHMass = ParticleMass;
     Real epsilon = SS->eta_disk;
-    double eddrate = 4 * M_PI * GravConst * BHMass * SolarMass * mh /
-                     (epsilon * clight * sigma_thompson);  // g/s
-    eddrate = eddrate * yr_s / SolarMass;                  //in Msolar/yr
+    double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);
+    eddrate = eddrate * yr_s / SolarMass;  //in Msolar/yr
     accrate = enzo::max(accrate, 1e-6);
     BHMass = enzo::min(BHMass, 1.0);
     Eint arrayindex = CalculateArrayIndex(BHMass, accrate);

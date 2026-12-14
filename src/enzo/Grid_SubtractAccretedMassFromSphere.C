@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoSubgridKernels.h"
 #include "Star.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
@@ -63,11 +64,10 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
+  enzo::subgrid::SpeciesIndices sp;
   if (MultiSpecies)
-    if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                    H2IINum, DINum, DIINum, HDINum) == FAIL) {
+    if (this->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm, sp.h2i,
+                                    sp.h2ii, sp.di, sp.dii, sp.hdi) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
 
@@ -149,24 +149,7 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
 
           /* Update species and colour fields */
 
-          if (MultiSpecies) {
-            BaryonField[DeNum][index] *= increase;
-            BaryonField[HINum][index] *= increase;
-            BaryonField[HIINum][index] *= increase;
-            BaryonField[HeINum][index] *= increase;
-            BaryonField[HeIINum][index] *= increase;
-            BaryonField[HeIIINum][index] *= increase;
-          }
-          if (MultiSpecies > 1) {
-            BaryonField[HMNum][index] *= increase;
-            BaryonField[H2INum][index] *= increase;
-            BaryonField[H2IINum][index] *= increase;
-          }
-          if (MultiSpecies > 2) {
-            BaryonField[DINum][index] *= increase;
-            BaryonField[DIINum][index] *= increase;
-            BaryonField[HDINum][index] *= increase;
-          }
+          enzo::subgrid::ScaleMultiSpeciesAtCell(BaryonField, index, MultiSpecies, sp, increase);
 
           if (MetallicityField == TRUE)
             BaryonField[MetalNum][index] *= increase;

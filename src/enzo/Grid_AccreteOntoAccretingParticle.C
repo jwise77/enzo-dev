@@ -22,12 +22,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
+#include "EnzoSubgridKernels.h"
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
 #define NO_DEBUG_AP
-
-Real bondi_alpha(Real x);
 
 Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                         Real *AccretionRate) {
@@ -47,38 +47,19 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
       (GridRightEdge[1] < ysink - AccretionRadius) || (GridRightEdge[2] < zsink - AccretionRadius))
     return SUCCESS;
 
-  /* Delcare and initialize local variables */
+  /* Declare and initialize local variables */
 
   FLOAT KernelRadius, radius2;
 
-  Eint i, j, k, dim, index;
+  Eint i, j, k, index;
   Eint size = this->GetGridSize();
-  Real lambda_c = 0.25 * exp(1.5), CellVolume = 1., SmallRhoFac = 10., SmallEFac = 10., SmEint = 0,
-       AccretedMass = 0, AccretedMomentum[3], RhoInfinity, vgas[3], mcell, eint, Weight, maccreted,
-       rhocell, pcell[3], reff[3], rsqr, eintnew, WeightedSum = 0, SumOfWeights = 0,
-       AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
+  Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
+  Real SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0,
+       AccretedMomentum[3] = {0, 0, 0}, vgas[3] = {0, 0, 0}, mcell, eint, Weight, maccreted,
+       rhocell, pcell[3] = {0, 0, 0}, eintnew, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
 
   Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
-  for (i = 0; i < 3; i++) {
-    AccretedMomentum[i] = 0;
-    vgas[i] = 0;
-    pcell[i] = 0;
-    reff[i] = 0;
-  }
-
-  Real **pnew = new Real *[MAX_DIMENSION];
-  Real **pold = new Real *[MAX_DIMENSION];
-  Real **ovel = new Real *[MAX_DIMENSION];
-  Real **paccrete = new Real *[MAX_DIMENSION];
-  for (dim = 0; dim < GridRank; dim++) {
-    pnew[dim] = new Real[size]();
-    pold[dim] = new Real[size]();
-    ovel[dim] = new Real[size]();
-    paccrete[dim] = new Real[size]();
-  }
-  Real *mnew = new Real[size]();
-  Real *mold = new Real[size]();
   Eint cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
   Eint cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
 
@@ -95,12 +76,6 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
   const bool use_dual = (DualEnergyFormalism != 0);
   const bool is_cell_centered = (HydroMethod == PPM_DirectEuler) || (HydroMethod == MHD_Li);
 
-  /* Calculate cell volume */
-
-  for (dim = 0; dim < GridRank; dim++) {
-    CellVolume *= CellWidth[dim][0];
-  }
-
   PressureUnits = (GlobalMassUnits / GlobalLengthUnits / enzo::pow(GlobalTimeUnits, 2));
   GEUnits = enzo::pow(GlobalLengthUnits, 2) / enzo::pow(GlobalTimeUnits, 2);
 
@@ -116,7 +91,8 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
                    ThisParticle->ReturnVelocity()[2]};
 
   /* Find the Bondi-Hoyle radius */
-  Real *Temperature = new Real[size]();
+  enzo::ScratchScope scratch;
+  Real *Temperature = scratch.alloc_zeroed<Real>(size);
 
   this->ComputeTemperatureField(Temperature);
 
@@ -131,9 +107,8 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
   Real cInfinity =
       sqrt(Gamma * kboltz * CellTemperature / (Mu * mh)) / GlobalLengthUnits * GlobalTimeUnits;
 
-  FLOAT BondiHoyleRadius = GravitationalConstant * msink / (pow(vInfinity, 2) + pow(cInfinity, 2));
-
-  delete[] Temperature;
+  FLOAT BondiHoyleRadius =
+      enzo::subgrid::ComputeBondiHoyleRadius(GravitationalConstant, msink, vInfinity, cInfinity);
 
   // Eqn 13
   if (BondiHoyleRadius < CellWidth[0][0] / 4.0)
@@ -143,68 +118,34 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
   else
     KernelRadius = AccretionRadius / 2.0;
 
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        radius2 = enzo::pow((CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xsink, 2) +
-                  enzo::pow((CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) - ysink, 2) +
-                  enzo::pow((CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - zsink, 2);
-        if ((AccretionRadius * AccretionRadius) > radius2) {
-          WeightedSum +=
-              BaryonField[DensNum][index] * exp(-radius2 / (KernelRadius * KernelRadius));
-          SumOfWeights += exp(-radius2 / (KernelRadius * KernelRadius));
-        }
-      }
-    }
-  }
+  const FLOAT sink_pos[3] = {xsink, ysink, zsink};
+  const enzo::subgrid::GaussianAccretionSphereStats sphere_stats =
+      enzo::subgrid::AccumulateGaussianAccretionSphere(
+          GridStartIndex, GridEndIndex, GridDimension, CellLeftEdge, CellWidth,
+          BaryonField[DensNum], nullptr, sink_pos, AccretionRadius, KernelRadius, CellVolume);
+  const Real SumOfWeights = static_cast<Real>(sphere_stats.weight_sum);
+  AverageDensity = sphere_stats.weighted_density_sum / SumOfWeights;
 
-  AverageDensity = WeightedSum / SumOfWeights;
-
-  // Eqn 12
-  RhoInfinity = AverageDensity / bondi_alpha(1.2 * CellWidth[0][0] / BondiHoyleRadius);
-
-  // Eqn 11
-  *AccretionRate = (4 * pi * RhoInfinity * enzo::pow(BondiHoyleRadius, 2) *
-                    sqrt(enzo::pow(lambda_c * cInfinity, 2) + enzo::pow(vInfinity, 2)));
+  // Eqns 11-12
+  *AccretionRate = enzo::subgrid::ComputeBondiHoyleAccretionRate(
+      AverageDensity, CellWidth[0][0], BondiHoyleRadius, cInfinity, vInfinity);
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        // useful shorthand
-        if (is_cell_centered) {
-          vgas[0] = BaryonField[Vel1Num][index];
-          vgas[1] = BaryonField[Vel2Num][index];
-          vgas[2] = BaryonField[Vel3Num][index];
-        } else if (HydroMethod == Zeus_Hydro) {
-          vgas[0] = 0.5 * (BaryonField[Vel1Num][index] + BaryonField[Vel1Num][index + offset[0]]);
-          vgas[1] = 0.5 * (BaryonField[Vel2Num][index] + BaryonField[Vel2Num][index + offset[1]]);
-          vgas[2] = 0.5 * (BaryonField[Vel3Num][index] + BaryonField[Vel3Num][index + offset[2]]);
-        } else
+        if (!enzo::subgrid::ExtractCellCenteredGasVelocity(HydroMethod, BaryonField, Vel1Num,
+                                                           Vel2Num, Vel3Num, index, offset, vgas))
           ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
 
         rhocell = BaryonField[DensNum][index];
         mcell = rhocell * CellVolume;
-        mold[index] = mcell;
-        pold[0][index] = mcell * vgas[0];
-        pold[1][index] = mcell * vgas[1];
-        pold[2][index] = mcell * vgas[2];
 
         radius2 = enzo::pow((CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xsink, 2) +
                   enzo::pow((CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) - ysink, 2) +
                   enzo::pow((CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - zsink, 2);
 
-        if ((AccretionRadius * AccretionRadius) < radius2) {
-          // outside the accretion radius
-          mnew[index] = mcell;
-          pnew[0][index] = pold[0][index];
-          pnew[1][index] = pold[1][index];
-          pnew[2][index] = pold[2][index];
-          paccrete[0][index] = 0;
-          paccrete[1][index] = 0;
-          paccrete[2][index] = 0;
-        } else {  // inside
+        if ((AccretionRadius * AccretionRadius) >= radius2) {
           pcell[0] = mcell * (vgas[0] - vsink[0]);
           pcell[1] = mcell * (vgas[1] - vsink[1]);
           pcell[2] = mcell * (vgas[2] - vsink[2]);
@@ -229,68 +170,36 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
           if (maccreted > 0.25 * mcell)
             maccreted = 0.25 * mcell;
 
-          /* Don't worry about conserving angular momentum if we're
-	     accreting no mass from the cell or if we are accreting
-	     all of the mass from it.  */
-
-          if ((maccreted == 0) || (mcell - maccreted < 2.0 * SmallRhoFac * SmallRho * CellVolume)) {
-            paccrete[0][index] = pcell[0] * CellVolume * (maccreted / mcell);
-            paccrete[1][index] = pcell[1] * CellVolume * (maccreted / mcell);
-            paccrete[2][index] = pcell[2] * CellVolume * (maccreted / mcell);
-          }
-
-          /* Find the components of the momentum vector transverse and
-	     perpendicular to the vector connecting the sink and the
-	     cell.  Modify the radial component of the momentum vector
-	     so that momentum is conserved but leave the transverse
-	     component unchanged */
-
-          else {
+          if ((maccreted != 0) &&
+              (mcell - maccreted >= 2.0 * SmallRhoFac * SmallRho * CellVolume)) {
             // Keep cell mass well above density floor
+            Real mnew_cell = 0.0;
             if ((mcell - maccreted) / CellVolume > SmallRhoFac * SmallRho) {
-              mnew[index] = mcell - maccreted;
+              mnew_cell = mcell - maccreted;
             } else {
-              mnew[index] = SmallRhoFac * SmallRho * CellVolume;
-              maccreted = mcell - mnew[index];
-            }
-
-            // Find the radius vector
-            reff[0] = (CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xsink;
-            reff[1] = (CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) - ysink;
-            reff[2] = (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - zsink;
-            rsqr = reff[0] * reff[0] + reff[1] * reff[1] + reff[2] * reff[2];
-
-            // Prevent a floating point error if close to central cell
-            if (rsqr <= enzo::pow(1e-7 * CellWidth[0][0], 2)) {
-              reff[0] = 0.0;
-              reff[1] = 0.0;
-              reff[2] = 0.0;
-              rsqr = 1.0;
+              mnew_cell = SmallRhoFac * SmallRho * CellVolume;
+              maccreted = mcell - mnew_cell;
             }
 
             // Compute the amount of momentum accreted
-            paccrete[0][index] = pcell[0] * maccreted / mcell;
-            paccrete[1][index] = pcell[1] * maccreted / mcell;
-            paccrete[2][index] = pcell[2] * maccreted / mcell;
+            const Real paccrete_cell[3] = {pcell[0] * maccreted / mcell,
+                                           pcell[1] * maccreted / mcell,
+                                           pcell[2] * maccreted / mcell};
 
-            // Compute new total internal energy. By construction,
-            // this keeps the specific internal energy constant after
-            // accretion
+            // Compute new total internal energy, keeping specific internal energy constant
             eintnew = eint * (1.0 - maccreted / mcell);
 
-            /* Compute the new momentum of the cell.  Note that we do
-	       not use pcell here because we need to do this
-	       calculation in the grid frame, not the sink frame. */
-            pnew[0][index] = mcell * vgas[0] - paccrete[0][index];
-            pnew[1][index] = mcell * vgas[1] - paccrete[1][index];
-            pnew[2][index] = mcell * vgas[2] - paccrete[2][index];
+            /* Compute the new momentum of the cell in the grid frame */
+            const Real pnew_cell[3] = {mcell * vgas[0] - paccrete_cell[0],
+                                       mcell * vgas[1] - paccrete_cell[1],
+                                       mcell * vgas[2] - paccrete_cell[2]};
 
             // This is actually a density since particle masses are stored
             // in density units.
             AccretedMass += maccreted / CellVolume;
-            AccretedMomentum[0] += paccrete[0][index];
-            AccretedMomentum[1] += paccrete[1][index];
-            AccretedMomentum[2] += paccrete[2][index];
+            AccretedMomentum[0] += paccrete_cell[0];
+            AccretedMomentum[1] += paccrete_cell[1];
+            AccretedMomentum[2] += paccrete_cell[2];
 
 #ifdef DEBUG_AP
             if (index == cgindex)
@@ -305,9 +214,9 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
 
             // Update the grid velocities
             if (is_cell_centered) {
-              BaryonField[Vel1Num][index] = pnew[0][index] / mnew[index];
-              BaryonField[Vel2Num][index] = pnew[1][index] / mnew[index];
-              BaryonField[Vel3Num][index] = pnew[2][index] / mnew[index];
+              BaryonField[Vel1Num][index] = pnew_cell[0] / mnew_cell;
+              BaryonField[Vel2Num][index] = pnew_cell[1] / mnew_cell;
+              BaryonField[Vel3Num][index] = pnew_cell[2] / mnew_cell;
             } else if (HydroMethod == Zeus_Hydro) {
               // do nothing for now.
             } else
@@ -324,8 +233,7 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
             // Reconstruct thermal & total energy at fixed B, co-updating GENum & TENum under floor
             const Real rho_new = BaryonField[DensNum][index];
             if (is_cell_centered) {
-              const Real ge_spec =
-                  enzo::eos::apply_floor(eintnew / mnew[index], SmallEFac * SmEint);
+              const Real ge_spec = enzo::eos::apply_floor(eintnew / mnew_cell, SmallEFac * SmEint);
               Real *ge_ptr = use_dual ? &BaryonField[GENum][index] : nullptr;
               enzo::eos::update_mass_and_thermal_at_fixed_B(
                   rho_new, BaryonField[Vel1Num][index], BaryonField[Vel2Num][index],
@@ -353,21 +261,6 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
 
   ThisParticle->SetVelocity(NewVelocity);
   ThisParticle->AddMass(AccretedMass);
-
-  /* Clean up */
-
-  for (dim = 0; dim < GridRank; dim++) {
-    delete[] pnew[dim];
-    delete[] pold[dim];
-    delete[] ovel[dim];
-    delete[] paccrete[dim];
-  }
-  delete[] pold;
-  delete[] pnew;
-  delete[] mnew;
-  delete[] mold;
-  delete[] ovel;
-  delete[] paccrete;
 
   return SUCCESS;
 }

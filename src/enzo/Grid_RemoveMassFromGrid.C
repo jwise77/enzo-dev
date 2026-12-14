@@ -24,6 +24,7 @@
 #include "fortran.def"
 #include "Grid.h"
 #include "EnzoEOS.h"
+#include "EnzoSubgridKernels.h"
 #include "ActiveParticle.h"
 #include "phys_constants.h"
 #include "ActiveParticle_SmartStar.h"
@@ -101,16 +102,8 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
                   enzo::pow((CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) - xparticle[1], 2) +
                   enzo::pow((CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - xparticle[2], 2);
         FLOAT radius = sqrt(radius2);
-        // useful shorthand
-        if (is_cell_centered) {
-          vgas[0] = BaryonField[Vel1Num][index];
-          vgas[1] = BaryonField[Vel2Num][index];
-          vgas[2] = BaryonField[Vel3Num][index];
-        } else if (HydroMethod == Zeus_Hydro) {
-          vgas[0] = 0.5 * (BaryonField[Vel1Num][index] + BaryonField[Vel1Num][index + offset[0]]);
-          vgas[1] = 0.5 * (BaryonField[Vel2Num][index] + BaryonField[Vel2Num][index + offset[1]]);
-          vgas[2] = 0.5 * (BaryonField[Vel3Num][index] + BaryonField[Vel3Num][index + offset[2]]);
-        } else
+        if (!enzo::subgrid::ExtractCellCenteredGasVelocity(HydroMethod, BaryonField, Vel1Num,
+                                                           Vel2Num, Vel3Num, index, offset, vgas))
           ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
         Weight = exp(-radius2 / (KernelRadius * KernelRadius)) / SumOfWeights;
 
