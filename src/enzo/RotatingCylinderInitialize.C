@@ -28,6 +28,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {
@@ -35,14 +36,6 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     enzo::print("Entering RotatingCylinderInitialize\n");
     fflush(stdout);
   }
-
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *MetalName = "Metal_Density";
 
   /* parameter declarations */
 
@@ -53,7 +46,7 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   /* make sure it is 3D */
 
@@ -215,29 +208,9 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     ENZO_FAIL("Error in RotatingCylinderInitializeGrid.");
   }
 
-  /* set up field names and units -- NOTE: these absolutely MUST be in 
-     the same order that they are in Grid_InitializeUniformGrids.C, or 
-     else you'll find out that data gets written into incorrectly-named
-     fields.  Just FYI. */
+  /* set up field names and units */
 
-  i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-
-  if (MetaData.TopGridRank > 1)
-    DataLabel[i++] = Vel2Name;
-
-  if (MetaData.TopGridRank > 2)
-    DataLabel[i++] = Vel3Name;
-
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[i++] = MetalName;
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

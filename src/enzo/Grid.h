@@ -28,6 +28,9 @@
 
 namespace enzo {
 class ScratchScope;
+namespace init {
+class FieldSchema;
+}  // namespace init
 }  // namespace enzo
 
 struct ListOfParticles;
@@ -1820,6 +1823,9 @@ iveParticles;
   // -------------------------------------------------------------------------
   // Functions for Specific problems (usually problem generator functions).
   //
+
+  /* Apply a unified FieldSchema to FieldType[] and NumberOfBaryonFields */
+  void ApplyFieldSchema(const enzo::init::FieldSchema &schema);
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
   Eint ProtostellarCollapseInitializeGrid(Real CoreDensity, Real CoreEnergy, Real CoreRadius,

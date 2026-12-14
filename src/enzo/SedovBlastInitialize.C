@@ -42,6 +42,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 #define DEFINE_STORAGE
 #include "SedovBlastGlobalData.h"
@@ -49,13 +50,6 @@
 
 Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
   /* parameter declarations */
 
   FLOAT SedovBlastSubgridLeft, SedovBlastSubgridRight;
@@ -315,17 +309,7 @@ Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   /* set up field names and units */
-  Eint i = 0;
-  DataLabel[i++] = (char *)DensName;
-  DataLabel[i++] = (char *)TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = (char *)GEName;
-  DataLabel[i++] = (char *)Vel1Name;
-  DataLabel[i++] = (char *)Vel2Name;
-  DataLabel[i++] = (char *)Vel3Name;
-
-  for (Eint j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

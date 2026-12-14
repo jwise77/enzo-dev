@@ -34,22 +34,15 @@
 #include "LevelHierarchy.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
   /* parameter declarations */
 
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, level;
+  Eint dim, ret;
 
   /* set default parameters */
 
@@ -158,45 +151,18 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridDat
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      /* Declare, initialize and fill out the LevelArray. */
-
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-         and re-initialize the level after it is created. */
-
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          ENZO_FAIL("Error in RebuildHierarchy.");
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (Temp->GridData->KHInitializeGridRamp(
-                  KHInnerDensity, KHOuterDensity, KHInnerInternalEnergy, KHOuterInternalEnergy,
-                  KHPerturbationAmplitude, KHInnerVelocity[0], KHOuterVelocity[0], KHInnerPressure,
-                  KHOuterPressure, KHRampWidth) == FAIL) {
-            ENZO_FAIL("Error in KHInitializeGridRamp.");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }  // end: loop over levels
-
-      /* Loop back from the bottom, restoring the consistency among levels. */
-
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(
-                  *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-            ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
+      if (enzo::init::RefineHierarchyAtStart(
+              MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+                if (subgrid->KHInitializeGridRamp(KHInnerDensity, KHOuterDensity,
+                                                  KHInnerInternalEnergy, KHOuterInternalEnergy,
+                                                  KHPerturbationAmplitude, KHInnerVelocity[0],
+                                                  KHOuterVelocity[0], KHInnerPressure,
+                                                  KHOuterPressure, KHRampWidth) == FAIL) {
+                  ENZO_FAIL("Error in KHInitializeGridRamp.");
+                }
+                return SUCCESS;
+              }) == FAIL) {
+        ENZO_FAIL("Error in RefineHierarchyAtStart.");
       }
     }  // end: if RefineAtStart
   }
@@ -204,17 +170,7 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridDat
 
   /* set up field names and units */
 
-  DataLabel[0] = DensName;
-  DataLabel[1] = TEName;
-  DataLabel[2] = Vel1Name;
-  DataLabel[3] = Vel2Name;
-  DataLabel[4] = Vel3Name;
-
-  DataUnits[0] = NULL;
-  DataUnits[1] = NULL;
-  DataUnits[2] = NULL;
-  DataUnits[3] = NULL;
-  DataUnits[4] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

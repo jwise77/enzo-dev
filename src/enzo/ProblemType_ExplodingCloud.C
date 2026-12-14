@@ -27,6 +27,7 @@
 #include "TopGridData.h"
 #include "ProblemType.h"
 #include "EventHooks.h"
+#include "EnzoProblemInitHelpers.h"
 
 class ProblemType_ExplodingCloud;
 
@@ -72,17 +73,10 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
       fflush(stdout);
     }
 
-    char *DensName = "Density";
-    char *TEName = "TotalEnergy";
-    char *GEName = "GasEnergy";
-    char *Vel1Name = "x-velocity";
-    char *Vel2Name = "y-velocity";
-    char *Vel3Name = "z-velocity";
-
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+    Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       ExplodingCloudCenterPosition[dim] =
@@ -221,21 +215,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
-    i = 0;
-    DataLabel[i++] = DensName;
-    DataLabel[i++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[i++] = GEName;
-    DataLabel[i++] = Vel1Name;
-
-    if (MetaData.TopGridRank > 1)
-      DataLabel[i++] = Vel2Name;
-
-    if (MetaData.TopGridRank > 2)
-      DataLabel[i++] = Vel3Name;
-
-    for (j = 0; j < i; j++)
-      DataUnits[j] = NULL;
+    enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
     /* Write parameters to parameter output file */
 

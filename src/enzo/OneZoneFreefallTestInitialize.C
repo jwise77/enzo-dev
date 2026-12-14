@@ -29,38 +29,16 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                    TopGridData &MetaData) {
   enzo::print(stderr, "Initializing one-zone free-fall test.\n");
 
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *MetalName = "Metal_Density";
-  const char *ExtraNames[2] = {"Z_Field1", "Z_Field2"};
-
-  /* parameter declarations */
-
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, dim, ret;
+  Eint dim, ret;
 
   MaximumRefinementLevel = 0;
 
@@ -103,26 +81,7 @@ Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     ret += enzo::read_param(line, "OneZoneFreefallUseEffectiveGamma",
                             TestProblemData.OneZoneFreefallUseEffectiveGamma);
 
-    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
-                            TestProblemData.HydrogenFractionByMass);
-    ret += enzo::read_param(line, "TestProblemDeuteriumToHydrogenRatio",
-                            TestProblemData.DeuteriumToHydrogenRatio);
-    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialDIFraction", TestProblemData.DI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialDIIFraction", TestProblemData.DII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHDIFraction", TestProblemData.HDI_Fraction);
-    ret += enzo::read_param(line, "TestProblemUseMetallicityField",
-                            TestProblemData.UseMetallicityField);
+    ret += enzo::init::ReadTestProblemChemistryParam(line);
 
     if (strstr(line, "\"\"\""))
       comment_count++;
@@ -163,54 +122,10 @@ Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     ENZO_FAIL("Error in OneZoneFreefallTestInitializeGrid.");
   }
 
-  /* set up field names and units -- NOTE: these absolutely MUST be in 
-     the same order that they are in Grid_InitializeUniformGrids.C, or 
-     else you'll find out that data gets written into incorrectly-named
-     fields.  Just FYI. */
+  /* set up field names and units */
 
-  i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-
-  if (MetaData.TopGridRank > 1)
-    DataLabel[i++] = Vel2Name;
-
-  if (MetaData.TopGridRank > 2)
-    DataLabel[i++] = Vel3Name;
-
-  if (TestProblemData.MultiSpecies) {
-    DataLabel[i++] = ElectronName;
-    DataLabel[i++] = HIName;
-    DataLabel[i++] = HIIName;
-    DataLabel[i++] = HeIName;
-    DataLabel[i++] = HeIIName;
-    DataLabel[i++] = HeIIIName;
-    if (TestProblemData.MultiSpecies > 1) {
-      DataLabel[i++] = HMName;
-      DataLabel[i++] = H2IName;
-      DataLabel[i++] = H2IIName;
-    }
-    if (TestProblemData.MultiSpecies > 2) {
-      DataLabel[i++] = DIName;
-      DataLabel[i++] = DIIName;
-      DataLabel[i++] = HDIName;
-    }
-  }
-
-  if (TestProblemData.UseMetallicityField) {
-    DataLabel[i++] = MetalName;
-
-    if (TestProblemData.MultiMetals) {
-      DataLabel[i++] = ExtraNames[0];
-      DataLabel[i++] = ExtraNames[1];
-    }
-  }
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildCoolingTestFieldSchema(MetaData.TopGridRank), false);
 
   /* Write parameters to parameter output file */
 

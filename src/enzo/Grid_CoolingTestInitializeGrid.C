@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 #define DEFAULT_MU 0.6
@@ -35,55 +36,27 @@ Eint grid::CoolingTestInitializeGrid() {
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
-  Eint ExtraField[2] = {0, 0};
-
   Real HNumberDensitySlope, metallicitySlope, temperatureSlope;
   Real mu;
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  Eint vel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-
-  // Enzo's standard multispecies (primordial chemistry - H, D, He)
-  if (TestProblemData.MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (TestProblemData.MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (TestProblemData.MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
-  //  Metal fields, including the standard 'metallicity' as well
-  // as two extra fields
-  if (TestProblemData.UseMetallicityField) {
-    FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
-
-    if (TestProblemData.MultiMetals) {
-      FieldType[ExtraField[0] = NumberOfBaryonFields++] = ExtraType0;
-      FieldType[ExtraField[1] = NumberOfBaryonFields++] = ExtraType1;
-    }
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildCoolingTestFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
+  const Eint vel = schema.find_or_zero(Velocity1);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
+  MetalNum = schema.find_or_zero(Metallicity);
 
   /* Return if this doesn't concern us. */
 

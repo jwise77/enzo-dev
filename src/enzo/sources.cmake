@@ -911,6 +911,7 @@ set(ENZO_CORE_SOURCES
     Star_SubtractAccretedMassFromCell.C
     star_feedback_pn_snia.F
     EnzoSubgridKernels.C
+    EnzoProblemInitHelpers.C
     star_maker_common.F90
     star_maker1.F
     star_maker2.F

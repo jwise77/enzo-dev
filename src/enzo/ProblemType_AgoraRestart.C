@@ -28,13 +28,12 @@
 #include "TopGridData.h"
 #include "ProblemType.h"
 #include "EventHooks.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 #define VCIRC_TABLE_LENGTH 10000
 
 void mt_init(unsigned int seed);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 inline Eint nlines(const char *fname);
 
 Eint nlines(const char *fname) {
@@ -96,36 +95,10 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
       fflush(stdout);
     }
 
-    char *DensName = "Density";
-    char *TEName = "TotalEnergy";
-    char *GEName = "GasEnergy";
-    char *Vel1Name = "x-velocity";
-    char *Vel2Name = "y-velocity";
-    char *Vel3Name = "z-velocity";
-    char *ElectronName = "Electron_Density";
-    char *HIName = "HI_Density";
-    char *HIIName = "HII_Density";
-    char *HeIName = "HeI_Density";
-    char *HeIIName = "HeII_Density";
-    char *HeIIIName = "HeIII_Density";
-    char *HMName = "HM_Density";
-    char *H2IName = "H2I_Density";
-    char *H2IIName = "H2II_Density";
-    char *DIName = "DI_Density";
-    char *DIIName = "DII_Density";
-    char *HDIName = "HDI_Density";
-    char *MetalName = "Metal_Density";
-    char *MetalSNIaName = "MetalSNIa_Density";
-    char *MetalSNIIName = "MetalSNII_Density";
-    char *BxName = "Bx";
-    char *ByName = "By";
-    char *BzName = "Bz";
-    char *PhiName = "Phi";
-
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint i, ret, level;
+    Eint i, ret;
 
     /* make sure it is 3D */
 
@@ -233,101 +206,28 @@ class ProblemType_AgoraRestart : public EnzoProblemType {
     /* Convert minimum initial overdensity for refinement to mass
        (unless MinimumMass itself was actually set). */
 
-    if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-      for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[0] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
+    enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      /* Declare, initialize, and fill out the first level of the LevelArray. */
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-	 and re-initialize the level after it is created. */
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          enzo::print(stderr, "Error in RebuildHierarchy.\n");
-          return FAIL;
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL) {
-            ENZO_FAIL("Error in AgoraRestart->InitializeGrid");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }  // end: loop over grids on this level
-      }  // end: loop over levels
+      enzo::init::RefineAtStartOptions opts;
+      opts.project_to_parent = false;
+      if (enzo::init::RefineHierarchyAtStart(
+              MetaData, TopGrid,
+              [&](grid *subgrid, Eint /*child_level*/) {
+                if (this->InitializeGrid(subgrid, TopGrid, MetaData) == FAIL) {
+                  ENZO_FAIL("Error in AgoraRestart->InitializeGrid");
+                }
+                return SUCCESS;
+              },
+              opts) == FAIL) {
+        return FAIL;
+      }
     }
 
     /* set up field names and units */
-    Eint count = 0;
-    DataLabel[count++] = DensName;
-    DataLabel[count++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[count++] = GEName;
-    DataLabel[count++] = Vel1Name;
-    if (MetaData.TopGridRank > 1 || HydroMethod > 2)
-      DataLabel[count++] = Vel2Name;
-    if (MetaData.TopGridRank > 2 || HydroMethod > 2)
-      DataLabel[count++] = Vel3Name;
-
-    if (UseMHD) {
-      DataLabel[count++] = BxName;
-      DataLabel[count++] = ByName;
-      DataLabel[count++] = BzName;
-      if (HydroMethod == MHD_RK) {
-        DataLabel[count++] = PhiName;
-      }
-      if (UsePoissonDivergenceCleaning) {
-        DataLabel[count++] = "Phip";
-      }
-    }
-
-    if (CRModel)
-      DataLabel[count++] = "CREnergyDensity";
-    if (WritePotential)
-      DataLabel[count++] = "Grav_Potential";
-
-    if (TestProblemData.MultiSpecies) {
-      DataLabel[count++] = ElectronName;
-      DataLabel[count++] = HIName;
-      DataLabel[count++] = HIIName;
-      DataLabel[count++] = HeIName;
-      DataLabel[count++] = HeIIName;
-      DataLabel[count++] = HeIIIName;
-      if (TestProblemData.MultiSpecies > 1) {
-        DataLabel[count++] = HMName;
-        DataLabel[count++] = H2IName;
-        DataLabel[count++] = H2IIName;
-      }
-      if (TestProblemData.MultiSpecies > 2) {
-        DataLabel[count++] = DIName;
-        DataLabel[count++] = DIIName;
-        DataLabel[count++] = HDIName;
-      }
-    }
-    if (TestProblemData.UseMetallicityField) {
-      DataLabel[count++] = MetalName;
-      if (StarMakerTypeIaSNe)
-        DataLabel[count++] = MetalSNIaName;
-      if (StarMakerTypeIISNeMetalField)
-        DataLabel[count++] = MetalSNIIName;
-      if (TestProblemData.MultiMetals) {
-        DataLabel[count++] = "ExtraField1";
-        DataLabel[count++] = "ExtraField2";
-      }
-    }
-    for (i = 0; i < count; i++)
-      DataUnits[i] = NULL;
+    enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(Outfptr, "AgoraRestartCenterPosition          = {:f} {:f} {:f}\n",

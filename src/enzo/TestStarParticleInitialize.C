@@ -29,23 +29,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, Real *Initialdt) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *MetalName = "Metal_Density";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -83,22 +70,7 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
                                   TestStarParticleStarVelocity, 3);
     ret += enzo::read_param_array(line, "TestStarParticleStarPosition",
                                   TestStarParticleStarPosition, 3);
-
-    ret += enzo::read_param(line, "TestProblemUseMetallicityField",
-                            TestProblemData.UseMetallicityField);
-    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
-                            TestProblemData.MetallicityField_Fraction);
-
-    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
-    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
-                            TestProblemData.HydrogenFractionByMass);
+    ret += enzo::init::ReadTestProblemChemistryParam(line);
 
     /* if the line is suspicious, issue a warning */
 
@@ -121,62 +93,7 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  if (MetaData.TopGridRank > 1 || HydroMethod > 2)
-    DataLabel[count++] = Vel2Name;
-  if (MetaData.TopGridRank > 2 || HydroMethod > 2)
-    DataLabel[count++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[count++] = "Bx";
-    DataLabel[count++] = "By";
-    DataLabel[count++] = "Bz";
-    if (HydroMethod == MHD_RK)
-      DataLabel[count++] = "Phi";
-    if (UsePoissonDivergenceCleaning)
-      DataLabel[count++] = "Phip";
-  }
-  if (CRModel)
-    DataLabel[count++] = "CREnergyDensity";
-  if (WritePotential)
-    DataLabel[count++] = "Grav_Potential";
-  if (TestProblemData.MultiSpecies) {
-    DataLabel[count++] = ElectronName;
-    DataLabel[count++] = HIName;
-    DataLabel[count++] = HIIName;
-    DataLabel[count++] = HeIName;
-    DataLabel[count++] = HeIIName;
-    DataLabel[count++] = HeIIIName;
-    if (TestProblemData.MultiSpecies > 1) {
-      DataLabel[count++] = "HM_Density";
-      DataLabel[count++] = "H2I_Density";
-      DataLabel[count++] = "H2II_Density";
-    }
-    if (TestProblemData.MultiSpecies > 2) {
-      DataLabel[count++] = "DI_Density";
-      DataLabel[count++] = "DII_Density";
-      DataLabel[count++] = "HDI_Density";
-    }
-  }
-  if (TestProblemData.UseMetallicityField) {
-    DataLabel[count++] = MetalName;
-    if (StarMakerTypeIaSNe)
-      DataLabel[count++] = "MetalSNIa_Density";
-    if (StarMakerTypeIISNeMetalField)
-      DataLabel[count++] = "MetalSNII_Density";
-    if (TestProblemData.MultiMetals) {
-      DataLabel[count++] = "ExtraField1";
-      DataLabel[count++] = "ExtraField2";
-    }
-  }
-
-  Eint j;
-  for (j = 0; j < count; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

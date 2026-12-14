@@ -29,6 +29,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 // Problem Initializer
 Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -40,7 +41,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
 
   char line[MAX_LINE_LENGTH];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   Real StratifiedMediumExplosionDensity = 1.0;
   Real StratifiedMediumExplosionTotalEnergy = 1.0;
@@ -214,27 +215,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
   // Then perturb it
 
   // set up field names and units
-  i = 0;
-  DataLabel[i++] = "Density";
-  DataLabel[i++] = "TotalEnergy";
-  if (DualEnergyFormalism) {
-    DataLabel[i++] = "GasEnergy";
-  }
-  if (MetaData.TopGridRank > 0) {
-    DataLabel[i++] = "x-velocity";
-  }
-  if (MetaData.TopGridRank > 1 || HydroMethod > 2) {
-    DataLabel[i++] = "y-velocity";
-  }
-  if (MetaData.TopGridRank > 2 || HydroMethod > 2) {
-    DataLabel[i++] = "z-velocity";
-  }
-
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[i++] = "Metal_Density";
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 
