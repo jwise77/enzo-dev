@@ -109,13 +109,6 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
     ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
                             TestProblemData.MetallicityField_Fraction);
 
-    //ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHeIFraction  = %" FSYM, &TestProblemData.HeI_Fraction);
-    ////ret += sscanf(line, "TestProblemInitialHeIIFraction  = %" FSYM, &TestProblemData.HeII_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHeIIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
-    //ret += sscanf(line, "TestProblemHydrogenFractionByMass = %" FSYM, &TestProblemData.HydrogenFractionByMass);
-
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestStarParticle") && line[0] != '#')

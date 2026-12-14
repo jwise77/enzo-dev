@@ -583,11 +583,6 @@ gradient force to gravitational force for one-zone collapse test. */
   Eint ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient = 0,
                        Eint IncludeCRs = 0);
 
-  /* Baryons: compute the pressure at the requested time using the dual energy
-            formalism. */
-
-  Eint ComputePressureDualEnergyFormalism(FLOAT time, Real *pressure);
-
   /* Baryons: compute the temperature. */
 
   Eint ComputeTemperatureField(Real *temperature, Eint IncludeCRs = 0);

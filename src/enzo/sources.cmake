@@ -990,13 +990,9 @@ set(ENZO_CORE_SOURCES
     MHDOrszagTangInit.C
     MHDCT_ParameterJuggle.C
     MHDCTSetupFieldLabels.C
-    mhd_li.F
-    mhd_li_ms.F
     Grid_CenterMagneticField.C
     Grid_ComputeElectricField.C
     Grid_MHD_Curl.C
-    pde1dsolver_mhd.F
-    pde1dsolver_mhd_ms.F
     pde1dsolver_mhd_NewMS.F
     riemann_mhd.F
     mhd_hlld_isothermal.F

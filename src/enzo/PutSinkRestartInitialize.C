@@ -80,19 +80,6 @@ Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
     /* Read parameters */
 
-    //     ret += sscanf(line, "SupernovaRestartEjectaMass = %" FSYM,
-    // 		  &SupernovaRestartEjectaMass);
-    //     ret += sscanf(line, "SupernovaRestartEjectaRadius = %" FSYM,
-    // 		  &SupernovaRestartEjectaRadius);
-    //     ret += sscanf(line, "SupernovaRestartEjectaEnergy = %" FSYM,
-    // 		  &SupernovaRestartEjectaEnergy);
-    //     ret += sscanf(line, "SupernovaRestartEjectaCenter = %" PSYM" %" PSYM" %" PSYM,
-    // 		  SupernovaRestartEjectaCenter,
-    // 		  SupernovaRestartEjectaCenter+1,
-    // 		  SupernovaRestartEjectaCenter+2);
-    //     ret += sscanf(line, "SupernovaRestartColourField = %" ISYM,
-    // 		  &SupernovaRestartColourField);
-
     if (enzo::read_param_str(line, "PutSinkRestartName", dummy, MAX_LINE_LENGTH) == 1)
       PutSinkRestartName = dummy;
 
