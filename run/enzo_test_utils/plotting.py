@@ -325,7 +325,8 @@ def tube(
             if ds not in ray_set:
                 ray_set[ds] = ds.ortho_ray(axis, coord)
             ray = ray_set[ds]
-            t_arr = ray["t"]
+            axis_coord = ("x", "y", "z")[axis]
+            t_arr = ray[("index", axis_coord)]
             order = np.argsort(t_arr)
             this_x = t_arr[order]
             this_y = np.array(ray[field][order])

@@ -19,8 +19,8 @@ class TestLVariation(AnswerTestingTest):
 
     def run(self):
         ad = self.ds.all_data()
-        return np.array(ad.quantities['TotalQuantity'](["AngularMomentumX", 
-                                                        "AngularMomentumY", 
+        return np.array(ad.quantities['TotalQuantity'](["AngularMomentumX",
+                                                        "AngularMomentumY",
                                                         "AngularMomentumZ"]))
 
     def compare(self, new_result, old_result):
