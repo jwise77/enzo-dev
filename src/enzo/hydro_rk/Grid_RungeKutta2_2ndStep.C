@@ -4,13 +4,12 @@
 /
 /  written by: Peng Wang
 /  date:       May, 2007
-/  modified1:
-/
+/  modified1:  Unified via HydroMHDRK2Common.h
 /
 ************************************************************************/
 
-#include <stdio.h>
 #include <math.h>
+#include <stdio.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -21,24 +20,15 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
-#include "EnzoScratchPool.h"
+#include "HydroMHDRK2Common.h"
 
 double ReturnWallTime();
 Eint HydroTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], Eint GridStartIndex[],
                           Eint GridEndIndex[], Eint GridRank, Real dtdx, Real dt);
 
 Eint grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                               ExternalBoundary *Exterior)
-/*
-    NumberOfSubgrids: the actual number of subgrids + 1
-    SubgridFluxes[NumberOfSubgrids]
-  */
-{
-  if (ProcessorNumber != MyProcessorNumber) {
-    return SUCCESS;
-  }
-
-  if (NumberOfBaryonFields == 0) {
+                               ExternalBoundary * /*Exterior*/) {
+  if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
 
@@ -95,112 +85,10 @@ Eint grid::RungeKutta2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, E
     }
 
     return SUCCESS;
-
   }  // if UseCUDA == 1
 #endif /* ECUDA */
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  Eint activesize = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
-
-  Real *dU[NEQ_HYDRO + NSpecies + NColor];
-  for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
-    dU[field] = new Real[activesize];
-    for (Eint i = 0; i < activesize; i++) {
-      dU[field][i] = 0.0;
-    }
-  }
-
-  auto free_dU = [&]() {
-    for (Eint field = 0; field < NEQ_HYDRO + NSpecies + NColor; field++) {
-      delete[] dU[field];
-    }
-  };
-
-  this->ReturnHydroRKPointers(Prim,
-                              true);  //##### added! because Hydro3D needs fractions for species
-
-  Real MinimumSupportEnergyCoefficient = 0;
-  if (UseMinimumPressureSupport == TRUE && level == MaximumRefinementLevel)
-    if (this->SetMinimumSupport(MinimumSupportEnergyCoefficient) == FAIL) {
-      free_dU();
-      ENZO_FAIL("Error in grid->SetMinimumSupport");
-    }
-
-  // compute dU
-  Eint fallback = 0;
-  if (this->Hydro3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
-                    MinimumSupportEnergyCoefficient, fallback) == FAIL) {
-    free_dU();
-    return FAIL;
-  }
-
-  this->SourceTerms(dU, MinimumSupportEnergyCoefficient);
-
-  if (this->UpdatePrim(dU, 0.5, 0.5) == FAIL) {
-    // fall back to zero order scheme
-    enzo::print("Falling back to zero order at RK 2nd step\n");
-
-    this->CopyOldBaryonFieldToBaryonField();
-    // change species from density to mass fraction
-    for (Eint ns = NEQ_HYDRO; ns < NEQ_HYDRO + NSpecies + NColor; ns++) {
-      for (Eint n = 0; n < size; n++) {
-        Prim[ns][n] /= Prim[iden][n];
-      }
-    }
-
-    this->ZeroFluxes(SubgridFluxes, NumberOfSubgrids);
-    fallback = 1;
-    if (this->Hydro3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
-                      MinimumSupportEnergyCoefficient, fallback) == FAIL) {
-      free_dU();
-      return FAIL;
-    }
-    this->SourceTerms(dU, MinimumSupportEnergyCoefficient);
-    if (this->UpdatePrim(dU, 0.5, 0.5) == FAIL) {
-      enzo::print("Fallback failed, give up...\n");
-      free_dU();
-      return FAIL;
-    }
-  }
-
-  free_dU();
-
-  //  PerformanceTimers[1] += ReturnWallTime() - time1;
-
-  /* If we're supposed to be outputting on Density, we need to update
-  the current maximum value of that Density. */
-
-  if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
-      StopFirstTimeAtMetalEnrichedDensity > 0.) {
-    Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-    Real *MetalPointer = NULL;
-    enzo::ScratchScope diag_scratch;
-
-    if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-      enzo::ctx::ColourFieldIndices colours;
-      colours.Metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-      colours.SNColour = FindField(SNColour, FieldType, NumberOfBaryonFields);
-      Eint MetalFieldPresent = FALSE;
-      MetalPointer = this->ResolveTotalMetalField(size, colours, diag_scratch, MetalFieldPresent);
-      if (MetalFieldPresent == FALSE) {
-        ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
-      }
-    }
-
-    for (Eint i = 0; i < size; i++) {
-      CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
-      if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
-          (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
-        CurrentMaximumMetalEnrichedDensity =
-            enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
-      }
-    }
-  }
-
-  return SUCCESS;
+  return enzo::rk::RunRK2StageCPU<false, true>(
+      this, BaryonField, FieldType, NumberOfBaryonFields, GridRank, GridDimension, dtFixed,
+      SubgridFluxes, NumberOfSubgrids, level, Prim, "Grid_RungeKutta2_2ndStep");
 }

@@ -4,158 +4,77 @@
 /
 /  written by: Peng Wang
 /  date:       May, 2007
-/  modified1:
-/
+/  modified1:  Shared left/right state builder via HydroMHDRiemannCommon.h
 /
 ************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <math.h>
+#include <cmath>
 
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 #include "EOS.h"
+#include "HydroMHDRiemannCommon.h"
 
 Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
   Real Ul[NEQ_HYDRO], Ur[NEQ_HYDRO], Fl[NEQ_HYDRO], Fr[NEQ_HYDRO], Fc[NEQ_HYDRO];
-  Real etot, eint_l, eint_r, h, dpdrho, dpde, ap = 0.0, am = 0.0, cs_l, cs_r, v2, vx_l, vx_r, vy_l,
-                                              vy_r, vz_r, vz_l, rho_r, rho_l, p_l, p_r, lm_l, lp_l,
-                                              lm_r, lp_r;
-  Real eint_c, rho_c, p_c, vx_c, vy_c, vz_c, cs_c;
-  Real lam_l, lam_r, lam_c;
+  const Real ap = 0.0, am = 0.0;
 
-  for (Eint n = 0; n < ActiveSize + 1; n++) {
-    // First, compute Fl and Ul
-    rho_l = priml[0][n];
-    eint_l = priml[1][n];
-    vx_l = priml[2][n];
-    vy_l = priml[3][n];
-    vz_l = priml[4][n];
+  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+    const auto sl = enzo::rk::BuildHydroSideState<false>(priml, n, Ul, Fl);
+    const auto sr = enzo::rk::BuildHydroSideState<false>(primr, n, Ur, Fr);
 
-    v2 = vx_l * vx_l + vy_l * vy_l + vz_l * vz_l;
-    etot = eint_l + 0.5 * v2;
-    EOS(p_l, rho_l, eint_l, h, cs_l, dpdrho, dpde, EOSType, 2);
+    const Real lam_l = enzo::min(sl.lm, sr.lm);
+    const Real lam_r = enzo::max(sl.lp, sr.lp);
 
-    Ul[iD] = rho_l;
-    Ul[iS1] = rho_l * vx_l;
-    Ul[iS2] = rho_l * vy_l;
-    Ul[iS3] = rho_l * vz_l;
-    Ul[iEtot] = rho_l * etot;
-    if (DualEnergyFormalism) {
-      Ul[iEint] = rho_l * eint_l;
-    }
+    const Real lam_c =
+        (sr.rho * sr.vx * (lam_r - sr.vx) - sl.rho * sl.vx * (lam_l - sl.vx) + sl.p - sr.p) /
+        (sr.rho * (lam_r - sr.vx) - sl.rho * (lam_l - sl.vx));
 
-    Fl[iD] = rho_l * vx_l;
-    Fl[iS1] = Ul[iS1] * vx_l + p_l;
-    Fl[iS2] = Ul[iS2] * vx_l;
-    Fl[iS3] = Ul[iS3] * vx_l;
-    Fl[iEtot] = rho_l * (0.5 * v2 + h) * vx_l;
-    if (DualEnergyFormalism) {
-      Fl[iEint] = Ul[iEint] * vx_l;
-    }
-
-    lp_l = vx_l + cs_l;
-    lm_l = vx_l - cs_l;
-
-    // Then, Fr and Ur
-    rho_r = primr[0][n];
-    eint_r = primr[1][n];
-    vx_r = primr[2][n];
-    vy_r = primr[3][n];
-    vz_r = primr[4][n];
-
-    v2 = vx_r * vx_r + vy_r * vy_r + vz_r * vz_r;
-    etot = eint_r + 0.5 * v2;
-    EOS(p_r, rho_r, eint_r, h, cs_r, dpdrho, dpde, EOSType, 2);
-
-    Ur[iD] = rho_r;
-    Ur[iS1] = rho_r * vx_r;
-    Ur[iS2] = rho_r * vy_r;
-    Ur[iS3] = rho_r * vz_r;
-    Ur[iEtot] = rho_r * etot;
-    if (DualEnergyFormalism) {
-      Ur[iEint] = rho_r * eint_r;
-    }
-
-    Fr[iD] = rho_r * vx_r;
-    Fr[iS1] = Ur[iS1] * vx_r + p_r;
-    Fr[iS2] = Ur[iS2] * vx_r;
-    Fr[iS3] = Ur[iS3] * vx_r;
-    Fr[iEtot] = rho_r * (0.5 * v2 + h) * vx_r;
-    if (DualEnergyFormalism) {
-      Fr[iEint] = Ur[iEint] * vx_r;
-    }
-
-    lp_r = vx_r + cs_r;
-    lm_r = vx_r - cs_r;
-
-    lam_l = enzo::min(lm_l, lm_r);
-    lam_r = enzo::max(lp_l, lp_r);
-
-    lam_c = (rho_r * vx_r * (lam_r - vx_r) - rho_l * vx_l * (lam_l - vx_l) + p_l - p_r) /
-            (rho_r * (lam_r - vx_r) - rho_l * (lam_l - vx_l));
+    auto emit_star_flux = [&](const enzo::rk::HydroSideState &side, Real lam) {
+      Real rho_c = side.rho * (lam - side.vx) / (lam - lam_c);
+      Real p_c = side.p + side.rho * (side.vx - lam) * (side.vx - lam_c);
+      const Real vx_c = lam_c;
+      const Real vy_c = side.vy * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
+      const Real vz_c = side.vz * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
+      const Real v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
+      Real eint_c = 0.0, h = 0.0, cs_c = 0.0, dpdrho = 0.0, dpde = 0.0;
+      EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
+      Fc[iD] = rho_c * vx_c;
+      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
+      Fc[iS2] = rho_c * vy_c * vx_c;
+      Fc[iS3] = rho_c * vz_c * vx_c;
+      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
+      if (DualEnergyFormalism) {
+        Fc[iEint] = rho_c * eint_c * vx_c;
+      }
+      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
+        FluxLine[field][n] = Fc[field];
+      }
+    };
 
     if (lam_l >= 0) {
-      for (Eint field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
         FluxLine[field][n] = Fl[field];
       }
     } else if (lam_r <= 0) {
-      for (Eint field = 0; field < NEQ_HYDRO; field++) {
+      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
         FluxLine[field][n] = Fr[field];
       }
     } else if (lam_c >= 0) {
-      // compute Fc_l
-      rho_c = rho_l * (lam_l - vx_l) / (lam_l - lam_c);
-      p_c = p_l + rho_l * (vx_l - lam_l) * (vx_l - lam_c);
-      vx_c = lam_c;
-      vy_c = vy_l * rho_l / rho_c * (lam_l - vx_l) / (lam_l - lam_c);
-      vz_c = vz_l * rho_l / rho_c * (lam_l - vx_l) / (lam_l - lam_c);
-      v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
-      EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
-      Fc[iD] = rho_c * vx_c;
-      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
-      Fc[iS2] = rho_c * vy_c * vx_c;
-      Fc[iS3] = rho_c * vz_c * vx_c;
-      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
-      if (DualEnergyFormalism) {
-        Fc[iEint] = rho_c * eint_c * vx_c;
-      }
-      for (Eint field = 0; field < NEQ_HYDRO; field++) {
-        FluxLine[field][n] = Fc[field];
-      }
+      emit_star_flux(sl, lam_l);
     } else {
-      // compute Fc_r
-      rho_c = rho_r * (lam_r - vx_r) / (lam_r - lam_c);
-      p_c = p_r + rho_r * (vx_r - lam_r) * (vx_r - lam_c);
-      vx_c = lam_c;
-      vy_c = vy_r * rho_r / rho_c * (lam_r - vx_r) / (lam_r - lam_c);
-      vz_c = vz_r * rho_r / rho_c * (lam_r - vx_r) / (lam_r - lam_c);
-      v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
-      EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
-      Fc[iD] = rho_c * vx_c;
-      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
-      Fc[iS2] = rho_c * vy_c * vx_c;
-      Fc[iS3] = rho_c * vz_c * vx_c;
-      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
-      if (DualEnergyFormalism) {
-        Fc[iEint] = rho_c * eint_c * vx_c;
-      }
-      for (Eint field = 0; field < NEQ_HYDRO; field++) {
-        FluxLine[field][n] = Fc[field];
-      }
+      emit_star_flux(sr, lam_r);
     }
 
-    if (isnan(FluxLine[iD][n])) {
+    if (std::isnan(FluxLine[iD][n])) {
       enzo::print(
           "F[iS1] NaN at n={}: fl[iS1]={:f}, fr[iS1]={:f}, Ul[iS1]={:f}, Ur[iS1]={:f}, ap={:f}, am "
           "= {:f}\n",
           n, Fl[iD], Fr[iD], Ul[iD], Ur[iD], ap, am);
-      enzo::print("lp_l={:f}, lm_l={:f}, lp_r={:f}, lm_r={:f}, cs_l={:f}, cs_r={:f}\n", lp_l, lm_l,
-                  lp_r, lm_r, cs_l, cs_r);
+      enzo::print("lp_l={:f}, lm_l={:f}, lp_r={:f}, lm_r={:f}, cs_l={:f}, cs_r={:f}\n", sl.lp,
+                  sl.lm, sr.lp, sr.lm, sl.cs, sr.cs);
       enzo::print("priml: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", priml[0][n],
                   priml[1][n], priml[2][n], priml[3][n], priml[4][n]);
       enzo::print("primr: rho = {:g}, eint = {:g}, vx = {:g}, vy = {:g}, vz = {:g}\n", primr[0][n],
@@ -164,84 +83,5 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
     }
   }
 
-  /*for (int n = 0; n < ActiveSize; n++) {
-    if (fabs(FluxLine[iEtot][n+1]-FluxLine[iEtot][n]) > 1e5) {
-      printf("flux error\n");
-      for (int n = 0; n < ActiveSize+1; n++) {
-	printf("%" GSYM" ", FluxLine[iEtot][n]);
-      }
-      printf("\n");
-
-      for (int n = 0; n < ActiveSize+1; n++) {
-	rho  = priml[0][n];
-	float eintl = priml[1][n];
-	vx   = priml[2][n];
-	vy   = priml[3][n];
-	vz   = priml[4][n];    
-	
-	v2 = vx*vx + vy*vy + vz*vz;
-	etot = eintl + 0.5*v2;
-	EOS(p, rho, eintl, h, cs_l, dpdrho, dpde, 0, 2);
-	printf("pl=%" GSYM", cs_l=%" GSYM" entl=%" GSYM", rho=%" GSYM" ",p, cs_l, eintl, rho);
-	
-	Ul[iD  ] = rho;
-	Ul[iS1 ] = rho * vx;
-	Ul[iS2 ] = rho * vy;
-	Ul[iS3 ] = rho * vz;
-	Ul[iEtot] = rho * etot;
-	
-	Fl[iD  ] = rho * vx;
-	Fl[iS1 ] = Ul[iS1] * vx + p;
-	Fl[iS2 ] = Ul[iS2] * vx;
-	Fl[iS3 ] = Ul[iS3] * vx;
-	Fl[iEtot] = rho * (0.5*v2 + h) *vx;
-	
-	lp_l = vx + cs_l;
-	lm_l = vx - cs_l;
-	
-	// Then, Fr and Ur
-	rho  = primr[0][n];
-	float eintr = primr[1][n];
-	vx   = primr[2][n];
-	vy   = primr[3][n];
-	vz   = primr[4][n];
-	
-	v2 = vx*vx + vy*vy + vz*vz;
-	etot = eintr + 0.5*v2;
-	EOS(p, rho, eintr, h, cs_r, dpdrho, dpde, 0, 2);
-	printf("pr=%" GSYM",cs_r=%" GSYM" eintr=%" GSYM" rhor=%" GSYM" \n", p, cs_r, eintr, rho);
-	
-	Ur[iD  ] = rho;
-	Ur[iS1 ] = rho * vx;
-	Ur[iS2 ] = rho * vy;
-	Ur[iS3 ] = rho * vz;
-	Ur[iEtot] = rho * etot;
-	
-	Fr[iD  ] = rho * vx;
-	Fr[iS1 ] = Ur[iS1] * vx + p;
-	Fr[iS2 ] = Ur[iS2] * vx;
-	Fr[iS3 ] = Ur[iS3] * vx;
-	Fr[iEtot] = rho * (0.5*v2 + h) *vx;
-    
-	lp_r = vx + cs_r;
-	lm_r = vx - cs_r;
-    
-	ap = Max(Zero, lp_l, lp_r);
-	am = Max(Zero, -lm_l, -lm_r);
-	printf("fr=%" GSYM",fl=%" GSYM",ap=%" GSYM",am=%" GSYM", ur=%" GSYM", ul=%" GSYM"\n",Fr[iEtot],Fl[iEtot],ap,am, Ur[iEtot], Ul[iEtot]);
-	
-	for (int field = 0; field < NEQ_HYDRO; field++) {
-	  FluxLine[field][n] = (ap*Fl[field]+am*Fr[field]-ap*am*(Ur[field]-Ul[field]))/(ap+am);
-	}
-	
-	
-      }
-   
-      
-      return FAIL;
-    }
-    }*/
-
-  //return FAIL;
   return SUCCESS;
 }

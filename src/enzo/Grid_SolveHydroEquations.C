@@ -29,6 +29,7 @@
 #include "Grid.h"
 #include "fortran.def"
 #include "EnzoScratchPool.h"
+#include "EnzoHydroStageCommon.h"
 
 /* function prototypes */
 
@@ -60,7 +61,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
-    Eint dim, i, j, field, size, n, colnum[MAX_COLOR];
+    Eint dim, i, field, size, colnum[MAX_COLOR];
     std::int64_t GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
@@ -286,55 +287,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* Set up our restart dump fluxes container */
     this->SubgridFluxStorage = SubgridFluxes;
     this->NumberOfSubgrids = NumberOfSubgrids;
-
-    for (i = 0; i < NumberOfSubgrids; i++) {
-      for (dim = 0; dim < GridRank; dim++) {
-        /* compute size (in floats) of flux storage */
-
-        Eint flux_size = 1;
-        for (j = 0; j < GridRank; j++)
-          flux_size *= SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] -
-                       SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] + 1;
-
-        /* set unused dims (for the solver, which is hardwired for 3d). */
-
-        for (j = GridRank; j < 3; j++) {
-          SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->RightFluxStartGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
-        }
-
-        /* Allocate space (if necessary). */
-
-        for (field = 0; field < NumberOfBaryonFields; field++) {
-          //
-          if (SubgridFluxes[i]->LeftFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->LeftFluxes[field][dim] = new Real[flux_size];
-          if (SubgridFluxes[i]->RightFluxes[field][dim] == NULL)
-            SubgridFluxes[i]->RightFluxes[field][dim] = new Real[flux_size];
-          for (n = 0; n < flux_size; n++) {
-            SubgridFluxes[i]->LeftFluxes[field][dim][n] = 0;
-            SubgridFluxes[i]->RightFluxes[field][dim][n] = 0;
-          }
-        }
-
-        for (field = NumberOfBaryonFields; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-          SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-          SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-        }
-
-      }  // next dimension
-
-      /* make things pretty */
-
-      for (dim = GridRank; dim < 3; dim++)
-        for (field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-          SubgridFluxes[i]->LeftFluxes[field][dim] = NULL;
-          SubgridFluxes[i]->RightFluxes[field][dim] = NULL;
-        }
-
-    }  // end of loop over subgrids
+    enzo::hydro::AllocateAndZeroSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridRank,
+                                              NumberOfBaryonFields);
 
     /* compute global start index for left edge of entire grid 
        (including boundary zones) */
@@ -503,34 +457,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* If we're supposed to be outputting on Density, we need to update
      the current maximum value of that Density. */
 
-    if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
-        StopFirstTimeAtMetalEnrichedDensity > 0.) {
-      Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-      Real *MetalPointer = NULL;
-
-      if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-        enzo::ctx::ColourFieldIndices colours;
-        colours.Metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-        colours.SNColour = FindField(SNColour, FieldType, NumberOfBaryonFields);
-        Eint MetalFieldPresent = FALSE;
-        MetalPointer = this->ResolveTotalMetalField(size, colours, scratch, MetalFieldPresent);
-
-        if (MetalFieldPresent == FALSE) {
-          ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
-        }
-      }
-
-      for (i = 0; i < size; i++) {
-        CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
-
-        if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
-            (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
-          CurrentMaximumMetalEnrichedDensity =
-              enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
-        }
-      }
-
-    }  // end: if (OutputOnDensity == 1 || ...
+    enzo::hydro::UpdateMaxDensityDiagnostics(this, BaryonField, FieldType, NumberOfBaryonFields,
+                                             size, scratch);
 
   }  // end: if (NumberOfBaryonFields > 0)
 

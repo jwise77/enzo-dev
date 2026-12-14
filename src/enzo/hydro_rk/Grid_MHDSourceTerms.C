@@ -26,6 +26,7 @@
 #include "TopGridData.h"
 #include "Grid.h"
 #include "EOS.h"
+#include "HydroMHDRK2Common.h"
 #include "hydro_rk/SuperNova.h"
 
 void mt_init(unsigned int seed);
@@ -53,34 +54,9 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
     }
 
   if (DualEnergyFormalism) {
-    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
-    FLOAT coef = 0.5;
-    FLOAT dtdx = coef * dtFixed / CellWidth[0][0] / a,
-          dtdy = (GridRank > 1) ? coef * dtFixed / CellWidth[1][0] / a : 0.0,
-          dtdz = (GridRank > 2) ? coef * dtFixed / CellWidth[2][0] / a : 0.0;
-    Real rho, eint, p, divVdt, h, cs, dpdrho, dpde;
-    Eint n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-          ip1 = igrid + 1;
-          im1 = igrid - 1;
-          jp1 = (GridRank > 1) ? i + GridDimension[0] * (j + 1 + k * GridDimension[1]) : 0;
-          jm1 = (GridRank > 1) ? i + GridDimension[0] * (j - 1 + k * GridDimension[1]) : 0;
-          kp1 = (GridRank > 2) ? i + GridDimension[0] * (j + (k + 1) * GridDimension[1]) : 0;
-          km1 = (GridRank > 2) ? i + GridDimension[0] * (j + (k - 1) * GridDimension[1]) : 0;
-          divVdt = dtdx * (BaryonField[Vel1Num][ip1] - BaryonField[Vel1Num][im1]) +
-                   dtdy * (BaryonField[Vel2Num][jp1] - BaryonField[Vel2Num][jm1]) +
-                   dtdz * (BaryonField[Vel3Num][kp1] - BaryonField[Vel3Num][km1]);
-          rho = BaryonField[DensNum][igrid];
-          eint = BaryonField[GENum][igrid];
-          eint = enzo::max(eint, min_coeff * rho);
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
-          dU[iEint][n] -= p * divVdt;
-        }
-      }
-    }
+    enzo::rk::AddCartesianDualEnergyPdV(BaryonField, dU, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
+                                        GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                                        CellWidth, dtFixed, a, min_coeff);
   }
 
   if (CRModel) {
@@ -244,31 +220,9 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if ((SelfGravity) || ExternalGravity || UniformGravity || PointSourceGravity) {
-    Eint igrid;
-    Real rho, gx, gy, gz;
-    Real vx, vy, vz;
-    Eint n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-          rho = BaryonField[DensNum][igrid];
-
-          gx = AccelerationField[0][igrid];
-          gy = (GridRank > 1) ? (AccelerationField[1][igrid]) : 0;
-          gz = (GridRank > 2) ? (AccelerationField[2][igrid]) : 0;
-
-          vx = BaryonField[Vel1Num][igrid];
-          vy = BaryonField[Vel2Num][igrid];
-          vz = BaryonField[Vel3Num][igrid];
-
-          dU[iS1][n] += dtFixed * gx * rho;
-          dU[iS2][n] += dtFixed * gy * rho;
-          dU[iS3][n] += dtFixed * gz * rho;
-          dU[iEtot][n] += dtFixed * rho * (gx * vx + gy * vy + gz * vz);
-        }
-      }
-    }
+    enzo::rk::AddGravitySourceTerms(BaryonField, AccelerationField, dU, DensNum, Vel1Num, Vel2Num,
+                                    Vel3Num, GridRank, GridDimension, GridStartIndex, GridEndIndex,
+                                    dtFixed);
   }
 
   if (ComovingCoordinates == 1) {  // add some B related cosmological expansion terms here
@@ -303,97 +257,17 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   if (UseDrivingField) {
     Eint Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
-      enzo::print("grid::SourceTerms: canot identify driving fields.\n");
+      enzo::print("grid::MHDSourceTerms: cannot identify driving fields.\n");
       return FAIL;
     }
-    Eint igrid;
-    Real drivex, drivey, drivez, vx, vy, vz, rho;
-    Eint n = 0;
-
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-
-          rho = BaryonField[DensNum][igrid];
-          drivex = BaryonField[Drive1Num][igrid];
-          drivey = BaryonField[Drive2Num][igrid];
-          drivez = BaryonField[Drive3Num][igrid];
-          vx = BaryonField[Vel1Num][igrid];
-          vy = BaryonField[Vel2Num][igrid];
-          vz = BaryonField[Vel3Num][igrid];
-
-          dU[iS1][n] += dtFixed * rho * drivex * DrivingEfficiency;
-          dU[iS2][n] += dtFixed * rho * drivey * DrivingEfficiency;
-          dU[iS3][n] += dtFixed * rho * drivez * DrivingEfficiency;
-          dU[iEtot][n] += dtFixed * rho *
-                          (drivex * vx + drivey * vy + drivez * vz +
-                           0.5 * dtFixed * (drivex * drivex + drivey * drivey + drivez * drivez)) *
-                          DrivingEfficiency;
-        }
-      }
-    }
+    enzo::rk::AddDrivingSourceTerms(BaryonField, dU, DensNum, Vel1Num, Vel2Num, Vel3Num, Drive1Num,
+                                    Drive2Num, Drive3Num, GridDimension, GridStartIndex,
+                                    GridEndIndex, dtFixed);
   }
 
   if (UseSGSModel) {
-    // if an explicit filtering operation should be used, otherwise
-    // grid-scale quantities are used
-    if (SGSFilterWidth > 1.) {
-      if (this->SGSUtil_FilterFields() == FAIL) {
-        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_FilterFields.\n");
-        return FAIL;
-      }
-
-      // if the partial derivatives of primitive variables are required
-      // in the calculation of the SGS models
-      if (SGSNeedJacobians) {
-        // velocity Jacobian
-        if (this->SGSUtil_ComputeJacobian(JacVel, FilteredFields[1], FilteredFields[2],
-                                          FilteredFields[3]) == FAIL) {
-          enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
-          return FAIL;
-        }
-        // magnetic field Jacobian
-        if (this->SGSUtil_ComputeJacobian(JacB, FilteredFields[4], FilteredFields[5],
-                                          FilteredFields[6]) == FAIL) {
-          enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
-          return FAIL;
-        }
-      }
-
-      // Scale-similarity type models need filtered mixed terms, such as flt(u_i B_j), etc.
-      if (SGSNeedMixedFilteredQuantities) {
-        if (this->SGSUtil_ComputeMixedFilteredQuantities() == FAIL) {
-          enzo::print(stderr,
-                      "grid::MHDSourceTerms: Error in SGSUtil_ComputeMixedFilteredQuantities().\n");
-          return FAIL;
-        }
-      }
-
-    } else {
-      /* we don't need a special check for SGSNeedJacobians here as all models apart
-       * from the scale-similarity model need Jacbobians and the scale-similarity model
-       * always has SGSFilterWidth > 1.
-       */
-      if (this->SGSUtil_ComputeJacobian(JacVel, BaryonField[Vel1Num], BaryonField[Vel2Num],
-                                        BaryonField[Vel3Num]) == FAIL) {
-        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(Vel).\n");
-        return FAIL;
-      }
-      if (this->SGSUtil_ComputeJacobian(JacB, BaryonField[B1Num], BaryonField[B2Num],
-                                        BaryonField[B3Num]) == FAIL) {
-        enzo::print(stderr, "grid::MHDSourceTerms: Error in SGSUtil_ComputeJacobian(B).\n");
-        return FAIL;
-      }
-    }
-
-    if (this->SGS_AddMomentumTerms(dU) == FAIL) {
-      enzo::print(stderr, "grid::MHDSourceTerms: Error in SGS_AddMomentumTerms(dU).\n");
-      return FAIL;
-    }
-
-    if (this->SGS_AddEMFTerms(dU) == FAIL) {
-      enzo::print(stderr, "grid::MHDSourceTerms: Error in SGS_AddEMFTerms(dU).\n");
+    if (enzo::rk::AddSGSSourceTerms<true>(this, BaryonField, dU, Vel1Num, Vel2Num, Vel3Num, B1Num,
+                                          B2Num, B3Num, "grid::MHDSourceTerms") == FAIL) {
       return FAIL;
     }
   }
@@ -402,68 +276,9 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
 
   if ((ProblemType == 35 || ProblemType == 36 || ProblemType == 37) &&
       ShearingBoxProblemType != 0) {
-    Eint igrid;
-    Real rho;
-    FLOAT xPos[3];
-    Real vels[3];
-    Eint n = 0;
-
-    Eint iden = FindField(Density, FieldType, NumberOfBaryonFields);
-    Eint ivx = FindField(Velocity1, FieldType, NumberOfBaryonFields);
-    Eint ivy = FindField(Velocity2, FieldType, NumberOfBaryonFields);
-    Eint ivz = 0;
-    if (GridRank == 3)
-      ivz = FindField(Velocity3, FieldType, NumberOfBaryonFields);
-
-    Eint indexNumbers[3] = {iS1, iS2, iS3};
-
-    Real A[3] = {0, 0, 0};  //Omega
-    A[ShearingOtherDirection] = AngularVelocity;
-
-    Real lengthx = DomainRightEdge[0] - DomainLeftEdge[0];
-    Real lengthy = DomainRightEdge[1] - DomainLeftEdge[1];
-    Real lengthz;
-    if (GridRank == 3)
-      lengthz = DomainRightEdge[2] - DomainLeftEdge[2];
-    else
-      lengthz = 0.0;
-
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
-          igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-          rho = BaryonField[iden][igrid];
-          xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
-          xPos[1] = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - lengthy / 2.0;
-          if (GridRank == 3)
-            xPos[2] = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - lengthz / 2.0;
-          else
-            xPos[2] = 0;
-
-          vels[0] = BaryonField[ivx][igrid];
-          vels[1] = BaryonField[ivy][igrid];
-          if (GridRank == 3)
-            vels[2] = BaryonField[ivz][igrid];
-          else
-            vels[2] = 0;
-
-          //Omega cross V
-
-          dU[indexNumbers[0]][n] -= dtFixed * 2.0 * rho * (A[1] * vels[2] - A[2] * vels[1]);
-          dU[indexNumbers[1]][n] -= dtFixed * 2.0 * rho * (A[2] * vels[0] - A[0] * vels[2]);
-          if (GridRank == 3)
-            dU[indexNumbers[2]][n] -= dtFixed * 2.0 * rho * (A[0] * vels[1] - A[1] * vels[0]);
-
-          dU[indexNumbers[ShearingBoundaryDirection]][n] += dtFixed * 2.0 * rho * VelocityGradient *
-                                                            AngularVelocity * AngularVelocity *
-                                                            xPos[ShearingBoundaryDirection];
-
-          dU[iEtot][n] += dtFixed * 2.0 * rho * VelocityGradient * AngularVelocity *
-                          AngularVelocity * xPos[ShearingBoundaryDirection] *
-                          vels[ShearingBoundaryDirection];
-        }
-      }
-    }
+    enzo::rk::AddShearingBoxSourceTerms(BaryonField, FieldType, NumberOfBaryonFields, dU, GridRank,
+                                        GridDimension, GridStartIndex, GridEndIndex, CellLeftEdge,
+                                        CellWidth, dtFixed);
   }
 
   if (UseMagneticSupernovaFeedback) {

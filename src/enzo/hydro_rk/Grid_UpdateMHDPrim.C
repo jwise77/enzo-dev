@@ -24,6 +24,7 @@
 #include "TopGridData.h"
 #include "Grid.h"
 #include "EOS.h"
+#include "HydroMHDRK2Common.h"
 
 Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
   if (ProcessorNumber != MyProcessorNumber) {
@@ -41,7 +42,7 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
       ENZO_FAIL("Cannot Find Cosmic Rays");
   }
 
-  Eint i, j, k, n, dim, igrid, field, size, activesize;
+  Eint i, j, k, n, dim, igrid, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -50,92 +51,14 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
-  Real *D = NULL, *sum = NULL;
-  Real SmallX = 1e-20;
-
-  // ORIGINAL
-  if ((NSpecies + NColor) > 0) {
-    D = new Real[activesize];
-    sum = new Real[activesize];
-    for (i = 0; i < activesize; i++) {
-      D[i] = 0.0;
-      sum[i] = 0.0;
-    }
-  }
-
   Real *Prim[NEQ_MHD + NSpecies + NColor];
   Real *OldPrim[NEQ_MHD + NSpecies + NColor];
   this->ReturnHydroRKPointers(Prim, false);
   this->ReturnOldHydroRKPointers(OldPrim, false);
 
-  //##### Want to mix species and colors for renormalization?  Normally you don't
-  Eint NSpecies_renorm;
-  if (MixSpeciesAndColors)
-    NSpecies_renorm = NSpecies + NColor;
-  else if (NoMultiSpeciesButColors) {
-    NSpecies_renorm = NSpecies;
-  } else
-    switch (MultiSpecies) {  //update pure species! not colours!
-      case 0:
-        NSpecies_renorm = 0;
-        break;
-      case 1:
-        NSpecies_renorm = 5;
-        break;
-      case 2:
-        NSpecies_renorm = 8;
-        break;
-      case 3:
-        NSpecies_renorm = 11;
-        break;
-      default:
-        NSpecies_renorm = 0;
-        break;
-    }
-
-  // update species
-  for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
-    n = 0;
-    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-          Prim[field][igrid] = c1 * OldPrim[field][igrid] +
-                               (1 - c1) * Prim[field][igrid] * Prim[iden][igrid] +
-                               c2 * dU[field][n];
-          if (NoMultiSpeciesButColors != 1)
-            D[n] += Prim[field][igrid];
-        }
-      }
-    }
-  }
-
-  // renormalize species
-  if (NoMultiSpeciesButColors != 1) {
-    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
-      n = 0;
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++) {
-            Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid] / D[n]), SmallX));
-            sum[n] += Prim[field][igrid];
-          }
-        }
-      }
-    }
-
-    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies_renorm; field++) {
-      n = 0;
-      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++, igrid++)
-            Prim[field][igrid] /= sum[n];
-        }
-      }
-    }
-  }  //close if (NoMultiSpeciesButColors == 1)
+  enzo::ScratchScope scratch;
+  enzo::rk::UpdateAndRenormalizeSpecies(Prim, OldPrim, dU, NEQ_MHD, activesize, GridDimension,
+                                        GridStartIndex, GridEndIndex, c1, c2, scratch);
   /* Update conserved variables */
 
   Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old,
@@ -306,17 +229,9 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
   }
 
   // Convert species from mass fraction to density
-  if (NoMultiSpeciesButColors != 1)
-    for (field = NEQ_MHD; field < NEQ_MHD + NSpecies + NColor; field++)
-      for (n = 0; n < size; n++)
-        Prim[field][n] *= Prim[iden][n];
+  enzo::rk::ConvertSpeciesMassFractionsToDensity(Prim, NEQ_MHD, size);
 
   this->UpdateElectronDensity();
-
-  if ((NSpecies + NColor) > 0) {
-    delete[] D;
-    delete[] sum;
-  }
 
   return SUCCESS;
 }

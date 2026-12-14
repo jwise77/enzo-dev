@@ -155,6 +155,19 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
                            LevelHierarchyEntry *Level);
 #endif
 
+#ifdef SAB
+#ifdef FAST_SIB
+Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                             SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
+                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                             Eint CycleNumber);
+#else
+Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
+                             TopGridData *MetaData, ExternalBoundary *Exterior,
+                             LevelHierarchyEntry *Level, Eint CycleNumber);
+#endif
+#endif
+
 namespace {
 #ifdef FAST_SIB
 inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
@@ -163,13 +176,98 @@ inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGr
                                         LevelHierarchyEntry *Level) {
   return SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, Level);
 }
+
+inline Eint InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level,
+                                      TopGridData *MetaData, FLOAT When,
+                                      SiblingGridList **SiblingGridListStorage) {
+  return PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
+}
 #else
 inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
                                         SiblingGridList *, Eint level, TopGridData *MetaData,
                                         ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
   return SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level);
 }
+
+inline Eint InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level,
+                                      TopGridData *MetaData, FLOAT When, SiblingGridList **) {
+  return PrepareDensityField(LevelArray, level, MetaData, When);
+}
 #endif
+
+#ifdef SAB
+#ifdef FAST_SIB
+inline Eint InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                          SiblingGridList SiblingList[], Eint level,
+                                          TopGridData *MetaData, ExternalBoundary *Exterior,
+                                          LevelHierarchyEntry *Level, Eint CycleNumber) {
+  return SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                 Level, CycleNumber);
+}
+#else
+inline Eint InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                          SiblingGridList *, Eint level, TopGridData *MetaData,
+                                          ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                                          Eint CycleNumber) {
+  return SetAccelerationBoundary(Grids, NumberOfGrids, level, MetaData, Exterior, Level,
+                                 CycleNumber);
+}
+#endif
+#endif
+
+inline bool IsRungeKuttaHydro(Eint method) noexcept {
+  return method == HD_RK || method == MHD_RK;
+}
+
+inline void ComputeGridAccelerations(grid *this_grid, Eint level, bool copy_potential_to_baryon) {
+  if (SelfGravity && level <= MaximumGravityRefinementLevel) {
+    if (level > 0) {
+      this_grid->SolveForPotential(level);
+    }
+    this_grid->ComputeAccelerations(level);
+    if (copy_potential_to_baryon) {
+      this_grid->CopyPotentialToBaryonField();
+    }
+  }
+  this_grid->ComputeAccelerationFieldExternal();
+#ifdef TRANSFER
+  this_grid->AddRadiationPressureAcceleration();
+#endif /* TRANSFER */
+}
+
+inline void AdvanceGridHydroStage(grid *this_grid, Eint stage, Eint cycle_number,
+                                  fluxes *subgrid_fluxes[], Eint num_subgrids, Eint level,
+                                  ExternalBoundary *Exterior) {
+  if (!UseHydro) {
+    return;
+  }
+  if (!IsRungeKuttaHydro(HydroMethod)) {
+    this_grid->SolveHydroEquations(cycle_number, num_subgrids, subgrid_fluxes, level);
+    return;
+  }
+  if (stage == 0) {
+    if (HydroMethod == HD_RK) {
+      this_grid->RungeKutta2_1stStep(subgrid_fluxes, num_subgrids, level, Exterior);
+    } else if (HydroMethod == MHD_RK) {
+      this_grid->MHDRK2_1stStep(subgrid_fluxes, num_subgrids, level, Exterior);
+    }
+  } else {
+    if (HydroMethod == HD_RK) {
+      this_grid->RungeKutta2_2ndStep(subgrid_fluxes, num_subgrids, level, Exterior);
+    } else if (HydroMethod == MHD_RK) {
+      this_grid->MHDRK2_2ndStep(subgrid_fluxes, num_subgrids, level, Exterior);
+      if (UseAmbipolarDiffusion) {
+        this_grid->AddAmbipolarDiffusion();
+      }
+      if (UseResistivity) {
+        this_grid->AddResistivity();
+      }
+    }
+    if (UseViscosity) {
+      this_grid->AddViscosity();
+    }
+  }
+}
 }  // namespace
 
 #ifdef SAB
@@ -335,15 +433,14 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                     b) copy any overlapping zones.  */
 
   if (CheckpointRestart == FALSE) {
+    if (InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level]) == FAIL) {
 #ifdef FAST_SIB
-    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                              LevelArray[level]) == FAIL)
       ENZO_FAIL("Error in SetBoundaryConditions (FastSib)");
 #else
-    if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]) ==
-        FAIL)
       ENZO_FAIL("Error in SetBoundaryConditions (SlowSib)");
 #endif
+    }
   }
 
   Grids[0]->GridData->SetNumberOfColours();
@@ -465,12 +562,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       /* Prepare the density field (including particle density). */
 
       When = 0.5;
-
-#ifdef FAST_SIB
-      PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
-#else   // !FAST_SIB
-      PrepareDensityField(LevelArray, level, MetaData, When);
-#endif  // end FAST_SIB
+      InvokePrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
 
       /* Prepare normalization for random forcing. Involves top grid only. */
 
@@ -485,160 +577,62 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       }
 
       /* ------------------------------------------------------- */
-      /* Evolve all grids by timestep dtThisLevel. */
+      /* Unified Euler (1-stage) and Runge-Kutta (2-stage) hydro evolution. */
 
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, TopGridTimeStep, level,
-                                    LevelCycleCount);
-        /* Gravity: compute acceleration field for grid and particles. */
-        if (SelfGravity) {
-          if (level <= MaximumGravityRefinementLevel) {
-            /* Compute the potential. */
-
-            if (level > 0)
-              Grids[grid1]->GridData->SolveForPotential(level);
-            Grids[grid1]->GridData->ComputeAccelerations(level);
-            Grids[grid1]->GridData->CopyPotentialToBaryonField();
-          }
-          /* otherwise, interpolate potential from coarser grid, which is
-               now done in PrepareDensity. */
-
-        }  // end: if (SelfGravity)
-
-        /* Gravity: compute field due to preset sources. */
-
-        Grids[grid1]->GridData->ComputeAccelerationFieldExternal();
-
-        /* Radiation Pressure: add to acceleration field */
-#ifdef TRANSFER
-        Grids[grid1]->GridData->AddRadiationPressureAcceleration();
-#endif /* TRANSFER */
-
-        /* Check for energy conservation. */
-        /*
-           if (ComputePotential)
-           if (CheckEnergyConservation(Grids, grid, NumberOfGrids, level,
-           dtThisLevel) == FAIL) {
-           ENZO_FAIL("Error in CheckEnergyConservation.\n");
-           }
-           */
-#ifdef SAB
-      }  // End of loop over grids
-
-      //Ensure the consistency of the AccelerationField
-      SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                              LevelArray[level], LevelCycleCount[level]);
-
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-#endif  //SAB.
-        /* Copy current fields (with their boundaries) to the old fields
-           in preparation for the new step. */
-
-        Grids[grid1]->GridData->CopyBaryonFieldToOldBaryonField();
-
-        /* Call Schrodinger solver. */
-
-        if (QuantumPressure == 1)
-          Grids[grid1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
-
-        // Find recently-supernova stars to add them the MagneticSupernovaList
-        if ((UseMagneticSupernovaFeedback) && (level == MaximumRefinementLevel))
-          Grids[grid1]->GridData->AddMagneticSupernovaeToList();
-
-        /* Call hydro solver and save fluxes around subgrids. 
-         * HD_RK and MHD_RK are the 2nd order Runge-Kutta integrations, which 
-         * require two steps (*_1stStep and *_2ndStep) 
-         * and additional boundary condition calls.
-         * All others (PPM, Zeus, MHD_Li/CT) are called from SolveHydroEquations
-         */
-
-        if (UseHydro) {
-          if (HydroMethod != HD_RK && HydroMethod != MHD_RK) {
-            Grids[grid1]->GridData->SolveHydroEquations(LevelCycleCount[level],
-                                                        NumberOfSubgrids[grid1],
-                                                        SubgridFluxesEstimate[grid1], level);
-          } else {
-            if (HydroMethod == HD_RK)
-              Grids[grid1]->GridData->RungeKutta2_1stStep(SubgridFluxesEstimate[grid1],
-                                                          NumberOfSubgrids[grid1], level, Exterior);
-            else if (HydroMethod == MHD_RK) {
-              Grids[grid1]->GridData->MHDRK2_1stStep(SubgridFluxesEstimate[grid1],
-                                                     NumberOfSubgrids[grid1], level, Exterior);
-            }
-          }  //hydro method
-        }  //usehydro
-      }  //grids
-
-      if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
-#ifdef FAST_SIB
-        SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                              LevelArray[level]);
-#else
-        SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, LevelArray[level]);
-#endif
-
-        RK2SecondStepBaryonDeposit =
-            1;  // set this to (0/1) to (not use/use) this extra step  //#####
-        if (RK2SecondStepBaryonDeposit && SelfGravity && UseHydro) {
-          When = 0.5;
-#ifdef FAST_SIB
-          PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
-#else
-          PrepareDensityField(LevelArray, level, MetaData, When);
-#endif  // end FAST_SIB
-
+      const Eint num_hydro_stages = IsRungeKuttaHydro(HydroMethod) ? 2 : 1;
+      for (Eint stage = 0; stage < num_hydro_stages; ++stage) {
+        if (stage == 0) {
           for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-            /* Gravity: compute acceleration field for grid and particles. */
-            if (RK2SecondStepBaryonDeposit && SelfGravity) {
-              if (level <= MaximumGravityRefinementLevel) {
-                if (level > 0)
-                  Grids[grid1]->GridData->SolveForPotential(level);
-                Grids[grid1]->GridData->ComputeAccelerations(level);
-              }
-            }  // end: if (SelfGravity)
-
-            Grids[grid1]->GridData->ComputeAccelerationFieldExternal();
-
-#ifdef TRANSFER
-            Grids[grid1]->GridData->AddRadiationPressureAcceleration();
-#endif /* TRANSFER */
-
+            CallProblemSpecificRoutines(MetaData, Grids[grid1], grid1, &norm, TopGridTimeStep,
+                                        level, LevelCycleCount);
+            ComputeGridAccelerations(Grids[grid1]->GridData, level, true);
+#ifdef SAB
           }  // End of loop over grids
 
+          InvokeSetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData,
+                                        Exterior, LevelArray[level], LevelCycleCount[level]);
+
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+#endif  // SAB
+            Grids[grid1]->GridData->CopyBaryonFieldToOldBaryonField();
+
+            if (QuantumPressure == 1) {
+              Grids[grid1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
+            }
+
+            if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
+              Grids[grid1]->GridData->AddMagneticSupernovaeToList();
+            }
+
+            AdvanceGridHydroStage(Grids[grid1]->GridData, stage, LevelCycleCount[level],
+                                  SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level,
+                                  Exterior);
+          }
+        } else {
+          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      LevelArray[level]);
+
+          RK2SecondStepBaryonDeposit = 1;
+          if (RK2SecondStepBaryonDeposit && SelfGravity && UseHydro) {
+            When = 0.5;
+            InvokePrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
+
+            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+              ComputeGridAccelerations(Grids[grid1]->GridData, level, false);
+            }
 #ifdef SAB
-          //Ensure the consistency of the AccelerationField
-          SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                  LevelArray[level], LevelCycleCount[level]);
+            InvokeSetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData,
+                                          Exterior, LevelArray[level], LevelCycleCount[level]);
+#endif  // SAB
+          }
 
-#endif  //SAB.
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            AdvanceGridHydroStage(Grids[grid1]->GridData, stage, LevelCycleCount[level],
+                                  SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level,
+                                  Exterior);
+          }
         }
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          if (UseHydro) {
-            if (HydroMethod == HD_RK)
-              Grids[grid1]->GridData->RungeKutta2_2ndStep(SubgridFluxesEstimate[grid1],
-                                                          NumberOfSubgrids[grid1], level, Exterior);
-
-            else if (HydroMethod == MHD_RK) {
-              Grids[grid1]->GridData->MHDRK2_2ndStep(SubgridFluxesEstimate[grid1],
-                                                     NumberOfSubgrids[grid1], level, Exterior);
-              if (UseAmbipolarDiffusion)
-                Grids[grid1]->GridData->AddAmbipolarDiffusion();
-
-              if (UseResistivity)
-                Grids[grid1]->GridData->AddResistivity();
-
-            }  // ENDIF MHD_RK
-
-            //time1 = ReturnWallTime(); dcc get this, I guess.
-
-            /* Add viscosity */
-
-            if (UseViscosity)
-              Grids[grid1]->GridData->AddViscosity();
-
-          }  // ENDIF UseHydro
-        }  //grid
-      }  //RK hydro
+      }  // end unified hydro/RK stages
 
       /* Solve the cooling and species rate equations. */
 

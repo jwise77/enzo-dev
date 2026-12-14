@@ -4,401 +4,195 @@
 /
 /  written by: J. S. Oishi
 /  date:       1 April 2011
-/  modified1:
-/
+/  modified1:  Shared left/right state & Dedner GLM helpers via HydroMHDRiemannCommon.h
 /
 ************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <math.h>
+#include <cmath>
 
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 #include "EOS.h"
+#include "HydroMHDRiemannCommon.h"
 
-Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize) {
+namespace {
+
+struct HLLDStarSide {
+  Real rho_s;
+  Real vy_s;
+  Real vz_s;
+  Real By_s;
+  Real Bz_s;
+  Real Bv_s;
+  Real etot_s;
+};
+
+inline HLLDStarSide ComputeHLLDStarSide(const enzo::rk::MHDSideState &side, Real S, Real S_M,
+                                        Real Bx, Real pt_s) {
+  HLLDStarSide st{};
+  st.rho_s = side.rho * (S - side.vx) / (S - S_M);
+  const Real sam = side.vx - side.cf;
+  const Real sap = side.vx + side.cf;
+
+  if ((std::fabs(S_M - side.vx) <= enzo::real_epsilon) &&
+      (std::fabs(side.By) <= enzo::real_epsilon) && (std::fabs(side.Bz) <= enzo::real_epsilon) &&
+      (Bx * Bx >= Gamma * side.p) &&
+      ((std::fabs(S - sam) <= enzo::real_epsilon) || (std::fabs(S - sap) <= enzo::real_epsilon))) {
+    st.vy_s = side.vy;
+    st.vz_s = side.vz;
+    st.By_s = side.By;
+    st.Bz_s = side.Bz;
+  } else {
+    const Real denom = side.rho * (S - side.vx) * (S - S_M) - Bx * Bx;
+    const Real vv_s = (S_M - side.vx) / denom;
+    const Real bb_s = (side.rho * (S - side.vx) * (S - side.vx) - Bx * Bx) / denom;
+    st.vy_s = side.vy - Bx * side.By * vv_s;
+    st.vz_s = side.vz - Bx * side.Bz * vv_s;
+    st.By_s = side.By * bb_s;
+    st.Bz_s = side.Bz * bb_s;
+  }
+
+  st.Bv_s = S_M * Bx + st.vy_s * st.By_s + st.vz_s * st.Bz_s;
+  st.etot_s =
+      ((S - side.vx) * side.etot - side.pt * side.vx + pt_s * S_M + Bx * (side.Bv - st.Bv_s)) /
+      (S - S_M);
+  return st;
+}
+
+inline void FillHLLDConservedState(Real U[], Real rho, Real S_M, Real vy, Real vz, Real etot,
+                                   Real eint, Real Bx, Real By, Real Bz, Real Phi, Real Ecr) {
+  U[iD] = rho;
+  U[iS1] = rho * S_M;
+  U[iS2] = rho * vy;
+  U[iS3] = rho * vz;
+  U[iEtot] = etot;
+  if (DualEnergyFormalism) {
+    U[iEint] = rho * eint;
+  }
+  U[iBx] = Bx;
+  U[iBy] = By;
+  U[iBz] = Bz;
+  U[iPhi] = Phi;
+  if (CRModel) {
+    U[iCR] = Ecr;
+  }
+}
+
+}  // namespace
+
+Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Eint ActiveSize) {
   Real Ul[NEQ_MHD], Ur[NEQ_MHD], Fl[NEQ_MHD], Fr[NEQ_MHD], Us[NEQ_MHD], Uss[NEQ_MHD];
-  Real etot_l, etot_r, eint_l, eint_r, h, dpdrho, dpde, rho_l, rho_r, vx_l, vy_l, vz_l, vx_r, vy_r,
-      vz_r, Bx_l, Bx_r, Bx, By_l, Bz_l, By_r, Bz_r, Phi_l, Phi_r, v2, B2, Bv_l, Bv_r, p_l, p_r,
-      cs_l, cs_r, pt_l, pt_r, Ecr_l = 0.0, Ecr_r = 0.0, Pcr_l = 0.0, Pcr_r = 0.0;
-  Real rho_ls, rho_rs, vy_ls, vy_rs, vz_ls, vz_rs, vv_ls, vv_rs, By_ls, By_rs, Bz_ls, Bz_rs, Bv_ls,
-      Bv_rs, bb_ls, bb_rs, eint_ls = 0.0, eint_rs = 0.0, etot_ls, etot_rs, pt_s;
-  Real vy_ss, vz_ss, By_ss, Bz_ss, Bv_ss, eint_lss = 0.0, eint_rss = 0.0, etot_lss, etot_rss,
-                                          rho_savg;
-  Real S_l, S_r, S_ls, S_rs, S_M;  // wave speeds
-  Real cf_l, cf_r, sam, sap;       // fast speeds
 
-  for (Eint n = 0; n < ActiveSize + 1; n++) {
-    // First, compute Fl and Ul
-    rho_l = priml[0][n];
-    eint_l = priml[1][n];
-    vx_l = priml[2][n];
-    vy_l = priml[3][n];
-    vz_l = priml[4][n];
-    Bx_l = priml[5][n];
-    By_l = priml[6][n];
-    Bz_l = priml[7][n];
-    Phi_l = priml[8][n];
-    if (CRModel) {
-      Ecr_l = priml[9][n];
-      Pcr_l = Ecr_l * (CRgamma - 1.0);
-    }
-    B2 = Bx_l * Bx_l + By_l * By_l + Bz_l * Bz_l;
-    Bv_l = Bx_l * vx_l + By_l * vy_l + Bz_l * vz_l;
+  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+    const auto sl = enzo::rk::BuildMHDSideStateTotalPressure(priml, n, Ul, Fl);
+    const auto sr = enzo::rk::BuildMHDSideStateTotalPressure(primr, n, Ur, Fr);
 
-    v2 = vx_l * vx_l + vy_l * vy_l + vz_l * vz_l;
-    etot_l = rho_l * (eint_l + 0.5 * v2) + 0.5 * B2;
-    EOS(p_l, rho_l, eint_l, h, cs_l, dpdrho, dpde, EOSType, 2);
-    pt_l = p_l + 0.5 * B2 + (CRModel ? Pcr_l : Real(0.0));
-    Real gp_l = Gamma * p_l + (CRModel ? CRgamma * Pcr_l : Real(0.0));
-    cf_l = sqrt((gp_l + B2 + sqrt((gp_l + B2) * (gp_l + B2) - 4. * gp_l * Bx_l * Bx_l)) /
-                (2. * rho_l));
-
-    Ul[iD] = rho_l;
-    Ul[iS1] = rho_l * vx_l;
-    Ul[iS2] = rho_l * vy_l;
-    Ul[iS3] = rho_l * vz_l;
-    Ul[iEtot] = etot_l;
-    if (DualEnergyFormalism) {
-      Ul[iEint] = rho_l * eint_l;
-    }
-    Ul[iBx] = Bx_l;
-    Ul[iBy] = By_l;
-    Ul[iBz] = Bz_l;
-    Ul[iPhi] = Phi_l;
-    if (CRModel) {
-      Ul[iCR] = Ecr_l;
-    }
-
-    Fl[iD] = rho_l * vx_l;
-    Fl[iS1] = Ul[iS1] * vx_l + pt_l - Bx_l * Bx_l;
-    Fl[iS2] = Ul[iS2] * vx_l - Bx_l * By_l;
-    Fl[iS3] = Ul[iS3] * vx_l - Bx_l * Bz_l;
-    Fl[iEtot] = (etot_l + pt_l) * vx_l - Bx_l * Bv_l;
-    if (DualEnergyFormalism) {
-      Fl[iEint] = Ul[iEint] * vx_l;
-    }
-    Fl[iBx] = 0.0;
-    Fl[iBy] = vx_l * By_l - vy_l * Bx_l;
-    Fl[iBz] = -vz_l * Bx_l + vx_l * Bz_l;
-    if (CRModel) {
-      Fl[iCR] = (Ecr_l + Pcr_l) * vx_l;
-    }
-
-    //compute Ur and Fr
-    rho_r = primr[0][n];
-    eint_r = primr[1][n];
-    vx_r = primr[2][n];
-    vy_r = primr[3][n];
-    vz_r = primr[4][n];
-    Bx_r = primr[5][n];
-    By_r = primr[6][n];
-    Bz_r = primr[7][n];
-    Phi_r = primr[8][n];
-    if (CRModel) {
-      Ecr_r = primr[9][n];
-      Pcr_r = Ecr_r * (CRgamma - 1.0);
-    }
-    B2 = Bx_r * Bx_r + By_r * By_r + Bz_r * Bz_r;
-    Bv_r = Bx_r * vx_r + By_r * vy_r + Bz_r * vz_r;
-
-    v2 = vx_r * vx_r + vy_r * vy_r + vz_r * vz_r;
-    etot_r = rho_r * (eint_r + 0.5 * v2) + 0.5 * B2;
-    EOS(p_r, rho_r, eint_r, h, cs_r, dpdrho, dpde, EOSType, 2);
-    pt_r = p_r + 0.5 * B2 + (CRModel ? Pcr_r : Real(0.0));
-    Real gp_r = Gamma * p_r + (CRModel ? CRgamma * Pcr_r : Real(0.0));
-    cf_r = sqrt((gp_r + B2 + sqrt((gp_r + B2) * (gp_r + B2) - 4. * gp_r * Bx_r * Bx_r)) /
-                (2. * rho_r));
-
-    Ur[iD] = rho_r;
-    Ur[iS1] = rho_r * vx_r;
-    Ur[iS2] = rho_r * vy_r;
-    Ur[iS3] = rho_r * vz_r;
-    Ur[iEtot] = etot_r;
-    if (DualEnergyFormalism) {
-      Ur[iEint] = rho_r * eint_r;
-    }
-    Ur[iBx] = Bx_r;
-    Ur[iBy] = By_r;
-    Ur[iBz] = Bz_r;
-    Ur[iPhi] = Phi_r;
-    if (CRModel) {
-      Ur[iCR] = Ecr_r;
-    }
-
-    Fr[iD] = rho_r * vx_r;
-    Fr[iS1] = Ur[iS1] * vx_r + pt_r - Bx_r * Bx_r;
-    Fr[iS2] = Ur[iS2] * vx_r - Bx_r * By_r;
-    Fr[iS3] = Ur[iS3] * vx_r - Bx_r * Bz_r;
-    Fr[iEtot] = (etot_r + pt_r) * vx_r - Bx_r * Bv_r;
-    if (DualEnergyFormalism) {
-      Fr[iEint] = Ur[iEint] * vx_r;
-    }
-    Fr[iBx] = 0.0;
-    Fr[iBy] = vx_r * By_r - vy_r * Bx_r;
-    Fr[iBz] = -vz_r * Bx_r + vx_r * Bz_r;
-    if (CRModel) {
-      Fr[iCR] = (Ecr_r + Pcr_r) * vx_r;
-    }
-
-    //
-    //wave speeds
-    //
-
-    Bx = 0.5 * (Bx_l + Bx_r);
-    // first, outermost wave speeds
-    // simplest choice from Miyoshi & Kusano (2005)
-    S_l = enzo::min(vx_l, vx_r) - enzo::max(cf_l, cf_r);
-    S_r = enzo::max(vx_l, vx_r) + enzo::max(cf_l, cf_r);
+    const Real Bx = 0.5 * (sl.Bx + sr.Bx);
+    const Real S_l = enzo::min(sl.vx, sr.vx) - enzo::max(sl.cf, sr.cf);
+    const Real S_r = enzo::max(sl.vx, sr.vx) + enzo::max(sl.cf, sr.cf);
 
     if (S_l > 0) {
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
+      for (Eint field = 0; field < NEQ_MHD; ++field) {
+        if (field == iPhi) {
           continue;
+        }
         FluxLine[field][n] = Fl[field];
       }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
-
+      enzo::rk::ApplyDednerGLMFlux(FluxLine, n, Ul, Ur, /*accumulate_bx=*/false);
       continue;
     }
     if (S_r < 0) {
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
+      for (Eint field = 0; field < NEQ_MHD; ++field) {
+        if (field == iPhi) {
           continue;
+        }
         FluxLine[field][n] = Fr[field];
       }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
-
+      enzo::rk::ApplyDednerGLMFlux(FluxLine, n, Ul, Ur, /*accumulate_bx=*/false);
       continue;
     }
 
-    // next, the middle (contact) wave
-    S_M = ((S_r - vx_r) * rho_r * vx_r - (S_l - vx_l) * rho_l * vx_l - pt_r + pt_l) /
-          ((S_r - vx_r) * rho_r - (S_l - vx_l) * rho_l);
+    const Real S_M =
+        ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) /
+        ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
 
-    // finally, the intermediate (Alfven) waves
+    const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
+                       sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) /
+                      ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
 
-    rho_ls = rho_l * (S_l - vx_l) / (S_l - S_M);
-    rho_rs = rho_r * (S_r - vx_r) / (S_r - S_M);
+    const auto ls = ComputeHLLDStarSide(sl, S_l, S_M, Bx, pt_s);
+    const auto rs = ComputeHLLDStarSide(sr, S_r, S_M, Bx, pt_s);
 
-    S_ls = S_M - fabs(Bx) / sqrt(rho_ls);
-    S_rs = S_M + fabs(Bx) / sqrt(rho_rs);
+    const Real S_ls = S_M - std::fabs(Bx) / std::sqrt(ls.rho_s);
+    const Real S_rs = S_M + std::fabs(Bx) / std::sqrt(rs.rho_s);
 
-    pt_s = ((S_r - vx_r) * rho_r * pt_l - (S_l - vx_l) * rho_l * pt_r +
-            rho_l * rho_r * (S_r - vx_r) * (S_l - vx_l) * (vx_r - vx_l)) /
-           ((S_r - vx_r) * rho_r - (S_l - vx_l) * rho_l);
-
-    sam = vx_l - cf_l;
-    sap = vx_l + cf_l;
-
-    if ((fabs(S_M - vx_l) <= enzo::real_epsilon) and (fabs(By_l) <= enzo::real_epsilon) and
-        (fabs(Bz_l) <= enzo::real_epsilon) and (Bx * Bx >= Gamma * p_l) and
-        ((fabs(S_l - sam) <= enzo::real_epsilon) or (fabs(S_l - sap) <= enzo::real_epsilon))) {
-      vy_ls = vy_l;
-      vz_ls = vz_l;
-      By_ls = By_l;
-      Bz_ls = Bz_l;
-    } else {
-      vv_ls = (S_M - vx_l) / (rho_l * (S_l - vx_l) * (S_l - S_M) - Bx * Bx);
-      bb_ls = (rho_l * (S_l - vx_l) * (S_l - vx_l) - Bx * Bx) /
-              (rho_l * (S_l - vx_l) * (S_l - S_M) - Bx * Bx);
-      vy_ls = vy_l - Bx * By_l * vv_ls;
-      By_ls = By_l * bb_ls;
-      vz_ls = vz_l - Bx * Bz_l * vv_ls;
-      Bz_ls = Bz_l * bb_ls;
-    }
-
-    sam = vx_r - cf_r;
-    sap = vx_r + cf_r;
-
-    if ((fabs(S_M - vx_r) <= enzo::real_epsilon) and (fabs(By_r) <= enzo::real_epsilon) and
-        (fabs(Bz_r) <= enzo::real_epsilon) and (Bx * Bx >= Gamma * p_r) and
-        ((fabs(S_r - sam) <= enzo::real_epsilon) or (fabs(S_r - sap) <= enzo::real_epsilon))) {
-      vy_rs = vy_r;
-      vz_rs = vz_r;
-      By_rs = By_r;
-      Bz_rs = Bz_r;
-    } else {
-      vv_rs = (S_M - vx_r) / (rho_r * (S_r - vx_r) * (S_r - S_M) - Bx * Bx);
-      bb_rs = (rho_r * (S_r - vx_r) * (S_r - vx_r) - Bx * Bx) /
-              (rho_r * (S_r - vx_r) * (S_r - S_M) - Bx * Bx);
-      vy_rs = vy_r - Bx * By_r * vv_rs;
-      vz_rs = vz_r - Bx * Bz_r * vv_rs;
-      By_rs = By_r * bb_rs;
-      Bz_rs = Bz_r * bb_rs;
-    }
-    Bv_ls = S_M * Bx + vy_ls * By_ls + vz_ls * Bz_ls;
-    Bv_rs = S_M * Bx + vy_rs * By_rs + vz_rs * Bz_rs;
-
-    etot_ls =
-        ((S_l - vx_l) * etot_l - pt_l * vx_l + pt_s * S_M + Bx * (Bv_l - Bv_ls)) / (S_l - S_M);
-    etot_rs =
-        ((S_r - vx_r) * etot_r - pt_r * vx_r + pt_s * S_M + Bx * (Bv_r - Bv_rs)) / (S_r - S_M);
-    eint_ls = eint_l;
-    eint_rs = eint_r;
-    eint_lss = eint_l;
-    eint_rss = eint_r;
-
-    // compute the fluxes based on the wave speeds
-    if (S_l <= 0 && S_ls >= 0) {
-      // USE F_ls
-      Us[iD] = rho_ls;
-      Us[iS1] = rho_ls * S_M;
-      Us[iS2] = rho_ls * vy_ls;
-      Us[iS3] = rho_ls * vz_ls;
-      Us[iEtot] = etot_ls;
-      if (DualEnergyFormalism)
-        Us[iEint] = rho_ls * eint_ls;
-      Us[iBx] = Bx;
-      Us[iBy] = By_ls;
-      Us[iBz] = Bz_ls;
-      Us[iPhi] = Phi_l;
-      if (CRModel)
-        Us[iCR] = Ecr_l * (S_l - vx_l) / (S_l - S_M);
-
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
+    auto emit_star = [&](const enzo::rk::MHDSideState &side, const HLLDStarSide &st, Real S,
+                         const Real U_side[], const Real F_side[]) {
+      const Real Ecr_s = CRModel ? side.Ecr * (S - side.vx) / (S - S_M) : Real(0.0);
+      FillHLLDConservedState(Us, st.rho_s, S_M, st.vy_s, st.vz_s, st.etot_s, side.eint, Bx, st.By_s,
+                             st.Bz_s, side.Phi, Ecr_s);
+      for (Eint field = 0; field < NEQ_MHD; ++field) {
+        if (field == iPhi) {
           continue;
-        FluxLine[field][n] = Fl[field] + S_l * (Us[field] - Ul[field]);
+        }
+        FluxLine[field][n] = F_side[field] + S * (Us[field] - U_side[field]);
       }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
+      enzo::rk::ApplyDednerGLMFlux(FluxLine, n, Ul, Ur, /*accumulate_bx=*/false);
+    };
 
+    if (S_l <= 0 && S_ls >= 0) {
+      emit_star(sl, ls, S_l, Ul, Fl);
       continue;
     }
     if (S_rs <= 0 && S_r >= 0) {
-      // USE F_rs
-      Us[iD] = rho_rs;
-      Us[iS1] = rho_rs * S_M;
-      Us[iS2] = rho_rs * vy_rs;
-      Us[iS3] = rho_rs * vz_rs;
-      Us[iEtot] = etot_rs;
-      if (DualEnergyFormalism)
-        Us[iEint] = rho_rs * eint_rs;
-      Us[iBx] = Bx;
-      Us[iBy] = By_rs;
-      Us[iBz] = Bz_rs;
-      Us[iPhi] = Phi_r;
-      if (CRModel)
-        Us[iCR] = Ecr_r * (S_r - vx_r) / (S_r - S_M);
-
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
-          continue;
-        FluxLine[field][n] = Fr[field] + S_r * (Us[field] - Ur[field]);
-      }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
-
+      emit_star(sr, rs, S_r, Ur, Fr);
       continue;
     }
 
-    //do U** stuff
-    rho_savg = sqrt(rho_ls) + sqrt(rho_rs);
-    vy_ss =
-        (sqrt(rho_ls) * vy_ls + sqrt(rho_rs) * vy_rs + (By_rs - By_ls) * enzo::sign(Bx)) / rho_savg;
-    vz_ss =
-        (sqrt(rho_ls) * vz_ls + sqrt(rho_rs) * vz_rs + (Bz_rs - Bz_ls) * enzo::sign(Bx)) / rho_savg;
-    By_ss = (sqrt(rho_ls) * By_rs + sqrt(rho_rs) * By_ls +
-             sqrt(rho_ls * rho_rs) * (vy_rs - vy_ls) * enzo::sign(Bx)) /
-            rho_savg;
-    Bz_ss = (sqrt(rho_ls) * Bz_rs + sqrt(rho_rs) * Bz_ls +
-             sqrt(rho_ls * rho_rs) * (vz_rs - vz_ls) * enzo::sign(Bx)) /
-            rho_savg;
-    Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
-    etot_lss = etot_ls - sqrt(rho_ls) * (Bv_ls - Bv_ss) * enzo::sign(Bx);
-    etot_rss = etot_rs + sqrt(rho_rs) * (Bv_rs - Bv_ss) * enzo::sign(Bx);
+    const Real sqrt_rho_ls = std::sqrt(ls.rho_s);
+    const Real sqrt_rho_rs = std::sqrt(rs.rho_s);
+    const Real rho_savg = sqrt_rho_ls + sqrt_rho_rs;
+    const Real sgn_bx = enzo::sign(Bx);
+    const Real vy_ss =
+        (sqrt_rho_ls * ls.vy_s + sqrt_rho_rs * rs.vy_s + (rs.By_s - ls.By_s) * sgn_bx) / rho_savg;
+    const Real vz_ss =
+        (sqrt_rho_ls * ls.vz_s + sqrt_rho_rs * rs.vz_s + (rs.Bz_s - ls.Bz_s) * sgn_bx) / rho_savg;
+    const Real By_ss = (sqrt_rho_ls * rs.By_s + sqrt_rho_rs * ls.By_s +
+                        std::sqrt(ls.rho_s * rs.rho_s) * (rs.vy_s - ls.vy_s) * sgn_bx) /
+                       rho_savg;
+    const Real Bz_ss = (sqrt_rho_ls * rs.Bz_s + sqrt_rho_rs * ls.Bz_s +
+                        std::sqrt(ls.rho_s * rs.rho_s) * (rs.vz_s - ls.vz_s) * sgn_bx) /
+                       rho_savg;
+    const Real Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
+    const Real etot_lss = ls.etot_s - sqrt_rho_ls * (ls.Bv_s - Bv_ss) * sgn_bx;
+    const Real etot_rss = rs.etot_s + sqrt_rho_rs * (rs.Bv_s - Bv_ss) * sgn_bx;
+
+    auto emit_double_star = [&](const enzo::rk::MHDSideState &side, const HLLDStarSide &st, Real S,
+                                Real S_star, Real etot_ss, const Real U_side[],
+                                const Real F_side[]) {
+      const Real Ecr_s = CRModel ? side.Ecr * (S - side.vx) / (S - S_M) : Real(0.0);
+      FillHLLDConservedState(Us, st.rho_s, S_M, st.vy_s, st.vz_s, st.etot_s, side.eint, Bx, st.By_s,
+                             st.Bz_s, side.Phi, Ecr_s);
+      FillHLLDConservedState(Uss, st.rho_s, S_M, vy_ss, vz_ss, etot_ss, side.eint, Bx, By_ss, Bz_ss,
+                             side.Phi, Ecr_s);
+      for (Eint field = 0; field < NEQ_MHD; ++field) {
+        if (field == iPhi) {
+          continue;
+        }
+        FluxLine[field][n] =
+            F_side[field] + S_star * Uss[field] - (S_star - S) * Us[field] - S * U_side[field];
+      }
+      enzo::rk::ApplyDednerGLMFlux(FluxLine, n, Ul, Ur, /*accumulate_bx=*/false);
+    };
 
     if (S_ls <= 0 && S_M >= 0) {
-      // USE F_lss
-      Us[iD] = rho_ls;
-      Us[iS1] = rho_ls * S_M;
-      Us[iS2] = rho_ls * vy_ls;
-      Us[iS3] = rho_ls * vz_ls;
-      Us[iEtot] = etot_ls;
-      if (DualEnergyFormalism)
-        Us[iEint] = rho_ls * eint_ls;
-      Us[iBx] = Bx;
-      Us[iBy] = By_ls;
-      Us[iBz] = Bz_ls;
-      Us[iPhi] = Phi_l;
-      if (CRModel)
-        Us[iCR] = Ecr_l * (S_l - vx_l) / (S_l - S_M);
-
-      Uss[iD] = rho_ls;
-      Uss[iS1] = rho_ls * S_M;
-      Uss[iS2] = rho_ls * vy_ss;
-      Uss[iS3] = rho_ls * vz_ss;
-      Uss[iEtot] = etot_lss;
-      if (DualEnergyFormalism)
-        Uss[iEint] = rho_ls * eint_lss;
-      Uss[iBx] = Bx;
-      Uss[iBy] = By_ss;
-      Uss[iBz] = Bz_ss;
-      Uss[iPhi] = Phi_l;
-      if (CRModel)
-        Uss[iCR] = Us[iCR];
-
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
-          continue;
-        FluxLine[field][n] =
-            Fl[field] + S_ls * Uss[field] - (S_ls - S_l) * Us[field] - S_l * Ul[field];
-      }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
+      emit_double_star(sl, ls, S_l, S_ls, etot_lss, Ul, Fl);
       continue;
     }
     if (S_M <= 0 && S_rs >= 0) {
-      // USE F_rss
-      Us[iD] = rho_rs;
-      Us[iS1] = rho_rs * S_M;
-      Us[iS2] = rho_rs * vy_rs;
-      Us[iS3] = rho_rs * vz_rs;
-      Us[iEtot] = etot_rs;
-      if (DualEnergyFormalism)
-        Us[iEint] = rho_rs * eint_rs;
-      Us[iBx] = Bx;
-      Us[iBy] = By_rs;
-      Us[iBz] = Bz_rs;
-      Us[iPhi] = Phi_r;
-      if (CRModel)
-        Us[iCR] = Ecr_r * (S_r - vx_r) / (S_r - S_M);
-
-      Uss[iD] = rho_rs;
-      Uss[iS1] = rho_rs * S_M;
-      Uss[iS2] = rho_rs * vy_ss;
-      Uss[iS3] = rho_rs * vz_ss;
-      Uss[iEtot] = etot_rss;
-      if (DualEnergyFormalism)
-        Uss[iEint] = rho_rs * eint_rss;
-      Uss[iBx] = Bx;
-      Uss[iBy] = By_ss;
-      Uss[iBz] = Bz_ss;
-      Uss[iPhi] = Phi_r;
-      if (CRModel)
-        Uss[iCR] = Us[iCR];
-
-      for (Eint field = 0; field < NEQ_MHD; field++) {
-        if (field == iPhi)
-          continue;
-        FluxLine[field][n] =
-            Fr[field] + S_rs * Uss[field] - (S_rs - S_r) * Us[field] - S_r * Ur[field];
-      }
-      FluxLine[iBx][n] = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
-      FluxLine[iPhi][n] = Ul[iBx] + 0.5 * (Ur[iBx] - Ul[iBx]) - 0.5 / C_h * (Ur[iPhi] - Ul[iPhi]);
-      FluxLine[iPhi][n] *= (C_h * C_h);
+      emit_double_star(sr, rs, S_r, S_rs, etot_rss, Ur, Fr);
       continue;
     }
   }

@@ -1038,7 +1038,6 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Collapse1DInitialize.C
     hydro_rk/Collapse3DInitialize.C
     hydro_rk/ComputeDednerWaveSpeeds.C
-    hydro_rk/EvolveLevel_RK2.C
     hydro_rk/GalaxyDiskInitialize.C
     hydro_rk/Grid_AddSelfGravity.C
     hydro_rk/Grid_AddViscosity.C
@@ -1063,16 +1062,7 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_NormalizeVelocities.C
     hydro_rk/Grid_NormalizeMagneticFields.C
     hydro_rk/Turbulence_Generator.C
-    hydro_rk/HLL_PLM.C
-    hydro_rk/HLL_PPM.C
-    hydro_rk/HLLC_PLM.C
     hydro_rk/HydroLine.C
-    hydro_rk/HydroSweepX.C
-    hydro_rk/HydroSweepY.C
-    hydro_rk/HydroSweepZ.C
-    hydro_rk/LLF_PLM.C
-    hydro_rk/LLF_Zero.C
-    hydro_rk/LLF_Zero_MHD.C
     hydro_rk/Rec_PLM.C
     hydro_rk/Rec_ConsPLM.C
     hydro_rk/Rec_PPM.C
@@ -1088,29 +1078,18 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_MHD1DTestWavesInitializeGrid.C
     hydro_rk/Grid_MHD2DTestInitializeGrid.C
     hydro_rk/Grid_MHD3DTestInitializeGrid.C
-    hydro_rk/Grid_MHD3D.C
     hydro_rk/Grid_MHDRK2_1stStep.C
     hydro_rk/Grid_MHDRK2_2ndStep.C
     hydro_rk/Grid_MHDSourceTerms.C
     hydro_rk/Grid_MHDTurbulenceInitializeGrid.C
     hydro_rk/Grid_MHDDecayingRandomFieldInitializeGrid.C
     hydro_rk/Grid_ReduceWindBoundary.C
-    hydro_rk/Grid_SaveMHDSubgridFluxes.C
     hydro_rk/Grid_UpdateMHDPrim.C
     hydro_rk/Grid_UpdateElectronDensity.C
-    hydro_rk/HLL_PLM_MHD.C
-    hydro_rk/LLF_PLM_MHD.C
-    hydro_rk/HLL_PPM_MHD.C
-    hydro_rk/HLLD_PLM_MHD.C
-    hydro_rk/HLLD_Zero_MHD.C
     hydro_rk/MHD1DTestInitialize.C
     hydro_rk/MHD1DTestWavesInitialize.C
     hydro_rk/MHD2DTestInitialize.C
     hydro_rk/MHD3DTestInitialize.C
-    hydro_rk/MHDLine.C
-    hydro_rk/MHDSweepX.C
-    hydro_rk/MHDSweepY.C
-    hydro_rk/MHDSweepZ.C
     hydro_rk/MHDTurbulenceInitialize.C
     hydro_rk/MHDDecayingRandomFieldInitialize.C
     hydro_rk/Riemann_HLL_MHD.C
