@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 /* function prototypes */
 
@@ -35,17 +36,10 @@ Eint grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  Eint vel = NumberOfBaryonFields - 1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0);
+  this->ApplyFieldSchema(schema);
+  const Eint vel = schema.find_or_zero(Velocity1);
 
   /* Return if this doesn't concern us. */
 

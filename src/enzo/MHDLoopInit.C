@@ -12,6 +12,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
@@ -26,60 +27,7 @@ Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData
   for (Eint dim = 0; dim < 3; dim++)
     Center[dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
 
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  Eint i = 0;
-
-  DataLabel[i++] = DensName;
-  if (EquationOfState == 0) {
-    DataLabel[i++] = TEName;
-  }
-  DataLabel[i++] = Vel1Name;
-  DataLabel[i++] = Vel2Name;
-  DataLabel[i++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[i++] = BxName;
-    DataLabel[i++] = ByName;
-    DataLabel[i++] = BzName;
-    DataLabel[i++] = PhiName;
-  }
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-
-  for (Eint j = 0; j < i; j++)
-    DataUnits[j] = NULL;
-
-  MHDLabel[0] = "BxF";
-  MHDLabel[1] = "ByF";
-  MHDLabel[2] = "BzF";
-
-  MHDeLabel[0] = "Ex";
-  MHDeLabel[1] = "Ey";
-  MHDeLabel[2] = "Ez";
-
-  MHDUnits[0] = "FourPiGauss";
-  MHDUnits[1] = "FourPiGauss";
-  MHDUnits[2] = "FourPiGauss";
-
-  MHDeUnits[0] = "FourPiGauss";
-  MHDeUnits[1] = "FourPiGauss";
-  MHDeUnits[2] = "FourPiGauss";
-
-  MHDUnits[0] = "None";
-  MHDUnits[1] = "None";
-  MHDUnits[2] = "None";
-
-  MHDeUnits[0] = "None";
-  MHDeUnits[1] = "None";
-  MHDeUnits[2] = "None";
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildMHDBlastLoopFieldSchema(false, false));
 
   char line[MAX_LINE_LENGTH];
 

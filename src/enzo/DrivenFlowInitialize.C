@@ -24,27 +24,13 @@
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 StochasticForcing Forcing;
-void MHDCTSetupFieldLabels();
 
 Eint DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                           Eint SetBaryonFields) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *StochAccel1Name = "x-acceleration";
-  const char *StochAccel2Name = "y-acceleration";
-  const char *StochAccel3Name = "z-acceleration";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -168,37 +154,7 @@ Eint DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
 
     /* set up field names and units */
 
-    Eint count = 0;
-    DataLabel[count++] = DensName;
-
-    DataLabel[count++] = Vel1Name;
-    DataLabel[count++] = Vel2Name;
-    DataLabel[count++] = Vel3Name;
-
-    if (EquationOfState == 0)
-      DataLabel[count++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[count++] = GEName;
-
-    if (UseMHD) {
-      DataLabel[count++] = BxName;
-      DataLabel[count++] = ByName;
-      DataLabel[count++] = BzName;
-    }
-    if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = PhiName;
-      if (UsePoissonDivergenceCleaning) {
-        DataLabel[count++] = "Phip";
-      }
-    }
-    MHDCTSetupFieldLabels();
-
-    DataLabel[count++] = StochAccel1Name;
-    DataLabel[count++] = StochAccel2Name;
-    DataLabel[count++] = StochAccel3Name;
-
-    for (Eint i = 0; i < count; i++)
-      DataUnits[i] = NULL;
+    enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildDrivenFlowFieldSchema());
 
     /* Write parameters to parameter output file */
 

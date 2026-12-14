@@ -25,18 +25,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemType) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  FieldType[NumberOfBaryonFields++] = RePsi;
-  FieldType[NumberOfBaryonFields++] = ImPsi;
-  FieldType[NumberOfBaryonFields++] = FDMDensity;
+  this->ApplyFieldSchema(enzo::init::BuildLightBosonFieldSchema());
 
   Eint size = 1, index, dim;
   for (dim = 0; dim < GridRank; dim++)

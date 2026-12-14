@@ -212,6 +212,27 @@ class FieldSchema {
     return *this;
   }
 
+  FieldSchema &add_fld_rates(bool active, bool hydrogen_only, bool include_h2 = false) {
+#ifdef TRANSFER
+    if (active) {
+      add(kphHI, "kphHI");
+      add(PhotoGamma, "PhotoGamma");
+      if (!hydrogen_only) {
+        add(kphHeI, "kphHeI");
+        add(kphHeII, "kphHeII");
+      }
+      if (include_h2) {
+        add(kdissH2I, "kdissH2I");
+      }
+    }
+#else
+    if (active && !hydrogen_only && include_h2) {
+      return *this;
+    }
+#endif
+    return *this;
+  }
+
   FieldSchema &add_rad_pressure(bool rad_pressure_active, bool use_rad_accel_labels = false) {
 #ifdef TRANSFER
     if (rad_pressure_active) {
@@ -264,11 +285,13 @@ class FieldSchema {
     return *this;
   }
 
-  FieldSchema &add_shocks(bool shock_find) {
+  FieldSchema &add_shocks(bool shock_find, bool store_preshock = true) {
     if (shock_find) {
       add(Mach, "Mach");
-      add(PreShockTemperature, "PreShock_Temperature");
-      add(PreShockDensity, "PreShock_Density");
+      if (store_preshock) {
+        add(PreShockTemperature, "PreShock_Temperature");
+        add(PreShockDensity, "PreShock_Density");
+      }
     }
     return *this;
   }
@@ -369,11 +392,33 @@ struct RefineAtStartOptions {
 
 FieldSchema BuildUniformGridFieldSchema(Eint rank);
 FieldSchema BuildCoolingTestFieldSchema(Eint rank);
+FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_potential = false,
+                                       const char *pot_label = "Grav_Potential");
+FieldSchema BuildHydroShockTubesFieldSchema(Eint rank);
+FieldSchema BuildPoissonSolverTestFieldSchema();
+FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_colour,
+                                           const char *colour_label = "SN_Colour");
+FieldSchema BuildGalaxySimulationFieldSchema(Eint rank, bool use_metallicity);
+FieldSchema BuildCRTestFieldSchema();
+FieldSchema BuildDrivenFlowFieldSchema();
+FieldSchema BuildMHDBlastLoopFieldSchema(bool write_potential, bool use_metal);
+FieldSchema BuildMHDOrszagTangFieldSchema();
+FieldSchema BuildShearingBox3DFieldSchema();
+FieldSchema BuildShearingBox2DFieldSchema();
+FieldSchema BuildTurbulenceSimulationFieldSchema(Eint rank);
+FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity);
+FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryons,
+                                                      bool use_metallicity);
+FieldSchema BuildZeldovichPancakeFieldSchema();
+FieldSchema BuildFDMCollapseFieldSchema(Eint rank);
+FieldSchema BuildLightBosonFieldSchema();
 
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels = true);
 void RegisterUniformGridDataLabels(Eint rank, bool setup_mhdct_labels = true);
 
 void SetDefaultMinMassForRefinement(const TopGridData &meta, Eint method_slot = 0, Eint power = 1);
+void SetDefaultCosmoMinMassForRefinement(const TopGridData &meta, Real omega_baryon_now,
+                                         Real omega_cdm_now, Real omega_matter_now);
 
 void ClearLevelArray(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY]);
 Eint ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],

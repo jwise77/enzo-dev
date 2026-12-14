@@ -21,6 +21,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::PressurelessCollapseInitializeGrid(Eint PressurelessCollapseDirection,
                                               Real PressurelessCollapseInitialDensity,
@@ -38,12 +39,7 @@ Eint grid::PressurelessCollapseInitializeGrid(Eint PressurelessCollapseDirection
 
   /* create fields */
 
-  NumberOfBaryonFields = 2 + GridRank;
-  FieldType[0] = Density;
-  FieldType[1] = TotalEnergy;
-  FieldType[2] = Velocity1;
-  FieldType[3] = Velocity2;
-  FieldType[4] = Velocity3;
+  this->ApplyFieldSchema(enzo::init::BuildBasicHydroFieldSchema(GridRank, false));
 
   /* Return if this doesn't concern us. */
 

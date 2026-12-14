@@ -9,6 +9,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 
@@ -19,24 +20,14 @@ Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl) 
 
   Eint i, j, k, B1, B2, B3, phip_num = 0;
 
-  Eint TE, IE = 0;
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[TE = NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[IE = NumberOfBaryonFields++] = InternalEnergy;
-  }
-  FieldType[B1 = NumberOfBaryonFields++] = Bfield1;
-  FieldType[B2 = NumberOfBaryonFields++] = Bfield2;
-  FieldType[B3 = NumberOfBaryonFields++] = Bfield3;
-  FieldType[NumberOfBaryonFields++] = PhiField;
-
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[phip_num = NumberOfBaryonFields++] = Phi_pField;
-  }
+  Eint TE;
+  const enzo::init::FieldSchema schema = enzo::init::BuildPoissonSolverTestFieldSchema();
+  this->ApplyFieldSchema(schema);
+  TE = schema.find_or_zero(TotalEnergy);
+  B1 = schema.find_or_zero(Bfield1);
+  B2 = schema.find_or_zero(Bfield2);
+  B3 = schema.find_or_zero(Bfield3);
+  phip_num = schema.find_or_zero(Phi_pField);
 
   /* Return if this doesn't concern us. */
 

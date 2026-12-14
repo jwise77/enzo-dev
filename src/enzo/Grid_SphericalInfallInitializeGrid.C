@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "CosmologyParameters.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "SphericalInfall.h"
 
 Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation, Eint UseBaryons,
@@ -44,23 +45,14 @@ Eint grid::SphericalInfallInitializeGrid(Real InitialPerturbation, Eint UseBaryo
     ENZO_FAIL("SphericalInfall only works for Omega = 1");
   }
 
-  NumberOfBaryonFields = 0;
+  enzo::init::FieldSchema schema;
   if (UseBaryons) {
-    /* create fields */
-    FieldType[NumberOfBaryonFields++] = Density;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-    vel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    if (GridRank > 1)
-      FieldType[NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2)
-      FieldType[NumberOfBaryonFields++] = Velocity3;
+    schema.add_hydro(enzo::init::HydroFieldOrder::TotalEnergyFirst, GridRank, false,
+                     DualEnergyFormalism != 0);
   }
-
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
+  schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+  this->ApplyFieldSchema(schema);
+  vel = schema.find_or_zero(Velocity1);
 
   NumberOfParticles = 0;
 

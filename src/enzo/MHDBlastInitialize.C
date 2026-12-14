@@ -77,6 +77,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 /* This initializes genearlized discontinuities.  Good for blast waves, Kelving Helmholtz, shock tubes.  Probably others.
 
@@ -98,22 +99,6 @@ Eint SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData &MetaData);
 
 Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                         ExternalBoundary &Exterior) {
-  //
-  //
-  // Labels and Units.  (For IO.)
-  //
-
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *GPotName = "GravPotential";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-
   // General control variable
   Eint dim;
 
@@ -378,65 +363,8 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     MHD_ProjectB = MHD_ProjectBtmp;
 
   }  //RefineOnStartup
-  Eint i = 0, j = 0;
-
-  DataLabel[i++] = DensName;
-  DataUnits[j++] = NULL;
-  if (EquationOfState == 0) {
-    DataLabel[i++] = TEName;
-    DataUnits[j++] = NULL;
-  }
-  DataLabel[i++] = Vel1Name;
-  DataUnits[j++] = NULL;
-  DataLabel[i++] = Vel2Name;
-  DataUnits[j++] = NULL;
-  DataLabel[i++] = Vel3Name;
-  DataUnits[j++] = NULL;
-  if (UseMHD) {
-    DataLabel[i++] = BxName;
-    DataUnits[j++] = NULL;
-    DataLabel[i++] = ByName;
-    DataUnits[j++] = NULL;
-    DataLabel[i++] = BzName;
-    DataUnits[j++] = NULL;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = PhiName;
-    DataUnits[j++] = NULL;
-  }
-
-  if (DualEnergyFormalism) {
-    const char *GEName = "GasEnergy";
-    DataLabel[i++] = GEName;
-    DataUnits[j++] = NULL;
-  }
-
-  if (WritePotential) {
-    DataLabel[i++] = GPotName;
-    DataUnits[j++] = NULL;
-  }
-  if (UseMetal) {
-    DataLabel[i++] = "Metal_Density";
-    DataUnits[j++] = NULL;
-  }
-
-  if (UseMHDCT) {
-    MHDLabel[0] = "BxF";
-    MHDLabel[1] = "ByF";
-    MHDLabel[2] = "BzF";
-
-    MHDeLabel[0] = "Ex";
-    MHDeLabel[1] = "Ey";
-    MHDeLabel[2] = "Ez";
-
-    MHDUnits[0] = "None";
-    MHDUnits[1] = "None";
-    MHDUnits[2] = "None";
-
-    MHDeUnits[0] = "None";
-    MHDeUnits[1] = "None";
-    MHDeUnits[2] = "None";
-  }
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildMHDBlastLoopFieldSchema(WritePotential != 0, UseMetal != 0));
 
   return SUCCESS;
 }

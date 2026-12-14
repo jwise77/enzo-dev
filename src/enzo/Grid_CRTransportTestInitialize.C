@@ -10,28 +10,14 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
 Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, Real rho, Real vx, Real vy,
                                          Real vz, Real pg, Real ecr, Real bx, Real by, Real bz) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  FieldType[NumberOfBaryonFields++] = CRDensity;
-
-  Eint iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+  const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
+  this->ApplyFieldSchema(schema);
+  const Eint iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

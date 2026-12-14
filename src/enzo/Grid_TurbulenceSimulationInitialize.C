@@ -36,6 +36,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "fortran.def"
 #include "flowdefs.h"
 #include "error.h"
@@ -120,35 +121,9 @@ Eint grid::TurbulenceSimulationInitializeGrid(
   /*----------------------------------------------------*/
   /* Create baryon fields. */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  if (EquationOfState == 0)
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  vel = NumberOfBaryonFields - 1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-
-  if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
-    FieldType[NumberOfBaryonFields++] = DrivingField1;
-    FieldType[NumberOfBaryonFields++] = DrivingField2;
-    FieldType[NumberOfBaryonFields++] = DrivingField3;
-  }
-
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
+  const enzo::init::FieldSchema schema = enzo::init::BuildTurbulenceSimulationFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
+  vel = schema.find_or_zero(Velocity1);
 
   /* Set the subgrid static flag. */
 

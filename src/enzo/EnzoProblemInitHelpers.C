@@ -46,6 +46,204 @@ FieldSchema BuildCoolingTestFieldSchema(Eint rank) {
   return schema;
 }
 
+FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_potential,
+                                       const char *pot_label) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, dual_energy);
+  schema.add_grav_potential(write_potential, pot_label);
+  return schema;
+}
+
+FieldSchema BuildHydroShockTubesFieldSchema(Eint rank) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, rank, HydroMethod > 2, DualEnergyFormalism != 0);
+  schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
+  return schema;
+}
+
+FieldSchema BuildPoissonSolverTestFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+  schema.add_mhd(true, true, UsePoissonDivergenceCleaning != 0);
+  return schema;
+}
+
+FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_colour,
+                                           const char *colour_label) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_species(MultiSpecies);
+  schema.add_if(use_metals, Metallicity, "Metal_Density");
+  schema.add_if(use_colour, Metallicity, colour_label);
+  return schema;
+}
+
+FieldSchema BuildGalaxySimulationFieldSchema(Eint rank, bool use_metallicity) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, UsePoissonDivergenceCleaning != 0);
+  schema.add_cr(CRModel != 0);
+  schema.add_species(MultiSpecies);
+  schema.add_if(use_metallicity, Metallicity, "Metal_Density");
+  schema.add_if(StarMakerTypeIaSNe != 0, MetalSNIaDensity, "MetalSNIa_Density");
+  return schema;
+}
+
+FieldSchema BuildCRTestFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+  schema.add_mhd(HydroMethod == MHD_RK, HydroMethod == MHD_RK, false);
+  schema.add_cr(true);
+  return schema;
+}
+
+FieldSchema BuildDrivenFlowFieldSchema() {
+  FieldSchema schema;
+  HydroFieldsOptions opts;
+  opts.order = HydroFieldOrder::VelocityFirst;
+  opts.rank = 3;
+  opts.always_3_vel = true;
+  opts.include_total_energy = (EquationOfState == 0);
+  opts.dual_energy = (DualEnergyFormalism != 0);
+  schema.add_hydro(opts);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+                 HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
+  schema.add_driving(true, true);
+  return schema;
+}
+
+FieldSchema BuildMHDBlastLoopFieldSchema(bool write_potential, bool use_metal) {
+  FieldSchema schema;
+  HydroFieldsOptions opts;
+  opts.order = HydroFieldOrder::TotalEnergyFirst;
+  opts.rank = 3;
+  opts.always_3_vel = true;
+  opts.include_total_energy = (EquationOfState == 0);
+  opts.dual_energy = false;
+  schema.add_hydro(opts);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
+  schema.add_if(DualEnergyFormalism != 0, InternalEnergy, "GasEnergy");
+  schema.add_grav_potential(write_potential, "GravPotential");
+  schema.add_if(use_metal, Metallicity, "Metal_Density");
+  return schema;
+}
+
+FieldSchema BuildMHDOrszagTangFieldSchema() {
+  FieldSchema schema;
+  HydroFieldsOptions opts;
+  opts.order = HydroFieldOrder::TotalEnergyFirst;
+  opts.rank = 3;
+  opts.always_3_vel = true;
+  opts.include_total_energy = (EquationOfState == 0);
+  opts.dual_energy = (DualEnergyFormalism != 0);
+  schema.add_hydro(opts);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
+  return schema;
+}
+
+FieldSchema BuildShearingBox3DFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+  schema.add_mhd(UseMHD != 0, UseMHD != 0, false);
+  return schema;
+}
+
+FieldSchema BuildShearingBox2DFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 2, false, DualEnergyFormalism != 0);
+  if (HydroMethod == MHD_RK) {
+    schema.add(Bfield1, "Bx").add(Bfield2, "By").add(PhiField, "Phi");
+  }
+  schema.add_if(UsePoissonDivergenceCleaning != 0, Phi_pField, "Phip");
+  return schema;
+}
+
+FieldSchema BuildTurbulenceSimulationFieldSchema(Eint rank) {
+  FieldSchema schema;
+  HydroFieldsOptions opts;
+  opts.order = HydroFieldOrder::TotalEnergyFirst;
+  opts.rank = rank;
+  opts.always_3_vel = false;
+  opts.include_total_energy = (EquationOfState == 0);
+  opts.dual_energy = (DualEnergyFormalism != 0);
+  schema.add_hydro(opts);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
+  schema.add_driving(UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK), false);
+  schema.add_grav_potential(WritePotential != 0, "GravPotential");
+  return schema;
+}
+
+FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity) {
+  FieldSchema schema;
+  schema.add(Density, "Density");
+  schema.add(Velocity1, "x-velocity");
+  schema.add_if(MaxVelocityIndex > 1, Velocity2, "y-velocity");
+  schema.add_if(MaxVelocityIndex > 2, Velocity3, "z-velocity");
+  schema.add(TotalEnergy, "TotalEnergy");
+  schema.add_cr(CRModel != 0);
+  schema.add_if(DualEnergyFormalism != 0, InternalEnergy, "GasEnergy");
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+                 HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
+#ifdef TRANSFER
+  if (RadiativeTransferFLD > 1) {
+    schema.add_fld_radiation(true, "Grey_Radiation_Energy");
+    schema.add_fld_rates(RadiativeCooling != 0, RadiativeTransferHydrogenOnly != FALSE,
+                         MultiSpecies > 1);
+  }
+#endif
+  schema.add_species(MultiSpecies);
+  schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
+  schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
+  schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+#ifdef EMISSIVITY
+  schema.add_if(StarMakerEmissivityField > 0, Emissivity0, "Emissivity");
+#endif
+  schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
+  return schema;
+}
+
+FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryons,
+                                                      bool use_metallicity) {
+  FieldSchema schema;
+  if (has_baryons) {
+    schema.add_hydro(HydroFieldOrder::VelocityFirst, rank,
+                     HydroMethod == MHD_RK || HydroMethod == HD_RK, DualEnergyFormalism != 0);
+    schema.add_mhd(HydroMethod == MHD_RK, HydroMethod == MHD_RK,
+                   HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
+    schema.add_species(MultiSpecies);
+    schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
+    schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+    schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
+    schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
+  }
+  schema.add_fdm(QuantumPressure == 1, true, true);
+  return schema;
+}
+
+FieldSchema BuildZeldovichPancakeFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, MaxVelocityIndex, false,
+                   DualEnergyFormalism != 0);
+  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+                 HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
+  return schema;
+}
+
+FieldSchema BuildFDMCollapseFieldSchema(Eint rank) {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, false);
+  schema.add_fdm(true, true, true);
+  schema.add_grav_potential(WritePotential != 0, "GravPotential");
+  return schema;
+}
+
+FieldSchema BuildLightBosonFieldSchema() {
+  FieldSchema schema;
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, false);
+  schema.add_fdm(true, false, true);
+  return schema;
+}
+
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels) {
   schema.apply_to_labels(DataLabel, DataUnits);
   if (setup_mhdct_labels && UseMHDCT) {
@@ -62,6 +260,19 @@ void SetDefaultMinMassForRefinement(const TopGridData &meta, Eint method_slot, E
     MinimumMassForRefinement[method_slot] = ComputeDefaultMinMassForRefinement(
         MinimumOverDensityForRefinement[method_slot], meta.TopGridRank, DomainLeftEdge,
         DomainRightEdge, meta.TopGridDims, power);
+  }
+}
+
+void SetDefaultCosmoMinMassForRefinement(const TopGridData &meta, Real omega_baryon_now,
+                                         Real omega_cdm_now, Real omega_matter_now) {
+  for (Eint i = 0; i < MAX_FLAGGING_METHODS; ++i) {
+    if (MinimumMassForRefinement[i] == FLOAT_UNDEFINED) {
+      const Real omega_frac =
+          ((CellFlaggingMethod[i] == 4) ? omega_cdm_now : omega_baryon_now) / omega_matter_now;
+      MinimumMassForRefinement[i] = ComputeDefaultMinMassForRefinement(
+          omega_frac * MinimumOverDensityForRefinement[i], meta.TopGridRank, DomainLeftEdge,
+          DomainRightEdge, meta.TopGridDims);
+    }
   }
 }
 

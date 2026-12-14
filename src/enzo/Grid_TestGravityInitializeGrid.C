@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 /* Random number generator */
@@ -41,19 +42,10 @@ Eint grid::TestGravityInitializeGrid(Real CentralDensity, Eint NumberOfNewPartic
   mt_init((unsigned int)mt_random_seed);
 
   if (UseBaryons) {
-    /* create fields */
-
-    NumberOfBaryonFields = 0;
-    FieldType[NumberOfBaryonFields++] = Density;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-    vel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    if (GridRank > 1)
-      FieldType[NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2)
-      FieldType[NumberOfBaryonFields++] = Velocity3;
+    const enzo::init::FieldSchema schema =
+        enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0);
+    this->ApplyFieldSchema(schema);
+    vel = schema.find_or_zero(Velocity1);
   }
 
   /* Return if this doesn't concern us. */

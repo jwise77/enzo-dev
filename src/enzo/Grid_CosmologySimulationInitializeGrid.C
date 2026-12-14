@@ -39,6 +39,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "fortran.def"
 void my_exit(Eint status);
 
@@ -98,7 +99,6 @@ Eint grid::CosmologySimulationInitializeGrid(
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0;
 #ifdef TRANSFER
   Eint EgNum = 0;
-  Eint kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, PhotoGammaNum = 0;
 #endif
 #ifdef EMISSIVITY
   Eint EtaNum = 0;
@@ -207,93 +207,41 @@ Eint grid::CosmologySimulationInitializeGrid(
 
   NumberOfBaryonFields = 0;
   if (CosmologySimulationDensityName != NULL) {
-    FieldType[NumberOfBaryonFields++] = Density;
-    vel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    if (MaxVelocityIndex > 1)
-      FieldType[NumberOfBaryonFields++] = Velocity2;
-    if (MaxVelocityIndex > 2)
-      FieldType[NumberOfBaryonFields++] = Velocity3;
-    iTE = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (CRModel) {
-      iCRD = NumberOfBaryonFields;
-      FieldType[NumberOfBaryonFields++] = CRDensity;
-    }
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-    if (UseMHD) {
-      FieldType[NumberOfBaryonFields++] = Bfield1;
-      FieldType[NumberOfBaryonFields++] = Bfield2;
-      FieldType[NumberOfBaryonFields++] = Bfield3;
-    }
-    if (HydroMethod == MHD_RK) {
-      FieldType[NumberOfBaryonFields++] = PhiField;
-      if (UsePoissonDivergenceCleaning) {
-        FieldType[NumberOfBaryonFields++] = Phi_pField;
-      }
-    }
-
-#ifdef TRANSFER
-    if (RadiativeTransferFLD > 1) {
-      FieldType[EgNum = NumberOfBaryonFields++] = RadiationFreq0;
-      if (RadiativeCooling) {
-        FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
-        FieldType[PhotoGammaNum = NumberOfBaryonFields++] = PhotoGamma;
-        if (RadiativeTransferHydrogenOnly == FALSE) {
-          FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
-          FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
-        }
-        if (MultiSpecies > 1)
-          FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
-      }
-    }
-#endif
-    if (MultiSpecies) {
-      FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-      FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-      FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-      FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-      FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-      FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-      if (MultiSpecies > 1) {
-        FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-        FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-        FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-      }
-      if (MultiSpecies > 2) {
-        FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-        FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-        FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-      }
-    }
-    if (UseMetallicityField) {
-      FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
-      if (StarMakerTypeIaSNe)
-        FieldType[MetalIaNum = NumberOfBaryonFields++] = MetalSNIaDensity;
-      if (MultiMetals) {
-        FieldType[ExtraField[0] = NumberOfBaryonFields++] = ExtraType0;
-        FieldType[ExtraField[1] = NumberOfBaryonFields++] = ExtraType1;
-      }
-    }
     if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
       enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
-      FieldType[ForbidNum = NumberOfBaryonFields++] = ForbiddenRefinement;
     }
-    if (WritePotential)
-      FieldType[NumberOfBaryonFields++] = GravPotential;
-#ifdef EMISSIVITY
-    if (StarMakerEmissivityField > 0)
-      FieldType[EtaNum = NumberOfBaryonFields++] = Emissivity0;
+    const enzo::init::FieldSchema schema =
+        enzo::init::BuildCosmologySimulationFieldSchema(UseMetallicityField != 0);
+    this->ApplyFieldSchema(schema);
+    vel = schema.find_or_zero(Velocity1);
+    iTE = schema.find_or_zero(TotalEnergy);
+    iCRD = schema.find_or_zero(CRDensity);
+#ifdef TRANSFER
+    EgNum = schema.find_or_zero(RadiationFreq0);
 #endif
-    if (ShockMethod) {
-      FieldType[MachNum = NumberOfBaryonFields++] = Mach;
-      if (StorePreShockFields) {
-        FieldType[PSTempNum = NumberOfBaryonFields++] = PreShockTemperature;
-        FieldType[PSDenNum = NumberOfBaryonFields++] = PreShockDensity;
-      }
-    }
+    DeNum = schema.find_or_zero(ElectronDensity);
+    HINum = schema.find_or_zero(HIDensity);
+    HIINum = schema.find_or_zero(HIIDensity);
+    HeINum = schema.find_or_zero(HeIDensity);
+    HeIINum = schema.find_or_zero(HeIIDensity);
+    HeIIINum = schema.find_or_zero(HeIIIDensity);
+    HMNum = schema.find_or_zero(HMDensity);
+    H2INum = schema.find_or_zero(H2IDensity);
+    H2IINum = schema.find_or_zero(H2IIDensity);
+    DINum = schema.find_or_zero(DIDensity);
+    DIINum = schema.find_or_zero(DIIDensity);
+    HDINum = schema.find_or_zero(HDIDensity);
+    MetalNum = schema.find_or_zero(Metallicity);
+    MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
+    ExtraField[0] = schema.find_or_zero(ExtraType0);
+    ExtraField[1] = schema.find_or_zero(ExtraType1);
+    ForbidNum = schema.find_or_zero(ForbiddenRefinement);
+#ifdef EMISSIVITY
+    EtaNum = schema.find_or_zero(Emissivity0);
+#endif
+    MachNum = schema.find_or_zero(Mach);
+    PSTempNum = schema.find_or_zero(PreShockTemperature);
+    PSDenNum = schema.find_or_zero(PreShockDensity);
   }
 
   // Set the subgrid static flag

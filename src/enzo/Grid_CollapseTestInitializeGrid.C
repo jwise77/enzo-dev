@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
@@ -79,41 +80,24 @@ Eint grid::CollapseTestInitializeGrid(
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  Eint ivel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-  if (SphereUseMetals)
-    FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
-
-  Eint ColourNum = NumberOfBaryonFields;
-  if (SphereUseColour)
-    FieldType[NumberOfBaryonFields++] = Metallicity; /* fake it with metals */
+  const enzo::init::FieldSchema schema = enzo::init::BuildSphereCollapseFieldSchema(
+      GridRank, SphereUseMetals != 0, SphereUseColour != 0, "SN_Colour");
+  this->ApplyFieldSchema(schema);
+  const Eint ivel = schema.find_or_zero(Velocity1);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
+  MetalNum = schema.find_or_zero(Metallicity);
+  const Eint ColourNum = SphereUseColour ? (schema.count() - 1) : schema.count();
 
   /* Return if this doesn't concern us. */
 

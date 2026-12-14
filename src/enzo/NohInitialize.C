@@ -32,14 +32,9 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -148,17 +143,8 @@ Eint NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridDa
 
   /* set up field names and units */
 
-  DataLabel[0] = DensName;
-  DataLabel[1] = TEName;
-  DataLabel[2] = Vel1Name;
-  DataLabel[3] = Vel2Name;
-  DataLabel[4] = Vel3Name;
-
-  DataUnits[0] = NULL;
-  DataUnits[1] = NULL;
-  DataUnits[2] = NULL;
-  DataUnits[3] = NULL;
-  DataUnits[4] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, false), false);
 
   /* Write parameters to parameter output file */
 

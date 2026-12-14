@@ -20,39 +20,13 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressure,
                                     Real DrivenFlowMagField, Eint SetBaryonFields) {
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-
-  if (EquationOfState == 0)
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-
-    if (UsePoissonDivergenceCleaning)
-      FieldType[NumberOfBaryonFields++] = Phi_pField;
-  }
-
-  FieldType[NumberOfBaryonFields++] = DrivingField1;
-  FieldType[NumberOfBaryonFields++] = DrivingField2;
-  FieldType[NumberOfBaryonFields++] = DrivingField3;
+  this->ApplyFieldSchema(enzo::init::BuildDrivenFlowFieldSchema());
 
   /* Return if this doesn't concern us. */
 

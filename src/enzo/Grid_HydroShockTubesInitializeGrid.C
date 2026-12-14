@@ -9,41 +9,22 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
 Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr,
                                          Real vyl, Real vyr, Real vzl, Real vzr, Real pl, Real pr) {
-  Eint DensNum = -1;
-  Eint Vel1Num = -1;
-  Eint Vel2Num = -1;
-  Eint Vel3Num = -1;
-  Eint TENum = -1;
-  Eint IENum = -1;
-  Eint MachNum = -1;
-  Eint PSTempNum = -1;
-  Eint PSDenNum = -1;
-
-  NumberOfBaryonFields = 0;
-  FieldType[DensNum = NumberOfBaryonFields++] = Density;
-  FieldType[Vel1Num = NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1 || HydroMethod > 2) {
-    FieldType[Vel2Num = NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2 || HydroMethod > 2) {
-      FieldType[Vel3Num = NumberOfBaryonFields++] = Velocity3;
-    }
-  }
-  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
-  }
-
-  if (ShockMethod) {
-    FieldType[MachNum = NumberOfBaryonFields++] = Mach;
-    if (StorePreShockFields) {
-      FieldType[PSTempNum = NumberOfBaryonFields++] = PreShockTemperature;
-      FieldType[PSDenNum = NumberOfBaryonFields++] = PreShockDensity;
-    }
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
+  const Eint DensNum = schema.find(Density);
+  const Eint Vel1Num = schema.find(Velocity1);
+  const Eint Vel2Num = schema.find(Velocity2);
+  const Eint Vel3Num = schema.find(Velocity3);
+  const Eint TENum = schema.find(TotalEnergy);
+  const Eint IENum = schema.find(InternalEnergy);
+  const Eint MachNum = schema.find(Mach);
+  const Eint PSTempNum = schema.find(PreShockTemperature);
+  const Eint PSDenNum = schema.find(PreShockDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -118,37 +99,17 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl
 Eint grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc,
                                          Real vxl, Real vxr, Real vxc, Real vyl, Real vyr, Real vyc,
                                          Real vzl, Real vzr, Real vzc, Real pl, Real pr, Real pc) {
-  Eint DensNum = -1;
-  Eint Vel1Num = -1;
-  Eint Vel2Num = -1;
-  Eint Vel3Num = -1;
-  Eint TENum = -1;
-  Eint IENum = -1;
-  Eint MachNum = -1;
-  Eint PSTempNum = -1;
-  Eint PSDenNum = -1;
-
-  NumberOfBaryonFields = 0;
-  FieldType[DensNum = NumberOfBaryonFields++] = Density;
-  FieldType[Vel1Num = NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1 || HydroMethod > 2) {
-    FieldType[Vel2Num = NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2 || HydroMethod > 2) {
-      FieldType[Vel3Num = NumberOfBaryonFields++] = Velocity3;
-    }
-  }
-  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
-  }
-
-  if (ShockMethod) {
-    FieldType[MachNum = NumberOfBaryonFields++] = Mach;
-    if (StorePreShockFields) {
-      FieldType[PSTempNum = NumberOfBaryonFields++] = PreShockTemperature;
-      FieldType[PSDenNum = NumberOfBaryonFields++] = PreShockDensity;
-    }
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
+  const Eint DensNum = schema.find(Density);
+  const Eint Vel1Num = schema.find(Velocity1);
+  const Eint Vel2Num = schema.find(Velocity2);
+  const Eint Vel3Num = schema.find(Velocity3);
+  const Eint TENum = schema.find(TotalEnergy);
+  const Eint IENum = schema.find(InternalEnergy);
+  const Eint MachNum = schema.find(Mach);
+  const Eint PSTempNum = schema.find(PreShockTemperature);
+  const Eint PSDenNum = schema.find(PreShockDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

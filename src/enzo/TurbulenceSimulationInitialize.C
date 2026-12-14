@@ -39,6 +39,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "fortran.def"
 #include "error.h"
 #include "message.h"
@@ -72,25 +73,10 @@ static Eint TurbulenceSimulationNumberOfInitialGrids = 1;
 
 Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                     TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Drive1Name = "DrivingField1";
-  const char *Drive2Name = "DrivingField2";
-  const char *Drive3Name = "DrivingField3";
-  const char *GravPotName = "GravPotential";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, dim, gridnum = 0, ret;
+  Eint i, dim, gridnum = 0, ret;
 
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasPressureName = NULL, *GasEnergyName = NULL,
        *VelocityNames[MAX_DIMENSION], *RandomForcingNames[MAX_DIMENSION],
@@ -324,33 +310,8 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
 
   /* set up field names and units */
 
-  i = 0;
-  DataLabel[i++] = DensName;
-  if (EquationOfState == 0)
-    DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-  DataLabel[i++] = Vel2Name;
-  DataLabel[i++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[i++] = BxName;
-    DataLabel[i++] = ByName;
-    DataLabel[i++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = PhiName;
-  }
-  if (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK)) {
-    DataLabel[i++] = Drive1Name;
-    DataLabel[i++] = Drive2Name;
-    DataLabel[i++] = Drive3Name;
-  }
-  if (WritePotential)
-    DataLabel[i++] = GravPotName;
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildTurbulenceSimulationFieldSchema(MetaData.TopGridRank));
 
   /* Write parameters to parameter output file.
      ATTENTION: printf %s on sun fails if passed a NULL pointer. */
@@ -398,25 +359,6 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   /* Clean up. */
 
   delete dummy;
-
-  //set up field labels
-  if (UseMHDCT == TRUE) {
-    MHDLabel[0] = "BxF";
-    MHDLabel[1] = "ByF";
-    MHDLabel[2] = "BzF";
-
-    MHDeLabel[0] = "Ex";
-    MHDeLabel[1] = "Ey";
-    MHDeLabel[2] = "Ez";
-
-    MHDUnits[0] = "None";
-    MHDUnits[1] = "None";
-    MHDUnits[2] = "None";
-
-    MHDeUnits[0] = "None";
-    MHDeUnits[1] = "None";
-    MHDeUnits[2] = "None";
-  }
 
   return SUCCESS;
 }

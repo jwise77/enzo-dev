@@ -25,6 +25,7 @@
 #include "Grid.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 
 #define NTHETA 1000
 #define NR 1000
@@ -52,23 +53,11 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-
-  FieldType[RePsiNum = NumberOfBaryonFields++] = RePsi;
-  FieldType[ImPsiNum = NumberOfBaryonFields++] = ImPsi;
-  FieldType[FDMDensNum = NumberOfBaryonFields++] = FDMDensity;
-
-  //printf("%" ISYM " \n", NumberOfBaryonFields);
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
+  const enzo::init::FieldSchema schema = enzo::init::BuildFDMCollapseFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
+  RePsiNum = schema.find_or_zero(RePsi);
+  ImPsiNum = schema.find_or_zero(ImPsi);
+  FDMDensNum = schema.find_or_zero(FDMDensity);
 
   /* Set various units. */
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;

@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "DebugTools.h"
 #include "phys_constants.h"
 
@@ -306,30 +307,10 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
     srand(3449653);  //please don't change this number.
 
   enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
-  FieldType[NumberOfBaryonFields++] = Density;
-  if (EquationOfState == 0) {
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  }
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-
-  Eint MetalNum = -1;
-  if (UseMetal)
-    FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildMHDBlastLoopFieldSchema(WritePotential != 0, UseMetal != 0);
+  this->ApplyFieldSchema(schema);
+  const Eint MetalNum = schema.find(Metallicity);
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

@@ -36,6 +36,7 @@
 #include "flowdefs.h"
 #include "error.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 
 void my_exit(Eint status);
 
@@ -112,23 +113,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-
-  FieldType[NumberOfBaryonFields++] = RePsi;
-  FieldType[NumberOfBaryonFields++] = ImPsi;
-  FieldType[NumberOfBaryonFields++] = FDMDensity;
-
-  //printf("%" ISYM " \n", NumberOfBaryonFields);
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
+  this->ApplyFieldSchema(enzo::init::BuildFDMCollapseFieldSchema(GridRank));
 
   /* Set the subgrid static flag. */
 

@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
   /* declarations */
@@ -36,13 +37,7 @@ Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
 
   /* create fields */
 
-  NumberOfBaryonFields = 2 + GridRank;
-  FieldType[0] = Density;
-  FieldType[1] = TotalEnergy;
-  FieldType[2] = Velocity1;
-  FieldType[3] = Velocity2;
-  if (GridRank > 2)
-    FieldType[4] = Velocity3;
+  this->ApplyFieldSchema(enzo::init::BuildBasicHydroFieldSchema(GridRank, false));
 
   /* Return if this doesn't concern us. */
 

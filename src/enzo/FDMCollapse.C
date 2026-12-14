@@ -32,25 +32,17 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *RePsiName = "Re_Psi";
-  const char *ImPsiName = "Im_Psi";
-  const char *FDMDensName = "FDMDensity";
-  const char *GravPotName = "GravPotential";
   Eint CollapseTestUseParticles = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
 
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret, i;
+  Eint ret;
 
   /* set up grid */
 
@@ -76,22 +68,8 @@ Eint FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = (char *)DensName;
-  DataLabel[count++] = (char *)TEName;
-  DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
-
-  DataLabel[count++] = (char *)RePsiName;
-  DataLabel[count++] = (char *)ImPsiName;
-  DataLabel[count++] = (char *)FDMDensName;
-
-  if (WritePotential)
-    DataLabel[count++] = (char *)GravPotName;
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildFDMCollapseFieldSchema(MetaData.TopGridRank), false);
 
   return SUCCESS;
 }

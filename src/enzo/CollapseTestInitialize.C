@@ -31,12 +31,12 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 
 static Real CollapseTestInitialFractionHII = 1.2e-5;
 static Real CollapseTestInitialFractionHeII = 1.0e-14;
@@ -47,31 +47,10 @@ static Real CollapseTestInitialFractionH2II = 3.0e-14;
 
 Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData, ExternalBoundary &Exterior) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ColourName = "SN_Colour";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *MetalName = "Metal_Density";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, level, sphere, i;
+  Eint dim, ret, sphere;
 
   /* set default parameters */
 
@@ -335,60 +314,39 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       }  // ENDFOR spheres
     }  // ENDIF MaxInitialLevel > 0
 
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
     if (MaxInitialLevel == 0) {
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          ENZO_FAIL("Error in RebuildHierarchy.");
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (Temp->GridData->CollapseTestInitializeGrid(
-                  CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
-                  CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
-                  CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
-                  CollapseTestSpherePosition, CollapseTestSphereVelocity,
-                  CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-                  CollapseTestSphereDispersion, CollapseTestSphereCutOff, CollapseTestSphereAng1,
-                  CollapseTestSphereAng2, CollapseTestSphereNumShells, CollapseTestSphereType,
-                  CollapseTestSphereConstantPressure, CollapseTestSphereSmoothSurface,
-                  CollapseTestSphereSmoothRadius, CollapseTestSphereHIIFraction,
-                  CollapseTestSphereHeIIFraction, CollapseTestSphereHeIIIFraction,
-                  CollapseTestSphereH2IFraction, CollapseTestUseParticles,
-                  CollapseTestParticleMeanDensity, CollapseTestUniformVelocity,
-                  CollapseTestUseColour, CollapseTestUseMetals, CollapseTestInitialTemperature,
-                  CollapseTestInitialDensity, level + 1, CollapseTestInitialFractionHII,
-                  CollapseTestInitialFractionHeII, CollapseTestInitialFractionHeIII,
-                  CollapseTestInitialFractionHM, CollapseTestInitialFractionH2I,
-                  CollapseTestInitialFractionH2II) == FAIL) {
-            ENZO_FAIL("Error in CollapseTestInitializeGrid.");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }  // end: loop over levels
-    }  // ENDELSE manually set refinement levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
-        }
-        Temp = Temp->NextGridThisLevel;
+      if (enzo::init::RefineHierarchyAtStart(
+              MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+                if (subgrid->CollapseTestInitializeGrid(
+                        CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
+                        CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
+                        CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
+                        CollapseTestSpherePosition, CollapseTestSphereVelocity,
+                        CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
+                        CollapseTestSphereDispersion, CollapseTestSphereCutOff,
+                        CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
+                        CollapseTestSphereType, CollapseTestSphereConstantPressure,
+                        CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
+                        CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
+                        CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
+                        CollapseTestUseParticles, CollapseTestParticleMeanDensity,
+                        CollapseTestUniformVelocity, CollapseTestUseColour, CollapseTestUseMetals,
+                        CollapseTestInitialTemperature, CollapseTestInitialDensity, child_level,
+                        CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
+                        CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
+                        CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
+                  ENZO_FAIL("Error in CollapseTestInitializeGrid.");
+                }
+                return SUCCESS;
+              }) == FAIL) {
+        ENZO_FAIL("Error in RefineHierarchyAtStart.");
+      }
+    } else {
+      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
+      enzo::init::ClearLevelArray(LevelArray);
+      AddLevel(LevelArray, &TopGrid, 0);
+      if (enzo::init::ProjectHierarchyToParents(LevelArray, MaximumRefinementLevel) == FAIL) {
+        ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
       }
     }
 
@@ -442,41 +400,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = (char *)DensName;
-  DataLabel[count++] = (char *)TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = (char *)GEName;
-  DataLabel[count++] = (char *)Vel1Name;
-  if (MetaData.TopGridRank > 1)
-    DataLabel[count++] = (char *)Vel2Name;
-  if (MetaData.TopGridRank > 2)
-    DataLabel[count++] = (char *)Vel3Name;
-  if (MultiSpecies) {
-    DataLabel[count++] = (char *)ElectronName;
-    DataLabel[count++] = (char *)HIName;
-    DataLabel[count++] = (char *)HIIName;
-    DataLabel[count++] = (char *)HeIName;
-    DataLabel[count++] = (char *)HeIIName;
-    DataLabel[count++] = (char *)HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[count++] = (char *)HMName;
-      DataLabel[count++] = (char *)H2IName;
-      DataLabel[count++] = (char *)H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[count++] = (char *)DIName;
-      DataLabel[count++] = (char *)DIIName;
-      DataLabel[count++] = (char *)HDIName;
-    }
-  }  // if Multispecies
-  if (CollapseTestUseMetals)
-    DataLabel[count++] = (char *)MetalName;
-  if (CollapseTestUseColour)
-    DataLabel[count++] = (char *)ColourName;
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildSphereCollapseFieldSchema(MetaData.TopGridRank, CollapseTestUseMetals != 0,
+                                                 CollapseTestUseColour != 0, "SN_Colour"),
+      false);
 
   /* Write parameters to parameter output file */
 

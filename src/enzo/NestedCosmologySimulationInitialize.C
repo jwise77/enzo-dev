@@ -39,6 +39,7 @@
 #include "CosmologyParameters.h"
 #include "fortran.def"
 #include "CommunicationUtilities.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 // Function prototypes
@@ -97,46 +98,10 @@ extern Eint MustCollectParticlesToLevelZero;
 
 Eint NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                          TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *GPotName = "Grav_Potential";
-  const char *MetalName = "Metal_Density";
-  const char *MetalIaName = "MetalSNIa_Density";
-  const char *ForbidName = "ForbiddenRefinement";
-  const char *MachName = "Mach";
-  const char *PSTempName = "PreShock_Temperature";
-  const char *PSDenName = "PreShock_Density";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-  const char *RePsiName = "Re_Psi";
-  const char *ImPsiName = "Im_Psi";
-  const char *FDMDensityName = "FDMDensity";
-
-  const char *ExtraNames[2] = {"Z_Field1", "Z_Field2"};
-
   // Declarations
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, dim, gridnum, ret, SubgridsAreStatic, region;
+  Eint i, dim, gridnum, ret, SubgridsAreStatic, region;
   HierarchyEntry *Subgrid;
 
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasEnergyName = NULL,
@@ -663,94 +628,16 @@ Eint NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
      Note: multiply MinimumMassForRefinement by the OmegaBaryonNow since the
      routine that uses this parameter only counts baryonic mass. */
 
-  for (i = 0; i < MAX_FLAGGING_METHODS; i++) {
-    if (MinimumMassForRefinement[i] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[i] = CosmologySimulationOmegaBaryonNow / OmegaMatterNow;
-      if (CellFlaggingMethod[i] == 4)
-        MinimumMassForRefinement[i] = CosmologySimulationOmegaCDMNow / OmegaMatterNow;
-
-      MinimumMassForRefinement[i] *= MinimumOverDensityForRefinement[i];
-      for (dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[i] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
-  }
+  enzo::init::SetDefaultCosmoMinMassForRefinement(MetaData, CosmologySimulationOmegaBaryonNow,
+                                                  CosmologySimulationOmegaCDMNow, OmegaMatterNow);
 
   // set up field names and units
 
-  i = 0;
-  DataLabel[i++] = DensName;
-
-  DataLabel[i++] = Vel1Name;
-  if (MetaData.TopGridRank > 1 || (HydroMethod == MHD_RK) || (HydroMethod == HD_RK))
-    DataLabel[i++] = Vel2Name;
-  if (MetaData.TopGridRank > 2 || (HydroMethod == MHD_RK) || (HydroMethod == HD_RK))
-    DataLabel[i++] = Vel3Name;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = BxName;
-    DataLabel[i++] = ByName;
-    DataLabel[i++] = BzName;
-    DataLabel[i++] = PhiName;
-    if (UsePoissonDivergenceCleaning) {
-      DataLabel[i++] = Phi_pName;
-    }
-  }
-  if (MultiSpecies) {
-    DataLabel[i++] = ElectronName;
-    DataLabel[i++] = HIName;
-    DataLabel[i++] = HIIName;
-    DataLabel[i++] = HeIName;
-    DataLabel[i++] = HeIIName;
-    DataLabel[i++] = HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[i++] = HMName;
-      DataLabel[i++] = H2IName;
-      DataLabel[i++] = H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[i++] = DIName;
-      DataLabel[i++] = DIIName;
-      DataLabel[i++] = HDIName;
-    }
-  }
-
-  if (CosmologySimulationUseMetallicityField) {
-    DataLabel[i++] = MetalName;
-    if (StarMakerTypeIaSNe)
-      DataLabel[i++] = MetalIaName;
-    if (MultiMetals) {
-      DataLabel[i++] = ExtraNames[0];
-      DataLabel[i++] = ExtraNames[1];
-    }
-  }
-
-  if (WritePotential)
-    DataLabel[i++] = GPotName;
-
-  if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
-    DataLabel[i++] = ForbidName;
-  }
-
-  if (ShockMethod) {
-    DataLabel[i++] = MachName;
-    if (StorePreShockFields) {
-      DataLabel[i++] = PSTempName;
-      DataLabel[i++] = PSDenName;
-    }
-  }
-
-  // real and imaginary part of wave function
-  if (QuantumPressure) {
-    DataLabel[i++] = (char *)RePsiName;
-    DataLabel[i++] = (char *)ImPsiName;
-    DataLabel[i++] = (char *)FDMDensityName;
-  }
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildNestedCosmologySimulationFieldSchema(
+          MetaData.TopGridRank, CosmologySimulationDensityName != NULL,
+          CosmologySimulationUseMetallicityField != 0),
+      false);
 
   // Write parameters to parameter output file
 

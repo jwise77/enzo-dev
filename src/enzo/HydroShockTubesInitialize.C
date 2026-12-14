@@ -9,30 +9,19 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
                   ExternalBoundary *Exterior, FLOAT WriteTime);
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 
 Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *MachName = "Mach";
-  const char *PSTempName = "PreShock_Temperature";
-  const char *PSDenName = "PreShock_Density";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret, level, i;
+  Eint ret;
 
   /* set default parameters */
 
@@ -100,90 +89,28 @@ Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      enzo::print("In level {}\n", level);
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        Temp->GridData->HydroShockTubesInitializeGrid(
-            InitialDiscontinuity, SecondDiscontinuity, LeftDensity, RightDensity, CenterDensity,
-            LeftVelocityX, RightVelocityX, CenterVelocityX, LeftVelocityY, RightVelocityY,
-            CenterVelocityY, LeftVelocityZ, RightVelocityZ, CenterVelocityZ, LeftPressure,
-            RightPressure, CenterPressure);
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(
+            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+              subgrid->HydroShockTubesInitializeGrid(
+                  InitialDiscontinuity, SecondDiscontinuity, LeftDensity, RightDensity,
+                  CenterDensity, LeftVelocityX, RightVelocityX, CenterVelocityX, LeftVelocityY,
+                  RightVelocityY, CenterVelocityY, LeftVelocityZ, RightVelocityZ, CenterVelocityZ,
+                  LeftPressure, RightPressure, CenterPressure);
+              return SUCCESS;
+            }) == FAIL) {
+      return FAIL;
     }
-
-    //WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
-    //       &TopGrid, MetaData, Exterior, -1);
-
   }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = Vel1Name;
-  if (TopGrid.GridData->GetGridRank() > 1 || HydroMethod > 2) {
-    DataLabel[count++] = Vel2Name;
-    if (TopGrid.GridData->GetGridRank() > 2 || HydroMethod > 2) {
-      DataLabel[count++] = Vel3Name;
-    }
-  }
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism) {
-    DataLabel[count++] = GEName;
-  }
-
-  if (ShockMethod) {
-    DataLabel[count++] = MachName;
-    if (StorePreShockFields) {
-      DataLabel[count++] = PSTempName;
-      DataLabel[count++] = PSDenName;
-    }
-  }
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildHydroShockTubesFieldSchema(TopGrid.GridData->GetGridRank()), false);
 
   /* Write parameters to parameter output file */
 

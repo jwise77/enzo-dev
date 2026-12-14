@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EnzoPhysConstants.h"
 #include "CosmologyParameters.h"
 
@@ -146,8 +147,7 @@ Eint grid::GalaxySimulationInitializeGrid(
 
   Eint dim, i, j, k, MetalNum = 0, MetalIaNum = 0, vel = 0;
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, B1Num = 0, B2Num = 0, B3Num = 0,
-       PhiNum = 0;
+       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
   double DiskDensity = 0.0, DiskVelocityMag = 0.0;
   Eint CRNum = 0, DensNum = 0;
 
@@ -184,58 +184,26 @@ Eint grid::GalaxySimulationInitializeGrid(
       DiskMetallicityEnhancementFactor;  // w.r.t to halo
 
   /* create fields */
-  NumberOfBaryonFields = 0;
-  DensNum = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  vel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[B1Num = NumberOfBaryonFields++] = Bfield1;
-    FieldType[B2Num = NumberOfBaryonFields++] = Bfield2;
-    FieldType[B3Num = NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[PhiNum = NumberOfBaryonFields++] = PhiField;
-  }
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
-  }
-
-  /* If cosmic rays present, set up field */
-  CRNum = NumberOfBaryonFields;
-  if (CRModel)
-    FieldType[NumberOfBaryonFields++] = CRDensity;
-
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
-  if (UseMetallicityField)
-    FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity; /* fake it with metals */
-  if (StarMakerTypeIaSNe)
-    FieldType[MetalIaNum = NumberOfBaryonFields++] = MetalSNIaDensity;
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildGalaxySimulationFieldSchema(GridRank, UseMetallicityField != 0);
+  this->ApplyFieldSchema(schema);
+  DensNum = schema.find_or_zero(Density);
+  vel = schema.find_or_zero(Velocity1);
+  CRNum = schema.find_or_zero(CRDensity);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
+  MetalNum = schema.find_or_zero(Metallicity);
+  MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
 
   /* Return if this doesn't concern us. */
 

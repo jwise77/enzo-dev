@@ -30,25 +30,13 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-Eint MHDCTSetupFieldLabels();
 Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -132,31 +120,7 @@ Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* set up field names and units */
 
-  Eint i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = Vel1Name;
-  if (MaxVelocityIndex > 1)
-    DataLabel[i++] = Vel2Name;
-  if (MaxVelocityIndex > 2)
-    DataLabel[i++] = Vel3Name;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  if (UseMHD) {
-    DataLabel[i++] = BxName;
-    DataLabel[i++] = ByName;
-    DataLabel[i++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = PhiName;
-  }
-  if (UsePoissonDivergenceCleaning) {
-    DataLabel[i++] = Phi_pName;
-  }
-
-  for (Eint count = 0; count < i; count++)
-    DataUnits[count] = NULL;
-  MHDCTSetupFieldLabels();
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildZeldovichPancakeFieldSchema());
 
   /* Write parameters to parameter output file */
 

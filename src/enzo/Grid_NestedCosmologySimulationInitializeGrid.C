@@ -41,6 +41,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "fortran.def"
 void my_exit(Eint status);
 
@@ -355,79 +356,40 @@ Eint grid::NestedCosmologySimulationInitializeGrid(
 
   // Create baryon fields (unless they are not needed)
 
-  NumberOfBaryonFields = 0;
-
-  if (CosmologySimulationDensityName != NULL) {
-    //  fprintf(stderr, "Create baryon fields for %s on CPU %" ISYM"\n", CosmologySimulationDensityName, MyProcessorNumber);
-
-    FieldType[NumberOfBaryonFields++] = Density;
-
-    vel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    if (GridRank > 1 || (HydroMethod == MHD_RK) || (HydroMethod == HD_RK))
-      FieldType[NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2 || (HydroMethod == MHD_RK) || (HydroMethod == HD_RK))
-      FieldType[NumberOfBaryonFields++] = Velocity3;
-    FieldType[iTE = NumberOfBaryonFields++] = TotalEnergy;
-
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-    if (HydroMethod == MHD_RK) {
-      FieldType[NumberOfBaryonFields++] = Bfield1;
-      FieldType[NumberOfBaryonFields++] = Bfield2;
-      FieldType[NumberOfBaryonFields++] = Bfield3;
-      FieldType[NumberOfBaryonFields++] = PhiField;
-      if (UsePoissonDivergenceCleaning) {
-        FieldType[NumberOfBaryonFields++] = Phi_pField;
-      }
-    }
-    if (MultiSpecies) {
-      FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-      FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-      FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-      FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-      FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-      FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-      if (MultiSpecies > 1) {
-        FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-        FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-        FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-      }
-      if (MultiSpecies > 2) {
-        FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-        FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-        FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-      }
-    }
-    if (UseMetallicityField) {
-      FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
-      if (StarMakerTypeIaSNe)
-        FieldType[MetalIaNum = NumberOfBaryonFields++] = MetalSNIaDensity;
-      if (MultiMetals) {
-        FieldType[ExtraField[0] = NumberOfBaryonFields++] = ExtraType0;
-        FieldType[ExtraField[1] = NumberOfBaryonFields++] = ExtraType1;
-      }
-    }
-    if (WritePotential)
-      FieldType[NumberOfBaryonFields++] = GravPotential;
-    if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
-      enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
-      FieldType[ForbidNum = NumberOfBaryonFields++] = ForbiddenRefinement;
-    }
-    if (ShockMethod) {
-      FieldType[MachNum = NumberOfBaryonFields++] = Mach;
-      if (StorePreShockFields) {
-        FieldType[PSTempNum = NumberOfBaryonFields++] = PreShockTemperature;
-        FieldType[PSDenNum = NumberOfBaryonFields++] = PreShockDensity;
-      }
-    }
+  if (CosmologySimulationDensityName != NULL && STARMAKE_METHOD(COLORED_POP3_STAR)) {
+    enzo::print(stderr, "Initializing Forbidden Refinement color field\n");
   }
-
+  const enzo::init::FieldSchema schema = enzo::init::BuildNestedCosmologySimulationFieldSchema(
+      GridRank, CosmologySimulationDensityName != NULL, UseMetallicityField != 0);
+  this->ApplyFieldSchema(schema);
+  if (CosmologySimulationDensityName != NULL) {
+    vel = schema.find_or_zero(Velocity1);
+    iTE = schema.find_or_zero(TotalEnergy);
+    DeNum = schema.find_or_zero(ElectronDensity);
+    HINum = schema.find_or_zero(HIDensity);
+    HIINum = schema.find_or_zero(HIIDensity);
+    HeINum = schema.find_or_zero(HeIDensity);
+    HeIINum = schema.find_or_zero(HeIIDensity);
+    HeIIINum = schema.find_or_zero(HeIIIDensity);
+    HMNum = schema.find_or_zero(HMDensity);
+    H2INum = schema.find_or_zero(H2IDensity);
+    H2IINum = schema.find_or_zero(H2IIDensity);
+    DINum = schema.find_or_zero(DIDensity);
+    DIINum = schema.find_or_zero(DIIDensity);
+    HDINum = schema.find_or_zero(HDIDensity);
+    MetalNum = schema.find_or_zero(Metallicity);
+    MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
+    ExtraField[0] = schema.find_or_zero(ExtraType0);
+    ExtraField[1] = schema.find_or_zero(ExtraType1);
+    ForbidNum = schema.find_or_zero(ForbiddenRefinement);
+    MachNum = schema.find_or_zero(Mach);
+    PSTempNum = schema.find_or_zero(PreShockTemperature);
+    PSDenNum = schema.find_or_zero(PreShockDensity);
+  }
   if (QuantumPressure == 1) {
-    FieldType[RePsiNum = NumberOfBaryonFields++] = RePsi;
-    FieldType[ImPsiNum = NumberOfBaryonFields++] = ImPsi;
-    FieldType[FDMDensNum = NumberOfBaryonFields++] = FDMDensity;
+    RePsiNum = schema.find_or_zero(RePsi);
+    ImPsiNum = schema.find_or_zero(ImPsi);
+    FDMDensNum = schema.find_or_zero(FDMDensity);
   }
 
   //  fprintf(stderr, "Total Baryon Fields in VVV: %" ISYM" on CPU %" ISYM"\n", NumberOfBaryonFields, MyProcessorNumber);
