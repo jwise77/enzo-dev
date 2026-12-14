@@ -31,7 +31,7 @@
 
 void DeleteFluxes(fluxes *Fluxes);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-void DeleteStarList(Star *&Node); /* TRANSFER */
+void DeleteStarList(Star *&Node);
 
 grid::~grid() {
   Eint i, j;
@@ -138,9 +138,7 @@ grid::~grid() {
   DeleteStarList(Stars);
 
 #ifdef TRANSFER
-  PhotonPackages.free_arrays();
-  FinishedPhotonPackages.free_arrays();
-  PausedPhotonPackages.free_arrays();
+  this->DeletePhotonPackages(TRUE);
   delete[] SubgridMarker;
 #endif
 

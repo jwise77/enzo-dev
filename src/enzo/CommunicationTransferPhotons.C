@@ -34,12 +34,6 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
-#include "PhotonCommunication.h"
-
-#ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
-static MPI_Datatype MPI_PhotonList;
-#endif /* USE_MPI */
 
 Eint CommunicationTransferPhotonsSoA(
     [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const Eint *nGrids,
@@ -52,16 +46,12 @@ Eint CommunicationTransferPhotonsSoA(
     return SUCCESS;
 
 #ifdef USE_MPI
-  if (FirstTimeCalled) {
-    MPI_Type_contiguous(static_cast<int>(sizeof(GroupPhotonList)), MPI_BYTE, &MPI_PhotonList);
-    MPI_Type_commit(&MPI_PhotonList);
-    FirstTimeCalled = FALSE;
-  }
+  const MPI_Datatype mpi_photon_list = enzo_rt::MpiPacketType<GroupPhotonList>();
 
   const int nr = static_cast<int>(NumberOfProcessors);
-  const int local_out = static_cast<int>(outgoing.size());
+  const int local_out = enzo::mpi_count(outgoing.size());
   int global_out = local_out;
-  MPI_Allreduce(&local_out, &global_out, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(&local_out, &global_out, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
   global_moved_out = static_cast<Eint>(global_out);
   if (global_out == 0)
     return SUCCESS;
@@ -74,7 +64,8 @@ Eint CommunicationTransferPhotonsSoA(
       send_cnt[dst]++;
   }
 
-  MPI_Alltoall(send_cnt.data(), 1, MPI_INT, recv_cnt.data(), 1, MPI_INT, MPI_COMM_WORLD);
+  MPI_Alltoall(send_cnt.data(), 1, enzo::mpi_type<int>(), recv_cnt.data(), 1, enzo::mpi_type<int>(),
+               MPI_COMM_WORLD);
 
   std::vector<int> send_off(static_cast<std::size_t>(nr) + 1, 0);
   std::vector<int> recv_off(static_cast<std::size_t>(nr) + 1, 0);
@@ -100,11 +91,11 @@ Eint CommunicationTransferPhotonsSoA(
 
   for (int r = 0; r < nr; r++) {
     if (recv_cnt[r] > 0) {
-      MPI_Irecv(recv_buf.data() + recv_off[r], recv_cnt[r], MPI_PhotonList, r, MPI_PHOTONGROUP_TAG,
+      MPI_Irecv(recv_buf.data() + recv_off[r], recv_cnt[r], mpi_photon_list, r, MPI_PHOTONGROUP_TAG,
                 MPI_COMM_WORLD, &reqs[static_cast<std::size_t>(r)]);
     }
     if (send_cnt[r] > 0) {
-      MPI_Isend(send_buf.data() + send_off[r], send_cnt[r], MPI_PhotonList, r, MPI_PHOTONGROUP_TAG,
+      MPI_Isend(send_buf.data() + send_off[r], send_cnt[r], mpi_photon_list, r, MPI_PHOTONGROUP_TAG,
                 MPI_COMM_WORLD, &reqs[static_cast<std::size_t>(nr + r)]);
     }
   }
@@ -120,6 +111,7 @@ Eint CommunicationTransferPhotonsSoA(
   const std::size_t base_off = recv_active_out.size();
   recv_active_out.reserve(base_off + n_active_recv);
 
+  const bool keep_ss = (RadiativeTransferSourceClustering != FALSE);
   for (int i = 0; i < total_recv; i++) {
     const GroupPhotonList &gp = recv_buf[i];
     const Eint lvl = gp.ToLevel;
@@ -142,31 +134,14 @@ Eint CommunicationTransferPhotonsSoA(
     }
 
     PhotonRaySlot slot;
-    slot.Photons = gp.buffer.Photons;
-    slot.Type = static_cast<std::int32_t>(gp.buffer.Type);
-    slot.Energy = gp.buffer.Energy;
-    slot.EmissionTimeInterval = gp.buffer.EmissionTimeInterval;
-    slot.EmissionTime = gp.buffer.EmissionTime;
-    slot.CurrentTime = gp.buffer.CurrentTime;
-    slot.ColumnDensity = gp.buffer.ColumnDensity;
-    slot.CrossSection = gp.buffer.CrossSection;
-    slot.Radius = gp.buffer.Radius;
-    slot.ipix = gp.buffer.ipix;
-    slot.level = gp.buffer.level;
-    slot.SourcePositionX = gp.buffer.SourcePosition[0];
-    slot.SourcePositionY = gp.buffer.SourcePosition[1];
-    slot.SourcePositionZ = gp.buffer.SourcePosition[2];
-    slot.SourcePositionDiff = gp.buffer.SourcePositionDiff;
-    slot.SuperSourceID = RadiativeTransferSourceClustering ? gp.buffer.SuperSourceID : -1;
-    slot.GridFlatID = static_cast<std::int32_t>(dst->GetRTGridFlatID());
-
     if (gp.PausedPhoton == FALSE) {
+      gp.buffer.unpack_to(slot, keep_ss, static_cast<std::int32_t>(dst->GetRTGridFlatID()));
       recv_active_out.append(slot);
     } else {
       PhotonPackageSoA &paused = dst->ReturnPausedPhotonPackages();
       if (paused.empty())
         grids_with_paused_out.push_back(dst->GetRTGridFlatID());
-      slot.GridFlatID = -1;
+      gp.buffer.unpack_to(slot, keep_ss, -1);
       paused.append(slot);
     }
   }

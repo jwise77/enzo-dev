@@ -35,10 +35,7 @@ Eint grid::MoveAllPhotonPackages(Eint NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfPhotonPackages < 0) {
     enzo::print("MoveAllPackages: WARNING. Resetting photons. NumberOfPhotons = {}\n",
                 NumberOfPhotonPackages);
-    PhotonPackages.clear();
-    FinishedPhotonPackages.clear();
-    PausedPhotonPackages.clear();
-    NumberOfPhotonPackages = 0;
+    this->DeletePhotonPackages(FALSE);
     return SUCCESS;
   }
 

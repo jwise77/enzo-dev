@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
+#include <cmath>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -29,9 +30,6 @@
 #include "RadiationSource.h"
 #include "PhotonPackage.h"
 #include "RadiativeTransferRayTables.h"
-#include "phys_constants.h"
-
-#define MAX_HEALPIX_LEVEL 29
 
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 FLOAT FindCrossSection(Eint type, Real energy);
@@ -40,11 +38,9 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  const Real EnergyThresholds[] = {13.6, 24.6, 54.4, 100.0};
-
   RadiationSourceEntry *RS = RadiationSource;
   const std::int32_t min_level = static_cast<std::int32_t>(RadiativeTransferInitialHEALPixLevel);
-  const std::int64_t BasePackages = 12LL * (1LL << (2 * min_level));
+  const std::int64_t BasePackages = enzo_rt::HealpixNpix(min_level);
 
   FLOAT min_beam_zvec = 0.0;
   if (RS->Type == Beamed)
@@ -75,7 +71,7 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   } else if (PhotonTime < (RS->CreationTime + RS->RampTime)) {
     Real t = PhotonTime - RS->CreationTime + dtPhoton;
     Real frac = t / (RS->RampTime + dtPhoton);
-    RampPercent = (exp(frac) - 1) / (M_E - 1);
+    RampPercent = (std::exp(static_cast<double>(frac)) - 1.0) / (std::exp(1.0) - 1.0);
     RampPercent = enzo::max(enzo::min(RampPercent, 1.0), 0.0);
   }
 
@@ -92,9 +88,10 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   active_bins.reserve(static_cast<std::size_t>(stype));
 
   for (Eint ebin = 0; ebin < stype; ebin++) {
-    if (RS->Energy[ebin] <= 0)
+    const Real energy = RS->Energy[ebin];
+    if (energy <= Real(0.0))
       continue;
-    if (RS->Energy[ebin] <= 13.6 && RadiativeTransferOpticallyThinH2 == 1)
+    if (energy <= enzo_rt::kEnergyThresholds[iHI] && RadiativeTransferOpticallyThinH2 == 1)
       continue;
 
     const Real photons_per_package =
@@ -104,19 +101,17 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
       EscapedPhotonCount[0] += photons_per_package * BasePackages;
 
     std::int32_t this_type = 0;
-    if (RS->Energy[ebin] >= 0.01 && RS->Energy[ebin] < 11.2) {
+    if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
       this_type = IR;
-    } else if (RS->Energy[ebin] < 13.6) {
+    } else if (energy < enzo_rt::kEnergyThresholds[iHI]) {
       this_type = LW;
-    } else if (RS->Energy[ebin] < 100.0) {
-      for (Eint tc = 0; tc < 3; tc++) {
-        if (RS->Energy[ebin] >= EnergyThresholds[tc] &&
-            RS->Energy[ebin] < EnergyThresholds[tc + 1]) {
-          this_type = static_cast<std::int32_t>(tc);
-          break;
-        }
-      }
-    } else if (RS->Energy[ebin] >= 100.0) {
+    } else if (energy < enzo_rt::kEnergyThresholds[iHeI]) {
+      this_type = iHI;
+    } else if (energy < enzo_rt::kEnergyThresholds[iHeII]) {
+      this_type = iHeI;
+    } else if (energy < enzo_rt::kEnergyThresholds[XRAYS]) {
+      this_type = iHeII;
+    } else if (energy >= enzo_rt::kEnergyThresholds[XRAYS]) {
       this_type = XRAYS;
     } else {
       enzo::print(stderr, "Undefined energy bin found\n");
@@ -129,10 +124,9 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
       this_type = 0;
 
     if (!std::isnan(photons_per_package) && photons_per_package > Real(0.0)) {
-      const double xsec = (this_type < 4)
-                              ? static_cast<double>(FindCrossSection(this_type, RS->Energy[ebin]))
-                              : static_cast<double>(tiny_number);
-      active_bins.push_back({photons_per_package, RS->Energy[ebin], xsec, this_type});
+      const double xsec = (this_type < 4) ? static_cast<double>(FindCrossSection(this_type, energy))
+                                          : static_cast<double>(tiny_number);
+      active_bins.push_back({photons_per_package, energy, xsec, this_type});
     }
   }
 
@@ -149,12 +143,46 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   const FLOAT rad_scale_z = RadiativeTransferSourceRadius * AllCellWidth[2];
   const bool has_src_radius = (RadiativeTransferSourceRadius != Real(0.0));
 
+  auto emit_ray_slot = [&](const PhotonSoAView &v, std::size_t idx, std::int64_t ray,
+                           const EmitBin &eb) noexcept {
+    PhotonRaySlot slot;
+    slot.Photons = eb.photons_per_pkg;
+    slot.Radius = FLOAT(0.0);
+    slot.SourcePositionX = src_x;
+    slot.SourcePositionY = src_y;
+    slot.SourcePositionZ = src_z;
+    slot.ipix = ray;
+    slot.level = min_level;
+    slot.Type = eb.type;
+    slot.Energy = eb.energy;
+    slot.CrossSection = eb.cross_section;
+    slot.ColumnDensity = Real(0.0);
+    slot.SourcePositionDiff = Real(0.0);
+    slot.EmissionTimeInterval = dtPhoton;
+    slot.EmissionTime = PhotonTime;
+    slot.CurrentTime = PhotonTime;
+    slot.SuperSourceID = ss_id;
+    slot.GridFlatID = -1;
+    if (has_src_radius) {
+      enzo_rt::RayDirData rd;
+      ray_table.GetRayDir(min_level, ray, rd);
+      const FLOAT fx = rad_scale_x * rd.u[0];
+      const FLOAT fy = rad_scale_y * rd.u[1];
+      const FLOAT fz = rad_scale_z * rd.u[2];
+      slot.SourcePositionX += fx;
+      slot.SourcePositionY += fy;
+      slot.SourcePositionZ += fz;
+      slot.SourcePositionDiff = static_cast<Real>(std::sqrt(fx * fx + fy * fy + fz * fz));
+    }
+    slot.store(v, idx);
+  };
+
+  const std::size_t nbins = active_bins.size();
   if (RS->Type != Beamed) {
-    const std::size_t nbins = active_bins.size();
     const std::size_t total_new = nbins * static_cast<std::size_t>(BasePackages);
     const std::size_t base_off = PhotonPackages.size();
     PhotonPackages.resize_uninit(base_off + total_new);
-    PhotonSoAView v = PhotonPackages.view();
+    const PhotonSoAView v = PhotonPackages.view();
 
     for (std::size_t bi = 0; bi < nbins; bi++) {
       const EmitBin &eb = active_bins[bi];
@@ -163,39 +191,7 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
 #pragma omp parallel for if (BasePackages >= 768) schedule(static)
 #endif
       for (std::int64_t ray = 0; ray < BasePackages; ray++) {
-        const std::size_t idx = bin_off + static_cast<std::size_t>(ray);
-        FLOAT sx = src_x;
-        FLOAT sy = src_y;
-        FLOAT sz = src_z;
-        Real sdiff = Real(0.0);
-        if (has_src_radius) {
-          enzo_rt::RayDirData rd;
-          ray_table.GetRayDir(min_level, ray, rd);
-          const FLOAT fx = rad_scale_x * rd.u[0];
-          const FLOAT fy = rad_scale_y * rd.u[1];
-          const FLOAT fz = rad_scale_z * rd.u[2];
-          sx += fx;
-          sy += fy;
-          sz += fz;
-          sdiff = static_cast<Real>(std::sqrt(fx * fx + fy * fy + fz * fz));
-        }
-        v.Photons[idx] = eb.photons_per_pkg;
-        v.Radius[idx] = FLOAT(0.0);
-        v.SourcePositionX[idx] = sx;
-        v.SourcePositionY[idx] = sy;
-        v.SourcePositionZ[idx] = sz;
-        v.ipix[idx] = ray;
-        v.level[idx] = min_level;
-        v.Type[idx] = eb.type;
-        v.Energy[idx] = eb.energy;
-        v.CrossSection[idx] = eb.cross_section;
-        v.ColumnDensity[idx] = Real(0.0);
-        v.SourcePositionDiff[idx] = sdiff;
-        v.EmissionTimeInterval[idx] = dtPhoton;
-        v.EmissionTime[idx] = PhotonTime;
-        v.CurrentTime[idx] = PhotonTime;
-        v.SuperSourceID[idx] = ss_id;
-        v.GridFlatID[idx] = -1;
+        emit_ray_slot(v, bin_off + static_cast<std::size_t>(ray), ray, eb);
       }
     }
   } else {
@@ -212,48 +208,14 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
         beam_rays.push_back(ray);
     }
     const std::size_t nbeam = beam_rays.size();
-    const std::size_t nbins = active_bins.size();
     const std::size_t base_off = PhotonPackages.size();
     PhotonPackages.resize_uninit(base_off + nbins * nbeam);
-    PhotonSoAView v = PhotonPackages.view();
+    const PhotonSoAView v = PhotonPackages.view();
     for (std::size_t bi = 0; bi < nbins; bi++) {
       const EmitBin &eb = active_bins[bi];
       const std::size_t bin_off = base_off + bi * nbeam;
       for (std::size_t ri = 0; ri < nbeam; ri++) {
-        const std::int64_t ray = beam_rays[ri];
-        const std::size_t idx = bin_off + ri;
-        FLOAT sx = src_x;
-        FLOAT sy = src_y;
-        FLOAT sz = src_z;
-        Real sdiff = Real(0.0);
-        if (has_src_radius) {
-          enzo_rt::RayDirData rd;
-          ray_table.GetRayDir(min_level, ray, rd);
-          const FLOAT fx = rad_scale_x * rd.u[0];
-          const FLOAT fy = rad_scale_y * rd.u[1];
-          const FLOAT fz = rad_scale_z * rd.u[2];
-          sx += fx;
-          sy += fy;
-          sz += fz;
-          sdiff = static_cast<Real>(std::sqrt(fx * fx + fy * fy + fz * fz));
-        }
-        v.Photons[idx] = eb.photons_per_pkg;
-        v.Radius[idx] = FLOAT(0.0);
-        v.SourcePositionX[idx] = sx;
-        v.SourcePositionY[idx] = sy;
-        v.SourcePositionZ[idx] = sz;
-        v.ipix[idx] = ray;
-        v.level[idx] = min_level;
-        v.Type[idx] = eb.type;
-        v.Energy[idx] = eb.energy;
-        v.CrossSection[idx] = eb.cross_section;
-        v.ColumnDensity[idx] = Real(0.0);
-        v.SourcePositionDiff[idx] = sdiff;
-        v.EmissionTimeInterval[idx] = dtPhoton;
-        v.EmissionTime[idx] = PhotonTime;
-        v.CurrentTime[idx] = PhotonTime;
-        v.SuperSourceID[idx] = ss_id;
-        v.GridFlatID[idx] = -1;
+        emit_ray_slot(v, bin_off + ri, beam_rays[ri], eb);
       }
     }
   }

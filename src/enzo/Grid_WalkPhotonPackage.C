@@ -50,9 +50,6 @@
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
 
-#define MAX_HEALPIX_LEVEL 29
-#define MIN_TAU_IFRONT 0.1
-#define TAU_DELETE_PHOTON 10.0
 #define GEO_CORRECTION
 #define HIField 0
 #define HeIField 1
@@ -258,10 +255,29 @@ struct RayPhysicsCache {
   Real flux_floor = Real(0.0);
 };
 
+inline FLOAT ComputeH2IICrossSection(Real energy_eV, Real length_units) {
+  const Real a = Real(3.35485518), b = Real(0.93891875), c = Real(-0.01176537);
+  const Real X = std::log(energy_eV / Real(8.0));
+  return a * enzo::pow(Real(10.0), -b * X * X) * std::exp(-c * X) * Real(1e-18) * length_units;
+}
+
+inline Real EvalH2ShieldDB36(Real col) {
+  return (col < kThresholdDensityDB36) ? Real(1.0)
+                                       : std::pow(col / kThresholdDensityDB36, Real(-0.75));
+}
+
+inline Real EvalH2ShieldWG11(Real col, Real b5) {
+  if (col < kThresholdDensityDB37)
+    return Real(1.0);
+  const Real x = col / kThresholdDensityDB37;
+  const Real sq = std::sqrt(Real(1.0) + x);
+  return Real(0.965) / std::pow(Real(1.0) + x / b5, Real(1.1)) +
+         (Real(0.035) / sq) * std::exp(Real(-8.5e-4) * sq);
+}
+
 inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Real LengthUnits,
                                      Real &nSecondaryHII, Real &nSecondaryHeII) {
   const Real A = Real(3.486e-16);
-  const Real a = Real(3.35485518), b = Real(0.93891875), c = Real(-0.01176537);
   for (int i = 0; i <= H2II; i++)
     sigma[i] = FLOAT(0.0);
 
@@ -273,22 +289,18 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
         sigma[i] = FindCrossSection(i, ray.Energy) * LengthUnits;
     }
   } else if (ray.Type == LW) {
-    sigma[LW] = 3.71e-18 * LengthUnits;
-    const Real X = std::log(ray.Energy / Real(8.0));
-    sigma[H2II] =
-        a * enzo::pow(Real(10.0), -b * X * X) * std::exp(-c * X) * Real(1e-18) * LengthUnits;
+    sigma[LW] = enzo_rt::kSigmaLW_cm2 * LengthUnits;
+    sigma[H2II] = ComputeH2IICrossSection(ray.Energy, LengthUnits);
   } else if (ray.Type == XRAYS) {
     for (Eint i = 0; i < 3; i++)
       sigma[i] = FindCrossSection(i, ray.Energy) * LengthUnits;
-    nSecondaryHII = ray.Energy / Real(13.6);
-    nSecondaryHeII = ray.Energy / Real(24.6);
+    nSecondaryHII = ray.Energy / enzo_rt::kEnergyThresholds[iHI];
+    nSecondaryHeII = ray.Energy / enzo_rt::kEnergyThresholds[iHeI];
   } else if (ray.Type == IR) {
     const Real X1 = ray.Energy / Real(0.74);
     sigma[IR] =
         (A * enzo::pow(X1 - Real(1.0), Real(1.5)) / enzo::pow(X1, Real(3.11))) * LengthUnits;
-    const Real X2 = std::log(ray.Energy / Real(8.0));
-    sigma[H2II] =
-        a * enzo::pow(Real(10.0), -b * X2 * X2) * std::exp(-c * X2) * Real(1e-18) * LengthUnits;
+    sigma[H2II] = ComputeH2IICrossSection(ray.Energy, LengthUnits);
   }
 }
 
@@ -299,22 +311,7 @@ inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, const RT
   rp.pkt.PausedPhoton = paused_flag;
   rp.pkt.ToLevel = dst_ctx.level;
   rp.pkt.ToGrid = dst_ctx.grid_num;
-  rp.pkt.buffer.Photons = ray.Photons;
-  rp.pkt.buffer.Type = static_cast<Eint>(ray.Type);
-  rp.pkt.buffer.Energy = ray.Energy;
-  rp.pkt.buffer.ColumnDensity = ray.ColumnDensity;
-  rp.pkt.buffer.CrossSection = ray.CrossSection;
-  rp.pkt.buffer.EmissionTimeInterval = ray.EmissionTimeInterval;
-  rp.pkt.buffer.EmissionTime = ray.EmissionTime;
-  rp.pkt.buffer.CurrentTime = ray.CurrentTime;
-  rp.pkt.buffer.Radius = ray.Radius;
-  rp.pkt.buffer.ipix = ray.ipix;
-  rp.pkt.buffer.level = ray.level;
-  rp.pkt.buffer.SourcePosition[0] = ray.SourcePositionX;
-  rp.pkt.buffer.SourcePosition[1] = ray.SourcePositionY;
-  rp.pkt.buffer.SourcePosition[2] = ray.SourcePositionZ;
-  rp.pkt.buffer.SourcePositionDiff = ray.SourcePositionDiff;
-  rp.pkt.buffer.SuperSourceID = ray.SuperSourceID;
+  rp.pkt.buffer.pack_from(ray);
   thr.remote_out.push_back(rp);
 }
 
@@ -350,12 +347,70 @@ inline void AddScalarField(Real *dst, Eint index, Real val, bool no_atomic) {
   }
 }
 
+inline void AccumulateH2IIDissociation(const RTGridCtx &ctx, const PhotonRaySlot &cur_ray,
+                                       Eint index, FLOAT ddr, Real convert_num_dens,
+                                       FLOAT sigma_h2ii, [[maybe_unused]] Real length_units,
+                                       Real slice_factor2, FLOAT factor1, bool no_atomic_h2ii) {
+  if (RadiativeTransferH2IIDiss != TRUE || ctx.fields[H2IIField] == NULL || ctx.kdissH2II == NULL) {
+    return;
+  }
+  const FLOAT dens2 = ctx.fields[H2IIField][index] * convert_num_dens;
+  FLOAT sig_h2ii = sigma_h2ii;
+#if USE_H2II_LOOKUP
+  if (ctx.temp_h2ii != NULL) {
+    sig_h2ii = ctx.g->LookUpCrossSectionH2II(cur_ray.Energy, ctx.temp_h2ii[index]) * length_units;
+  }
+#endif
+  const Real tau2 = static_cast<Real>(dens2 * ddr * sig_h2ii);
+  const FLOAT dPH2II = cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau2) * slice_factor2;
+  const Real dkdiss2 = enzo::max<Real>(static_cast<Real>(dPH2II * factor1), tiny_number);
+  AddScalarField(ctx.kdissH2II, index, dkdiss2, no_atomic_h2ii);
+}
+
+inline bool RoutePhotonAtPatchBoundary(const RTGridCtx &ctx, Eint cindex, const Eint g_in[3],
+                                       const enzo_rt::RayDirData &rd, const Real *DomainWidth,
+                                       bool allow_periodic_shortcut, FLOAT periodic_probe_eps,
+                                       FLOAT s0[3], PhotonRaySlot &cur_ray, Eint &cur_fid) {
+  grid *cur_grid = ctx.g;
+  Eint g_exit[3] = {g_in[0], g_in[1], g_in[2]};
+  grid *MoveToGrid = NULL;
+  Eint DeleteMe = FALSE;
+
+  if (allow_periodic_shortcut) {
+    const FLOAT r_probe_s = cur_ray.Radius + periodic_probe_eps;
+    FLOAT r_exit[3] = {s0[0] + r_probe_s * rd.u[0], s0[1] + r_probe_s * rd.u[1],
+                       s0[2] + r_probe_s * rd.u[2]};
+    Eint c_exit = cindex;
+    if (cur_grid->PhotonPeriodicBoundary(c_exit, r_exit, g_exit, s0, cur_ray, MoveToGrid,
+                                         DomainWidth, DeleteMe) == FALSE) {
+      return false;
+    }
+    if (periodic_probe_eps > FLOAT(0.0))
+      cur_ray.Radius = r_probe_s;
+    if (MoveToGrid != NULL)
+      cur_fid = MoveToGrid->GetRTGridFlatID();
+    return true;
+  }
+
+  FLOAT r_exit[3] = {s0[0] + cur_ray.Radius * rd.u[0], s0[1] + cur_ray.Radius * rd.u[1],
+                     s0[2] + cur_ray.Radius * rd.u[2]};
+  Eint DeltaLevel = 0;
+  cur_grid->FindPhotonNewGrid(cindex, r_exit, rd.u, g_exit, cur_ray, MoveToGrid, DeltaLevel,
+                              DomainWidth, DeleteMe, ctx.parent);
+  if (DeleteMe == TRUE || MoveToGrid == NULL)
+    return false;
+  s0[0] = cur_ray.SourcePositionX;
+  s0[1] = cur_ray.SourcePositionY;
+  s0[2] = cur_ray.SourcePositionZ;
+  cur_fid = MoveToGrid->GetRTGridFlatID();
+  return true;
+}
+
 }  // namespace
 
-Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
-                               [[maybe_unused]] grid **Grids0, Eint nGrids0,
-                               [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
-                               [[maybe_unused]] Eint finest_level, int local_stack_limit) {
+Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
+                               int local_stack_limit) {
+  const Eint nGrids0 = nGrids[0];
   /* Step-invariant physical units and transport limits */
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
@@ -574,7 +629,6 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
     g_thr_states[t].prepare_step(total_grids);
   }
 
-  const Real EnergyThresholds[6] = {13.6, 24.6, 54.4, 11.2, 0.755, 100.0};
   const Real PopulationFractions[7] = {1.0, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0};
   const double rp_unit_denom =
       static_cast<double>(DensityUnits) * static_cast<double>(VelocityUnits) * clight;
@@ -621,6 +675,12 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
   /* Main MPI hop + source-clustering merge loop (tile buffers stay open!) */
   for (;;) {
     std::size_t n_active = g_queue_a.size();
+
+#ifdef BITWISE_IDENTICALITY
+    if (n_active > 1) {
+      enzo_rt::SortPhotonSoAInPlace(g_queue_a);
+    }
+#endif
 
     if (n_active > 0) {
       PhotonPackageSoA *cur_q = &g_queue_a;
@@ -727,12 +787,12 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                                              phys_cache.nSecondaryHII, phys_cache.nSecondaryHeII);
                     phys_cache.MinTauIfront =
                         (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                            ? static_cast<Real>(MIN_TAU_IFRONT /
+                            ? static_cast<Real>(enzo_rt::kMinTauIfront /
                                                 (phys_cache.sigma[type] / LengthUnits))
                             : Real(1.0e30);
                     phys_cache.tau_delete =
                         (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                            ? static_cast<Real>(TAU_DELETE_PHOTON /
+                            ? static_cast<Real>(enzo_rt::kTauDeletePhoton /
                                                 (phys_cache.sigma[type] / LengthUnits))
                             : Real(1.0e30);
                     phys_cache.emission_dt_inv = FLOAT(1.0) / cur_ray.EmissionTimeInterval;
@@ -744,7 +804,8 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                         phys_cache.ExcessEnergyfactor[sp] =
                             RadiationXRaySecondaryIon
                                 ? (phys_cache.factor1 * cur_ray.Energy)
-                                : (phys_cache.factor1 * (cur_ray.Energy - EnergyThresholds[sp]));
+                                : (phys_cache.factor1 *
+                                   (cur_ray.Energy - enzo_rt::kEnergyThresholds[sp]));
                       }
                     } else if (type != TRACINGSPECTRUM && type >= 0 && type < 5) {
                       for (int sp = 0; sp <= type; sp++) {
@@ -752,7 +813,8 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           phys_cache.ExcessEnergyfactor[LW] = FLOAT(0.0);
                         else
                           phys_cache.ExcessEnergyfactor[sp] =
-                              phys_cache.factor1 * (cur_ray.Energy - EnergyThresholds[sp]);
+                              phys_cache.factor1 *
+                              (cur_ray.Energy - enzo_rt::kEnergyThresholds[sp]);
                       }
                     }
                     phys_cache.flux_floor = Real(0.0);
@@ -828,30 +890,11 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                     }
 
                     if (!used_fast_entry) {
-                      bool out_of_ghost = false;
-                      for (int d = 0; d < 3; d++) {
-                        r[d] = s0[d] + cur_ray.Radius * rd.u[d];
-                        gidx[d] = ctx.GridStartIndex[d] +
-                                  static_cast<Eint>(
-                                      std::floor((r[d] - ctx.GridLeftEdge[d]) * ctx.inv_dx[d]));
-                        if (gidx[d] < 0 || gidx[d] >= ctx.GridDimension[d]) {
-                          out_of_ghost = true;
-                          break;
-                        }
-                        cell_left[d] =
-                            ctx.GridLeftEdge[d] +
-                            static_cast<FLOAT>(gidx[d] - ctx.GridStartIndex[d]) * ctx.dx[d];
-                        if (r[d] == cell_left[d] && rd.dir[d] < 0) {
-                          gidx[d] -= 1;
-                          cell_left[d] -= ctx.dx[d];
-                          if (gidx[d] < 0) {
-                            out_of_ghost = true;
-                            break;
-                          }
-                        }
-                      }
+                      const bool in_ghost = enzo_rt::LocateInitialDDACell(
+                          s0, rd, cur_ray.Radius, ctx.GridLeftEdge, ctx.dx, ctx.inv_dx,
+                          ctx.GridStartIndex, ctx.GridDimension, r, gidx, cell_left);
 
-                      if (out_of_ghost) {
+                      if (!in_ghost) {
                         if (ctx.parent != nullptr && ++zero_step_hops <= 16) {
                           cur_fid = ctx.parent->RTGridFlatID;
                           continue;
@@ -872,34 +915,15 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           ray_alive = false;
                           break;
                         }
-                        if (cur_grid->GravityBoundaryType != SubGridIsolated && nGrids0 == 1 &&
-                            SubgridMarker[init_cindex] == cur_grid) {
-                          grid *MoveToGrid = NULL;
-                          Eint DeleteMe = FALSE;
-                          if (cur_grid->PhotonPeriodicBoundary(init_cindex, r, gidx, s0, cur_ray,
-                                                               MoveToGrid, DomainWidth,
-                                                               DeleteMe) == FALSE) {
-                            ray_alive = false;
-                            break;
-                          }
-                          if (MoveToGrid != NULL) {
-                            cur_fid = MoveToGrid->RTGridFlatID;
-                          }
-                          continue;
-                        }
-                        grid *MoveToGrid = NULL;
-                        Eint DeltaLevel = 0;
-                        Eint DeleteMe = FALSE;
-                        cur_grid->FindPhotonNewGrid(init_cindex, r, rd.u, gidx, cur_ray, MoveToGrid,
-                                                    DeltaLevel, DomainWidth, DeleteMe, ctx.parent);
-                        if (DeleteMe == TRUE || MoveToGrid == NULL) {
+                        const bool use_periodic_entry =
+                            (cur_grid->GravityBoundaryType != SubGridIsolated && nGrids0 == 1 &&
+                             SubgridMarker[init_cindex] == cur_grid);
+                        if (!RoutePhotonAtPatchBoundary(ctx, init_cindex, gidx, rd, DomainWidth,
+                                                        use_periodic_entry, FLOAT(0.0), s0, cur_ray,
+                                                        cur_fid)) {
                           ray_alive = false;
                           break;
                         }
-                        s0[0] = cur_ray.SourcePositionX;
-                        s0[1] = cur_ray.SourcePositionY;
-                        s0[2] = cur_ray.SourcePositionZ;
-                        cur_fid = MoveToGrid->RTGridFlatID;
                         continue;
                       }
                     }
@@ -944,7 +968,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                     enzo_rt::InitAmanatidesWooState(s0, rd, cur_ray.Radius, ctx.dx, ctx.dxhalf,
                                                     ctx.offset, gidx, cell_left, dda);
 
-                    const bool can_split = (cur_ray.level < MAX_HEALPIX_LEVEL);
+                    const bool can_split = (cur_ray.level < enzo_rt::kMaxHealpixLevel);
                     const FLOAT s_split =
                         can_split ? enzo::min(SplitWithinRadius,
                                               static_cast<FLOAT>(ctx.dx0) *
@@ -970,43 +994,13 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                            dda.gidx[1] > ge1 || dda.gidx[2] < gs2 || dda.gidx[2] > ge2);
                       if (out_act || SubgridMarker[dda.cindex] != cur_grid) {
                         cur_ray.Radius = dda.s_curr;
-                        if (out_act && cur_grid->GravityBoundaryType != SubGridIsolated &&
-                            nGrids0 == 1) {
-                          FLOAT r_exit[3] = {s0[0] + (dda.s_curr + enzo::coord_epsilon) * rd.u[0],
-                                             s0[1] + (dda.s_curr + enzo::coord_epsilon) * rd.u[1],
-                                             s0[2] + (dda.s_curr + enzo::coord_epsilon) * rd.u[2]};
-                          Eint g_exit[3] = {dda.gidx[0], dda.gidx[1], dda.gidx[2]};
-                          Eint c_exit = dda.cindex;
-                          grid *MoveToGrid = NULL;
-                          Eint DeleteMe = FALSE;
-                          if (cur_grid->PhotonPeriodicBoundary(c_exit, r_exit, g_exit, s0, cur_ray,
-                                                               MoveToGrid, DomainWidth,
-                                                               DeleteMe) == FALSE) {
-                            ray_alive = false;
-                            break;
-                          }
-                          cur_ray.Radius = dda.s_curr + enzo::coord_epsilon;
-                          if (MoveToGrid != NULL)
-                            cur_fid = MoveToGrid->RTGridFlatID;
-                          break;
-                        }
-                        FLOAT r_exit[3] = {s0[0] + dda.s_curr * rd.u[0],
-                                           s0[1] + dda.s_curr * rd.u[1],
-                                           s0[2] + dda.s_curr * rd.u[2]};
-                        Eint g_exit[3] = {dda.gidx[0], dda.gidx[1], dda.gidx[2]};
-                        grid *MoveToGrid = NULL;
-                        Eint DeltaLevel = 0;
-                        Eint DeleteMe = FALSE;
-                        cur_grid->FindPhotonNewGrid(dda.cindex, r_exit, rd.u, g_exit, cur_ray,
-                                                    MoveToGrid, DeltaLevel, DomainWidth, DeleteMe,
-                                                    ctx.parent);
-                        if (DeleteMe == TRUE || MoveToGrid == NULL) {
+                        const bool use_periodic_exit =
+                            (out_act && cur_grid->GravityBoundaryType != SubGridIsolated &&
+                             nGrids0 == 1);
+                        if (!RoutePhotonAtPatchBoundary(ctx, dda.cindex, dda.gidx, rd, DomainWidth,
+                                                        use_periodic_exit, enzo::coord_epsilon, s0,
+                                                        cur_ray, cur_fid)) {
                           ray_alive = false;
-                        } else {
-                          s0[0] = cur_ray.SourcePositionX;
-                          s0[1] = cur_ray.SourcePositionY;
-                          s0[2] = cur_ray.SourcePositionZ;
-                          cur_fid = MoveToGrid->RTGridFlatID;
                         }
                         break;
                       }
@@ -1122,7 +1116,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           AddScalarField(acc_kph[sp], index, dkph, no_atomic);
                           dgamma_sum += static_cast<Real>(dP1_loc * ExcessEnergyfactor[sp]);
                           dP += dPi_sp;
-                          if (taua > Real(20.0))
+                          if (taua > enzo_rt::kTauThickLimit)
                             break;
                         }
                         AddScalarField(acc_gamma, index, dgamma_sum, no_atomic);
@@ -1134,51 +1128,25 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                                                     ConvertToProperNumberDensity;
                           if (RadiativeTransferUseH2Shielding) {
                             const FLOAT dissrate =
-                                emission_dt_inv * (3.71e-18 * LengthUnits) * (ddr * ctx.Volume_inv);
+                                emission_dt_inv * sigma[LW] * (ddr * ctx.Volume_inv);
                             Real shield1 = Real(1.0), shield2 = Real(1.0);
                             bool h2_thin = false;
                             if (RadiativeTransferH2ShieldType == 0) {
-                              if (cur_ray.ColumnDensity < kThresholdDensityDB36) {
-                                shield1 = Real(1.0);
-                                h2_thin = true;
-                              } else {
-                                shield1 = std::pow(cur_ray.ColumnDensity / kThresholdDensityDB36,
-                                                   Real(-0.75));
-                              }
+                              shield1 = EvalH2ShieldDB36(cur_ray.ColumnDensity);
                               cur_ray.ColumnDensity +=
                                   static_cast<Real>(thisDensity * ddr * LengthUnits);
-                              if (cur_ray.ColumnDensity < kThresholdDensityDB36) {
-                                shield2 = Real(1.0);
-                              } else {
-                                shield2 = std::pow(cur_ray.ColumnDensity / kThresholdDensityDB36,
-                                                   Real(-0.75));
-                                h2_thin = false;
-                              }
+                              shield2 = EvalH2ShieldDB36(cur_ray.ColumnDensity);
+                              h2_thin = (cur_ray.ColumnDensity < kThresholdDensityDB36);
                             } else if (RadiativeTransferH2ShieldType == 1 &&
                                        ctx.temp_h2_shield != NULL) {
                               const Real b5 =
                                   std::sqrt(2.0 * kboltz * ctx.temp_h2_shield[index] / (2.0 * mh)) /
                                   Real(1.0e5);
-                              if (cur_ray.ColumnDensity < kThresholdDensityDB37) {
-                                shield1 = Real(1.0);
-                                h2_thin = true;
-                              } else {
-                                const Real x = cur_ray.ColumnDensity / kThresholdDensityDB37;
-                                const Real sq = std::sqrt(Real(1.0) + x);
-                                shield1 = Real(0.965) / std::pow(Real(1.0) + x / b5, Real(1.1)) +
-                                          (Real(0.035) / sq) * std::exp(Real(-8.5e-4) * sq);
-                              }
+                              shield1 = EvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
                               cur_ray.ColumnDensity +=
                                   static_cast<Real>(thisDensity * ddr * LengthUnits);
-                              if (cur_ray.ColumnDensity < kThresholdDensityDB37) {
-                                shield2 = Real(1.0);
-                              } else {
-                                const Real x = cur_ray.ColumnDensity / kThresholdDensityDB37;
-                                const Real sq = std::sqrt(Real(1.0) + x);
-                                shield2 = Real(0.965) / std::pow(Real(1.0) + x / b5, Real(1.1)) +
-                                          (Real(0.035) / sq) * std::exp(Real(-8.5e-4) * sq);
-                                h2_thin = false;
-                              }
+                              shield2 = EvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
+                              h2_thin = (cur_ray.ColumnDensity < kThresholdDensityDB37);
                             }
                             dP = h2_thin ? FLOAT(0.0)
                                          : (cur_ray.Photons * (Real(1.0) - shield2 / shield1));
@@ -1197,25 +1165,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           }
                           thr.mark_kdiss_touch(cur_fid);
 
-                          if (RadiativeTransferH2IIDiss == TRUE && fields[H2IIField] != NULL &&
-                              ctx.kdissH2II != NULL) {
-                            const FLOAT dens2 = PopulationFractions[H2IIField] *
-                                                fields[H2IIField][index] *
-                                                ConvertToProperNumberDensity;
-                            FLOAT sig_h2ii = sigma[H2II];
-#if USE_H2II_LOOKUP
-                            if (ctx.temp_h2ii != NULL)
-                              sig_h2ii = cur_grid->LookUpCrossSectionH2II(cur_ray.Energy,
-                                                                          ctx.temp_h2ii[index]) *
-                                         LengthUnits;
-#endif
-                            const Real tau2 = static_cast<Real>(dens2 * ddr * sig_h2ii);
-                            const FLOAT dPH2II =
-                                cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau2) * slice_factor2;
-                            const Real dkdiss2 =
-                                enzo::max<Real>(static_cast<Real>(dPH2II * factor1), tiny_number);
-                            AddScalarField(ctx.kdissH2II, index, dkdiss2, (nthr == 1));
-                          }
+                          AccumulateH2IIDissociation(
+                              ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
+                              LengthUnits, slice_factor2, factor1, (nthr == 1));
                         }
                       } else if (type == IR) {
                         if (MultiSpecies >= 2 && fields[HMField] != NULL && ctx.kphHM != NULL) {
@@ -1230,25 +1182,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           AddScalarField(ctx.kphHM, index, dkph_hm, (nthr == 1));
                           AddScalarField(acc_gamma, index, dgamma_ir, no_atomic);
 
-                          if (RadiativeTransferH2IIDiss == TRUE && fields[H2IIField] != NULL &&
-                              ctx.kdissH2II != NULL) {
-                            const FLOAT dens2 = PopulationFractions[H2IIField] *
-                                                fields[H2IIField][index] *
-                                                ConvertToProperNumberDensity;
-                            FLOAT sig_h2ii = sigma[H2II];
-#if USE_H2II_LOOKUP
-                            if (ctx.temp_h2ii != NULL)
-                              sig_h2ii = cur_grid->LookUpCrossSectionH2II(cur_ray.Energy,
-                                                                          ctx.temp_h2ii[index]) *
-                                         LengthUnits;
-#endif
-                            const Real tau2 = static_cast<Real>(dens2 * ddr * sig_h2ii);
-                            const FLOAT dPH2II =
-                                cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau2) * slice_factor2;
-                            const Real dkdiss2 =
-                                enzo::max<Real>(static_cast<Real>(dPH2II * factor1), tiny_number);
-                            AddScalarField(ctx.kdissH2II, index, dkdiss2, (nthr == 1));
-                          }
+                          AccumulateH2IIDissociation(
+                              ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
+                              LengthUnits, slice_factor2, factor1, (nthr == 1));
                         }
                       } else if (type == XRAYS) {
                         Real heat_factor = Real(1.0);
@@ -1279,7 +1215,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           last_dN = static_cast<double>(thisDensity * ddr);
                           const Real tau_x = static_cast<Real>(last_dN * sigma[sp]);
                           const FLOAT dPX_sp =
-                              (tau_x > Real(20.0))
+                              (tau_x > enzo_rt::kTauThickLimit)
                                   ? ((Real(1.0) + enzo::real_epsilon) * cur_ray.Photons)
                                   : (cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_x));
                           const Real dP1_loc = static_cast<Real>(dPX_sp * slice_factor2);
@@ -1306,7 +1242,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           const FLOAT ratioE = FLOAT(4.0) * kboltz * temp_c * xE / cur_ray.Energy;
                           const Real tau_c = static_cast<Real>(dN_e * xray_sigma);
                           const FLOAT dP_c =
-                              (tau_c > Real(20.0))
+                              (tau_c > enzo_rt::kTauThickLimit)
                                   ? ((Real(1.0) + enzo::real_epsilon) * cur_ray.Photons)
                                   : (cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_c));
                           const FLOAT dP1_c = dP_c * slice_factor2;
@@ -1329,7 +1265,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids,
                           const Real dgamma = static_cast<Real>(
                               dkph * (ReturnValuesFromSpectrumTable(cur_ray.ColumnDensity,
                                                                     dColumnDensity, 3) -
-                                      EnergyThresholds[sp]));
+                                      enzo_rt::kEnergyThresholds[sp]));
                           AddScalarField(acc_kph[sp], index, dkph, no_atomic);
                           AddScalarField(acc_gamma, index, dgamma, no_atomic);
                           dP += dP1_loc;

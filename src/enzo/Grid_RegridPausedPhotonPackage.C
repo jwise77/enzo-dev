@@ -25,8 +25,6 @@
 #include "RadiativeTransferRayTables.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 
-#define MAX_HEALPIX_LEVEL 29
-
 Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
                                      grid *ParentGrid, grid **MoveToGrid, Eint &DeltaLevel,
                                      Eint &DeleteMe, const Real *DomainWidth,
@@ -38,7 +36,7 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
   const std::int32_t sid = ray.SuperSourceID;
   const Real dx_inv = Real(1.0) / this->CellWidth[0][0];
   const Real dx2_inv = dx_inv * dx_inv;
-  const Real ln2_inv = Real(1.0) / Real(M_LN2);
+  const double ln2_inv = 1.0 / std::log(2.0);
 
   const enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
   enzo_rt::RayDirData orig_rd;
@@ -64,14 +62,14 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
 
   ray.Radius = length;
   Eint new_lvl = static_cast<Eint>(
-      0.5 * ln2_inv * std::log(3.0 * M_1_PI * static_cast<double>(length * length * dx2_inv)));
-  new_lvl = enzo::min(enzo::max(new_lvl, Eint(0)), Eint(MAX_HEALPIX_LEVEL));
+      0.5 * ln2_inv * std::log((3.0 / pi) * static_cast<double>(length * length * dx2_inv)));
+  new_lvl = enzo::min(enzo::max(new_lvl, Eint(0)), static_cast<Eint>(enzo_rt::kMaxHealpixLevel));
   ray.level = static_cast<std::int32_t>(new_lvl);
 
   ray.CurrentTime = PhotonTime + length / LightSpeed;
 
   int64_t new_ipix = 0;
-  vec2pix_nest64(static_cast<int64_t>(1LL << ray.level), vec, &new_ipix);
+  vec2pix_nest64(static_cast<int64_t>(enzo_rt::HealpixNside(ray.level)), vec, &new_ipix);
   ray.ipix = static_cast<std::int64_t>(new_ipix);
 
   enzo_rt::RayDirData new_rd;
@@ -80,16 +78,10 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
   FLOAT new_pos[3] = {ray.SourcePositionX + new_rd.u[0] * ray.Radius,
                       ray.SourcePositionY + new_rd.u[1] * ray.Radius,
                       ray.SourcePositionZ + new_rd.u[2] * ray.Radius};
+  const FLOAT inv_dx_vec[3] = {dx_inv, dx_inv, dx_inv};
   Eint int_pos[3];
-  bool out_of_ghost = false;
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    int_pos[dim] = static_cast<Eint>(std::floor((new_pos[dim] - this->GridLeftEdge[dim]) * dx_inv) +
-                                     GridStartIndex[dim]);
-    if (int_pos[dim] < 0 || int_pos[dim] >= GridDimension[dim])
-      out_of_ghost = true;
-  }
-
-  if (out_of_ghost) {
+  if (!enzo_rt::LocateGridCell(new_pos, this->GridLeftEdge, inv_dx_vec, GridStartIndex,
+                               GridDimension, int_pos)) {
     DeltaLevel = -1;
     *MoveToGrid = ParentGrid;
     if (ParentGrid == NULL)

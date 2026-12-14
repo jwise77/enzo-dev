@@ -11,8 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <algorithm>
-#include <numeric>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -38,18 +36,8 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
   }
 
   const PhotonSoAConstView pv = PausedPhotonPackages.const_view();
-  std::vector<std::int32_t> perm(nphotons);
-  std::iota(perm.begin(), perm.end(), std::int32_t(0));
-
-  std::sort(perm.begin(), perm.end(), [&](std::int32_t a, std::int32_t b) {
-    if (pv.SuperSourceID[a] != pv.SuperSourceID[b])
-      return pv.SuperSourceID[a] < pv.SuperSourceID[b];
-    if (pv.level[a] != pv.level[b])
-      return pv.level[a] < pv.level[b];
-    if (pv.ipix[a] != pv.ipix[b])
-      return pv.ipix[a] < pv.ipix[b];
-    return pv.Type[a] < pv.Type[b];
-  });
+  std::vector<std::int32_t> perm;
+  enzo_rt::BuildPhotonSortPermutation(pv, nphotons, perm);
 
   Eint merges = 0;
   PhotonRaySlot cur;
@@ -58,6 +46,16 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
   std::int32_t prev_lvl = -1;
   std::int64_t prev_ipix = -1;
   std::int32_t prev_type = -1;
+
+  auto flush_merged_ray = [&]() {
+    if (!has_cur)
+      return;
+    if (cur.Photons > Real(0.0)) {
+      cur.EmissionTimeInterval /= cur.Photons;
+      cur.ColumnDensity /= cur.Photons;
+    }
+    PhotonPackages.append(cur);
+  };
 
   for (std::size_t i = 0; i < nphotons; i++) {
     const std::size_t idx = static_cast<std::size_t>(perm[i]);
@@ -75,13 +73,7 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
       cur.EmissionTimeInterval += pv.EmissionTimeInterval[idx] * weight;
       cur.ColumnDensity += pv.ColumnDensity[idx] * weight;
     } else {
-      if (has_cur) {
-        if (cur.Photons > Real(0.0)) {
-          cur.EmissionTimeInterval /= cur.Photons;
-          cur.ColumnDensity /= cur.Photons;
-        }
-        PhotonPackages.append(cur);
-      }
+      flush_merged_ray();
 
       cur.load(pv, idx);
       const Real weight = cur.Photons;
@@ -100,13 +92,7 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
     }
   }
 
-  if (has_cur) {
-    if (cur.Photons > Real(0.0)) {
-      cur.EmissionTimeInterval /= cur.Photons;
-      cur.ColumnDensity /= cur.Photons;
-    }
-    PhotonPackages.append(cur);
-  }
+  flush_merged_ray();
 
   PausedPhotonPackages.clear();
   NumberOfPhotonPackages = static_cast<Eint>(PhotonPackages.size() + FinishedPhotonPackages.size());

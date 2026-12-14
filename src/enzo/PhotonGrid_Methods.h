@@ -59,10 +59,6 @@ void SetNumberOfPhotonPackages(Eint num) {
   NumberOfPhotonPackages = num;
 };
 
-/* remove unused photon packages */
-
-Eint CleanUpMovedPhotonPackages(void);
-
 /* remove all photon packages */
 
 Eint DeletePhotonPackages(Eint DeleteHeadPointer = FALSE);
@@ -164,12 +160,9 @@ Eint GetRTGridFlatID(void) const {
 void SetRTGridFlatID(Eint id) {
   RTGridFlatID = id;
 }
-static Eint EvolvePhotonsSoADDA(HierarchyEntry **Grids[], Eint *nGrids, grid **Grids0, Eint nGrids0,
-                                LevelHierarchyEntry *LevelArray[], Eint finest_level,
+static Eint EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                                 int local_stack_limit = -1);
 
-void InitializePhotonPackages(void);
-void ResetPhotonPackagePointer(void);
 Eint MoveFinishedPhotonsBack(void);
 
 Real ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
@@ -187,10 +180,7 @@ Real ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
 /************************************************************************
    FUNCTIONS FOR DEBUGGING PHOTON COUNTS
 ************************************************************************/
-Eint ErrorCheckSource(void);
 Eint ErrorCheckPhotonNumber(Eint level);
-Eint ReturnFinishedPhotonCount(void);
-Eint ReturnRealPhotonCount(void);
 /************************************************************************
    END -- DEBUG FUNCTIONS
 ************************************************************************/

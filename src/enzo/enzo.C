@@ -57,7 +57,6 @@
 #include "CUDAUtil.h"
 #endif
 #ifdef TRANSFER
-#include "PhotonCommunication.h"
 #include "ImplicitProblemABC.h"
 #endif
 #include "DebugTools.h"

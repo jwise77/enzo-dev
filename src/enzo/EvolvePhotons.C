@@ -44,7 +44,6 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
-#include "PhotonCommunication.h"
 #include "CommunicationUtilities.h"
 
 /* function prototypes */
@@ -385,19 +384,13 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     /* Evolve all photons via unified SoA + Amanatides-Woo 3D DDA engine. */
 
-    HierarchyEntry **Temp0;
-    Eint nGrids0 = GenerateGridArray(LevelArray, 0, &Temp0);
-    grid **Grids0 = new grid *[nGrids0];
-    for (i = 0; i < nGrids0; i++)
-      Grids0[i] = Temp0[i]->GridData;
-
     PrintMemoryUsage("EvolvePhotons -- before loop");
 
     START_PERF();
     TIMER_START("RayTracing");
     {
       enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
-      if (grid::EvolvePhotonsSoADDA(Grids, nGrids, Grids0, nGrids0, LevelArray, level) == FAIL) {
+      if (grid::EvolvePhotonsSoADDA(Grids, nGrids) == FAIL) {
         ENZO_FAIL("Error in grid::EvolvePhotonsSoADDA.\n");
       }
     }
@@ -462,9 +455,6 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     }  // ENDIF RTPhotonEscapeRadius
 
     PhotonTime += dtPhoton;
-
-    delete[] Grids0;
-    delete[] Temp0;
 
     /* Sync photon counts after ray tracing */
 

@@ -42,7 +42,6 @@
 #include "../enzo/communication.h"
 #include "../enzo/units.h"
 #include "../enzo/flowdefs.h"
-#include "../enzo/PhotonCommunication.h"
 #undef DEFINE_STORAGE
 extern "C" {
 #include "kd.h"

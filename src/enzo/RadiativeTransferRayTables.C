@@ -8,19 +8,16 @@
 /    clustering arrays.
 /
 ************************************************************************/
-#include "RadiativeTransferRayTables.h"
-
 #include <algorithm>
 #include <cmath>
 
+#include "RadiativeTransferRayTables.h"
 #include "macros_and_parameters.h"
 #include "RadiationSource.h"
 
 namespace enzo_rt {
 
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
 
 void ScanMaxLeafID(const SuperSourceEntry *node, std::int32_t &max_id) {
   if (node == nullptr)
@@ -66,21 +63,18 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
     std::size_t off = 0;
     for (std::int32_t lvl = 0; lvl <= kMaxCachedHealpixLevel; lvl++) {
       level_offset[lvl] = off;
-      off += static_cast<std::size_t>(12ULL << (2ULL * static_cast<unsigned>(lvl)));
+      off += static_cast<std::size_t>(HealpixNpix(lvl));
     }
     for (std::int32_t lvl = 0; lvl <= kMaxHealpixLevel; lvl++) {
-      const double n_on_lvl = static_cast<double>(12ULL << (2ULL * static_cast<unsigned>(lvl)));
-      omega[lvl] = 4.0 * kPi / n_on_lvl;
+      omega[lvl] = HealpixOmega(lvl);
       dtheta[lvl] = std::sqrt(omega[lvl]);
     }
 
     entries_.resize(off);
 
-    const enzo::Coord dtol = DirZeroTol();
-
     for (std::int32_t lvl = 0; lvl <= kMaxCachedHealpixLevel; lvl++) {
-      const int64_t nside = static_cast<int64_t>(1LL << lvl);
-      const int64_t npix = 12LL * nside * nside;
+      const int64_t nside = static_cast<int64_t>(HealpixNside(lvl));
+      const int64_t npix = static_cast<int64_t>(HealpixNpix(lvl));
       const std::size_t base = level_offset[lvl];
 #ifdef _OPENMP
 #pragma omp parallel for if (npix >= 768) schedule(static)
@@ -92,17 +86,7 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
         e.dir[3] = 0;
         for (int d = 0; d < 3; d++) {
           e.dir_vec[d] = vec[d];
-          const enzo::Coord ud = static_cast<enzo::Coord>(vec[d]);
-          if (ud > dtol) {
-            e.dir[d] = 1;
-            e.inv_u[d] = enzo::Coord(1.0) / ud;
-          } else if (ud < -dtol) {
-            e.dir[d] = -1;
-            e.inv_u[d] = enzo::Coord(1.0) / ud;
-          } else {
-            e.dir[d] = 0;
-            e.inv_u[d] = enzo::Coord(0.0);
-          }
+          ClassifyRayAxis(static_cast<enzo::Coord>(vec[d]), e.inv_u[d], e.dir[d]);
         }
       }
     }
@@ -110,9 +94,9 @@ void HealpixRayTable::EnsureBuilt(enzo::Real rays_per_cell) {
   }
 
   if (rays_per_cell > enzo::Real(0.0) && rays_per_cell != cached_rays_per_cell_) {
-    const double base_factor = std::sqrt(3.0 / (kPi * static_cast<double>(rays_per_cell)));
+    const double base_factor = std::sqrt(3.0 / (pi * static_cast<double>(rays_per_cell)));
     for (std::int32_t lvl = 0; lvl <= kMaxHealpixLevel; lvl++) {
-      const double nside_d = static_cast<double>(1ULL << static_cast<unsigned>(lvl));
+      const double nside_d = static_cast<double>(HealpixNside(lvl));
       split_unit_factor[lvl] = static_cast<enzo::Coord>(nside_d * base_factor);
     }
     cached_rays_per_cell_ = rays_per_cell;

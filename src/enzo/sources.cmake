@@ -1142,7 +1142,6 @@ set(ENZO_CORE_SOURCES
 # Sources compiled only when radiative transfer (-DTRANSFER) is enabled
 set(ENZO_TRANSFER_SOURCES
     CommunicationLoadBalancePhotonGrids.C
-    CommunicationNonblockingRoutines.C
     CommunicationSyncNumberOfPhotons.C
     CommunicationTransferPhotons.C
     CreateSourceClusteringTree.C
@@ -1150,7 +1149,6 @@ set(ENZO_TRANSFER_SOURCES
     EvolvePhotons.C
     FindCrossSection.C
     FindRootGrid.C
-    FindSuperSource.C
     FindSuperSourceByPosition.C
     FLDCorrectForImpulses.C
     Grid_AddH2Dissociation.C

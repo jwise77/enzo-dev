@@ -23,14 +23,11 @@
 #include "GridList.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
+#include "RadiativeTransferRayTables.h"
 
 Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, PhotonRaySlot &ray,
                                   grid *&MoveToGrid, const Real *DomainWidth, Eint &DeleteMe) {
-  bool InsideDomain = true;
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
-    InsideDomain &= (r[dim] >= DomainLeftEdge[dim] && r[dim] <= DomainRightEdge[dim]);
-
-  if (InsideDomain)
+  if (enzo_rt::PointInsideDomain(r, DomainLeftEdge, DomainRightEdge))
     return TRUE;
 
   if (!RadiativeTransferPeriodicBoundary) {
@@ -40,40 +37,16 @@ Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, Pho
     return FALSE;
   }
 
-  if (r[0] < DomainLeftEdge[0]) {
-    ray.SourcePositionX += DomainWidth[0];
-    r[0] += DomainWidth[0];
-    s[0] += DomainWidth[0];
-    g[0] += GridEndIndex[0] - GridStartIndex[0] + 1;
-  } else if (r[0] > DomainRightEdge[0]) {
-    ray.SourcePositionX -= DomainWidth[0];
-    r[0] -= DomainWidth[0];
-    s[0] -= DomainWidth[0];
-    g[0] -= GridEndIndex[0] - GridStartIndex[0] + 1;
-  }
-
-  if (r[1] < DomainLeftEdge[1]) {
-    ray.SourcePositionY += DomainWidth[1];
-    r[1] += DomainWidth[1];
-    s[1] += DomainWidth[1];
-    g[1] += GridEndIndex[1] - GridStartIndex[1] + 1;
-  } else if (r[1] > DomainRightEdge[1]) {
-    ray.SourcePositionY -= DomainWidth[1];
-    r[1] -= DomainWidth[1];
-    s[1] -= DomainWidth[1];
-    g[1] -= GridEndIndex[1] - GridStartIndex[1] + 1;
-  }
-
-  if (r[2] < DomainLeftEdge[2]) {
-    ray.SourcePositionZ += DomainWidth[2];
-    r[2] += DomainWidth[2];
-    s[2] += DomainWidth[2];
-    g[2] += GridEndIndex[2] - GridStartIndex[2] + 1;
-  } else if (r[2] > DomainRightEdge[2]) {
-    ray.SourcePositionZ -= DomainWidth[2];
-    r[2] -= DomainWidth[2];
-    s[2] -= DomainWidth[2];
-    g[2] -= GridEndIndex[2] - GridStartIndex[2] + 1;
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+    const FLOAT delta = enzo_rt::PeriodicDomainWrapDelta(r[dim], DomainLeftEdge[dim],
+                                                         DomainRightEdge[dim], DomainWidth[dim]);
+    if (delta != FLOAT(0)) {
+      ray.source_pos(dim) += delta;
+      r[dim] += delta;
+      s[dim] += delta;
+      const Eint ncells = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+      g[dim] += (delta > FLOAT(0)) ? ncells : -ncells;
+    }
   }
 
   cindex = GRIDINDEX_NOGHOST(g[0], g[1], g[2]);

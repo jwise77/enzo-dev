@@ -8,9 +8,10 @@
 /       fallback for levels 7..29) plus analytical per-level split factors.
 /    2. Pointer-free flat SuperSourceTable indexed by LeafID for O(1)
 /       source-clustering lookups without host pointers in ray SoA buffers.
-/    3. Numerically stable optical-depth attenuation and Amanatides & Woo
-/       (1987) 3D DDA stepping helpers shared by the transport kernel and
-/       unit tests.
+/    3. Single-source Moray physics constants, voxel localization, periodic
+/       domain-boundary wrap helpers, numerically stable optical-depth
+/       attenuation, and Amanatides & Woo (1987) 3D DDA stepping helpers
+/       shared by the transport kernel and unit tests.
 /
 ************************************************************************/
 #ifndef __RADIATIVE_TRANSFER_RAY_TABLES_H
@@ -23,6 +24,7 @@
 
 #include "EnzoTypes.h"
 #include "RadiativeTransferHealpixRoutines64.h"
+#include "phys_constants.h"
 
 struct SuperSourceEntry;
 
@@ -31,6 +33,28 @@ namespace enzo_rt {
 inline constexpr std::int32_t kMaxHealpixLevel = 29;
 inline constexpr std::int32_t kMaxCachedHealpixLevel = 6;
 inline constexpr std::size_t kCachedHealpixEntries = 65532;  // sum_{l=0}^6 12*4^l
+
+// Single-source Moray radiative transfer physics constants
+inline constexpr enzo::Real kMinTauIfront = enzo::Real(0.1);
+inline constexpr enzo::Real kTauDeletePhoton = enzo::Real(10.0);
+inline constexpr enzo::Real kTauThickLimit = enzo::Real(20.0);
+inline constexpr enzo::Real kSigmaLW_cm2 = enzo::Real(3.71e-18);
+// Indexed by Moray photon type: {iHI, iHeI, iHeII, LW, IR, XRAYS} [eV]
+inline constexpr enzo::Real kEnergyThresholds[6] = {enzo::Real(13.6),  enzo::Real(24.6),
+                                                    enzo::Real(54.4),  enzo::Real(11.2),
+                                                    enzo::Real(0.755), enzo::Real(100.0)};
+
+inline constexpr std::int64_t HealpixNside(std::int32_t lvl) noexcept {
+  return std::int64_t(1) << lvl;
+}
+
+inline constexpr std::int64_t HealpixNpix(std::int32_t lvl) noexcept {
+  return std::int64_t(12) << (2 * lvl);
+}
+
+inline double HealpixOmega(std::int32_t lvl) noexcept {
+  return (4.0 * pi) / static_cast<double>(HealpixNpix(lvl));
+}
 
 inline constexpr enzo::Coord DirZeroTol() noexcept {
   return (sizeof(enzo::Coord) == 4) ? enzo::Coord(1.0e-6) : enzo::Coord(1.0e-14);
@@ -46,6 +70,20 @@ inline constexpr enzo::Coord ProbeFrac() noexcept {
 
 inline constexpr enzo::Coord HugeRayDist() noexcept {
   return enzo::Coord(1.0e30);
+}
+
+inline void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int8_t &dir) noexcept {
+  const enzo::Coord dtol = DirZeroTol();
+  if (ud > dtol) {
+    dir = 1;
+    inv_u = enzo::Coord(1.0) / ud;
+  } else if (ud < -dtol) {
+    dir = -1;
+    inv_u = enzo::Coord(1.0) / ud;
+  } else {
+    dir = 0;
+    inv_u = enzo::Coord(0.0);
+  }
 }
 
 // Fast, cancellation-free attenuation fraction (1 - exp(-tau)).
@@ -64,7 +102,7 @@ inline enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
                                        tau * (R(1.0 / 120.0) -
                                               tau * (R(1.0 / 720.0) - tau * R(1.0 / 5040.0)))))));
   }
-  if (tau >= enzo::Real(20.0))
+  if (tau >= kTauThickLimit)
     return enzo::Real(1.0);
   return enzo::Real(1.0) - std::exp(-tau);
 }
@@ -90,6 +128,61 @@ struct AmanatidesWooState {
   enzo::Int step_cindex[3];
   enzo::Coord eps_tie;
 };
+
+// Map a 3D world position into grid cell indices (including ghost zones).
+// Returns true iff all 3 indices lie within [0, grid_dim[d]).
+inline bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord left_edge[3],
+                           const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
+                           const enzo::Int grid_dim[3], enzo::Int gidx_out[3]) noexcept {
+  bool in_bounds = true;
+  for (int d = 0; d < 3; d++) {
+    gidx_out[d] =
+        start_idx[d] + static_cast<enzo::Int>(std::floor((pos[d] - left_edge[d]) * inv_dx[d]));
+    if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
+      in_bounds = false;
+  }
+  return in_bounds;
+}
+
+// Compute initial ray position, cell index, and cell left edge for Amanatides-Woo DDA,
+// handling exact negative-direction cell-face ties consistently across transport and tests.
+// Returns true iff all 3 indices lie within [0, grid_dim[d]).
+inline bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirData &rd, enzo::Coord radius,
+                                 const enzo::Coord left_edge[3], const enzo::Coord dx[3],
+                                 const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
+                                 const enzo::Int grid_dim[3], enzo::Coord r_out[3],
+                                 enzo::Int gidx_out[3], enzo::Coord cell_left_out[3]) noexcept {
+  for (int d = 0; d < 3; d++) {
+    r_out[d] = s0[d] + radius * rd.u[d];
+    gidx_out[d] =
+        start_idx[d] + static_cast<enzo::Int>(std::floor((r_out[d] - left_edge[d]) * inv_dx[d]));
+    if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
+      return false;
+    cell_left_out[d] = left_edge[d] + static_cast<enzo::Coord>(gidx_out[d] - start_idx[d]) * dx[d];
+    if (r_out[d] == cell_left_out[d] && rd.dir[d] < 0) {
+      gidx_out[d] -= 1;
+      cell_left_out[d] -= dx[d];
+      if (gidx_out[d] < 0)
+        return false;
+    }
+  }
+  return true;
+}
+
+inline bool PointInsideDomain(const enzo::Coord r[3], const enzo::Coord dom_left[3],
+                              const enzo::Coord dom_right[3]) noexcept {
+  return (r[0] >= dom_left[0] && r[0] <= dom_right[0] && r[1] >= dom_left[1] &&
+          r[1] <= dom_right[1] && r[2] >= dom_left[2] && r[2] <= dom_right[2]);
+}
+
+inline enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coord dom_left,
+                                           enzo::Coord dom_right, enzo::Real dom_width) noexcept {
+  if (coord < dom_left)
+    return static_cast<enzo::Coord>(dom_width);
+  if (coord > dom_right)
+    return -static_cast<enzo::Coord>(dom_width);
+  return enzo::Coord(0);
+}
 
 inline void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd,
                                    const enzo::Coord s_entry, const enzo::Coord dx[3],
@@ -194,35 +287,25 @@ class HealpixRayTable {
 
   static inline void ComputeRayDirFromVec(const double dir_vec[3], double omega_in,
                                           double dtheta_in, RayDirData &out) noexcept {
-    const enzo::Coord dtol = DirZeroTol();
+    const enzo::Coord huge = HugeRayDist();
     out.omega = omega_in;
     out.dtheta = dtheta_in;
     for (int d = 0; d < 3; d++) {
       out.dir_vec[d] = dir_vec[d];
       const enzo::Coord ud = static_cast<enzo::Coord>(dir_vec[d]);
       out.u[d] = ud;
-      if (ud > dtol) {
-        out.dir[d] = 1;
-        out.inv_u[d] = enzo::Coord(1.0) / ud;
-        out.abs_inv_u[d] = out.inv_u[d];
-      } else if (ud < -dtol) {
-        out.dir[d] = -1;
-        out.inv_u[d] = enzo::Coord(1.0) / ud;
-        out.abs_inv_u[d] = -out.inv_u[d];
-      } else {
-        out.dir[d] = 0;
-        out.inv_u[d] = enzo::Coord(0.0);
-        out.abs_inv_u[d] = HugeRayDist();
-      }
+      std::int8_t dir_s = 0;
+      ClassifyRayAxis(ud, out.inv_u[d], dir_s);
+      out.dir[d] = static_cast<enzo::Int>(dir_s);
+      out.abs_inv_u[d] = (dir_s > 0) ? out.inv_u[d] : ((dir_s < 0) ? -out.inv_u[d] : huge);
     }
   }
 
   static inline void ComputeRayDirUncached(std::int32_t lvl, std::int64_t ipix,
                                            RayDirData &out) noexcept {
     double vec[3];
-    pix2vec_nest64(static_cast<int64_t>(1LL << lvl), static_cast<int64_t>(ipix), vec);
-    const double n_on_lvl = static_cast<double>(12ULL << (2ULL * static_cast<unsigned>(lvl)));
-    const double om = 4.0 * 3.14159265358979323846 / n_on_lvl;
+    pix2vec_nest64(static_cast<int64_t>(HealpixNside(lvl)), static_cast<int64_t>(ipix), vec);
+    const double om = HealpixOmega(lvl);
     ComputeRayDirFromVec(vec, om, std::sqrt(om), out);
   }
 

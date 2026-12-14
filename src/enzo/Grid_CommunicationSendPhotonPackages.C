@@ -31,11 +31,19 @@
 #ifdef USE_MPI
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
                                MPI_Comm CommWorld, Eint BufferSize);
-static Eint FirstTimeCalled = TRUE;
-static MPI_Datatype PhotonBufferType;
 #endif /* USE_MPI */
 
-void my_exit(Eint status);
+namespace {
+
+inline void ValidatePhotonPacketTime(int phase, Eint from_proc, Eint to_proc, Eint idx, Eint total,
+                                     FLOAT current_time) {
+  if (current_time < FLOAT(0) || current_time > FLOAT(1e10)) {
+    ENZO_VFAIL("CTPhotons[{}][P{}->P{}]: ({} of {}) Bad photon time {}\n", phase, from_proc,
+               to_proc, idx, total, enzo::full_prec(current_time))
+  }
+}
+
+}  // namespace
 
 Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint ToNumber,
                                            Eint FromNumber) {
@@ -58,26 +66,9 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
     const Eint n_avail = static_cast<Eint>(PhotonPackages.size());
     const Eint n_pack = enzo::min(n_avail, FromNumber);
     for (Eint idx = 0; idx < n_pack; idx++) {
-      buffer[idx].Photons = v.Photons[idx];
-      buffer[idx].Type = v.Type[idx];
-      buffer[idx].Energy = v.Energy[idx];
-      buffer[idx].EmissionTimeInterval = v.EmissionTimeInterval[idx];
-      buffer[idx].EmissionTime = v.EmissionTime[idx];
-      buffer[idx].CurrentTime = v.CurrentTime[idx];
-      buffer[idx].ColumnDensity = v.ColumnDensity[idx];
-      buffer[idx].CrossSection = v.CrossSection[idx];
-      buffer[idx].Radius = v.Radius[idx];
-      buffer[idx].ipix = v.ipix[idx];
-      buffer[idx].level = v.level[idx];
-      buffer[idx].SourcePosition[0] = v.SourcePositionX[idx];
-      buffer[idx].SourcePosition[1] = v.SourcePositionY[idx];
-      buffer[idx].SourcePosition[2] = v.SourcePositionZ[idx];
-      buffer[idx].SourcePositionDiff = v.SourcePositionDiff[idx];
-      buffer[idx].SuperSourceID = v.SuperSourceID[idx];
-      if (v.CurrentTime[idx] < 0 || v.CurrentTime[idx] > 1e10) {
-        ENZO_VFAIL("CTPhotons[0][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber,
-                   ToProcessor, idx, NumberOfPhotonPackages, enzo::full_prec(v.CurrentTime[idx]))
-      }
+      buffer[idx].pack_from(v, static_cast<std::size_t>(idx));
+      ValidatePhotonPacketTime(0, ProcessorNumber, ToProcessor, idx, NumberOfPhotonPackages,
+                               v.CurrentTime[idx]);
     }
     PhotonPackages.clear();
     if (n_avail != FromNumber) {
@@ -92,28 +83,19 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
 #ifdef USE_MPI
   if (ProcessorNumber != ToProcessor) {
     MPI_Status status;
-    MPI_Datatype DataTypeByte = MPI_BYTE;
-    int Count = FromNumber;
-    int Source = ProcessorNumber;
-    int Dest = ToProcessor;
-
-    if (FirstTimeCalled) {
-      int PhotonBufferSize = static_cast<int>(sizeof(PhotonBuffer));
-      int stat = MPI_Type_contiguous(PhotonBufferSize, DataTypeByte, &PhotonBufferType);
-      stat |= MPI_Type_commit(&PhotonBufferType);
-      if (stat != MPI_SUCCESS)
-        my_exit(EXIT_FAILURE);
-      FirstTimeCalled = FALSE;
-    }
+    const MPI_Datatype photon_buffer_type = enzo_rt::MpiPacketType<PhotonBuffer>();
+    const int Count = enzo::mpi_count(FromNumber);
+    const int Source = static_cast<int>(ProcessorNumber);
+    const int Dest = static_cast<int>(ToProcessor);
 
     if (MyProcessorNumber == ProcessorNumber) {
-      CommunicationBufferedSend(buffer, Count, PhotonBufferType, Dest, MPI_PHOTON_TAG,
+      CommunicationBufferedSend(buffer, Count, photon_buffer_type, Dest, MPI_PHOTON_TAG,
                                 MPI_COMM_WORLD, BUFFER_IN_PLACE);
     }
 
     if (MyProcessorNumber == ToProcessor) {
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(buffer, Count, PhotonBufferType, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
+        MPI_Irecv(buffer, Count, photon_buffer_type, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
                   CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
 
         CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
@@ -128,7 +110,7 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
       }
 
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
-        if (MPI_Recv(buffer, Count, PhotonBufferType, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
+        if (MPI_Recv(buffer, Count, photon_buffer_type, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
                      &status) != MPI_SUCCESS) {
           char errstr[MPI_MAX_ERROR_STRING];
           std::int32_t errlen;
@@ -145,30 +127,13 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
     PhotonPackageSoA &dst_soa = ToGrid->ReturnPhotonPackages();
     const std::size_t base_off = dst_soa.size();
     dst_soa.resize_uninit(base_off + static_cast<std::size_t>(FromNumber));
-    PhotonSoAView dv = dst_soa.view();
+    const PhotonSoAView dv = dst_soa.view();
+    const bool keep_ss = (RadiativeTransferSourceClustering != FALSE);
     for (Eint idx = 0; idx < FromNumber; idx++) {
       const std::size_t out = base_off + static_cast<std::size_t>(idx);
-      dv.Photons[out] = buffer[idx].Photons;
-      dv.Type[out] = static_cast<std::int32_t>(buffer[idx].Type);
-      dv.Energy[out] = buffer[idx].Energy;
-      dv.EmissionTimeInterval[out] = buffer[idx].EmissionTimeInterval;
-      dv.EmissionTime[out] = buffer[idx].EmissionTime;
-      dv.CurrentTime[out] = buffer[idx].CurrentTime;
-      dv.ColumnDensity[out] = buffer[idx].ColumnDensity;
-      dv.CrossSection[out] = buffer[idx].CrossSection;
-      dv.Radius[out] = buffer[idx].Radius;
-      dv.ipix[out] = buffer[idx].ipix;
-      dv.level[out] = buffer[idx].level;
-      dv.SourcePositionX[out] = buffer[idx].SourcePosition[0];
-      dv.SourcePositionY[out] = buffer[idx].SourcePosition[1];
-      dv.SourcePositionZ[out] = buffer[idx].SourcePosition[2];
-      dv.SourcePositionDiff[out] = buffer[idx].SourcePositionDiff;
-      dv.SuperSourceID[out] = RadiativeTransferSourceClustering ? buffer[idx].SuperSourceID : -1;
-      dv.GridFlatID[out] = -1;
-      if (dv.CurrentTime[out] < 0 || dv.CurrentTime[out] > 1e10) {
-        ENZO_VFAIL("CTPhotons[1][P{}->P{}]: ({} of {}) Bad photon time {}\n", ProcessorNumber,
-                   ToProcessor, idx, FromNumber, enzo::full_prec(dv.CurrentTime[out]))
-      }
+      buffer[idx].unpack_to(dv, out, keep_ss, -1);
+      ValidatePhotonPacketTime(1, ProcessorNumber, ToProcessor, idx, FromNumber,
+                               dv.CurrentTime[out]);
     }
     delete[] buffer;
   }
