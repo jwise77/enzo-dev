@@ -37,3 +37,4 @@ if (ENZO_USE_MPI)
 endif()
 
 enzo_add_unit_test(test_enzo_eos unit/test_enzo_eos.C)
+enzo_add_unit_test(test_grid_context_and_scratch unit/test_grid_context_and_scratch.C)

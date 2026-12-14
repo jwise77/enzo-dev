@@ -26,6 +26,7 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 /* Limiter functions */
 static Real minmod(Real var1, Real var2); /* minmod limiter */
@@ -51,38 +52,34 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
                             (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
                             (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
 
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-  Real *dEcrdx = new Real[size]();
-  Real *dEcrdy = new Real[size]();
-  Real *dEcrdz = new Real[size]();
-  Real *BdotDelEcr = new Real[size]();
-  Real *BdotDelEcr_tan = new Real[size]();
-  Real *bx = new Real[size]();
-  Real *by = new Real[size]();
-  Real *bz = new Real[size]();
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = true;
+  opts.require_phi_for_mhd_rk = true;
+  opts.include_cr = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  size = ctx.size;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
+  Real *dEcrdx = scratch.alloc_zeroed<Real>(n_cells);
+  Real *dEcrdy = scratch.alloc_zeroed<Real>(n_cells);
+  Real *dEcrdz = scratch.alloc_zeroed<Real>(n_cells);
+  Real *BdotDelEcr = scratch.alloc_zeroed<Real>(n_cells);
+  Real *BdotDelEcr_tan = scratch.alloc_zeroed<Real>(n_cells);
+  Real *bx = scratch.alloc_zeroed<Real>(n_cells);
+  Real *by = scratch.alloc_zeroed<Real>(n_cells);
+  Real *bz = scratch.alloc_zeroed<Real>(n_cells);
+
+  const Eint CRNum = ctx.hydro.CR;
   cr = BaryonField[CRNum];
-  Bx = BaryonField[B1Num];
-  By = BaryonField[B2Num];
-  Bz = BaryonField[B3Num];
+  Bx = BaryonField[ctx.mhd.B1];
+  By = BaryonField[ctx.mhd.B2];
+  Bz = BaryonField[ctx.mhd.B3];
 
-  // Some locals
-  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  Real VelocityUnits = 1.0, TimeUnits = 1.0;
-  double MassUnits = 1.0;
-
-  // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-  double units = ((double)LengthUnits) * LengthUnits / ((double)TimeUnits);
+  double units =
+      ((double)ctx.units.LengthUnits) * ctx.units.LengthUnits / ((double)ctx.units.TimeUnits);
   kappa = CRkappa / units;  // Constant Kappa Model
 
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
@@ -238,14 +235,6 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
         }  // end err if
       }  // triple for loop
 
-  delete[] dEcrdx;
-  delete[] dEcrdy;
-  delete[] dEcrdz;
-  delete[] BdotDelEcr;
-  delete[] BdotDelEcr_tan;
-  delete[] bx;
-  delete[] by;
-  delete[] bz;
   return SUCCESS;
 }
 

@@ -25,6 +25,7 @@
 #include "Grid.h"
 
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
 
@@ -37,37 +38,34 @@ Eint grid::RadiationComputeDensities(Eint level) {
 
   /* Initialize. */
 
-  Eint dim, i, j, k, index, size = 1, itemp;
+  Eint dim, i, j, k, index, itemp;
   Real ne, nZni, nHI, nHII, nHeI, nHeII, nHeIII, Volume = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Volume *= CellWidth[dim][0];
-    size *= GridDimension[dim];
   }
+
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = false;
+  opts.require_species = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint HeINum = ctx.species.HeI;
+  const Eint HeIINum = ctx.species.HeII;
+  const Eint HeIIINum = ctx.species.HeIII;
 
   /* Compute temperature field. */
 
-  Real *temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  /* Find Multi-species fields. */
-
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                            DINum, DIINum, HDINum) == FAIL) {
-    ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
-  }
-
-  /* Get units. */
-
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
-
-  Real factor = double(LengthUnits) * CellWidth[0][0] * (double(DensityUnits) / double(mh));
+  Real factor = double(ctx.units.LengthUnits) * CellWidth[0][0] *
+                (double(ctx.units.DensityUnits) / double(mh));
 
   /* Loop over grid and compute densities. */
 
@@ -128,7 +126,6 @@ Eint grid::RadiationComputeDensities(Eint level) {
 
   /* Clean up */
 
-  delete[] temperature;
   delete[] BaryonField[NumberOfBaryonFields];
   BaryonField[NumberOfBaryonFields] = NULL;
 

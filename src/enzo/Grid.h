@@ -21,9 +21,14 @@
 #include "StarParticleData.h"
 #include "ActiveParticleList.h"
 #include "hydro_rk/SuperNova.h"
+#include "EnzoGridContext.h"
 #ifdef ECUDA
 #include "hydro_rk/CudaMHD.h"
 #endif
+
+namespace enzo {
+class ScratchScope;
+}  // namespace enzo
 
 struct ListOfParticles;
 struct ChainingMeshStructure;
@@ -591,11 +596,6 @@ gradient force to gravitational force for one-zone collapse test. */
    Gadget equilibrium cooling. */
 
   Eint GadgetComputeTemperature(FLOAT time, Real *temperature);
-
-  /* Baryons: compute the temperatre at the requested time using the dual energy
-   formalism when using Gadget equilibrium cooling. */
-
-  Eint GadgetComputeTemperatureDEF(FLOAT time, Real *temperature);
 
   /* Baryons: compute the dust temperature. */
 
@@ -1726,6 +1726,23 @@ iveParticles;
 
   Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num);
   Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum);
+
+  /* Pre-loop grid physics context & shared cooling/scratch helpers */
+
+  Eint GetGridSize() const;
+  enzo::ctx::CosmoUnitContext BuildUnitContext(
+      enzo::ctx::TimeEvalPolicy unit_policy = enzo::ctx::TimeEvalPolicy::AtGridTime,
+      enzo::ctx::TimeEvalPolicy expansion_policy = enzo::ctx::TimeEvalPolicy::AtGridTime,
+      Real dt_override = Real(-1), FLOAT custom_time = FLOAT(0)) const;
+  enzo::ctx::GridPhysicsContext BuildPhysicsContext(const enzo::ctx::PhysicsContextOptions &opts);
+  Real *ResolveTotalMetalField(Eint size, const enzo::ctx::ColourFieldIndices &colours,
+                               enzo::ScratchScope &scratch, Eint &MetalFieldPresent) const;
+  Real *PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                      const enzo::ctx::MHDFieldIndices &m,
+                                      enzo::ScratchScope &scratch) const;
+  void RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                         const enzo::ctx::MHDFieldIndices &m,
+                                         const Real *stripped_te);
 
   /* Identify driving fields */
 

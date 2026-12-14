@@ -110,100 +110,39 @@ Eint grid::MHD_ProlongAllocate(Eint *ChildDim) {
   //delete the derivatives, if they exist.
   MHD_ProlongFree();
 
-  DyBx = new Real[dXsize];
-  for (i = 0; i < dXsize; i++)
-    DyBx[i] = 0;
-  DzBx = new Real[dXsize];
-  for (i = 0; i < dXsize; i++)
-    DzBx[i] = 0;
-  DyzBx = new Real[dXsize];
-  for (i = 0; i < dXsize; i++)
-    DyzBx[i] = 0;
+  const Eint total_real = 3 * dXsize + 3 * dYsize + 3 * dZsize;
+  const Eint total_flag = dXsize + dYsize + dZsize;
 
-  DBxFlag = new Eint[dXsize];
-  for (i = 0; i < dXsize; i++)
-    DBxFlag[i] = 0;
+  // Allocate one contiguous Real block (owned by DyBx) and one contiguous
+  // Eint block (owned by DBxFlag) instead of 12 separate heap allocations.
+  DyBx = new Real[total_real]();
+  DzBx = DyBx + dXsize;
+  DyzBx = DzBx + dXsize;
+  DxBy = DyzBx + dXsize;
+  DzBy = DxBy + dYsize;
+  DxzBy = DzBy + dYsize;
+  DxBz = DxzBy + dYsize;
+  DyBz = DxBz + dZsize;
+  DxyBz = DyBz + dZsize;
 
-  DxBy = new Real[dYsize];
-  for (i = 0; i < dYsize; i++)
+  for (i = 0; i < dYsize; i++) {
     DxBy[i] = 0.01;
-  DzBy = new Real[dYsize];
-  for (i = 0; i < dYsize; i++)
-    DzBy[i] = 0;
-  DxzBy = new Real[dYsize];
-  for (i = 0; i < dYsize; i++)
-    DxzBy[i] = 0;
-  DByFlag = new Eint[dYsize];
-  for (i = 0; i < dYsize; i++)
-    DByFlag[i] = 0;
+  }
 
-  DxBz = new Real[dZsize];
-  for (i = 0; i < dZsize; i++)
-    DxBz[i] = 0;
-  DyBz = new Real[dZsize];
-  for (i = 0; i < dZsize; i++)
-    DyBz[i] = 0;
-  DxyBz = new Real[dZsize];
-  for (i = 0; i < dZsize; i++)
-    DxyBz[i] = 0;
-  DBzFlag = new Eint[dZsize];
-  for (i = 0; i < dZsize; i++)
-    DBzFlag[i] = 0;
+  DBxFlag = new Eint[total_flag]();
+  DByFlag = DBxFlag + dXsize;
+  DBzFlag = DByFlag + dYsize;
 
   return SUCCESS;
 }
 
 Eint grid::MHD_ProlongFree() {
-  if (DyBx != NULL) {
-    delete[] DyBx;
-    DyBx = NULL;
-  }
-  if (DzBx != NULL) {
-    delete[] DzBx;
-    DzBx = NULL;
-  }
-  if (DyzBx != NULL) {
-    delete[] DyzBx;
-    DyzBx = NULL;
-  }
+  delete[] DyBx;
+  DyBx = DzBx = DyzBx = NULL;
+  DxBy = DzBy = DxzBy = NULL;
+  DxBz = DyBz = DxyBz = NULL;
 
-  if (DBxFlag != NULL) {
-    delete[] DBxFlag;
-    DBxFlag = NULL;
-  }
-
-  if (DxBy != NULL) {
-    delete[] DxBy;
-    DxBy = NULL;
-  }
-  if (DzBy != NULL) {
-    delete[] DzBy;
-    DzBy = NULL;
-  }
-  if (DxzBy != NULL) {
-    delete[] DxzBy;
-    DxzBy = NULL;
-  }
-  if (DByFlag != NULL) {
-    delete[] DByFlag;
-    DByFlag = NULL;
-  }
-
-  if (DxBz != NULL) {
-    delete[] DxBz;
-    DxBz = NULL;
-  }
-  if (DyBz != NULL) {
-    delete[] DyBz;
-    DyBz = NULL;
-  }
-  if (DxyBz != NULL) {
-    delete[] DxyBz;
-    DxyBz = NULL;
-  }
-  if (DBzFlag != NULL) {
-    delete[] DBzFlag;
-    DBzFlag = NULL;
-  }
+  delete[] DBxFlag;
+  DBxFlag = DByFlag = DBzFlag = NULL;
   return SUCCESS;
 }

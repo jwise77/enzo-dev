@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::FlagCellsToBeRefinedByShocks() {
   /* declarations */
@@ -43,23 +44,18 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
     return -1;
   }
 
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, false));
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
 
   /* Compute the pressure. */
 
-  Real *Pressure = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *Pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputePressure(Time, Pressure);
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
 
   /* loop over active dimensions */
 
@@ -105,8 +101,6 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
     }  // end loop over dimension
 
   /* clean up */
-
-  delete[] Pressure;
 
   /* Count number of flagged Cells. */
 

@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
     Real *wx, Real *colours, Eint *idim, Eint *nu, Eint *startindex, Eint *endindex,
@@ -85,17 +86,19 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   Eint nu = 6;
   Real csmin = 1e-13, rhomin = 1e-6;
 
+  enzo::ScratchScope scratch;
   Eint line_width = 9;  //the number of conserved quantities.
-  Real *field_line = new Real[line_size * line_width];
-  Real *flux_line = new Real[line_size * line_width];
-  Real *colour_line = new Real[line_size * NumberOfColours];
-  Real *flux_colour = new Real[line_size * NumberOfColours];
-  Real *gravity_line = new Real[line_size];
-  Real *diffusion_line = new Real[line_size];
+  const std::size_t line_n = static_cast<std::size_t>(line_size);
+  Real *field_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(line_width));
+  Real *flux_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(line_width));
+  Real *colour_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(NumberOfColours));
+  Real *flux_colour = scratch.alloc<Real>(line_n * static_cast<std::size_t>(NumberOfColours));
+  Real *gravity_line = scratch.alloc<Real>(line_n);
+  Real *diffusion_line = scratch.alloc<Real>(line_n);
 
   //Both of these need to be convolved with the above.
-  Real *flux_magnetic_line = new Real[line_size];  //for Powell fluxes
-  Real *flux_def_line = new Real[line_size];       //For dual energy.  Get rid of this.
+  Real *flux_magnetic_line = scratch.alloc<Real>(line_n);  //for Powell fluxes
+  Real *flux_def_line = scratch.alloc<Real>(line_n);       //For dual energy.  Get rid of this.
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num);
@@ -108,7 +111,7 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
     for (ii = 0; ii < size; ii++)
       pressure[ii] *= BaryonField[DensNum][ii] * (Gamma - 1);
   } else {
-    pressure = new Real[size];
+    pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
     if (EquationOfState == 0) {
       for (ii = 0; ii < size; ii++) {
         pressure[ii] = (Gamma - 1) * (BaryonField[TENum][ii] -
@@ -130,14 +133,15 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
        *MagFluxZ2 = Fluxes[2] + MagneticSize[2];
 
   Eint *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
+  const std::size_t subgrid_n = static_cast<std::size_t>(NumberOfSubgrids);
   for (dim = 0; dim < 3; dim++) {
-    fistart[dim] = new Eint[NumberOfSubgrids];
-    fiend[dim] = new Eint[NumberOfSubgrids];
-    fjstart[dim] = new Eint[NumberOfSubgrids];
-    fjend[dim] = new Eint[NumberOfSubgrids];
-    nfi[dim] = new Eint[NumberOfSubgrids];
-    lindex[dim] = new Eint[NumberOfSubgrids];
-    rindex[dim] = new Eint[NumberOfSubgrids];
+    fistart[dim] = scratch.alloc<Eint>(subgrid_n);
+    fiend[dim] = scratch.alloc<Eint>(subgrid_n);
+    fjstart[dim] = scratch.alloc<Eint>(subgrid_n);
+    fjend[dim] = scratch.alloc<Eint>(subgrid_n);
+    nfi[dim] = scratch.alloc<Eint>(subgrid_n);
+    lindex[dim] = scratch.alloc<Eint>(subgrid_n);
+    rindex[dim] = scratch.alloc<Eint>(subgrid_n);
   }
 
   Eint idim, jdim, offset;
@@ -591,30 +595,6 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
     for (ii = 0; ii < size; ii++) {
       BaryonField[GENum][ii] /= BaryonField[DensNum][ii] * (Gamma - 1);
     }
-  }
-
-  delete[] field_line;
-  delete[] flux_line;
-  delete[] colour_line;
-  delete[] flux_colour;
-  delete[] gravity_line;
-  delete[] diffusion_line;
-
-  //Both of these need to be convolved with the above.
-  delete[] flux_magnetic_line;
-  delete[] flux_def_line;
-
-  if (!DualEnergyFormalism)
-    delete[] pressure;
-
-  for (dim = 0; dim < 3; dim++) {
-    delete[] fistart[dim];
-    delete[] fiend[dim];
-    delete[] fjstart[dim];
-    delete[] fjend[dim];
-    delete[] nfi[dim];
-    delete[] lindex[dim];
-    delete[] rindex[dim];
   }
 
   return SUCCESS;

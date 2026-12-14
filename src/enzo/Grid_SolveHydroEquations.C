@@ -28,6 +28,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
 
@@ -65,9 +66,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Compute size (in floats) of the current grid. */
 
-    size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
+    size = this->GetGridSize();
+    enzo::ScratchScope scratch;
 
     /* If multi-species being used, then treat them as colour variables
        (note: the solver has been modified to treat these as density vars). */
@@ -260,12 +260,12 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
-      GammaField = new Real[size];
+      GammaField = scratch.alloc<Real>(static_cast<std::size_t>(size));
       if (this->ComputeGammaField(GammaField) == FAIL) {
         ENZO_FAIL("Error in grid->ComputeGammaField.");
       }
     } else {
-      GammaField = new Real[1];
+      GammaField = scratch.alloc<Real>(1);
       GammaField[0] = Gamma;
     }
 
@@ -368,7 +368,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     Real *CellWidthTemp[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      CellWidthTemp[dim] = new Real[GridDimension[dim]];
+      CellWidthTemp[dim] = scratch.alloc<Real>(static_cast<std::size_t>(GridDimension[dim]));
       for (i = 0; i < GridDimension[dim]; i++)
         if (dim < GridRank)
           CellWidthTemp[dim][i] = Real(a * CellWidth[dim][i]);
@@ -398,10 +398,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
           ElectricField[field][i] = 0.0;
       }
       for (field = 0; field < 3; field++) {
-        MagneticFlux[field][0] = new Real[2 * MagneticSize[field]];
+        MagneticFlux[field][0] =
+            scratch.alloc_zeroed<Real>(static_cast<std::size_t>(2 * MagneticSize[field]));
         MagneticFlux[field][1] = MagneticFlux[field][0] + MagneticSize[field];
-        for (i = 0; i < 2 * MagneticSize[field]; i++)
-          MagneticFlux[field][0][i] = 0.0;
       }
       CenterMagneticField();
 #ifdef BIERMANN
@@ -464,10 +463,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
       CenterMagneticField();
 
       MHDCT_ConvertEnergyToSpecificS();
-      for (field = 0; field < 3; field++) {
-        delete[] MagneticFlux[field][0];
-      }
-    }
+    }  //UseMHDCT
     /* Call Solver on this grid.
        Notice that it is hard-wired for three dimensions, but it does
        the right thing for < 3 dimensions. */
@@ -504,52 +500,24 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
                            MinimumSupportEnergyCoefficient) == FAIL)
         ENZO_FAIL("ZeusSolver() failed!\n");
 
-    /* Clean up allocated fields. */
-
-    delete[] GammaField;
-
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      delete[] CellWidthTemp[dim];
-
     /* If we're supposed to be outputting on Density, we need to update
      the current maximum value of that Density. */
 
     if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
         StopFirstTimeAtMetalEnrichedDensity > 0.) {
       Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-
-      Eint MetalNum = 0, SNColourNum = 0;
-      Eint MetalFieldPresent = FALSE;
       Real *MetalPointer = NULL;
-      Real *TotalMetals = NULL;
 
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-        // First see if there's a metal field (so we can conserve species in
-        // the solver)
-        MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-        SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-        MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1);
+        enzo::ctx::ColourFieldIndices colours;
+        colours.Metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+        colours.SNColour = FindField(SNColour, FieldType, NumberOfBaryonFields);
+        Eint MetalFieldPresent = FALSE;
+        MetalPointer = this->ResolveTotalMetalField(size, colours, scratch, MetalFieldPresent);
 
-        // Double check if there's a metal field when we have metal cooling
         if (MetalFieldPresent == FALSE) {
           ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
         }
-
-        /* If both metal fields (Pop I/II and III) exist, create a field
-           that contains their sum */
-
-        if (MetalNum != -1 && SNColourNum != -1) {
-          TotalMetals = new Real[size];
-          for (Eint i = 0; i < size; i++)
-            TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
-          MetalPointer = TotalMetals;
-        }  // ENDIF both metal types
-        else {
-          if (MetalNum != -1)
-            MetalPointer = BaryonField[MetalNum];
-          else if (SNColourNum != -1)
-            MetalPointer = BaryonField[SNColourNum];
-        }  // ENDELSE both metal types
       }
 
       for (i = 0; i < size; i++) {
@@ -561,8 +529,6 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
               enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
         }
       }
-
-      delete[] TotalMetals;
 
     }  // end: if (OutputOnDensity == 1 || ...
 

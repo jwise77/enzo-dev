@@ -36,35 +36,24 @@ Eint grid::ElectronFractionEstimate(Real dt) {
 
   /* Find necessary fields. */
 
-  /* Find fields: density, total energy, velocity1-3. */
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, gammaNum, kphHMNum, kdissH2IINum;
-
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                        DINum, DIINum, HDINum);
-
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
-
-  /* If using cosmology, get units. */
-
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint kphHINum = ctx.rt.kphHI;
 
   /* For cells with photo-ionization rates and low e-fractions (shell
      of HII regions), estimate e-fraction. */
 
   Real alpha_recombination = 2.59e-13;  // Assume T = 1e4 K
-  alpha_recombination *= (TimeUnits * (DensityUnits / mh));
+  alpha_recombination *= (ctx.units.TimeUnits * (ctx.units.DensityUnits / mh));
 
   Eint i, j, k, index;
   Real efrac, x_eq;

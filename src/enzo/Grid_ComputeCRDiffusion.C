@@ -26,6 +26,7 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::ComputeCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
@@ -35,44 +36,30 @@ Eint grid::ComputeCRDiffusion() {
     return SUCCESS;
 
   // Some locals
-  Eint size = 1, idx, i, j, k, Nsub = 0;
+  Eint idx, i, j, k, Nsub = 0;
   Real *cr = NULL, crOld = 0.0, kappa = 0.0;
   Real dtSubcycle, dtSoFar;
 
-  Real *dx = new Real[GridRank];
+  Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
+                            (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
+                            (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
 
-  dx[0] = CellWidth[0][0];
-  dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
-  dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, true, true));
+  const Eint size = ctx.size;
+  const Eint CRNum = ctx.hydro.CR;
 
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
+  Real *dCRdt = scratch.alloc<Real>(n_cells);
+  Real *kdCRdx = scratch.alloc<Real>(n_cells);
+  Real *kdCRdy = scratch.alloc<Real>(n_cells);
+  Real *kdCRdz = scratch.alloc<Real>(n_cells);
 
-  Real *dCRdt = new Real[size];
-  Real *kdCRdx = new Real[size];
-  Real *kdCRdy = new Real[size];
-  Real *kdCRdz = new Real[size];
-
-  // We obtain the current cr field ...
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
-      FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
   cr = BaryonField[CRNum];
 
-  // Some locals
-  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  Real VelocityUnits = 1.0, TimeUnits = 1.0;
-  double MassUnits = 1.0;
-
-  // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  double units = ((double)LengthUnits) * LengthUnits / ((double)TimeUnits);
+  double units =
+      ((double)ctx.units.LengthUnits) * ctx.units.LengthUnits / ((double)ctx.units.TimeUnits);
 
   // Sub-cycle, computing and applying diffusion
 
@@ -169,9 +156,5 @@ Eint grid::ComputeCRDiffusion() {
     enzo::print("Grid::ComputeCRDiffusion:  Nsubcycles = {}, kappa = {:e}, dx={:e}\n", Nsub, kappa,
                 dx[0]);
 
-  delete[] dCRdt;
-  delete[] kdCRdx;
-  delete[] kdCRdy;
-  delete[] kdCRdz;
   return SUCCESS;
 }

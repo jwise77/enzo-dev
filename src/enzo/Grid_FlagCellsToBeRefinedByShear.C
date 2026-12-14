@@ -25,6 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::FlagCellsToBeRefinedByShear() {
   /* declarations */
@@ -39,34 +40,25 @@ Eint grid::FlagCellsToBeRefinedByShear() {
     return -1;
   }
 
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, false));
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
 
   /* Allocate temp arrays and fill with zeroes */
 
-  Real *DelVel1 = new Real[size];
-  Real *DelVel2 = new Real[size];
-  Real *DelVel3 = new Real[size];
-
-  for (i = 0; i < size; i++) {
-    DelVel1[i] = 0.0;
-    DelVel2[i] = 0.0;
-    DelVel3[i] = 0.0;
-  }
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
+  Real *DelVel1 = scratch.alloc_zeroed<Real>(n_cells);
+  Real *DelVel2 = scratch.alloc_zeroed<Real>(n_cells);
+  Real *DelVel3 = scratch.alloc_zeroed<Real>(n_cells);
 
   /* Create pressure field for calculating local sound speed */
 
-  Real *pressure = new Real[size];
+  Real *pressure = scratch.alloc<Real>(n_cells);
 
   if (this->ComputePressure(Time, pressure) == FAIL) {
     ENZO_FAIL("Error in grid->ComputePressure.");
@@ -240,11 +232,6 @@ Eint grid::FlagCellsToBeRefinedByShear() {
   }
 
   /* clean up */
-  delete[] DelVel1;
-  delete[] DelVel2;
-  delete[] DelVel3;
-  delete[] pressure;
-
   /* Count number of flagged Cells. */
   Eint NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)

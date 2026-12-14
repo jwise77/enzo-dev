@@ -26,6 +26,7 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::SolveOneZoneFreefall() {
   /* Return if this doesn't concern us. */
@@ -38,59 +39,38 @@ Eint grid::SolveOneZoneFreefall() {
 
   this->DebugCheck("SolveRadiativeCooling");
 
-  /* Declarations */
+  const auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint HeINum = ctx.species.HeI;
+  const Eint HeIINum = ctx.species.HeII;
+  const Eint HeIIINum = ctx.species.HeIII;
+  const Eint HMNum = ctx.species.HM;
+  const Eint H2INum = ctx.species.H2I;
+  const Eint H2IINum = ctx.species.H2II;
+  const Eint DINum = ctx.species.DI;
+  const Eint DIINum = ctx.species.DII;
+  const Eint HDINum = ctx.species.HDI;
+  const Real DensityUnits = ctx.units.DensityUnits;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  FLOAT a = 1.0, dadt;
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  /* Find Multi-species fields. */
-
-  if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
-    }
-
-  /* Compute size of the current grid. */
-
-  Eint i, j, k, t, index, dim, size = 1;
-  for (dim = 0; dim < GridRank; dim++) {
-    size *= GridDimension[dim];
-  }
-
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
-    }
-  }
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
+  Eint i, j, k, t, index;
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
 
   /* Get gamma field for updating densities and energies. */
 
-  Real *gamma_field = new Real[size];
+  Real *gamma_field = scratch.alloc<Real>(n_cells);
   if (this->ComputeGammaField(gamma_field) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeGammaField.\n");
   }
 
   /* Compute pressure field. */
-  Real *pressure = new Real[size];
+  Real *pressure = scratch.alloc<Real>(n_cells);
   if (this->ComputePressure(Time, pressure) == FAIL) {
     ENZO_FAIL("Error in grid->ComputePressure.\n");
   }
@@ -98,21 +78,15 @@ Eint grid::SolveOneZoneFreefall() {
   /* Compute ratio of pressure gradient force to graviational force.
      Equation 9 of Omukai et al (2005). */
 
-  Real *force_factor = new Real[size];
+  Real *force_factor = scratch.alloc<Real>(n_cells);
   if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
     ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
   }
 
   /* Metal cooling codes. */
 
-  Eint MetalNum = 0, SNColourNum = 0;
-  Eint MetalFieldPresent = FALSE;
-
-  // First see if there's a metal field (so we can conserve species in
-  // the solver)
-  MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-  SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-  MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1);
+  const Eint MetalNum = ctx.colours.Metal;
+  const Eint MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
 
   /* Calculate new density and energy. */
 
@@ -231,10 +205,6 @@ Eint grid::SolveOneZoneFreefall() {
       }  // i
     }  // j
   }  // k
-
-  delete[] gamma_field;
-  delete[] pressure;
-  delete[] force_factor;
 
   return SUCCESS;
 }

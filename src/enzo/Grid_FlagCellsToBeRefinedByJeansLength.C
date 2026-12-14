@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -31,7 +32,7 @@
 Eint grid::FlagCellsToBeRefinedByJeansLength() {
   /* declarations */
 
-  Eint i, dim;
+  Eint i;
 
   /* error check */
 
@@ -40,16 +41,26 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
     return -1;
   }
 
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, true));
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
+  const Eint B1Num = ctx.mhd.B1;
+  const Eint B2Num = ctx.mhd.B2;
+  const Eint B3Num = ctx.mhd.B3;
+  const Real DensityUnits = ctx.units.DensityUnits;
+  const Real LengthUnits = ctx.units.LengthUnits;
+  const Real VelocityUnits = ctx.units.VelocityUnits;
 
   /* Compute the temperature field. */
 
-  Real *temperature = NULL;
-  temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   for (i = 0; i < size; i++) {
     temperature[i] = 1;
   }
@@ -64,24 +75,6 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
       for (i = 0; i < size; i++)
         temperature[i] = enzo::max(JeansRefinementColdTemperature, temperature[i]);
     }
-  }
-
-  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
-
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
-
-  /* Get density units. */
-
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
   }
 
   /* Compute constant for Jean's length computation.
@@ -160,8 +153,6 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
   }
 
   /* clean up */
-
-  delete[] temperature;
 
   /* Count number of flagged Cells. */
 

@@ -26,6 +26,7 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::ConductHeat() {
   if (ProcessorNumber != MyProcessorNumber)
@@ -37,25 +38,27 @@ Eint grid::ConductHeat() {
   this->DebugCheck("ConductHeat");
 
   // Some locals
-  Eint size = 1, idx, i, j, k, Nsub = 0;
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
+  Eint idx, i, j, k, Nsub = 0;
   Real *e, eold;
   Real dtSubcycle, dtSoFar;
 
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, false));
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
 
-  Real *dedt = new Real[size];
-
-  // Get internal energy field
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
+  enzo::ScratchScope scratch;
+  Real *dedt = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
   if (UseMHD) {
-    iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-    iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-    iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
+    iBx = ctx.mhd.B1;
+    iBy = ctx.mhd.B2;
+    iBz = ctx.mhd.B3;
   }
 
   // figure out what is actually internal energy and set it.  If we
@@ -69,10 +72,10 @@ Eint grid::ConductHeat() {
       e = BaryonField[GENum];  // if DEF, gas energy is really gas energy.
     } else {
       // energy will be calculated below inside time loop.
-      e = new Real[size];
+      e = scratch.alloc<Real>(static_cast<std::size_t>(size));
     }
   } else if (UseMHD) {
-    e = new Real[size];
+    e = scratch.alloc<Real>(static_cast<std::size_t>(size));
   } else {  // fails for PPM_LR, HD_RK
     ENZO_FAIL("Error in Grid::ConductHeat - your Hydro/MHD method is not supported!\n");
   }
@@ -179,11 +182,6 @@ Eint grid::ConductHeat() {
 
   if (debug1)
     enzo::print("Grid::ConductHeat:  Nsubcycles = {}\n", Nsub);
-
-  if ((HydroMethod == PPM_DirectEuler && DualEnergyFormalism == 0) || (UseMHD))
-    delete[] e;
-
-  delete[] dedt;
 
   return SUCCESS;
 }

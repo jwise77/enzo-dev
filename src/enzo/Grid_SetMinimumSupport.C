@@ -29,17 +29,12 @@
 
 Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient) {
   if (NumberOfBaryonFields > 0) {
-    /* Compute cosmology factors. */
+    const auto units = this->BuildUnitContext();
 
-    FLOAT a = 1, dadt;
-    if (ComovingCoordinates)
-      if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-        ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
-      }
     /* Calculate scaling factor for minimum pressure */
 
     MinimumSupportEnergyCoefficient =
-        enzo::eos::minimum_support_energy_coeff(GravitationalConstant, Gamma, static_cast<Real>(a),
+        enzo::eos::minimum_support_energy_coeff(GravitationalConstant, Gamma, units.afloat(),
                                                 MinimumPressureSupportParameter, CellWidth[0][0]);
 
   }  // end: if (NumberOfBaryonFields > 0)

@@ -25,6 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -35,7 +36,7 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint
 Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   /* declarations */
 
-  Eint i, dim;
+  Eint i;
 
   /* error check */
 
@@ -47,17 +48,31 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  /* compute size */
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, true));
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
+  const Eint B1Num = ctx.mhd.B1;
+  const Eint B2Num = ctx.mhd.B2;
+  const Eint B3Num = ctx.mhd.B3;
+  const Real DensityUnits = ctx.units.DensityUnits;
+  const Real LengthUnits = ctx.units.LengthUnits;
+  const Real VelocityUnits = ctx.units.VelocityUnits;
+  Eint GPotNum = 0;
 
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
 
   /* Compute the temperature field. */
 
   Real *temperature = NULL;
   if (ProblemType != 60 && ProblemType != 61 && EOSType == 0) {  //AK
-    temperature = new Real[size];
+    temperature = scratch.alloc<Real>(n_cells);
     if (JeansRefinementColdTemperature > 0.0) {
       for (i = 0; i < size; i++)
         temperature[i] = JeansRefinementColdTemperature;
@@ -69,18 +84,8 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
     }
   }
 
-  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
-
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, GPotNum = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
-
   // set up temporary array to hold maximal relevant densities as computed from acceleration gradients
-  Real *MaxDensity = NULL;
-  MaxDensity = new Real[size];
+  Real *MaxDensity = scratch.alloc<Real>(n_cells);
   for (i = 0; i < size; i++) {
     MaxDensity[i] = BaryonField[DensNum][i];
     BaryonField[NumberOfBaryonFields - 1][i] = MaxDensity[i];
@@ -95,8 +100,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   };
 
   // make a copy
-  Real *Phi = NULL;
-  Phi = new Real[size];
+  Real *Phi = scratch.alloc<Real>(n_cells);
   for (i = 0; i < size; i++)
     Phi[i] = BaryonField[GPotNum][i];
   //    Phi[i] = BaryonField[GPotNum][i];
@@ -174,17 +178,6 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
     }
   };
 
-  delete[] Phi;
-
-  /* Get density units. */
-
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1, TemperatureUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
-
   /* Compute constant for Jean's length computation.
      l_j = sqrt((pi*k*T) / (G \rho m_p))  . */
 
@@ -252,12 +245,6 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
       }
     };
   };
-
-  /* clean up */
-  delete[] MaxDensity;
-
-  if (ProblemType != 60 && ProblemType != 61 && EOSType == 0)  //AK
-    delete[] temperature;
 
   /* Count number of flagged Cells. */
 

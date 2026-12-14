@@ -44,36 +44,31 @@ Eint grid::CoolingTestResetEnergies() {
   /* declarations */
 
   Eint i, j, k, index;
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-
   Real temperatureSlope;
   Real mu;
 
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_species = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
 
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    enzo::print(stderr, "Error in GetUnits.\n");
-    return FAIL;
-  }
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
-    return FAIL;
-  }
-
-  /* Find Multi-species fields. */
-
-  if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
-      return FAIL;
-    }
+  const Real TemperatureUnits = ctx.units.TemperatureUnits;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint HeINum = ctx.species.HeI;
+  const Eint HeIINum = ctx.species.HeII;
+  const Eint HeIIINum = ctx.species.HeIII;
+  const Eint HMNum = ctx.species.HM;
+  const Eint H2INum = ctx.species.H2I;
+  const Eint H2IINum = ctx.species.H2II;
+  const Eint DINum = ctx.species.DI;
+  const Eint DIINum = ctx.species.DII;
+  const Eint HDINum = ctx.species.HDI;
 
   temperatureSlope =
       log10(TestProblemData.MaximumTemperature / TestProblemData.MinimumTemperature) /

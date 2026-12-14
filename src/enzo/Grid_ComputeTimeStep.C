@@ -32,6 +32,7 @@
 #include "ActiveParticle.h"
 #include "RadiativeTransferParameters.h"
 #include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -74,26 +75,16 @@ Real grid::ComputeTimeStep() {
   Eint dim, i, j, k, index;
   Real dtQuantum = huge_number;  //FDM
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
+  const auto units = this->BuildUnitContext();
+  const Real LengthUnits = units.LengthUnits;
+  const Real TimeUnits = units.TimeUnits;
+  const FLOAT a = units.a;
+  Real afloat = units.afloat();
 
   /* Compute the field size. */
 
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  /* If using comoving coordinates, compute the expansion factor a.  Otherwise,
-     set it to one. */
-
-  FLOAT a = 1, dadt;
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  Real afloat = Real(a);
+  const Eint size = this->GetGridSize();
+  enzo::ScratchScope scratch;
 
   /* 1) Compute Courant condition for baryons. */
 
@@ -106,7 +97,7 @@ Real grid::ComputeTimeStep() {
 
     /* For one-zone free-fall test, just compute free-fall time. */
     if (ProblemType == 63) {
-      Real *force_factor = new Real[size];
+      Real *force_factor = scratch.alloc<Real>(static_cast<std::size_t>(size));
       if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
         ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
       }
@@ -127,14 +118,13 @@ Real grid::ComputeTimeStep() {
         }
       }
 
-      delete[] force_factor;
       dt *= TestProblemData.OneZoneFreefallTimestepFraction;
       return dt;
     }
 
     /* Compute the pressure. */
 
-    Real *pressure_field = new Real[size];
+    Real *pressure_field = scratch.alloc<Real>(static_cast<std::size_t>(size));
     this->ComputePressure(Time, pressure_field, 0,
                           1);  // Note: Force use of CRs to get sound speed correct
 
@@ -180,10 +170,6 @@ Real grid::ComputeTimeStep() {
       dtMHD *= CourantSafetyNumber;
       dtMHD *= afloat;
     }  //if HydroMethod== MHD_Li
-
-    /* Clean up */
-
-    delete[] pressure_field;
 
     /* Multiply resulting dt by CourantSafetyNumber (for extra safety!). */
 
@@ -420,7 +406,7 @@ Real grid::ComputeTimeStep() {
   /* Cooling time */
 
   if (UseCoolingTimestep == TRUE) {
-    Real *cooling_time = new Real[size];
+    Real *cooling_time = scratch.alloc<Real>(static_cast<std::size_t>(size));
     if (this->ComputeCoolingTime(cooling_time, TRUE) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeCoolingTime.\n");
     }
@@ -434,8 +420,6 @@ Real grid::ComputeTimeStep() {
       }
     }
     dtCooling *= CoolingTimestepSafetyFactor;
-
-    delete[] cooling_time;
   }
 
   /* FDM: Calculate minimum dt due to quantum pressure. */
@@ -508,8 +492,8 @@ Real grid::ComputeTimeStep() {
 
   Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
-    dtSafetyVelocity =
-        a * CellWidth[0][0] / (TimestepSafetyVelocity * 1e5 / VelocityUnits);  // parameter in km/s
+    dtSafetyVelocity = a * CellWidth[0][0] /
+                       (TimestepSafetyVelocity * 1e5 / units.VelocityUnits);  // parameter in km/s
 
   dt = enzo::min(dt, dtSafetyVelocity);
 

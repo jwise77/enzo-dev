@@ -136,25 +136,30 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* initialize */
 
-  Eint dim, i, j, k, index, size;
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0, H2INum = 0, H2IINum = 0;
-
-  /* Compute size (in floats) of the current grid. */
-
-  size = 1;
-  for (dim = 0; dim < _grid->GridRank; dim++)
-    size *= _grid->GridDimension[dim];
-
-  data.CellSize = _grid->CellWidth[0][0];
-
-  /* Find fields: density, total energy, velocity1-3. */
+  Eint dim, i, j, k, index;
+  Eint H2INum = 0, H2IINum = 0;
 
   _grid->DebugCheck("StarParticleHandler");
-  if (_grid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                        B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
+
+  enzo::ctx::PhysicsContextOptions ctx_opts;
+  ctx_opts.include_hydro = true;
+  ctx_opts.include_mhd = true;
+  ctx_opts.include_colours = true;
+  ctx_opts.include_units = true;
+  const auto ctx = _grid->BuildPhysicsContext(ctx_opts);
+
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
+  const Eint B1Num = ctx.mhd.B1;
+  const Eint B2Num = ctx.mhd.B2;
+  const Eint B3Num = ctx.mhd.B3;
+
+  data.CellSize = _grid->CellWidth[0][0];
 
   /* Find GravPotential Number */
   if (ComputePotential) {
@@ -162,15 +167,14 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
       ENZO_FAIL("Error in IdentifyPotentialField.");
     }
   }
+
   /* Set the units. */
 
-  data.DensityUnits = 1, data.LengthUnits = 1, data.TemperatureUnits = 1, data.TimeUnits = 1,
-  data.VelocityUnits = 1;
-  if (GetUnits(&data.DensityUnits, &data.LengthUnits, &data.TemperatureUnits, &data.TimeUnits,
-               &data.VelocityUnits, _grid->Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
+  data.DensityUnits = ctx.units.DensityUnits;
+  data.LengthUnits = ctx.units.LengthUnits;
+  data.TemperatureUnits = ctx.units.TemperatureUnits;
+  data.TimeUnits = ctx.units.TimeUnits;
+  data.VelocityUnits = ctx.units.VelocityUnits;
   data.MassUnits = data.DensityUnits * enzo::pow(data.LengthUnits, 3);
 
   /* If using MHD, subtract magnetic energy from total energy because
@@ -194,18 +198,15 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* Find metallicity field and set flag. */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
-      Galaxy2ColourNum;
-
-  _grid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                              Galaxy1ColourNum, Galaxy2ColourNum);
+  const Eint SNColourNum = ctx.colours.SNColour;
+  const Eint MetalNum = ctx.colours.Metal;
+  const Eint MetalIaNum = ctx.colours.MetalIa;
 
   /* Now we fill in the *Num attributes of data */
   data.DensNum = DensNum;
   data.Vel1Num = Vel1Num;
   data.Vel2Num = Vel2Num;
   data.Vel3Num = Vel3Num;
-  data.MetalNum = MetalNum;
   data.TENum = TENum;
   data.GENum = GENum;
   data.ColourNum = SNColourNum;

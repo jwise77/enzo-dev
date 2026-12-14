@@ -24,6 +24,7 @@
 #include "Grid.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 #include "phys_constants.h"
 
@@ -59,55 +60,20 @@ Eint grid::SolveRateEquations() {
 
   this->DebugCheck("SolveRateEquations");
 
-  /* Declarations */
-
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  FLOAT a = 1.0, dadt;
-
-  /* Find Multi-species fields. */
-
-  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                            DINum, DIINum, HDINum) == FAIL) {
-    ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
-  }
-
-  /* Find photo-ionization fields */
-
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = false;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
+  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
+  auto ctx = this->BuildPhysicsContext(opts);
+  enzo::ScratchScope scratch;
 
   /* Find the density field. */
 
   Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-
-  Eint MetalNum = 0;
-
-  // First see if there's a metal field (so we can conserve species in
-  // the solver)
-  if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
-    MetalNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-       aUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
-
-  if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
-    }
-
-    aUnits = 1.0 / (1.0 + InitialRedshift);
-  }
-  Real afloat = Real(a);
+  Real afloat = ctx.units.afloat();
 
   /* Calculate the rates due to the radiation field. */
 
@@ -122,18 +88,19 @@ Eint grid::SolveRateEquations() {
      (the factor of a^3 comes from cancelling a factor of 1/a^3 in
       multi_cool.src) */
 
-  Real ToCGS = double(DensityUnits) * a * a * a / double(mh);
-  Real HIShieldFactor = RadiationData.HIAveragePhotoionizationCrossSection * double(LengthUnits) *
-                        CellWidth[0][0] * ToCGS;
-  Real HeIShieldFactor = RadiationData.HeIAveragePhotoionizationCrossSection * double(LengthUnits) *
-                         CellWidth[0][0] * ToCGS;
+  Real ToCGS =
+      double(ctx.units.DensityUnits) * ctx.units.a * ctx.units.a * ctx.units.a / double(mh);
+  Real HIShieldFactor = RadiationData.HIAveragePhotoionizationCrossSection *
+                        double(ctx.units.LengthUnits) * CellWidth[0][0] * ToCGS;
+  Real HeIShieldFactor = RadiationData.HeIAveragePhotoionizationCrossSection *
+                         double(ctx.units.LengthUnits) * CellWidth[0][0] * ToCGS;
   Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoionizationCrossSection *
-                          double(LengthUnits) * CellWidth[0][0] * ToCGS;
+                          double(ctx.units.LengthUnits) * CellWidth[0][0] * ToCGS;
 
   /* Allocate space for the temperature and compute it. */
 
   Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Real *temperature = new Real[size];
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
   }
@@ -142,27 +109,25 @@ Eint grid::SolveRateEquations() {
   Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
 
   FORTRAN_NAME(solve_rate)(
-      BaryonField[DeNum], BaryonField[HINum], BaryonField[HIINum], BaryonField[HeINum],
-      BaryonField[HeIINum], BaryonField[HeIIINum], temperature, BaryonField[DensNum], GridDimension,
-      GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins, &MultiSpecies,
-      GridStartIndex, GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1,
-      GridEndIndex + 2, &dtFixed, &afloat, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-      &aUnits, &TimeUnits, &DensityUnits, &LengthUnits, &CoolData.HydrogenFractionByMass,
+      BaryonField[ctx.species.De], BaryonField[ctx.species.HI], BaryonField[ctx.species.HII],
+      BaryonField[ctx.species.HeI], BaryonField[ctx.species.HeII], BaryonField[ctx.species.HeIII],
+      temperature, BaryonField[DensNum], GridDimension, GridDimension + 1, GridDimension + 2,
+      &CoolData.NumberOfTemperatureBins, &MultiSpecies, GridStartIndex, GridStartIndex + 1,
+      GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtFixed, &afloat,
+      &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &ctx.units.aUnits, &ctx.units.TimeUnits,
+      &ctx.units.DensityUnits, &ctx.units.LengthUnits, &CoolData.HydrogenFractionByMass,
       &CoolData.DeuteriumToHydrogenRatio, RateData.k1, RateData.k2, RateData.k3, RateData.k4,
       RateData.k5, RateData.k6, RateData.k7, RateData.k8, RateData.k9, RateData.k10, RateData.k11,
       RateData.k12, RateData.k13, RateData.k13dd, RateData.k14, RateData.k15, RateData.k16,
       RateData.k17, RateData.k18, RateData.k19, RateData.k22, &RateData.k24, &RateData.k25,
       &RateData.k26, &RateData.k27, &RateData.k28, &RateData.k29, &RateData.k30, &RateData.k31,
       RateData.k50, RateData.k51, RateData.k52, RateData.k53, RateData.k54, RateData.k55,
-      RateData.k56, BaryonField[HMNum], BaryonField[H2INum], BaryonField[H2IINum],
-      BaryonField[DINum], BaryonField[DIINum], BaryonField[HDINum], &RadiationData.RadiationShield,
-      &HIShieldFactor, &HeIShieldFactor, &HeIIShieldFactor, &RadiationFieldType, &CoolData.piHI,
-      &CoolData.piHeI, &addRT, &RadiativeTransferHydrogenOnly, BaryonField[kphHINum],
-      BaryonField[kphHeINum], BaryonField[kphHeIINum], BaryonField[kdissH2INum]);
-
-  /* deallocate temporary space for solver */
-
-  delete[] temperature;
+      RateData.k56, BaryonField[ctx.species.HM], BaryonField[ctx.species.H2I],
+      BaryonField[ctx.species.H2II], BaryonField[ctx.species.DI], BaryonField[ctx.species.DII],
+      BaryonField[ctx.species.HDI], &RadiationData.RadiationShield, &HIShieldFactor,
+      &HeIShieldFactor, &HeIIShieldFactor, &RadiationFieldType, &CoolData.piHI, &CoolData.piHeI,
+      &addRT, &RadiativeTransferHydrogenOnly, BaryonField[ctx.rt.kphHI], BaryonField[ctx.rt.kphHeI],
+      BaryonField[ctx.rt.kphHeII], BaryonField[ctx.rt.kdissH2I]);
 
   return SUCCESS;
 }

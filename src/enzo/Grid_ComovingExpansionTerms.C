@@ -24,6 +24,7 @@
 #include "Grid.h"
 
 #define USE_FORTRAN
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
 
@@ -51,28 +52,29 @@ Eint grid::ComovingExpansionTerms() {
   if (NumberOfBaryonFields > 0) {
     /* Compute adot/a at time = t-1/2dt (time-centered). */
 
-    FLOAT a, dadt;
-    if (CosmologyComputeExpansionFactor(0.5 * (Time + OldTime), &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
-    }
-    Real Coefficient = dtFixed * dadt / a;
+    enzo::ctx::PhysicsContextOptions opts;
+    opts.include_hydro = true;
+    opts.include_mhd = true;
+    opts.require_phi_for_mhd_rk = true;
+    opts.include_cr = true;
+    opts.include_units = true;
+    opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+    opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+    opts.custom_time = 0.5 * (Time + OldTime);
+    const auto ctx = this->BuildPhysicsContext(opts);
 
-    /* Determine the size of the grids. */
+    Real Coefficient = dtFixed * ctx.units.dadt / ctx.units.a;
+    Eint size = ctx.size;
+    const Eint DensNum = ctx.hydro.Dens;
+    const Eint GENum = ctx.hydro.GE;
+    const Eint Vel1Num = ctx.hydro.Vel1;
+    const Eint Vel2Num = ctx.hydro.Vel2;
+    const Eint Vel3Num = ctx.hydro.Vel3;
+    const Eint TENum = ctx.hydro.TE;
+    const Eint CRNum = ctx.hydro.CR;
 
-    Eint dim, size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
-
-    /* Find the density, gas energy, velocities & total energy
-       (where appropriate). */
-
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                         B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-    }
-
-    Real *Pressure = new Real[size];
+    enzo::ScratchScope scratch;
+    Real *Pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
     /* If we can, compute the pressure at the mid-point. */
 
@@ -283,10 +285,6 @@ Eint grid::ComovingExpansionTerms() {
     //     // ADD PHI field expansion terms here!
 
 #endif /* USE_FORTRAN */
-
-    /* clean up */
-
-    delete[] Pressure;
   }
 
   LCAPERF_STOP("ComovingExpansionTerms");

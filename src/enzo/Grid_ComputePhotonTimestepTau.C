@@ -27,6 +27,7 @@
 #include "Grid.h"
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 #define MAX_CHANGE 0.5
 
@@ -40,39 +41,28 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   //  if (this->HasRadiation == FALSE)
   //    return huge_number;
 
-  Eint i, j, k, dim, index, size;
-  Real dt, this_dt, sigma_dx, *temperature;
+  Eint i, j, k, index;
+  Real dt = huge_number, this_dt, sigma_dx;
 
-  dt = huge_number;
-
-  for (dim = 0, size = 1; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-
-  /* Find Multi-species fields and expansion factor. */
-
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  FLOAT a = 1.0, dadt;
-
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                        DINum, DIINum, HDINum);
-
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
-
-  /* Find photo-ionization fields */
-
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
+  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint kphHINum = ctx.rt.kphHI;
+  const FLOAT a = ctx.units.a;
 
   /* Compute temperature field */
 
-  temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
   Eint tidx, nbins;
@@ -156,8 +146,6 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
 
       }  // ENDFOR i
     }  // ENDFOR j
-
-  delete[] temperature;
 
   return dt;
 }

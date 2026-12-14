@@ -350,6 +350,7 @@ set(ENZO_CORE_SOURCES
     Grid_ApplySmartStarParticleFeedback.C
     Grid_ApplyTimeAction.C
     Grid_AveragedVelocityAtCell.C
+    Grid_BuildGridContext.C
     Grid_CalculateAngularMomentum.C
     Grid_CalculateJeansMass.C
     Grid_CalculateSmartStarAccretionRate.C
@@ -497,7 +498,6 @@ set(ENZO_CORE_SOURCES
     Grid_FreeExpansionInitializeGrid.C
     Grid_FSMultiSourceInitializeGrid.C
     Grid_GadgetCalculateCooling.C
-    Grid_GadgetComputeTemperatureDEF.C
     Grid_GadgetComputeTemperature.C
     Grid_Gadgetconvertutotemp.C
     Grid_GadgetCoolingRate.C
@@ -1049,7 +1049,6 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_GalaxyDiskInitializeGrid.C
     hydro_rk/Grid_Hydro3D.C
     hydro_rk/Grid_ReturnHydroRKPointers.C
-    hydro_rk/Grid_ReturnOldHydroRKPointers.C
     hydro_rk/Grid_RungeKutta2_1stStep.C
     hydro_rk/Grid_RungeKutta2_2ndStep.C
     hydro_rk/Grid_SaveSubgridFluxes.C
