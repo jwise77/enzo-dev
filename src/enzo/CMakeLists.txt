@@ -59,8 +59,10 @@ if (ENZO_USE_OPENMP)
     target_link_libraries(enzo_lib_deps INTERFACE
         OpenMP::OpenMP_C
         OpenMP::OpenMP_CXX
-        OpenMP::OpenMP_Fortran
     )
+    if (TARGET OpenMP::OpenMP_Fortran)
+        target_link_libraries(enzo_lib_deps INTERFACE OpenMP::OpenMP_Fortran)
+    endif()
 endif()
 
 if (ENZO_OMP_OFFLOAD)

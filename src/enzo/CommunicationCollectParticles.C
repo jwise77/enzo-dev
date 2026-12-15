@@ -120,7 +120,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
   ActiveParticleList<ActiveParticleType> APSendList;
   ActiveParticleList<ActiveParticleType> APSharedList;
 
-  Eint NumberOfReceives, APNumberOfReceives, StarNumberOfReceives, TotalNumber, TotalStars;
+  Eint NumberOfReceives = 0, APNumberOfReceives = 0, StarNumberOfReceives = 0, TotalNumber = 0,
+       TotalStars = 0;
   Eint *NumberToMove = new Eint[NumberOfProcessors];
   Eint *StarsToMove = new Eint[NumberOfProcessors];
   Eint *APNumberToMove = new Eint[NumberOfProcessors];

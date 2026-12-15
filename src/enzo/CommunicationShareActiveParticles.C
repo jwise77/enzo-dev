@@ -44,8 +44,10 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 #ifdef USE_MPI
   CommunicationAllReduceValues(&GlobalNumberToMove, 1, MPI_SUM);
 #endif
-  if (GlobalNumberToMove == 0)
+  if (GlobalNumberToMove == 0) {
+    NumberOfReceives = 0;
     return SUCCESS;
+  }
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
