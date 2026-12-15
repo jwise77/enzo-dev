@@ -145,21 +145,50 @@ ENZO_BEGIN_DECLARE_TARGET
 #define ENZO_MG_NO_UNROLL
 #endif
 
+template <bool CoherentL2, typename T>
+ENZO_MG_ALWAYS_INLINE T mg_load_val(const T *p) noexcept {
+  if constexpr (CoherentL2) {
+    return enzo::grav::load_coherent(p);
+  } else {
+    return *p;
+  }
+}
+
+template <bool CoherentL2, typename T>
+ENZO_MG_ALWAYS_INLINE void mg_store_val(T *p, T val) noexcept {
+  if constexpr (CoherentL2) {
+    enzo::grav::store_coherent(p, val);
+  } else {
+    *p = val;
+  }
+}
+
+template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *__restrict__ rhs,
                                            int idx, int d1, int plane, Real h3,
                                            Real coef3) noexcept {
-  sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                      sol[idx - plane] + sol[idx + plane] - h3 * rhs[idx]);
+  const Real val =
+      coef3 * (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
+               mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
+               mg_load_val<CoherentL2>(&sol[idx - plane]) +
+               mg_load_val<CoherentL2>(&sol[idx + plane]) -
+               h3 * mg_load_val<CoherentL2>(&rhs[idx]));
+  mg_store_val<CoherentL2>(&sol[idx], val);
 }
 
+template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(const Real *__restrict__ sol,
                                              const Real *__restrict__ rhs, int idx, int d1,
                                              int plane, Real h3_neg) noexcept {
-  return h3_neg * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] + sol[idx - plane] +
-                   sol[idx + plane] - Real(6.0) * sol[idx]) +
-         rhs[idx];
+  return h3_neg * (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
+                   mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
+                   mg_load_val<CoherentL2>(&sol[idx - plane]) +
+                   mg_load_val<CoherentL2>(&sol[idx + plane]) -
+                   Real(6.0) * mg_load_val<CoherentL2>(&sol[idx])) +
+         mg_load_val<CoherentL2>(&rhs[idx]);
 }
 
+template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, int sd1, int sd2,
                                                 int sd3, int dd1, int dd2, int dd3,
                                                 const Real *fact, int i, int j, int k) noexcept {
@@ -184,7 +213,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, in
       k1 = 0;
     if (k1 >= sd3)
       k1 = sd3 - 1;
-    return src[k1 * splane + j1 * sd1 + i1];
+    return mg_load_val<CoherentL2>(&src[k1 * splane + j1 * sd1 + i1]);
   }
 
   const Real z = static_cast<Real>(k) * fact3 + Real(0.5);
@@ -214,23 +243,24 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, in
   const int sjm = (j1 - 1) * sd1;
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
+  const auto s = [&](int sidx) noexcept -> Real {
+    return mg_load_val<CoherentL2>(&src[sidx]);
+  };
 
   Real acc = Real(0.0);
   ENZO_MG_NO_UNROLL
   for (int dk = -1; dk <= 1; ++dk) {
     const Real wz = (dk < 0) ? dzm : ((dk == 0) ? dz0 : dzp);
     const int sk = (k1 + dk) * splane;
-    const Real rm =
-        src[sk + sjm + i1 - 1] * dxm + src[sk + sjm + i1] * dx0 + src[sk + sjm + i1 + 1] * dxp;
-    const Real r0 =
-        src[sk + sj0 + i1 - 1] * dxm + src[sk + sj0 + i1] * dx0 + src[sk + sj0 + i1 + 1] * dxp;
-    const Real rp =
-        src[sk + sjp + i1 - 1] * dxm + src[sk + sjp + i1] * dx0 + src[sk + sjp + i1 + 1] * dxp;
+    const Real rm = s(sk + sjm + i1 - 1) * dxm + s(sk + sjm + i1) * dx0 + s(sk + sjm + i1 + 1) * dxp;
+    const Real r0 = s(sk + sj0 + i1 - 1) * dxm + s(sk + sj0 + i1) * dx0 + s(sk + sj0 + i1 + 1) * dxp;
+    const Real rp = s(sk + sjp + i1 - 1) * dxm + s(sk + sjp + i1) * dx0 + s(sk + sjp + i1 + 1) * dxp;
     acc += (rm * dym + r0 * dy0 + rp * dyp) * wz;
   }
   return Real(0.52) * acc;
 }
 
+template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int sd1, int sd2,
                                                int sd3, const Real *fact, int i, int j,
                                                int k) noexcept {
@@ -262,11 +292,14 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int
   const int s01 = s00 + sd1;
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
+  const auto s = [&](int sidx) noexcept -> Real {
+    return mg_load_val<CoherentL2>(&src[sidx]);
+  };
 
   const Real w00 =
-      (src[s00] * dx + src[s00 + 1] * om_dx) * dy + (src[s01] * dx + src[s01 + 1] * om_dx) * om_dy;
+      (s(s00) * dx + s(s00 + 1) * om_dx) * dy + (s(s01) * dx + s(s01 + 1) * om_dx) * om_dy;
   const Real w10 =
-      (src[s10] * dx + src[s10 + 1] * om_dx) * dy + (src[s11] * dx + src[s11 + 1] * om_dx) * om_dy;
+      (s(s10) * dx + s(s10 + 1) * om_dx) * dy + (s(s11) * dx + s(s11 + 1) * om_dx) * om_dy;
   return w00 * dz + w10 * om_dz;
 }
 
@@ -352,7 +385,7 @@ ENZO_MG_ALWAYS_INLINE int mg_frac_idx(int n, std::uint32_t frac) noexcept {
                           15);
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int dep, int ipass,
                                              std::uint32_t flo, std::uint32_t fhi,
                                              int tid) noexcept {
@@ -387,12 +420,12 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
     const int j = jj + 1;
     const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
     if (i < d1 - 1) {
-      mg_rbgs_cell_3d(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
+      mg_rbgs_cell_3d<CoherentL2>(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
     }
   }
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_relax_row_slice(const MGDevicePatchDesc &pd, int dep, int ipass,
                                               std::uint32_t flo, std::uint32_t fhi,
                                               int tid) noexcept {
@@ -431,7 +464,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_row_slice(const MGDevicePatchDesc &pd, int d
         const int x0 = 1 + ((1 + j + k) & 1);
         ENZO_MG_NO_UNROLL
         for (int x = x0 + 2 * lane; x < d1 - 1; x += 64) {
-          mg_rbgs_cell_3d(sol, rhs, base + x, d1, plane, h3, coef3);
+          mg_rbgs_cell_3d<CoherentL2>(sol, rhs, base + x, d1, plane, h3, coef3);
         }
         kk += sdk;
         jj += sdj;
@@ -454,7 +487,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_row_slice(const MGDevicePatchDesc &pd, int d
         const int x0 = 1 + (((1 + j + k) ^ 1) & 1);
         ENZO_MG_NO_UNROLL
         for (int x = x0 + 2 * lane; x < d1 - 1; x += 64) {
-          mg_rbgs_cell_3d(sol, rhs, base + x, d1, plane, h3, coef3);
+          mg_rbgs_cell_3d<CoherentL2>(sol, rhs, base + x, d1, plane, h3, coef3);
         }
         kk -= sdk;
         jj -= sdj;
@@ -467,7 +500,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_row_slice(const MGDevicePatchDesc &pd, int d
   }
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int dep, bool zero_bdy,
                                               std::uint32_t flo, std::uint32_t fhi,
                                               int tid) noexcept {
@@ -492,9 +525,10 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
       const int rem = idx - k * plane;
       const int j = mg_fdiv_q(rem, fd1);
       const int i = rem - j * d1;
-      def[idx] = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                     ? mg_defect_cell_3d(sol, rhs, idx, d1, plane, h3_neg)
-                     : Real(0.0);
+      const Real dval = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
+                            ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                            : Real(0.0);
+      mg_store_val<CoherentL2>(&def[idx], dval);
     }
   } else {
     const int nx = d1 - 2;
@@ -515,12 +549,13 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
       const int jj = mg_fdiv_q(rem, fnx);
       const int ii = rem - jj * nx;
       const int idx = (kk + 1) * plane + (jj + 1) * d1 + (ii + 1);
-      def[idx] = mg_defect_cell_3d(sol, rhs, idx, d1, plane, h3_neg);
+      mg_store_val<CoherentL2>(&def[idx],
+                               mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
     }
   }
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                 std::uint32_t flo, std::uint32_t fhi,
                                                 int tid) noexcept {
@@ -545,12 +580,14 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int
     const int rem = c - k * dplane;
     const int j = mg_fdiv_q(rem, fd1);
     const int i = rem - j * dd1;
-    dst[c] = mg_restrict_point_3d(src, sd1, sd2, sd3, dd1, dd2, dd3, pd.fact_r[dep], i, j, k);
-    sol_nxt[c] = Real(0.0);
+    mg_store_val<CoherentL2>(
+        &dst[c],
+        mg_restrict_point_3d<CoherentL2>(src, sd1, sd2, sd3, dd1, dd2, dd3, pd.fact_r[dep], i, j, k));
+    mg_store_val<CoherentL2>(&sol_nxt[c], Real(0.0));
   }
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                std::uint32_t flo, std::uint32_t fhi,
                                                int tid) noexcept {
@@ -573,11 +610,13 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
     const int rem = c - k * dplane;
     const int j = mg_fdiv_q(rem, fd1);
     const int i = rem - j * dd1;
-    dst[c] += mg_prolong_point_3d(src, sd1, sd2, sd3, pd.fact_p[dep], i, j, k);
+    mg_store_val<CoherentL2>(
+        &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
+                     mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, pd.fact_p[dep], i, j, k));
   }
 }
 
-template <int kTPB>
+template <int kTPB, bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::uint32_t flo,
                                             std::uint32_t fhi, int tid, Real &out_sq,
                                             Real &out_mn) noexcept {
@@ -597,13 +636,13 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
   Real loc_mn = Real(0.0);
   ENZO_MG_NO_UNROLL
   for (int idx = c_lo + tid; idx < c_hi; idx += kTPB) {
-    loc_mn += enzo::abs(sol[idx]);
+    loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
     const int k = mg_fdiv_q(idx, fpl);
     const int rem = idx - k * plane;
     const int j = mg_fdiv_q(rem, fd1);
     const int i = rem - j * d1;
     if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
-      const Real dv = mg_defect_cell_3d(sol, rhs, idx, d1, plane, h3_neg);
+      const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
       loc_sq += dv * dv;
     }
   }
@@ -1128,7 +1167,7 @@ Eint MultigridSolverPersistentDevice(
         const int nw = actual_nt * kTPB;
 #pragma clang loop unroll(disable)
         for (int cell = gid; cell < sz; cell += nw) {
-          sl.rhs[cell] = sl.gmf[cell] * sl.c;
+          enzo::grav::store_coherent(&sl.rhs[cell], sl.gmf[cell] * sl.c);
         }
         loc_ep = mg_grid_sync(tid, actual_nt, &d_ctrl->bar_cnt, &d_ctrl->bar_epoch, loc_ep);
       }
@@ -1160,8 +1199,13 @@ Eint MultigridSolverPersistentDevice(
                     Real *sol = pd.sol[dep];
                     const Real *rhs = pd.rhs[dep];
                     const Real coef3 = Real(1.0) / Real(6.0);
-                    sol[13] = coef3 * (sol[12] + sol[14] + sol[10] + sol[16] + sol[4] + sol[22] -
-                                       pd.h3[dep] * rhs[13]);
+                    const Real sval =
+                        coef3 *
+                        (enzo::grav::load_coherent(&sol[12]) + enzo::grav::load_coherent(&sol[14]) +
+                         enzo::grav::load_coherent(&sol[10]) + enzo::grav::load_coherent(&sol[16]) +
+                         enzo::grav::load_coherent(&sol[4]) + enzo::grav::load_coherent(&sol[22]) -
+                         pd.h3[dep] * enzo::grav::load_coherent(&rhs[13]));
+                    enzo::grav::store_coherent(&sol[13], sval);
                   }
                   loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
                 } else {
@@ -1169,13 +1213,13 @@ Eint MultigridSolverPersistentDevice(
                   if (single_t || d1 <= 46) {
 #pragma clang loop unroll(disable)
                     for (int hp = 0; hp < nh; ++hp) {
-                      mg_relax_1d_slice<kTPB>(pd, dep, hp & 1, flo, fhi, tid);
+                      mg_relax_1d_slice<kTPB, true>(pd, dep, hp & 1, flo, fhi, tid);
                       loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
                     }
                   } else {
 #pragma clang loop unroll(disable)
                     for (int hp = 0; hp < nh; ++hp) {
-                      mg_relax_row_slice<kTPB>(pd, dep, hp & 1, flo, fhi, tid);
+                      mg_relax_row_slice<kTPB, true>(pd, dep, hp & 1, flo, fhi, tid);
                       loc_ep = mg_grid_sync(tid, actual_nt, &d_ctrl->bar_cnt, &d_ctrl->bar_epoch,
                                             loc_ep);
                     }
@@ -1191,12 +1235,12 @@ Eint MultigridSolverPersistentDevice(
 
               if (dep < bot) {
                 if (!single_t || team_id == 0) {
-                  mg_defect_1d_slice<kTPB>(pd, dep, (pot_it == 0 && step == 0), flo, fhi, tid);
+                  mg_defect_1d_slice<kTPB, true>(pd, dep, (pot_it == 0 && step == 0), flo, fhi, tid);
                 }
                 loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
 
                 if (!single_t || team_id == 0) {
-                  mg_restrict_1d_slice<kTPB>(pd, dep, flo, fhi, tid);
+                  mg_restrict_1d_slice<kTPB, true>(pd, dep, flo, fhi, tid);
                 }
                 loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
               }
@@ -1215,7 +1259,7 @@ Eint MultigridSolverPersistentDevice(
 
             if (is_vcycle) {
               if (!single_t || team_id == 0) {
-                mg_prolong_1d_slice<kTPB>(pd, dep, flo, fhi, tid);
+                mg_prolong_1d_slice<kTPB, true>(pd, dep, flo, fhi, tid);
               }
               loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
             }
@@ -1225,13 +1269,13 @@ Eint MultigridSolverPersistentDevice(
               if (single_t || pd.dims[dep][0] <= 46) {
 #pragma clang loop unroll(disable)
                 for (int hp = 0; hp < n_up_half; ++hp) {
-                  mg_relax_1d_slice<kTPB>(pd, dep, hp & 1, flo, fhi, tid);
+                  mg_relax_1d_slice<kTPB, true>(pd, dep, hp & 1, flo, fhi, tid);
                   loc_ep = mg_sync_work(single_t, tid, actual_nt, d_ctrl, loc_ep);
                 }
               } else {
 #pragma clang loop unroll(disable)
                 for (int hp = 0; hp < n_up_half; ++hp) {
-                  mg_relax_row_slice<kTPB>(pd, dep, hp & 1, flo, fhi, tid);
+                  mg_relax_row_slice<kTPB, true>(pd, dep, hp & 1, flo, fhi, tid);
                   loc_ep =
                       mg_grid_sync(tid, actual_nt, &d_ctrl->bar_cnt, &d_ctrl->bar_epoch, loc_ep);
                 }
@@ -1251,7 +1295,7 @@ Eint MultigridSolverPersistentDevice(
           Real *nm_part = d_ctrl->nm_part;
           Real loc_sq = Real(0.0);
           Real loc_mn = Real(0.0);
-          mg_norm_1d_slice<kTPB>(pd, frac_lo, frac_hi, tid, loc_sq, loc_mn);
+          mg_norm_1d_slice<kTPB, true>(pd, frac_lo, frac_hi, tid, loc_sq, loc_mn);
           t_sq[tid] = loc_sq;
           t_mn[tid] = loc_mn;
           mg_team_sync();
@@ -1276,8 +1320,8 @@ Eint MultigridSolverPersistentDevice(
               s_sq += t_sq[k];
               s_mn += t_mn[k];
             }
-            nm_part[team_id] = s_sq;
-            nm_part[actual_nt + team_id] = s_mn;
+            enzo::grav::store_coherent(&nm_part[team_id], s_sq);
+            enzo::grav::store_coherent(&nm_part[actual_nt + team_id], s_mn);
           }
           loc_ep = mg_grid_sync(tid, actual_nt, &d_ctrl->bar_cnt, &d_ctrl->bar_epoch, loc_ep);
           if (tid == 0) {
@@ -1285,8 +1329,8 @@ Eint MultigridSolverPersistentDevice(
             Real smn = Real(0.0);
 #pragma clang loop unroll(disable)
             for (int t = 0; t < actual_nt; ++t) {
-              ssq += nm_part[t];
-              smn += nm_part[actual_nt + t];
+              ssq += enzo::grav::load_coherent(&nm_part[t]);
+              smn += enzo::grav::load_coherent(&nm_part[actual_nt + t]);
             }
             if (team_id == 0) {
               d_ctrl->nm[0] = ssq;
@@ -1305,7 +1349,7 @@ Eint MultigridSolverPersistentDevice(
           }
         }
         if (!converged && team_id == 0 && tid == 0) {
-          d_ctrl->unconverged = 1;
+          enzo::grav::store_coherent(&d_ctrl->unconverged, 1);
         }
       }
     }
@@ -1339,7 +1383,7 @@ Eint MultigridSolverPersistentDevice(
           const int sz = static_cast<int>(sl.sz);
 #pragma clang loop unroll(disable)
           for (int cell = gid; cell < sz; cell += nw) {
-            sl.rhs[cell] = sl.gmf[cell] * sl.c;
+            enzo::grav::store_coherent(&sl.rhs[cell], sl.gmf[cell] * sl.c);
           }
         }
         loc_ep = mg_sync_work(false, tid, actual_nt, d_ctrl, loc_ep);
@@ -1360,11 +1404,12 @@ Eint MultigridSolverPersistentDevice(
       for (int pot_it = 0; pot_it < d_ctrl->num_pot_iters; ++pot_it) {
         if (pot_it > 0) {
           const int gid = team_id * kTPB_Multi + tid;
-          if (gid < np_all) {
-            descs[gid].active = 1;
+          const int nw = actual_nt * kTPB_Multi;
+          for (int p = gid; p < np_all; p += nw) {
+            enzo::grav::store_coherent(&descs[p].active, Eint(1));
           }
           if (gid == 0) {
-            d_ctrl->any_active = 1;
+            enzo::grav::store_coherent(&d_ctrl->any_active, 1);
           }
           loc_ep = mg_sync_work(false, tid, actual_nt, d_ctrl, loc_ep);
         }
@@ -1388,14 +1433,14 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
                 for (int p = p_start; p < np_all; p += p_step) {
                   const MGDevicePatchDesc &pd = descs[p];
-                  if (!pd.active) {
+                  if (enzo::grav::load_coherent(&pd.active) == 0) {
                     continue;
                   }
                   const int pbot = static_cast<int>(pd.bottom);
                   if (bottom_only ? (dep != pbot) : (dep > pbot)) {
                     continue;
                   }
-                  mg_relax_1d_slice<kTPB_Multi>(pd, dep, hp & 1, flo, fhi, tid);
+                  mg_relax_1d_slice<kTPB_Multi, true>(pd, dep, hp & 1, flo, fhi, tid);
                 }
                 loc_ep = mg_sync_work(coarse_dep, tid, actual_nt, d_ctrl, loc_ep);
               }
@@ -1405,20 +1450,22 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
                 for (int p = p_start; p < np_all; p += p_step) {
                   const MGDevicePatchDesc &pd = descs[p];
-                  if (!pd.active || dep >= static_cast<int>(pd.bottom)) {
+                  if (enzo::grav::load_coherent(&pd.active) == 0 ||
+                      dep >= static_cast<int>(pd.bottom)) {
                     continue;
                   }
-                  mg_defect_1d_slice<kTPB_Multi>(pd, dep, zero_bdy, flo, fhi, tid);
+                  mg_defect_1d_slice<kTPB_Multi, true>(pd, dep, zero_bdy, flo, fhi, tid);
                 }
                 loc_ep = mg_sync_work(coarse_dep, tid, actual_nt, d_ctrl, loc_ep);
 
 #pragma clang loop unroll(disable)
                 for (int p = p_start; p < np_all; p += p_step) {
                   const MGDevicePatchDesc &pd = descs[p];
-                  if (!pd.active || dep >= static_cast<int>(pd.bottom)) {
+                  if (enzo::grav::load_coherent(&pd.active) == 0 ||
+                      dep >= static_cast<int>(pd.bottom)) {
                     continue;
                   }
-                  mg_restrict_1d_slice<kTPB_Multi>(pd, dep, flo, fhi, tid);
+                  mg_restrict_1d_slice<kTPB_Multi, true>(pd, dep, flo, fhi, tid);
                 }
                 loc_ep = mg_sync_work(coarse_dep, tid, actual_nt, d_ctrl, loc_ep);
               }
@@ -1441,10 +1488,11 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
               for (int p = p_start; p < np_all; p += p_step) {
                 const MGDevicePatchDesc &pd = descs[p];
-                if (!pd.active || dep >= static_cast<int>(pd.bottom)) {
+                if (enzo::grav::load_coherent(&pd.active) == 0 ||
+                    dep >= static_cast<int>(pd.bottom)) {
                   continue;
                 }
-                mg_prolong_1d_slice<kTPB_Multi>(pd, dep, flo, fhi, tid);
+                mg_prolong_1d_slice<kTPB_Multi, true>(pd, dep, flo, fhi, tid);
               }
               loc_ep = mg_sync_work(coarse_dep, tid, actual_nt, d_ctrl, loc_ep);
             }
@@ -1455,14 +1503,14 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
               for (int p = p_start; p < np_all; p += p_step) {
                 const MGDevicePatchDesc &pd = descs[p];
-                if (!pd.active) {
+                if (enzo::grav::load_coherent(&pd.active) == 0) {
                   continue;
                 }
                 const int pbot = static_cast<int>(pd.bottom);
                 if (is_vcycle ? (dep >= pbot) : (dep > pbot)) {
                   continue;
                 }
-                mg_relax_1d_slice<kTPB_Multi>(pd, dep, hp & 1, flo, fhi, tid);
+                mg_relax_1d_slice<kTPB_Multi, true>(pd, dep, hp & 1, flo, fhi, tid);
               }
               loc_ep = mg_sync_work(coarse_dep, tid, actual_nt, d_ctrl, loc_ep);
             }
@@ -1472,12 +1520,12 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
           for (int p = 0; p < np_all; ++p) {
             const MGDevicePatchDesc &pd = descs[p];
-            if (!pd.active) {
+            if (enzo::grav::load_coherent(&pd.active) == 0) {
               continue;
             }
             Real loc_sq = Real(0.0);
             Real loc_mn = Real(0.0);
-            mg_norm_1d_slice<kTPB_Multi>(pd, frac_lo, frac_hi, tid, loc_sq, loc_mn);
+            mg_norm_1d_slice<kTPB_Multi, true>(pd, frac_lo, frac_hi, tid, loc_sq, loc_mn);
             t_sq[tid] = loc_sq;
             t_mn[tid] = loc_mn;
             mg_team_sync();
@@ -1502,8 +1550,8 @@ Eint MultigridSolverPersistentDevice(
                 s_sq += t_sq[k];
                 s_mn += t_mn[k];
               }
-              nm_part[(2 * p) * actual_nt + team_id] = s_sq;
-              nm_part[(2 * p + 1) * actual_nt + team_id] = s_mn;
+              enzo::grav::store_coherent(&nm_part[(2 * p) * actual_nt + team_id], s_sq);
+              enzo::grav::store_coherent(&nm_part[(2 * p + 1) * actual_nt + team_id], s_mn);
             }
             mg_team_sync();
           }
@@ -1514,13 +1562,13 @@ Eint MultigridSolverPersistentDevice(
 #pragma clang loop unroll(disable)
             for (int p = 0; p < np_all; ++p) {
               MGDevicePatchDesc &pd = descs[p];
-              if (pd.active) {
+              if (enzo::grav::load_coherent(&pd.active) != 0) {
                 Real ssq = Real(0.0);
                 Real smn = Real(0.0);
 #pragma clang loop unroll(disable)
                 for (int t = 0; t < actual_nt; ++t) {
-                  ssq += nm_part[(2 * p) * actual_nt + t];
-                  smn += nm_part[(2 * p + 1) * actual_nt + t];
+                  ssq += enzo::grav::load_coherent(&nm_part[(2 * p) * actual_nt + t]);
+                  smn += enzo::grav::load_coherent(&nm_part[(2 * p + 1) * actual_nt + t]);
                 }
                 d_ctrl->nm[2 * p] = ssq;
                 d_ctrl->nm[2 * p + 1] = smn;
@@ -1529,16 +1577,16 @@ Eint MultigridSolverPersistentDevice(
                 const Real p_mean = smn * inv_sz;
                 const Real rhs_tol = (p_mean > Real(0.0)) ? (pd.tol * p_mean) : pd.tol;
                 if (p_norm <= rhs_tol) {
-                  pd.active = 0;
+                  enzo::grav::store_coherent(&pd.active, Eint(0));
                 } else {
                   any = 1;
                 }
               }
             }
-            d_ctrl->any_active = any;
+            enzo::grav::store_coherent(&d_ctrl->any_active, any);
           }
           loc_ep = mg_sync_work(false, tid, actual_nt, d_ctrl, loc_ep);
-          if (d_ctrl->any_active == 0) {
+          if (enzo::grav::load_coherent(&d_ctrl->any_active) == 0) {
             p0_converged = true;
             break;
           }
@@ -1546,7 +1594,7 @@ Eint MultigridSolverPersistentDevice(
 
         if (!p0_converged) {
           if (team_id == 0 && tid == 0) {
-            d_ctrl->unconverged = 1;
+            enzo::grav::store_coherent(&d_ctrl->unconverged, 1);
           }
           loc_ep = mg_sync_work(false, tid, actual_nt, d_ctrl, loc_ep);
         }
@@ -1566,7 +1614,7 @@ Eint MultigridSolverPersistentDevice(
             const int nsh = static_cast<int>(dd.n_shell);
 #pragma clang loop unroll(disable)
             for (int sh = gid; sh < nsh; sh += nw) {
-              apply_pot_boundary_shell_cell(dd, poverlaps, sh, true, do_avg);
+              apply_pot_boundary_shell_cell<true>(dd, poverlaps, sh, true, do_avg);
             }
           }
           loc_ep = mg_sync_work(false, tid, actual_nt, d_ctrl, loc_ep);

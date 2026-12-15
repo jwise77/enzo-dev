@@ -13,6 +13,7 @@
 #define ENZO_POTENTIAL_BATCH_TYPES_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "EnzoTarget.h"
@@ -54,6 +55,53 @@ struct MGRhsScaleDesc {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
+template <typename T>
+#if defined(__clang__) || defined(__GNUC__)
+[[gnu::always_inline]]
+#endif
+inline T load_coherent(const T *p) noexcept {
+#if defined(__NVPTX__)
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
+                "load_coherent expects a 4- or 8-byte scalar type");
+  if constexpr (sizeof(T) == 4) {
+    std::uint32_t v = 0;
+    asm volatile("ld.cg.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
+    return __builtin_bit_cast(T, v);
+  } else {
+    std::uint64_t v = 0;
+    asm volatile("ld.cg.u64 %0, [%1];" : "=l"(v) : "l"(p) : "memory");
+    return __builtin_bit_cast(T, v);
+  }
+#elif defined(__AMDGCN__)
+  return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+  return *p;
+#endif
+}
+
+template <typename T>
+#if defined(__clang__) || defined(__GNUC__)
+[[gnu::always_inline]]
+#endif
+inline void store_coherent(T *p, T val) noexcept {
+#if defined(__NVPTX__)
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
+                "store_coherent expects a 4- or 8-byte scalar type");
+  if constexpr (sizeof(T) == 4) {
+    const std::uint32_t v = __builtin_bit_cast(std::uint32_t, val);
+    asm volatile("st.wt.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
+  } else {
+    const std::uint64_t v = __builtin_bit_cast(std::uint64_t, val);
+    asm volatile("st.wt.u64 [%0], %1;" : : "l"(p), "l"(v) : "memory");
+  }
+#elif defined(__AMDGCN__)
+  __atomic_store_n(p, val, __ATOMIC_RELAXED);
+#else
+  *p = val;
+#endif
+}
+
+template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
 [[gnu::always_inline]]
 #endif
@@ -102,7 +150,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
       static_cast<std::size_t>(i);
-  Real val = dd.d_dst[tidx];
+  Real val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
   bool touched = false;
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
   for (int ov = static_cast<int>(dd.ov_off); ov < ov_end; ++ov) {
@@ -117,14 +165,18 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
                                 static_cast<std::size_t>(j - s1 + static_cast<int>(o.so1))) *
                                    static_cast<std::size_t>(o.odim0) +
                                static_cast<std::size_t>(i - s0 + static_cast<int>(o.so0));
-      const Real sval = o.d_src[oidx];
+      const Real sval = CoherentL2 ? load_coherent(&o.d_src[oidx]) : o.d_src[oidx];
       const bool use_avg = override_do_avg ? do_avg_override : (o.do_avg != 0);
       val = use_avg ? (Real(0.5) * (val + sval)) : sval;
       touched = true;
     }
   }
   if (touched) {
-    dd.d_dst[tidx] = val;
+    if constexpr (CoherentL2) {
+      store_coherent(&dd.d_dst[tidx], val);
+    } else {
+      dd.d_dst[tidx] = val;
+    }
   }
 }
 ENZO_END_DECLARE_TARGET
