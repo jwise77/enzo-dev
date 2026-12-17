@@ -666,9 +666,23 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
         const Real kdissH2I_v = (params.iradtrans == 1 && params.ispecies > 1 && fidx.kdissH2I >= 0)
                                     ? rc_load_field(bslab, fstride, fidx.kdissH2I, cell)
                                     : Real(0.0);
-        const Real photogamma_v = (params.iradtrans == 1 && fidx.photogamma >= 0)
-                                      ? rc_load_field(bslab, fstride, fidx.photogamma, cell)
-                                      : Real(0.0);
+        const Real photogamma_raw = (params.iradtrans == 1 && fidx.photogamma >= 0)
+                                        ? rc_load_field(bslab, fstride, fidx.photogamma, cell)
+                                        : Real(0.0);
+        const Real hi_0 =
+            (params.iradtrans == 1 && params.ispecies >= 1)
+                ? (rc_load_field(bslab, fstride, fidx.hi, cell) * params.inv_a3)
+                : Real(0.0);
+        const Real hei_0 =
+            (params.iradtrans == 1 && params.irt_honly == 0 && params.ispecies >= 1)
+                ? (rc_load_field(bslab, fstride, fidx.hei, cell) * params.inv_a3)
+                : Real(0.0);
+        const Real heii_0 =
+            (params.iradtrans == 1 && params.irt_honly == 0 && params.ispecies >= 1)
+                ? (rc_load_field(bslab, fstride, fidx.heii, cell) * params.inv_a3)
+                : Real(0.0);
+        const RTPhotoHeatSplit rt_heat = rc_split_rt_photoheating(
+            params, photogamma_raw, hi_0, kphHI_v, hei_0, kphHeI_v, heii_0, kphHeII_v);
 
         StiffCellWorkItem st{};
         rc_load_cell_state(bslab, fstride, fidx, params, cell, ix, iy, iz, true, st);
@@ -679,7 +693,8 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
                 : params.tiny_val;
 
         rc_advance_rate_cool_cell(tv, params, st, ke_spec, kphHI_v, kphHeI_v, kphHeII_v, kdissH2I_v,
-                                  photogamma_v, divrho, 1, kMaxSubcycleIters);
+                                  rt_heat.photogamma_hi, rt_heat.edot_he, divrho, 1,
+                                  kMaxSubcycleIters);
         if (st.iter > kFastMaxIters) {
           stiff_total += 1;
         }
@@ -745,9 +760,20 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
     const Real kdissH2I_v = (dp.iradtrans == 1 && dp.ispecies > 1 && df.kdissH2I >= 0)
                                 ? rc_load_field(bslab, fstride, df.kdissH2I, cell)
                                 : Real(0.0);
-    const Real photogamma_v = (dp.iradtrans == 1 && df.photogamma >= 0)
-                                  ? rc_load_field(bslab, fstride, df.photogamma, cell)
-                                  : Real(0.0);
+    const Real photogamma_raw = (dp.iradtrans == 1 && df.photogamma >= 0)
+                                    ? rc_load_field(bslab, fstride, df.photogamma, cell)
+                                    : Real(0.0);
+    const Real hi_0 = (dp.iradtrans == 1 && dp.ispecies >= 1)
+                          ? (rc_load_field(bslab, fstride, df.hi, cell) * dp.inv_a3)
+                          : Real(0.0);
+    const Real hei_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                           ? (rc_load_field(bslab, fstride, df.hei, cell) * dp.inv_a3)
+                           : Real(0.0);
+    const Real heii_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                            ? (rc_load_field(bslab, fstride, df.heii, cell) * dp.inv_a3)
+                            : Real(0.0);
+    const RTPhotoHeatSplit rt_heat = rc_split_rt_photoheating(
+        dp, photogamma_raw, hi_0, kphHI_v, hei_0, kphHeI_v, heii_0, kphHeII_v);
 
     StiffCellWorkItem st{};
     rc_load_cell_state(bslab, fstride, df, dp, cell, ix, iy, iz, true, st);
@@ -757,8 +783,9 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
                             ? rc_sobolev_divrho(d_arr, dp, ix, iy, iz, st.d)
                             : dp.tiny_val;
 
-    const bool conv = rc_advance_rate_cool_cell(dtv, dp, st, ke_spec, kphHI_v, kphHeI_v, kphHeII_v,
-                                                kdissH2I_v, photogamma_v, divrho, 1, kFastMaxIters);
+    const bool conv = rc_advance_rate_cool_cell(
+        dtv, dp, st, ke_spec, kphHI_v, kphHeI_v, kphHeII_v, kdissH2I_v, rt_heat.photogamma_hi,
+        rt_heat.edot_he, divrho, 1, kFastMaxIters);
     if (conv) {
       rc_make_consistent(dp, st);
       rc_store_rate_cool_state(bslab, fstride, df, dp, st);
@@ -806,16 +833,28 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
       const Real kdissH2I_v = (dp.iradtrans == 1 && dp.ispecies > 1 && df.kdissH2I >= 0)
                                   ? rc_load_field(bslab, fstride, df.kdissH2I, cell)
                                   : Real(0.0);
-      const Real photogamma_v = (dp.iradtrans == 1 && df.photogamma >= 0)
-                                    ? rc_load_field(bslab, fstride, df.photogamma, cell)
-                                    : Real(0.0);
+      const Real photogamma_raw = (dp.iradtrans == 1 && df.photogamma >= 0)
+                                      ? rc_load_field(bslab, fstride, df.photogamma, cell)
+                                      : Real(0.0);
+      const Real hi_0 = (dp.iradtrans == 1 && dp.ispecies >= 1)
+                            ? (rc_load_field(bslab, fstride, df.hi, cell) * dp.inv_a3)
+                            : Real(0.0);
+      const Real hei_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                             ? (rc_load_field(bslab, fstride, df.hei, cell) * dp.inv_a3)
+                             : Real(0.0);
+      const Real heii_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                              ? (rc_load_field(bslab, fstride, df.heii, cell) * dp.inv_a3)
+                              : Real(0.0);
+      const RTPhotoHeatSplit rt_heat = rc_split_rt_photoheating(
+          dp, photogamma_raw, hi_0, kphHI_v, hei_0, kphHeI_v, heii_0, kphHeII_v);
       const Real ke_spec = rc_compute_ke_spec(bslab, fstride, df, dp.rank, cell);
       const Real *d_arr = bslab + static_cast<std::size_t>(df.dens) * fstride;
       const Real divrho = (dp.ispecies > 1 && (dp.iradshield == 2 || dp.iradshield == 3))
                               ? rc_sobolev_divrho(d_arr, dp, st.ix, st.iy, st.iz, st.d)
                               : dp.tiny_val;
       rc_advance_rate_cool_cell(dtv, dp, st, ke_spec, kphHI_v, kphHeI_v, kphHeII_v, kdissH2I_v,
-                                photogamma_v, divrho, kFastMaxIters + 1, kMaxSubcycleIters);
+                                rt_heat.photogamma_hi, rt_heat.edot_he, divrho, kFastMaxIters + 1,
+                                kMaxSubcycleIters);
       rc_make_consistent(dp, st);
       rc_store_rate_cool_state(bslab, fstride, df, dp, st);
     }

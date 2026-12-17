@@ -131,19 +131,6 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   Real *velocity2 = BaryonField[Vel2Num];
   Real *velocity3 = BaryonField[Vel3Num];
 
-  /* Compute total gas energy if using MHD */
-  if (UseMHD) {
-    totalenergy = new Real[size];
-    Real B2;
-    for (Eint n = 0; n < size; n++) {
-      B2 = pow(BaryonField[B1Num][n], 2) + pow(BaryonField[B2Num][n], 2) +
-           pow(BaryonField[B3Num][n], 2);
-      totalenergy[n] = BaryonField[TENum][n] - 0.5 * B2 / BaryonField[DensNum][n];
-    }
-  } else {
-    totalenergy = BaryonField[TENum];
-  }
-
   /* If using cosmology, compute the expansion factor and get units. */
 
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
@@ -183,24 +170,8 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
     MetalNum = 0;
   }
 
-  /* If both metal fields (Pop I/II and III) exist, create a field
-     that contains their sum */
-
   Real *MetalPointer = NULL;
   Real *TotalMetals = NULL;
-
-  if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new Real[size];
-    for (i = 0; i < size; i++)
-      TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
-    MetalPointer = TotalMetals;
-  }  // ENDIF both metal types
-  else {
-    if (MetalNum != -1)
-      MetalPointer = BaryonField[MetalNum];
-    else if (SNColourNum != -1)
-      MetalPointer = BaryonField[SNColourNum];
-  }  // ENDELSE both metal types
 
   /* Calculate the rates due to the radiation field. */
 
@@ -248,10 +219,6 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   }
   const bool use_ss_cool = want_ss_cool && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
   if (use_ss_cool) {
-    delete[] TotalMetals;
-    if (UseMHD) {
-      delete[] totalenergy;
-    }
     enzo::cooling::RateCoolFieldIdx fidx{};
     fidx.dens = DensNum;
     fidx.te = TENum;
@@ -296,6 +263,7 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (UseMHD) {
+    totalenergy = new Real[size];
     Real B2;
     for (Eint n = 0; n < size; n++) {
       B2 = pow(BaryonField[B1Num][n], 2) + pow(BaryonField[B2Num][n], 2) +
@@ -304,8 +272,14 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
     }
   }
   if (MetalNum != -1 && SNColourNum != -1) {
+    TotalMetals = new Real[size];
     for (i = 0; i < size; i++)
       TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
+    MetalPointer = TotalMetals;
+  } else if (MetalNum != -1) {
+    MetalPointer = BaryonField[MetalNum];
+  } else if (SNColourNum != -1) {
+    MetalPointer = BaryonField[SNColourNum];
   }
 
   FORTRAN_NAME(solve_rate_cool)(

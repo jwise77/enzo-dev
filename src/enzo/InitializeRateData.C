@@ -16,10 +16,12 @@
 /
 ************************************************************************/
 
+#include <cmath>
 #include <string.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "phys_constants.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
@@ -168,12 +170,16 @@ Eint InitializeRateData(FLOAT Time) {
   Real afloat = Real(a);
   Eint ioutput = ((MyProcessorNumber == ROOT_PROCESSOR) ? 1 : 0);
 
-  /* Call FORTRAN routine to do the hard work. */
+  /* Call FORTRAN routine to do the hard work.
+     Legacy calc_rates.F supports ThreeBodyRate 0..4; handle Forrey (2013)
+     ThreeBodyRate == 5 in C++ immediately afterward so legacy Fortran stays untouched. */
+
+  Eint calc_rates_threebody = (ThreeBodyRate == 5) ? 4 : ThreeBodyRate;
 
   FORTRAN_NAME(calc_rates)(
       &CoolData.NumberOfTemperatureBins, &afloat, &CoolData.TemperatureStart,
       &CoolData.TemperatureEnd, &CoolData.alpha0, &CoolData.f3, &RadiationFieldType,
-      &RateData.CaseBRecombination, &ThreeBodyRate, &TemperatureUnits, &LengthUnits, &aUnits,
+      &RateData.CaseBRecombination, &calc_rates_threebody, &TemperatureUnits, &LengthUnits, &aUnits,
       &DensityUnits, &TimeUnits, CoolData.ceHI, CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI,
       CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII, CoolData.reHII, CoolData.reHeII1,
       CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &CoolData.comp, &PhotoelectricHeatingRate,
@@ -190,6 +196,31 @@ Eint InitializeRateData(FLOAT Time) {
       RateData.k54, RateData.k55, RateData.k56, &RateData.NumberOfDustTemperatureBins,
       &RateData.DustTemperatureStart, &RateData.DustTemperatureEnd, RateData.h2dust,
       RateData.n_cr_n, RateData.n_cr_d1, RateData.n_cr_d2, &ioutput);
+
+  if (ThreeBodyRate == 5 && CoolData.NumberOfTemperatureBins > 1) {
+    /* Forrey (2013) 3-body H2 formation (k22) and detailed-balance dissociation (k13),
+       matching Grackle's three_body_rate == 5 in calc_rates.F code units. */
+    const double tbase1 = static_cast<double>(TimeUnits);
+    const double au = static_cast<double>(aUnits);
+    const double aa = static_cast<double>(afloat) * au;
+    const double dbase1 = static_cast<double>(DensityUnits) * aa * aa * aa;
+    const double kunit = (au * au * au * mh) / (dbase1 * tbase1);
+    const double kunit_3bdy = kunit * (au * au * au * mh) / dbase1;
+    const Eint nratec = CoolData.NumberOfTemperatureBins;
+    const double log_t0 = std::log(static_cast<double>(CoolData.TemperatureStart));
+    const double dlogtem =
+        (std::log(static_cast<double>(CoolData.TemperatureEnd)) - log_t0) /
+        static_cast<double>(nratec - 1);
+    for (Eint i = 0; i < nratec; ++i) {
+      const double ttt = std::exp(log_t0 + static_cast<double>(i) * dlogtem);
+      const double k13_cgs = (ttt <= 3000.0)
+                                 ? (2.4e-8 * std::exp(-5.2e4 / ttt))
+                                 : (2.2e-6 * std::pow(ttt, -0.565) * std::exp(-5.2e4 / ttt));
+      const double k22_cgs = (6.0e-32 / std::pow(ttt, 0.25)) + (2.0e-31 / std::pow(ttt, 0.5));
+      RateData.k13[i] = static_cast<Real>(k13_cgs / kunit);
+      RateData.k22[i] = static_cast<Real>(k22_cgs / kunit_3bdy);
+    }
+  }
 
   /* If using tabulated J21 values for Lyman-Werner, initialize. */
   if (TabulatedLWBackground) {

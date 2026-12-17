@@ -527,11 +527,75 @@ inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
 #define ENZO_RC_ALWAYS_INLINE inline
 #endif
 
+/* Exponential depletion average (1 - exp(-x))/x for HeI/HeII photoheating decoupling. */
+inline double rc_rt_depletion_avg(double x) noexcept {
+  if (x <= 1.0e-5) {
+    return 1.0 - 0.5 * x;
+  }
+  if (x > 50.0) {
+    return 1.0 / x;
+  }
+  return (1.0 - enzo::exp(-x)) / x;
+}
+
+struct RTPhotoHeatSplit {
+  Real photogamma_hi;
+  double edot_he;
+};
+
+/* Split Moray RT PhotoGamma into HI photoheating (scaled by evolving HI(t)) and
+   HeI/HeII photoheating (constant volumetric heating rate weighted by exponential
+   depletion over dt) so HI recombination after hydro/AMR floors cannot amplify
+   HeI/HeII heating by HI(t)/HI_0. Also zero stale PhotoGamma during the non-RT
+   MultiSpeciesHandler step of a coupled RT solve. */
+inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real photogamma_v,
+                                                 Real hi_0, Real kphHI_v, Real hei_0,
+                                                 Real kphHeI_v, Real heii_0,
+                                                 Real kphHeII_v) noexcept {
+  RTPhotoHeatSplit out{Real(0.0), 0.0};
+  if (p.iradtrans != 1 || !(photogamma_v > Real(0.0))) {
+    return out;
+  }
+  if (p.iradcoupled == 1 && p.iradstep == 0) {
+    return out;
+  }
+  const double g_val = static_cast<double>(photogamma_v);
+  if (p.irt_honly == 0 && p.ispecies >= 1) {
+    const double hi = (hi_0 > Real(0.0)) ? static_cast<double>(hi_0) : 0.0;
+    const double k_hi = (kphHI_v > Real(0.0)) ? static_cast<double>(kphHI_v) : 0.0;
+    const double hei = (hei_0 > Real(0.0)) ? static_cast<double>(hei_0) : 0.0;
+    const double k_hei = (kphHeI_v > Real(0.0)) ? static_cast<double>(kphHeI_v) : 0.0;
+    const double heii = (heii_0 > Real(0.0)) ? static_cast<double>(heii_0) : 0.0;
+    const double k_heii = (kphHeII_v > Real(0.0)) ? static_cast<double>(kphHeII_v) : 0.0;
+    const double r_hi = hi * k_hi;
+    const double r_hei = 0.25 * hei * k_hei;
+    const double r_heii = 0.25 * heii * k_heii;
+    const double r_he = r_hei + r_heii;
+    const double r_tot = r_hi + r_he;
+    if (r_he > 0.0 && r_tot > 0.0) {
+      const double f_hi = r_hi / r_tot;
+      const double f_he = r_he / r_tot;
+      const double dt_d = static_cast<double>(p.dt);
+      const double w_he =
+          (r_hei * rc_rt_depletion_avg(k_hei * dt_d) +
+           r_heii * rc_rt_depletion_avg(k_heii * dt_d)) /
+          r_he;
+      const double edot_he = f_he * w_he * g_val * static_cast<double>(p.rtunits) * hi;
+      out.photogamma_hi = static_cast<Real>(f_hi * g_val);
+      out.edot_he = (edot_he > 0.0 && std::isfinite(edot_he)) ? edot_he : 0.0;
+      return out;
+    }
+  }
+  out.photogamma_hi = photogamma_v;
+  return out;
+}
+
 /* Single-cell multi-species cooling evaluation matching cool1d_multi.F */
 ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real e, Real ge, Real ke_spec,
     Real de, Real HI, Real HII, Real HeI, Real HeII, Real HeIII, Real HM, Real H2I, Real H2II,
-    Real HDI, Real metal, Real photogamma_val, Real tgasold_in, Eint iter) noexcept {
+    Real HDI, Real metal, Real photogamma_val, double edot_rt_he_val, Real tgasold_in,
+    Eint iter) noexcept {
   CoolStepOut out{};
   Real p2d = p.tiny_val;
   if (p.imethod == static_cast<Eint>(Zeus_Hydro)) {
@@ -704,7 +768,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
               d_dom_inv;
     }
     if (p.iradtrans == 1) {
-      edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI;
+      edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI +
+              edot_rt_he_val;
     }
   }
 
@@ -815,15 +880,16 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(const RateCoolTableView &tv
                                                      const RateCoolParams &p, StiffCellWorkItem &st,
                                                      Real ke_spec, Real kphHI_v, Real kphHeI_v,
                                                      Real kphHeII_v, Real kdissH2I_v,
-                                                     Real photogamma_v, Real divrho_sobolev,
-                                                     Eint iter_start, Eint iter_end) noexcept {
+                                                     Real photogamma_v, double edot_rt_he_v,
+                                                     Real divrho_sobolev, Eint iter_start,
+                                                     Eint iter_end) noexcept {
   bool converged = false;
 
   for (Eint iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, st.tgasold, iter);
+        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_rt_he_v, st.tgasold, iter);
     st.tgasold = cs.tgas;
 
     /* lookup_cool_rates1d (at tgas, NOT 0.5*(tgas+tgasold)) */
@@ -1346,7 +1412,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, st.tgasold, iter);
+        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, st.tgasold, iter);
     st.tgasold = cs.tgas;
 
     double edot = cs.edot;
