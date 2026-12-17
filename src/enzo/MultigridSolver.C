@@ -63,6 +63,7 @@ struct MGDevicePatchDesc {
   Eint bottom = 0;
   Eint fine_bottom = 0;
   Eint active = 1;
+  Eint has_shell_overlap = 0;
   Real tol = Real(0.0);
   Real inv_size0 = Real(0.0);
   Eint dims[kMaxGpuMGDepth][3];
@@ -800,6 +801,34 @@ Eint MultigridSolverPersistentDevice(
     }
   }
 
+  /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
+     and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
+  struct PotShellTile {
+    Eint dest_idx;
+    Eint start_sh;
+  };
+  constexpr Eint kShellTile = 256;
+  std::vector<PotShellTile> h_shell_tiles;
+  if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+      h_pot_overlaps != nullptr && max_pot_shell > 0) {
+    h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
+    for (Eint d = 0; d < num_pot_dests; ++d) {
+      const Eint nsh = h_pot_dests[d].n_shell;
+      if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
+        for (Eint sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
+          h_shell_tiles.push_back({d, sh0});
+        }
+        const Real *dst_ptr = h_pot_dests[d].d_dst;
+        for (Eint p = 0; p < num_patches; ++p) {
+          if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
+            h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+
   /* Dispatch between two L1-cached, zero-spin-barrier pure-SPMD GPU strategies:
      1) Indep (1 team per patch): used for multi-patch levels (np >= 16) or small grids
         (max_cells <= 32768), with a separate batched CopyPotentialField kernel between
@@ -863,8 +892,12 @@ Eint MultigridSolverPersistentDevice(
           ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_pot_overlaps) *
                                          sizeof(PotOverlapDesc))
           : 0;
+  const std::size_t psht_bytes =
+      !h_shell_tiles.empty()
+          ? enzo::target::align_up_bytes(h_shell_tiles.size() * sizeof(PotShellTile))
+          : 0;
   const std::size_t meta_total_bytes =
-      ctrl_bytes + desc_bytes + rhs_sc_bytes + pdest_bytes + pov_bytes;
+      ctrl_bytes + desc_bytes + rhs_sc_bytes + pdest_bytes + pov_bytes + psht_bytes;
   const std::size_t total_slab_bytes =
       pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes + active_bytes + meta_total_bytes;
 
@@ -930,6 +963,13 @@ Eint MultigridSolverPersistentDevice(
     d_pot_overlaps = reinterpret_cast<PotOverlapDesc *>(d_meta_base + moff);
     moff += pov_bytes;
   }
+  PotShellTile *d_shell_tiles = nullptr;
+  if (psht_bytes > 0) {
+    std::memcpy(h_meta_stage.data() + moff, h_shell_tiles.data(),
+                h_shell_tiles.size() * sizeof(PotShellTile));
+    d_shell_tiles = reinterpret_cast<PotShellTile *>(d_meta_base + moff);
+    moff += psht_bytes;
+  }
 
   h_ctrl.descs = d_descs;
   h_ctrl.team_scr = d_team_scr;
@@ -950,20 +990,21 @@ Eint MultigridSolverPersistentDevice(
   }
 
   auto launch_copy_pot_shell = [&](int pot_it) {
-    if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || num_pot_dests <= 0 ||
-        max_pot_shell <= 0) {
+    if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
+        h_shell_tiles.empty()) {
       return;
     }
     const int do_avg_i = (pot_it > 0) ? 1 : 0;
-    const Eint ndest = num_pot_dests;
-    const Eint msh = max_pot_shell;
-    const Eint total_shell = ndest * msh;
+    const std::size_t total_shell = h_shell_tiles.size() * static_cast<std::size_t>(kShellTile);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_pot_dests, d_pot_overlaps) firstprivate(msh, do_avg_i, total_shell)
-    for (Eint w = 0; w < total_shell; ++w) {
-      const Eint d = w / msh;
-      const Eint sh = w - d * msh;
-      const PotDestDesc &dd = d_pot_dests[d];
+    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles)                  \
+        firstprivate(do_avg_i, total_shell)
+    for (std::size_t w = 0; w < total_shell; ++w) {
+      const std::size_t bid = w / static_cast<std::size_t>(kShellTile);
+      const Eint tid = static_cast<Eint>(w - bid * static_cast<std::size_t>(kShellTile));
+      const PotShellTile tile = d_shell_tiles[bid];
+      const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
+      const Eint sh = tile.start_sh + tid;
       if (sh < dd.n_shell) {
         apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
       }
@@ -981,10 +1022,10 @@ Eint MultigridSolverPersistentDevice(
     const int np_teams = static_cast<int>(num_patches);
     const int total_threads = np_teams * kTPB;
     const bool has_pot_shell =
-        (d_pot_dests != nullptr && d_pot_overlaps != nullptr && num_pot_dests > 0 &&
-         max_pot_shell > 0);
+        (d_pot_dests != nullptr && d_pot_overlaps != nullptr && d_shell_tiles != nullptr &&
+         !h_shell_tiles.empty());
     const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
-    const int inner_pot_iters = has_pot_shell ? 1 : static_cast<int>(num_pot_iters);
+    const int inner_pot_iters = 1;
 
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
       const int pit_base = outer_it;
@@ -1015,6 +1056,9 @@ Eint MultigridSolverPersistentDevice(
         }
 
         MGDevicePatchDesc &pd = d_ctrl->descs[team_id];
+        if (pit_base > 0 && pd.has_shell_overlap == 0) {
+          continue;
+        }
         const int pbot = static_cast<int>(pd.bottom);
         const int max_it = d_ctrl->max_iter;
         Real *t_sq = d_ctrl->team_scr +
@@ -1492,10 +1536,24 @@ Eint MultigridSolverPersistentDevice(
       return any_act;
     };
 
-    for (int pot_it = 0; pot_it < static_cast<int>(num_pot_iters); ++pot_it) {
-      std::fill(h_active.begin(), h_active.end(), 1);
+    const bool has_pot_shell_p2 =
+        (d_pot_dests != nullptr && d_pot_overlaps != nullptr && d_shell_tiles != nullptr &&
+         !h_shell_tiles.empty());
+    const int eff_pot_iters = has_pot_shell_p2 ? static_cast<int>(num_pot_iters) : 1;
+    for (int pot_it = 0; pot_it < eff_pot_iters; ++pot_it) {
+      bool any_act = false;
+      for (Eint p = 0; p < num_patches; ++p) {
+        const int act =
+            (pot_it == 0 || h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) ? 1 : 0;
+        h_active[static_cast<std::size_t>(p)] = act;
+        if (act != 0) {
+          any_act = true;
+        }
+      }
+      if (!any_act) {
+        break;
+      }
       upload_active();
-      bool any_act = true;
       for (int iter = 0; iter < static_cast<int>(max_iter) && any_act; ++iter) {
         for (Eint dep = 0; dep < max_fine_bottom; ++dep) {
           for (Eint sm = 0; sm < PRE_SMOOTH; ++sm)
