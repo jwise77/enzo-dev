@@ -103,6 +103,7 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
                                         Eint RTCoupledSolverIntermediateStep);
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
                                    std::vector<std::uint8_t> &skip_star_out);
+bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint level);
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
@@ -583,6 +584,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
              (grav_max_t > 1 && local_grids >= 2 && local_grids < grav_max_t)) &&
             SelfGravity && level > 0 && level <= MaximumGravityRefinementLevel &&
             MetaData->TopGridRank == 3;
+        bool batched_grav_accel = false;
         if (use_grav_pot_batch) {
           std::vector<grid *> gbatch;
           gbatch.reserve(local_grids);
@@ -595,12 +597,16 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             }
           }
           grid::SolveForPotentialBatch(gbatch.data(), static_cast<Eint>(gbatch.size()), level);
+          if (use_gpu_grav && !gbatch.empty()) {
+            batched_grav_accel = EnzoComputeLevelGravityAccelBatch(
+                gbatch.data(), static_cast<Eint>(gbatch.size()), level);
+          }
         }
         auto run_grav_grid = [&](Eint g1) {
           START_LOAD_TIMER;
 
-          if (!use_grav_pot_batch ||
-              Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+          const bool is_loc_g = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+          if (!use_grav_pot_batch || !is_loc_g) {
             CallProblemSpecificRoutines(MetaData, Grids[g1], g1, &norm, TopGridTimeStep, level,
                                         LevelCycleCount);
           }
@@ -609,10 +615,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             if (level <= MaximumGravityRefinementLevel) {
               /* Compute the potential. */
 
-              if (level > 0 && (!use_grav_pot_batch ||
-                                Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber))
+              if (level > 0 && (!use_grav_pot_batch || !is_loc_g))
                 Grids[g1]->GridData->SolveForPotential(level);
-              Grids[g1]->GridData->ComputeAccelerations(level);
+              if (!batched_grav_accel || !is_loc_g) {
+                Grids[g1]->GridData->ComputeAccelerations(level);
+              }
               Grids[g1]->GridData->CopyPotentialToBaryonField();
             }
             /* otherwise, interpolate potential from coarser grid, which is
@@ -626,7 +633,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
           /* Radiation Pressure: add to acceleration field */
 #ifdef TRANSFER
-          Grids[g1]->GridData->AddRadiationPressureAcceleration();
+          if (!batched_grav_accel || !is_loc_g) {
+            Grids[g1]->GridData->AddRadiationPressureAcceleration();
+          }
 #endif /* TRANSFER */
 
 #ifdef SAB
