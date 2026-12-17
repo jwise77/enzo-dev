@@ -23,6 +23,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoExec.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -101,7 +102,7 @@ Eint grid::FlagCellsToBeRefinedBySlope() {
     }
   }
 
-  const bool use_gpu = enzo::target::gpu_active();
+  const bool use_gpu = enzo::target::gpu_active() && !enzo_omp::in_parallel();
   const Real *bslab = nullptr;
   Eint *flag_ptr = nullptr;
   Eint fstride = 0;

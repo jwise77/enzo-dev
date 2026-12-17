@@ -18,6 +18,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoExec.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -58,8 +59,8 @@ Eint grid::FlagCellsToBeRefinedByMass(Eint level, Eint method, Eint RestrictFlag
     ModifiedMinimumMassForRefinement = 0;
 
   /* Direct device fast path for Method 2 (baryon mass) when MassFlaggingField is omitted. */
-  if (enzo::target::gpu_active() && ThisFlaggingMethod == 2 && MassFlaggingField == NULL &&
-      NumberOfBaryonFields > 0) {
+  if (enzo::target::gpu_active() && !enzo_omp::in_parallel() && ThisFlaggingMethod == 2 &&
+      MassFlaggingField == NULL && NumberOfBaryonFields > 0) {
     const Eint DensField = FindField(Density, FieldType, NumberOfBaryonFields);
     if (DensField < 0) {
       ENZO_FAIL("Cannot find density.\n");

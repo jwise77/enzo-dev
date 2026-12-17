@@ -477,8 +477,17 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
                    GridHierarchyPointer[b]->GridData->GetActiveSize();
           });
         }
+        if (enzo::target::gpu_active() && grids > 1) {
+          for (j = 0; j < grids; j++) {
+            grid *gd = GridHierarchyPointer[fs_order[j]]->GridData;
+            if (gd->ReturnProcessorNumber() == MyProcessorNumber &&
+                gd->ReturnNumberOfBaryonFields() > 0) {
+              gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            }
+          }
+        }
 #ifdef _OPENMP
-#pragma omp parallel for if (grids > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
+#pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
     reduction(+ : TotalFlaggedCells, FlaggedGrids)
 #endif
         for (j = 0; j < grids; j++)
@@ -676,13 +685,12 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
               1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
           run_interp(light_interp[0]);
         } else if (nlight_interp > 1) {
+          const bool par_interp_ok = (!RandomForcing && interp_max_t > 1 && (!use_gpu_rh || !UseMHDCT));
           const Eint interp_outer =
-              (!RandomForcing && interp_max_t > 1 && !use_gpu_rh)
-                  ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t)
-                  : 1;
+              par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
           enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (interp_outer > 1 && !use_gpu_rh) schedule(dynamic, 1)
+#pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
           for (Eint idx = 0; idx < nlight_interp; idx++)
             run_interp(light_interp[idx]);

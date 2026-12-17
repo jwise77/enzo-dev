@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -43,7 +44,7 @@ void grid::ClearFlaggingField() {
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  if (enzo::target::gpu_active()) {
+  if (enzo::target::gpu_active() && !enzo_omp::in_parallel()) {
     this->AllocateFlaggingSlab(size, true);
     this->RequireOnDevice(enzo::target::kFlagging, enzo::target::AccessMode::kWriteOverwrite);
     enzo::device_pool::zero_device_slab(this->GetDeviceFlaggingField(),
