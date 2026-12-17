@@ -89,6 +89,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoGpuBatch.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -1178,6 +1179,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
 
         bool batched_rate_cool = false;
+        bool batched_update_particles = false;
         std::vector<std::uint8_t> skip_star_handler;
         if (enzo::target::gpu_active()) {
           bool use_grackle_flag = false;
@@ -1201,6 +1203,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
             batched_rate_cool = true;
           }
           if (loop_status == SUCCESS) {
+            batched_update_particles =
+                EnzoGpuBatch::UpdateParticlePositionsLevelDevice(Grids, NumberOfGrids);
             EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, skip_star_handler);
           }
         }
@@ -1217,7 +1221,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
           /* Update particle positions (if present). */
 
-          UpdateParticlePositions(Grids[g1]->GridData);
+          if (!batched_update_particles) {
+            UpdateParticlePositions(Grids[g1]->GridData);
+          }
 
           /* Include 'star' particle creation and feedback. */
 

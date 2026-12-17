@@ -47,6 +47,10 @@ struct EnzoGpuBatch {
                     2 = not device-resident (caller should scan on host). */
   static void ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint ngrids,
                                                   std::uint8_t *out_status);
+
+  /* Batched GPU fused particle position/velocity update across all local grids on a level.
+     Returns true if handled on GPU, false to fall back to per-grid UpdateParticlePositions. */
+  static bool UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids);
 };
 
 #endif  // ENZO_GPU_BATCH_H_
