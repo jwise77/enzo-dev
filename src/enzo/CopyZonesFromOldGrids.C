@@ -158,6 +158,20 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         std::int64_t work;
       };
       const bool use_gpu = enzo::target::gpu_active();
+      if (use_gpu) {
+        std::vector<grid::LocalCopyPair> gpu_pairs;
+        gpu_pairs.reserve(dest_list.size() * 2);
+        for (grid *dst : dest_list) {
+          const auto &srcs = local_by_dest[dst];
+          for (grid *src : srcs) {
+            gpu_pairs.push_back({src, dst});
+          }
+        }
+        if (!gpu_pairs.empty()) {
+          grid::CopyZonesFromOldGridsBatchDevice(gpu_pairs.data(),
+                                                 static_cast<Eint>(gpu_pairs.size()));
+        }
+      } else {
       std::vector<CopyTask> tasks;
       tasks.reserve(dest_list.size() * 4);
       for (grid *dst : dest_list) {
@@ -166,7 +180,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         const Eint gsz = dst->GetGridSize();
         if (nbf <= 0)
           continue;
-        if (!use_gpu && gsz >= 16384 && nbf > 2) {
+        if (gsz >= 16384 && nbf > 2) {
           const Eint chunk = (gsz >= 65536) ? 2 : 5;
           for (Eint fs = 0; fs < nbf; fs += chunk) {
             const Eint fe = enzo::min(fs + chunk, nbf);
@@ -179,12 +193,12 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
       const Eint ntasks = static_cast<Eint>(tasks.size());
-      if (ntasks > 1 && !use_gpu) {
+      if (ntasks > 1) {
         std::sort(tasks.begin(), tasks.end(),
                   [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
       }
 #ifdef _OPENMP
-#pragma omp parallel for if (ntasks > 1 && !use_gpu) schedule(dynamic, 1)
+#pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
 #endif
       for (Eint ti = 0; ti < ntasks; ti++) {
         grid *dst = tasks[ti].dst;
@@ -195,6 +209,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         for (grid *src : srcs) {
           dst->CopyZonesFromGridFields(src, LocalZero, fs, fe);
         }
+      }
       }
 
 #ifdef _OPENMP

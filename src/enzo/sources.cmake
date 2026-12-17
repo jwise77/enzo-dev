@@ -1253,6 +1253,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_FlagCellsToBeRefinedBySlope.C
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
+    Grid_InterpolateFieldValues.C
     Grid_PreparePotentialField.C
     Grid_ProjectSolutionToParentGrid.C
     Grid_RestoreEnergyConsistency.C

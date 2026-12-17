@@ -82,8 +82,10 @@ Eint FindField(Eint f, Eint farray[], Eint n);
 struct LevelHierarchyEntry;
 class ActiveParticleType;
 class ActiveParticle_AccretingParticle;
+struct EnzoGpuBatch;
 
 class grid {
+  friend struct EnzoGpuBatch;
 #ifdef NEW_PROBLEM_TYPES
  protected:
 #else
@@ -1081,6 +1083,9 @@ gradient force to gravitational force for one-zone collapse test. */
 
   Eint InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineLevel,
                               TopGridData *MetaData);
+  static Eint InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *local_indices,
+                                          Eint count, LevelHierarchyEntry *OldFineLevel,
+                                          TopGridData *MetaData);
 
   /* Interpolate one radiation field.  Based on InterpolateFieldValues
    but removed all of the conservative stuff. */
@@ -1118,6 +1123,11 @@ gradient force to gravitational force for one-zone collapse test. */
   Eint CopyZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION]);
   Eint CopyZonesFromGridFields(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                                Eint FieldStart, Eint FieldEnd);
+  struct LocalCopyPair {
+    grid *src;
+    grid *dst;
+  };
+  static Eint CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint count);
 
   Eint CopyActiveZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                                Eint SendField);

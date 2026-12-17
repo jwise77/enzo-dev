@@ -630,10 +630,11 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         }
 
         /* Pass 2: Strictly local subgrids (child and parent both on MyProcessorNumber)
-           require zero MPI communication and can use CPU OpenMP safely. */
+           require zero MPI communication and can use GPU batching or CPU OpenMP safely. */
         std::vector<Eint> local_interp;
         local_interp.reserve(subgrids);
         double tot_interp_active = 0.0;
+        const bool use_gpu_interp_batch = (use_gpu_rh && !UseMHDCT && !RandomForcing);
         for (j = 0; j < subgrids; j++) {
           const Eint p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
           const Eint p_parent =
@@ -642,12 +643,27 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
             local_interp.push_back(j);
             tot_interp_active +=
                 static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
-            SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
-                enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            if (!use_gpu_interp_batch) {
+              SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
+                  enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            }
           }
         }
 
         const Eint nloc_interp = static_cast<Eint>(local_interp.size());
+        if (use_gpu_interp_batch && nloc_interp > 0) {
+          if (grid::InterpolateFieldValuesBatch(SubgridHierarchyPointer, local_interp.data(),
+                                                nloc_interp, TempLevelArray[i + 1],
+                                                MetaData) == FAIL) {
+            ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
+          }
+          for (Eint idx = 0; idx < nloc_interp; idx++) {
+            const Eint sg = local_interp[idx];
+            SubgridHierarchyPointer[sg]->GridData->SetParentCost(
+                SubgridHierarchyPointer[sg]->ParentGrid->GridData);
+            SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
+          }
+        } else {
         if (nloc_interp > 1) {
           std::sort(local_interp.begin(), local_interp.end(), [&](Eint a, Eint b) {
             return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
@@ -694,6 +710,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 #endif
           for (Eint idx = 0; idx < nlight_interp; idx++)
             run_interp(light_interp[idx]);
+        }
         }
       }
       tt1 = ReturnWallTime();

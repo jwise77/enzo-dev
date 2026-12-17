@@ -13,7 +13,10 @@
 #ifndef PROTO_SUBGRID_DEFINED__
 #define PROTO_SUBGRID_DEFINED__
 
+struct EnzoGpuBatch;
+
 class ProtoSubgrid {
+  friend struct EnzoGpuBatch;
  private:
   Eint GridRank;
   Eint GridDimension[MAX_DIMENSION];

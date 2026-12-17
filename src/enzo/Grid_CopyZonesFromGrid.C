@@ -26,6 +26,9 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
@@ -164,6 +167,214 @@ Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero)
     this->MarkKdissH2IDirty();
 #endif
+  return SUCCESS;
+}
+
+namespace {
+
+struct CopyZoneBoxDesc {
+  const Real *src_slab;
+  Real *dst_slab;
+  std::size_t src_stride;
+  std::size_t dst_stride;
+  Eint sdim0, sdim1;
+  Eint ddim0, ddim1;
+  Eint s0, s1, s2;
+  Eint ds0, ds1, ds2;
+  Eint d0, d1, d2;
+  Eint plane, box;
+  Eint nbf, total;
+};
+
+struct CopyZoneTile {
+  Eint box_idx;
+  Eint start_idx;
+};
+
+inline std::size_t cz_align128(std::size_t n) noexcept {
+  return (n + std::size_t(127)) & ~std::size_t(127);
+}
+
+}  // namespace
+
+Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint count) {
+  if (count <= 0 || pairs == NULL) {
+    return SUCCESS;
+  }
+  FLOAT LocalZero[MAX_DIMENSION] = {0, 0, 0};
+  if (!enzo::target::gpu_active()) {
+    for (Eint p = 0; p < count; ++p) {
+      grid *dst = pairs[p].dst;
+      grid *src = pairs[p].src;
+      dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
+    }
+    return SUCCESS;
+  }
+
+  constexpr Eint kTile = 256;
+  std::vector<CopyZoneBoxDesc> h_boxes;
+  std::vector<CopyZoneTile> h_tiles;
+  h_boxes.reserve(static_cast<std::size_t>(count));
+
+  for (Eint p = 0; p < count; ++p) {
+    grid *src = pairs[p].src;
+    grid *dst = pairs[p].dst;
+    if (src == NULL || dst == NULL)
+      continue;
+    if (dst->ProcessorNumber != MyProcessorNumber || src->ProcessorNumber != MyProcessorNumber)
+      continue;
+    if (dst->NumberOfBaryonFields <= 0)
+      continue;
+
+    if (dst->GridRank != 3 || dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
+        src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
+      dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
+      continue;
+    }
+
+    FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
+    bool overlaps = true;
+    for (Eint dim = 0; dim < dst->GridRank; ++dim) {
+      GridLeft[dim] = dst->CellLeftEdge[dim][0];
+      GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
+                       dst->CellWidth[dim][dst->GridDimension[dim] - 1];
+      if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
+        overlaps = false;
+        break;
+      }
+    }
+    if (!overlaps)
+      continue;
+
+    Eint Start[MAX_DIMENSION] = {0, 0, 0};
+    Eint StartOther[MAX_DIMENSION] = {0, 0, 0};
+    Eint Dim[MAX_DIMENSION] = {1, 1, 1};
+    for (Eint dim = 0; dim < dst->GridRank; ++dim) {
+      if (dst->GridDimension[dim] > 1) {
+        const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
+        const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
+        Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
+        const Eint End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
+        if (End - Start[dim] < 0) {
+          overlaps = false;
+          break;
+        }
+        Dim[dim] = End - Start[dim] + 1;
+        StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
+      }
+    }
+    if (!overlaps)
+      continue;
+
+    src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const Real *src_slab = src->GetDeviceBaryonSlab();
+    Real *dst_slab = dst->GetDeviceBaryonSlab();
+    if (src_slab == nullptr || dst_slab == nullptr) {
+      dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
+      continue;
+    }
+
+#ifdef TRANSFER
+    if (src->RTFieldsDirty || src->HasRadiation)
+      dst->MarkRTFieldsDirty();
+    if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
+      dst->MarkKdissH2IDirty();
+#endif
+
+    CopyZoneBoxDesc bd{};
+    bd.src_slab = src_slab;
+    bd.dst_slab = dst_slab;
+    bd.src_stride = static_cast<std::size_t>(src->GetBaryonFieldStride());
+    bd.dst_stride = static_cast<std::size_t>(dst->GetBaryonFieldStride());
+    bd.sdim0 = src->GridDimension[0];
+    bd.sdim1 = src->GridDimension[1];
+    bd.ddim0 = dst->GridDimension[0];
+    bd.ddim1 = dst->GridDimension[1];
+    bd.s0 = StartOther[0];
+    bd.s1 = StartOther[1];
+    bd.s2 = StartOther[2];
+    bd.ds0 = Start[0];
+    bd.ds1 = Start[1];
+    bd.ds2 = Start[2];
+    bd.d0 = Dim[0];
+    bd.d1 = Dim[1];
+    bd.d2 = Dim[2];
+    bd.plane = Dim[0] * Dim[1];
+    bd.box = bd.plane * Dim[2];
+    bd.nbf = dst->NumberOfBaryonFields;
+    bd.total = bd.box * bd.nbf;
+    if (bd.total <= 0)
+      continue;
+
+    const Eint bi = static_cast<Eint>(h_boxes.size());
+    h_boxes.push_back(bd);
+    for (Eint s0 = 0; s0 < bd.total; s0 += kTile) {
+      h_tiles.push_back({bi, s0});
+    }
+  }
+
+  if (h_tiles.empty()) {
+    return SUCCESS;
+  }
+
+  const std::size_t b_boxes = h_boxes.size() * sizeof(CopyZoneBoxDesc);
+  const std::size_t b_tiles = h_tiles.size() * sizeof(CopyZoneTile);
+  const std::size_t o_tiles = cz_align128(b_boxes);
+  const std::size_t total_bytes = cz_align128(o_tiles + b_tiles);
+
+  std::vector<std::uint8_t> h_pack(total_bytes, 0);
+  std::memcpy(h_pack.data(), h_boxes.data(), b_boxes);
+  std::memcpy(h_pack.data() + o_tiles, h_tiles.data(), b_tiles);
+
+  std::uint8_t *d_pack = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_pack = h_pack.data();
+  } else {
+    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
+    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
+  const auto *d_boxes = reinterpret_cast<const CopyZoneBoxDesc *>(d_pack);
+  const auto *d_tiles = reinterpret_cast<const CopyZoneTile *>(d_pack + o_tiles);
+  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_boxes, d_tiles)
+#endif
+  for (std::size_t wi = 0; wi < nthr; ++wi) {
+    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+    const CopyZoneTile tile = d_tiles[bid];
+    const CopyZoneBoxDesc bd = d_boxes[tile.box_idx];
+    const Eint idx = tile.start_idx + tid;
+    if (idx >= bd.total)
+      continue;
+    const Eint f = idx / bd.box;
+    const Eint rem = idx - f * bd.box;
+    const Eint k = rem / bd.plane;
+    const Eint rem2 = rem - k * bd.plane;
+    const Eint j = rem2 / bd.d0;
+    const Eint i = rem2 - j * bd.d0;
+    const std::size_t si =
+        static_cast<std::size_t>(f) * bd.src_stride +
+        (static_cast<std::size_t>(k + bd.s2) * static_cast<std::size_t>(bd.sdim1) +
+         static_cast<std::size_t>(j + bd.s1)) *
+            static_cast<std::size_t>(bd.sdim0) +
+        static_cast<std::size_t>(i + bd.s0);
+    const std::size_t di =
+        static_cast<std::size_t>(f) * bd.dst_stride +
+        (static_cast<std::size_t>(k + bd.ds2) * static_cast<std::size_t>(bd.ddim1) +
+         static_cast<std::size_t>(j + bd.ds1)) *
+            static_cast<std::size_t>(bd.ddim0) +
+        static_cast<std::size_t>(i + bd.ds0);
+    bd.dst_slab[di] = bd.src_slab[si];
+  }
+
+  if (!enzo::target::unified_memory_compiled()) {
+    enzo::device_pool::free_device_slab(d_pack, total_bytes);
+  }
   return SUCCESS;
 }
 
