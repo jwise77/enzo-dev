@@ -69,11 +69,6 @@ bool can_use_fast_cfl_path() noexcept {
       UseMinimumPressureSupport) {
     return false;
   }
-#ifdef TRANSFER
-  if (RadiationPressure && RadiativeTransfer) {
-    return false;
-  }
-#endif
   if (HydroMethod != PPM_DirectEuler && HydroMethod != Zeus_Hydro && HydroMethod != HD_RK &&
       HydroMethod != MHD_RK) {
     return false;
@@ -1053,6 +1048,16 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
   const Real cfl = first_local->CourantSafetyNumber;
   const Real zc2 = ZEUSQuadraticArtificialViscosity;
   const bool check_accel = (SelfGravity != 0);
+  bool check_rpres = false;
+  Eint rp0 = -1, rp1 = -1, rp2 = -1;
+#ifdef TRANSFER
+  if (RadiationPressure && RadiativeTransfer) {
+    if (first_local->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
+      ENZO_FAIL("ComputeTimeStepBatched: Error in IdentifyRadiationPressureFields.");
+    }
+    check_rpres = (rp0 >= 0);
+  }
+#endif
   const Real vgx = GridVelocity[0];
   const Real vgy = (first_local->GetGridRank() > 1) ? GridVelocity[1] : Real(0.0);
   const Real vgz = (first_local->GetGridRank() > 2) ? GridVelocity[2] : Real(0.0);
@@ -1163,6 +1168,31 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
               if (dta_half < local_dt)
                 local_dt = dta_half;
             }
+            if (check_rpres && pd.num_fields > 0 && pd.baryon_slab != nullptr &&
+                pd.field_stride > 0 && i >= pd.start[0] && i <= pd.end[0] && j >= pd.start[1] &&
+                j <= pd.end[1] && k >= pd.start[2] && k <= pd.end[2]) {
+              const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
+              Real dtr = enzo::sqrt(
+                  dx / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) +
+                        tiny_v));
+              if (pd.rank > 1 && rp1 >= 0) {
+                const Real dty = enzo::sqrt(
+                    dy / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
+                          tiny_v));
+                if (dty < dtr)
+                  dtr = dty;
+              }
+              if (pd.rank > 2 && rp2 >= 0) {
+                const Real dtz = enzo::sqrt(
+                    dz / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp2) * fs + cell]) +
+                          tiny_v));
+                if (dtz < dtr)
+                  dtr = dtz;
+              }
+              const Real dtr_half = Real(0.5) * dtr;
+              if (dtr_half < local_dt)
+                local_dt = dtr_half;
+            }
             return local_dt;
           });
     } else {
@@ -1212,6 +1242,33 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
               const Real dta_half = Real(0.5) * dta;
               if (dta_half < local_dt)
                 local_dt = dta_half;
+            }
+            if (check_rpres && pd.num_fields > 0 && pd.baryon_slab != nullptr &&
+                pd.field_stride > 0 && i >= pd.start[0] && i <= pd.end[0] && j >= pd.start[1] &&
+                j <= pd.end[1] && k >= pd.start[2] && k <= pd.end[2]) {
+              const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
+              Real dtr = enzo::sqrt(
+                  static_cast<Real>(dx) /
+                  (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) + tiny_v));
+              if (pd.rank > 1 && rp1 >= 0) {
+                const Real dty = enzo::sqrt(
+                    static_cast<Real>(dy) /
+                    (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
+                     tiny_v));
+                if (dty < dtr)
+                  dtr = dty;
+              }
+              if (pd.rank > 2 && rp2 >= 0) {
+                const Real dtz = enzo::sqrt(
+                    static_cast<Real>(dz) /
+                    (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp2) * fs + cell]) +
+                     tiny_v));
+                if (dtz < dtr)
+                  dtr = dtz;
+              }
+              const Real dtr_half = Real(0.5) * dtr;
+              if (dtr_half < local_dt)
+                local_dt = dtr_half;
             }
             return local_dt;
           });
