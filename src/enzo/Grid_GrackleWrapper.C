@@ -484,8 +484,16 @@ Eint grid::GrackleWrapper() {
     if (MultiSpecies > 1)
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[kdissH2INum], size);
 
-    /* Split HI vs HeI/HeII photoheating without mutating BaryonField[gammaNum] */
-    const bool gamma_nonzero = (HasRadiation == TRUE || RTFieldsDirty == TRUE);
+    /* Split HI vs HeI/HeII photoheating without mutating BaryonField[gammaNum].
+       During the non-RT MultiSpeciesHandler step of a coupled RT solve
+       (radiative_transfer_coupled_rate_solver == TRUE && rt_intermediate == FALSE),
+       Grackle only evolves cells with kphHI == 0; stale PhotoGamma normalized by
+       pre-hydro HI (e.g. when kphHeI/kphHeII > 0 but kphHI == 0) must not be
+       applied over the full hydro timestep dtFixed after hydro advects HI. */
+    const bool gamma_nonzero =
+        (HasRadiation == TRUE || RTFieldsDirty == TRUE) &&
+        !(grackle_data->radiative_transfer_coupled_rate_solver == TRUE &&
+          rt_intermediate == FALSE);
     if (gamma_nonzero) {
       const double a_d = static_cast<double>(a);
       const double n_hi_scale = ComovingCoordinates
