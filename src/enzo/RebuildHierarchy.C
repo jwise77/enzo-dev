@@ -29,6 +29,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -468,30 +469,33 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       TotalFlaggedCells = FlaggedGrids = 0;
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FINDSUB, i);
-        std::vector<Eint> fs_order(grids);
-        for (j = 0; j < grids; j++)
-          fs_order[j] = j;
-        if (grids > 1) {
-          std::sort(fs_order.begin(), fs_order.end(), [&](Eint a, Eint b) {
-            return GridHierarchyPointer[a]->GridData->GetActiveSize() >
-                   GridHierarchyPointer[b]->GridData->GetActiveSize();
-          });
-        }
-        if (enzo::target::gpu_active() && grids > 1) {
-          for (j = 0; j < grids; j++) {
-            grid *gd = GridHierarchyPointer[fs_order[j]]->GridData;
-            if (gd->ReturnProcessorNumber() == MyProcessorNumber &&
-                gd->ReturnNumberOfBaryonFields() > 0) {
-              gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        if (!EnzoGpuBatch::FindSubgridsLevelDevice(GridHierarchyPointer, grids, i,
+                                                   TotalFlaggedCells, FlaggedGrids)) {
+          std::vector<Eint> fs_order(grids);
+          for (j = 0; j < grids; j++)
+            fs_order[j] = j;
+          if (grids > 1) {
+            std::sort(fs_order.begin(), fs_order.end(), [&](Eint a, Eint b) {
+              return GridHierarchyPointer[a]->GridData->GetActiveSize() >
+                     GridHierarchyPointer[b]->GridData->GetActiveSize();
+            });
+          }
+          if (enzo::target::gpu_active() && grids > 1) {
+            for (j = 0; j < grids; j++) {
+              grid *gd = GridHierarchyPointer[fs_order[j]]->GridData;
+              if (gd->ReturnProcessorNumber() == MyProcessorNumber &&
+                  gd->ReturnNumberOfBaryonFields() > 0) {
+                gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+              }
             }
           }
-        }
 #ifdef _OPENMP
 #pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
     reduction(+ : TotalFlaggedCells, FlaggedGrids)
 #endif
-        for (j = 0; j < grids; j++)
-          FindSubgrids(GridHierarchyPointer[fs_order[j]], i, TotalFlaggedCells, FlaggedGrids);
+          for (j = 0; j < grids; j++)
+            FindSubgrids(GridHierarchyPointer[fs_order[j]], i, TotalFlaggedCells, FlaggedGrids);
+        }
       }
       Eint FlaggedCounts[2] = {TotalFlaggedCells, FlaggedGrids};
       CommunicationSumValues(FlaggedCounts, 2);
