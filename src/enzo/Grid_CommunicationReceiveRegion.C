@@ -412,10 +412,16 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
             for (i = 0; i < GridSize; i++)
               BaryonField[field][i] = 0;
           }
-          FORTRAN_NAME(copy3d)(&buffer[index], BaryonField[field], RegionDim, RegionDim + 1,
-                               RegionDim + 2, GridDimension, GridDimension + 1, GridDimension + 2,
-                               RegionStart, RegionStart + 1, RegionStart + 2, Zero, Zero + 1,
-                               Zero + 2);
+          const bool skip_no_interp_proj =
+              (SendField == JUST_BARYONS || SendField == BARYONS_MAGNETIC ||
+               SendField == BARYONS_ELECTRIC) &&
+              FieldTypeNoInterpolate(FieldType[field]) == TRUE && FieldType[field] != RaySegments;
+          if (!skip_no_interp_proj) {
+            FORTRAN_NAME(copy3d)(&buffer[index], BaryonField[field], RegionDim, RegionDim + 1,
+                                 RegionDim + 2, GridDimension, GridDimension + 1, GridDimension + 2,
+                                 RegionStart, RegionStart + 1, RegionStart + 2, Zero, Zero + 1,
+                                 Zero + 2);
+          }
 
           index += RegionSize;
         }

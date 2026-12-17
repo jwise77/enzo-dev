@@ -511,7 +511,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     }
     for (field = 0; field < NumberOfBaryonFields; field++) {
       ParentGrid.FreeBaryonFieldSlot(field);
-      ParentGrid.BaryonField[field] = new Real[ParentSize];
+      ParentGrid.BaryonField[field] = new Real[ParentSize]();
     }
   }
 
