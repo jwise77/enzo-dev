@@ -82,6 +82,10 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
     if (MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
 
+    if (NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
+
     /* Count up total number. */
 
     Eint TotalNumberOfParticles;

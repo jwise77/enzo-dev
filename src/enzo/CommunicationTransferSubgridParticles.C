@@ -29,6 +29,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoTarget.h"
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "TopGridData.h"
@@ -110,6 +111,18 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /* Loop over grids and count particles that need transferring to
      sibling grids.  In the next step, we will allocate the memory and
      transfer them. */
+
+  /* Pre-stage particles on host serially when GPU offload is active so host
+     OpenMP threads never issue concurrent D2H transfers. */
+  if (enzo::target::gpu_active()) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+          Grids[grid1]->GridData->ReturnNumberOfParticles() > 0) {
+        Grids[grid1]->GridData->RequireOnHost(enzo::target::kParticles,
+                                              enzo::target::AccessMode::kReadOnly);
+      }
+    }
+  }
 
   Eint ParticleCounter1 = 0;
   Eint ParticleCounter2 = 0;

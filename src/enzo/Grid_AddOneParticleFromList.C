@@ -25,10 +25,16 @@
 Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place) {
   /* Return if this doesn't involve us. */
 
-  NumberOfParticles++;
-
-  if (MyProcessorNumber != ProcessorNumber)
+  if (MyProcessorNumber != ProcessorNumber) {
+    NumberOfParticles++;
     return SUCCESS;
+  }
+
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
+
+  NumberOfParticles++;
 
   /* Copy the old and new ones to a new list and
      get rid of the old one. */

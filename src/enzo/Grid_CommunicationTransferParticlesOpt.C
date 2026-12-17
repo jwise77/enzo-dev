@@ -713,6 +713,10 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
     MPI_Wtime();
 #endif
 
+    if (NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
+
     /* Count up total number. */
 
     Eint TotalNumberOfParticles;

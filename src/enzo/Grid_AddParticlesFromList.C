@@ -54,6 +54,10 @@ Eint grid::AddParticlesFromList(ParticleEntry *List, const Eint &Size,
     return SUCCESS;
   }
 
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
+
   NumberOfParticles += Count;
 
   /* Copy the old and new ones to a new list and

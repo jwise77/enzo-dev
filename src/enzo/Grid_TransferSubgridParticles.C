@@ -81,7 +81,9 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
       return SUCCESS;
     }
 
-    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    this->RequireOnHost(enzo::target::kParticles,
+                        CountOnly ? enzo::target::AccessMode::kReadOnly
+                                  : enzo::target::AccessMode::kReadWrite);
 
     /* Count the number of particles already moved */
 
@@ -387,6 +389,10 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
 
     if (ParticlesAreLocal && MyProcessorNumber != ProcessorNumber)
       return SUCCESS;
+
+    if (NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
 
     /* Count up total number. */
 

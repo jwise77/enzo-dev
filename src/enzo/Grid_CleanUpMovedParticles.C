@@ -38,7 +38,16 @@ Eint grid::CleanUpMovedParticles() {
   if (NumberOfParticles == 0)
     return SUCCESS;
 
-  if (enzo::target::gpu_active()) {
+#ifdef _OPENMP
+  const bool in_host_omp = (omp_in_parallel() != 0);
+#else
+  const bool in_host_omp = false;
+#endif
+  const bool particles_only_on_device =
+      (DeviceState_.residency(enzo::target::FieldGroupIndex::kParticles) ==
+       enzo::target::Residency::kDeviceValid);
+
+  if (enzo::target::gpu_active() && particles_only_on_device && !in_host_omp) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     const Real *d_pm = this->GetDeviceParticleMass();
     const Eint npart = NumberOfParticles;
@@ -171,6 +180,8 @@ Eint grid::CleanUpMovedParticles() {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles, *Type;
   PINT *Number;
   FLOAT *Position[MAX_DIMENSION];
@@ -211,6 +222,7 @@ Eint grid::CleanUpMovedParticles() {
           j++;
         }
       }
+      DeviceState_.mark_host_dirty(enzo::target::FieldGroupIndex::kParticles);
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
@@ -289,6 +301,7 @@ Eint grid::CleanUpMovedParticles() {
           j++;
         }
       }
+      DeviceState_.mark_host_dirty(enzo::target::FieldGroupIndex::kParticles);
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
