@@ -16,6 +16,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -43,6 +44,9 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
   BoxSizeInv = 1.0 / AllVars.BoxSize;
 
   if (CopyDirection == COPY_OUT) {
+    if (NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    }
     Index0 = Index;
 
     for (dim = 0; dim < GridRank; dim++) {
@@ -112,6 +116,7 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
       }
 
     NumberOfParticles = npart;
+    this->MarkHostDirty(enzo::target::FieldGroupIndex::kParticles);
 
   }  // ENDELSE (COPY_IN)
 

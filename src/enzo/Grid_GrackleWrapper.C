@@ -15,6 +15,7 @@
 
 #include "preincludes.h"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 #include "performance.h"
@@ -38,7 +39,94 @@ Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 #ifdef USE_GRACKLE
 static thread_local Eint g_grackle_rt_intermediate_step = FALSE;
-#endif
+
+#ifdef TRANSFER
+namespace {
+
+inline double rt_depletion_avg(double x) noexcept {
+  if (x <= 1.0e-5)
+    return 1.0 - 0.5 * x;
+  if (x > 50.0)
+    return 1.0 / x;
+  return -std::expm1(-x) / x;
+}
+
+/* Split Moray RT PhotoGamma into HI photoheating (scaled by evolving HI(t) in
+   Grackle's RT_heating_rate) and HeI/HeII photoheating (routed through
+   Grackle's volumetric_heating_rate so HI recombination after hydro/AMR floors
+   cannot spuriously amplify HeI/HeII photoheating by HI(t)/HI_0). */
+bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, double n_hi_scale,
+                                    const Real *gamma_ptr, const Real *hi_ptr,
+                                    const Real *kph_hi_ptr, const Real *hei_ptr,
+                                    const Real *kph_hei_ptr, const Real *heii_ptr,
+                                    const Real *kph_heii_ptr, const Real *base_vheat_ptr,
+                                    bool base_vheat_active, bool split_he,
+                                    std::vector<gr_float> &rt_heat_out,
+                                    std::vector<gr_float> &vheat_out) {
+  rt_heat_out.resize(static_cast<std::size_t>(size));
+  const double rtunits_d = static_cast<double>(rtunits);
+  bool has_he_vheat = false;
+
+  for (Eint idx = 0; idx < size; ++idx) {
+    const double g_code = static_cast<double>(gamma_ptr[idx]);
+    const double g_cgs = g_code * rtunits_d;
+    if (!(g_cgs > 0.0)) {
+      rt_heat_out[idx] = static_cast<gr_float>(0.0);
+      continue;
+    }
+
+    if (split_he && hi_ptr != nullptr && kph_hi_ptr != nullptr) {
+      const double hi = std::max(static_cast<double>(hi_ptr[idx]), 0.0);
+      const double k_hi = std::max(static_cast<double>(kph_hi_ptr[idx]), 0.0);
+      const double hei =
+          (hei_ptr != nullptr && kph_hei_ptr != nullptr) ? std::max(static_cast<double>(hei_ptr[idx]), 0.0) : 0.0;
+      const double k_hei =
+          (hei_ptr != nullptr && kph_hei_ptr != nullptr) ? std::max(static_cast<double>(kph_hei_ptr[idx]), 0.0) : 0.0;
+      const double heii =
+          (heii_ptr != nullptr && kph_heii_ptr != nullptr) ? std::max(static_cast<double>(heii_ptr[idx]), 0.0) : 0.0;
+      const double k_heii =
+          (heii_ptr != nullptr && kph_heii_ptr != nullptr) ? std::max(static_cast<double>(kph_heii_ptr[idx]), 0.0) : 0.0;
+
+      const double r_hi = hi * k_hi;
+      const double r_hei = 0.25 * hei * k_hei;
+      const double r_heii = 0.25 * heii * k_heii;
+      const double r_he = r_hei + r_heii;
+      const double r_tot = r_hi + r_he;
+
+      if (r_he > 0.0 && r_tot > 0.0) {
+        const double f_hi = r_hi / r_tot;
+        const double f_he = r_he / r_tot;
+        rt_heat_out[idx] = static_cast<gr_float>(f_hi * g_cgs);
+
+        const double w_he = (r_hei * rt_depletion_avg(k_hei * dt_cool) +
+                             r_heii * rt_depletion_avg(k_heii * dt_cool)) /
+                            r_he;
+        const double q_he_cgs = f_he * w_he * g_cgs * hi * n_hi_scale;
+        if (q_he_cgs > 0.0 && std::isfinite(q_he_cgs)) {
+          if (!has_he_vheat) {
+            vheat_out.resize(static_cast<std::size_t>(size));
+            if (base_vheat_active && base_vheat_ptr != nullptr) {
+              for (Eint j = 0; j < size; ++j)
+                vheat_out[j] = static_cast<gr_float>(base_vheat_ptr[j]);
+            } else {
+              std::fill(vheat_out.begin(), vheat_out.end(), static_cast<gr_float>(0.0));
+            }
+            has_he_vheat = true;
+          }
+          vheat_out[idx] = static_cast<gr_float>(static_cast<double>(vheat_out[idx]) + q_he_cgs);
+        }
+        continue;
+      }
+    }
+
+    rt_heat_out[idx] = static_cast<gr_float>(g_cgs);
+  }
+  return has_he_vheat;
+}
+
+}  // namespace
+#endif  // TRANSFER
+#endif  // USE_GRACKLE
 
 void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] Eint step) {
 #ifdef USE_GRACKLE
@@ -344,7 +432,9 @@ Eint grid::GrackleWrapper() {
   GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
   GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
 #ifdef TRANSFER
-  GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2, buf_rt_heat;
+  GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
+  std::vector<gr_float> rt_heat_split, vheat_split;
+  bool use_rt_vheat = false;
 #endif
 
   /* now add in the baryon fields */
@@ -394,18 +484,30 @@ Eint grid::GrackleWrapper() {
     if (MultiSpecies > 1)
       my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[kdissH2INum], size);
 
-    /* need to convert to CGS units (skip when PhotoGamma is provably all zero) */
+    /* Split HI vs HeI/HeII photoheating without mutating BaryonField[gammaNum] */
     const bool gamma_nonzero = (HasRadiation == TRUE || RTFieldsDirty == TRUE);
     if (gamma_nonzero) {
-      Real *gamma_ptr = BaryonField[gammaNum];
-#ifdef _OPENMP
-#pragma omp parallel for if (par_inner) schedule(static)
-#endif
-      for (Eint idx = 0; idx < size; idx++)
-        gamma_ptr[idx] *= rtunits;
+      const double a_d = static_cast<double>(a);
+      const double n_hi_scale = ComovingCoordinates
+                                    ? (static_cast<double>(DensityUnits) / static_cast<double>(mh))
+                                    : (static_cast<double>(DensityUnits) * a_d * a_d * a_d /
+                                       static_cast<double>(mh));
+      const bool split_he = (RadiativeTransferHydrogenOnly == FALSE && MultiSpecies >= 1);
+      use_rt_vheat = prepare_rt_heating_for_grackle(
+          size, dt_cool, rtunits, n_hi_scale, BaryonField[gammaNum],
+          (MultiSpecies >= 1) ? BaryonField[HINum] : nullptr, BaryonField[kphHINum],
+          split_he ? BaryonField[HeINum] : nullptr, split_he ? BaryonField[kphHeINum] : nullptr,
+          split_he ? BaryonField[HeIINum] : nullptr, split_he ? BaryonField[kphHeIINum] : nullptr,
+          volumetric_heating_rate, (grackle_data->use_volumetric_heating_rate == 1), split_he,
+          rt_heat_split, vheat_split);
+      my_fields.RT_heating_rate = rt_heat_split.data();
+      if (use_rt_vheat) {
+        my_fields.volumetric_heating_rate = vheat_split.data();
+      }
+    } else {
+      rt_heat_split.assign(static_cast<std::size_t>(size), static_cast<gr_float>(0.0));
+      my_fields.RT_heating_rate = rt_heat_split.data();
     }
-
-    my_fields.RT_heating_rate = buf_rt_heat.prepare(BaryonField[gammaNum], size);
   }
 #endif  // TRANSFER
 
@@ -415,6 +517,9 @@ Eint grid::GrackleWrapper() {
   chemistry_data my_chem = *grackle_data;
 #ifdef TRANSFER
   my_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(rt_intermediate);
+  if (use_rt_vheat) {
+    my_chem.use_volumetric_heating_rate = 1;
+  }
 #endif
 
   const Eint active_k = (GridRank == 3) ? (GridEndIndex[2] - GridStartIndex[2] + 1) : 1;
@@ -527,19 +632,6 @@ Eint grid::GrackleWrapper() {
     delete[] thermal_energy;
   }
 
-#ifdef TRANSFER
-  if (RadiativeTransfer && (HasRadiation == TRUE || RTFieldsDirty == TRUE)) {
-    /* convert the RT units back to Enzo */
-    const Real inv_rtunits = Real(1.0) / rtunits;
-    Real *gamma_ptr = BaryonField[gammaNum];
-#ifdef _OPENMP
-#pragma omp parallel for if (par_inner) schedule(static)
-#endif
-    for (Eint idx = 0; idx < size; idx++)
-      gamma_ptr[idx] *= inv_rtunits;
-  }
-#endif /* TRANSFER */
-
   this->CommitBaryonSubsetFromHost(grackle_commit_fields, n_commit);
 
   delete[] TotalMetals;
@@ -579,7 +671,9 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
     GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
     GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
-    GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2, buf_rt_heat;
+    GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
+    std::vector<gr_float> rt_heat_split, vheat_split;
+    bool use_rt_vheat = false;
     Eint prep_error = 0;
     Real bad_metal_val = Real(0.0);
     Real bad_dens_val = Real(0.0);
@@ -858,10 +952,24 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       if (MultiSpecies > 1)
         c.my_fields.RT_H2_dissociation_rate = c.buf_rt_h2.prepare(g->BaryonField[kdissH2INum], sz);
 
-      Real *gamma_ptr = g->BaryonField[c.gammaNum];
-      for (Eint idx = 0; idx < sz; idx++)
-        gamma_ptr[idx] *= c.rtunits;
-      c.my_fields.RT_heating_rate = c.buf_rt_heat.prepare(gamma_ptr, sz);
+      const double a_d = static_cast<double>(a);
+      const double n_hi_scale = ComovingCoordinates
+                                    ? (static_cast<double>(DensityUnits) / static_cast<double>(mh))
+                                    : (static_cast<double>(DensityUnits) * a_d * a_d * a_d /
+                                       static_cast<double>(mh));
+      const bool split_he = (RadiativeTransferHydrogenOnly == FALSE && MultiSpecies >= 1);
+      c.use_rt_vheat = prepare_rt_heating_for_grackle(
+          sz, c.dt_cool, c.rtunits, n_hi_scale, g->BaryonField[c.gammaNum],
+          (MultiSpecies >= 1) ? g->BaryonField[HINum] : nullptr, g->BaryonField[kphHINum],
+          split_he ? g->BaryonField[HeINum] : nullptr,
+          split_he ? g->BaryonField[kphHeINum] : nullptr,
+          split_he ? g->BaryonField[HeIINum] : nullptr,
+          split_he ? g->BaryonField[kphHeIINum] : nullptr, nullptr, false, split_he,
+          c.rt_heat_split, c.vheat_split);
+      c.my_fields.RT_heating_rate = c.rt_heat_split.data();
+      if (c.use_rt_vheat) {
+        c.my_fields.volumetric_heating_rate = c.vheat_split.data();
+      }
     }
   }
 
@@ -932,6 +1040,9 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       const Eint k = planes[pidx].k;
       CoupledGridCtx &c = ctxs[gi];
       chemistry_data thr_chem = base_chem;
+      if (c.use_rt_vheat) {
+        thr_chem.use_volumetric_heating_rate = 1;
+      }
       code_units thr_units = c.grackle_units;
       grackle_field_data sub_fields = c.my_fields;
       std::int32_t sub_start[3] = {c.g_start[0], c.g_start[1], c.g_start[2]};
@@ -1020,12 +1131,6 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       }
     }
 
-    if (RadiativeTransfer) {
-      const Real inv_rtunits = Real(1.0) / c.rtunits;
-      Real *gamma_ptr = g->BaryonField[c.gammaNum];
-      for (Eint idx = 0; idx < sz; idx++)
-        gamma_ptr[idx] *= inv_rtunits;
-    }
     g->CommitBaryonSubsetFromHost(c.commit_fields, c.n_commit);
   }
 
