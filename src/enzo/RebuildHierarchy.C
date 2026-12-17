@@ -633,10 +633,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
             local_interp.push_back(j);
             tot_interp_active +=
                 static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
-            if (use_gpu_rh) {
-              SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
-                  enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-            }
+            SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
+                enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
           }
         }
 

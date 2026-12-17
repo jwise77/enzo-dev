@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "ErrorExceptions.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoDevicePool.h"
 #include "macros_and_parameters.h"
@@ -1552,11 +1553,15 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   if (ProcessorNumber != MyProcessorNumber) {
     return;
   }
+  const bool allow_adopt =
+      !(mode == enzo::target::AccessMode::kReadOnly && enzo_omp::in_parallel());
   if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0 &&
       AccelerationHack == FALSE) {
-    adopt_legacy_baryon_slab(this, BaryonSlab_, BaryonSlabEnd_, BaryonSlabBytes_,
-                             BaryonSlabCapacityFields_, BaryonFieldStride_, BaryonField,
-                             NumberOfBaryonFields, DeviceState_, GridLevel);
+    if (allow_adopt) {
+      adopt_legacy_baryon_slab(this, BaryonSlab_, BaryonSlabEnd_, BaryonSlabBytes_,
+                               BaryonSlabCapacityFields_, BaryonFieldStride_, BaryonField,
+                               NumberOfBaryonFields, DeviceState_, GridLevel);
+    }
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
                                        static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
@@ -1586,8 +1591,10 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
                                  PotentialSlabBytes_, GridLevel);
   }
   if ((group_mask & enzo::target::kAccel) != 0) {
-    adopt_legacy_accel_slab(this, AccelSlab_, AccelSlabEnd_, AccelSlabBytes_, AccelFieldStride_,
-                            AccelerationField, GridRank, DeviceState_, GridLevel, false);
+    if (allow_adopt) {
+      adopt_legacy_accel_slab(this, AccelSlab_, AccelSlabEnd_, AccelSlabBytes_, AccelFieldStride_,
+                              AccelerationField, GridRank, DeviceState_, GridLevel, false);
+    }
     if (AccelSlab_ != NULL && AccelSlabBytes_ > 0) {
       DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kAccel, mode, AccelSlab_,
                                    AccelSlabBytes_, GridLevel);
@@ -1595,9 +1602,11 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
 #ifdef SAB
   if ((group_mask & enzo::target::kOldAccel) != 0) {
-    adopt_legacy_accel_slab(this, OldAccelSlab_, OldAccelSlabEnd_, OldAccelSlabBytes_,
-                            OldAccelFieldStride_, OldAccelerationField, GridRank, DeviceState_,
-                            GridLevel, true);
+    if (allow_adopt) {
+      adopt_legacy_accel_slab(this, OldAccelSlab_, OldAccelSlabEnd_, OldAccelSlabBytes_,
+                              OldAccelFieldStride_, OldAccelerationField, GridRank, DeviceState_,
+                              GridLevel, true);
+    }
     if (OldAccelSlab_ != NULL && OldAccelSlabBytes_ > 0) {
       DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kOldAccel, mode, OldAccelSlab_,
                                    OldAccelSlabBytes_, GridLevel);
