@@ -557,6 +557,124 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     LCAPERF_STOP("grid_StarParticleHandler");
   }
 
+  /* GPU-resident fast pre-filter for POP3_STAR / STAR_CLUSTER creation:
+     neither POP3_STAR nor STAR_CLUSTER executes feedback inside
+     Grid_StarParticleHandler, and both pop3_maker and cluster_maker require
+     an unrefined cell with dens >= OverDensityThreshold and div(v) < 0.
+     When 0 candidate cells exist (99.9%+ of grids), return immediately with
+     0 B kBaryons / kParticles D2H. */
+  const Eint pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  bool gpu_pop3_cluster_only =
+      enzo::target::gpu_active() && (GridRank == 3) && (StarParticleCreation != 0) &&
+      ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
+      ((StarParticleFeedback & ~pop3_cluster_mask) == 0) && (StarMakerTypeIaSNe == 0) &&
+      (StarMakerPlanetaryNebulae == 0);
+#ifdef EMISSIVITY
+  if (StarMakerEmissivityField > 0)
+    gpu_pop3_cluster_only = false;
+#endif
+  if (gpu_pop3_cluster_only) {
+    LCAPERF_START("grid_StarParticleHandler");
+    if (StarParticleCreation == (1 << STAR_CLUSTER)) {
+      for (Eint d = 0; d < MAX_DIMENSION; d++) {
+        if (StarClusterRegionLeftEdge[d] >= GridRightEdge[d] ||
+            StarClusterRegionRightEdge[d] <= GridLeftEdge[d]) {
+          LCAPERF_STOP("grid_StarParticleHandler");
+          return SUCCESS;
+        }
+      }
+    }
+
+    std::int32_t cand_count = 0;
+    if (this->MakeStars || !StarFormationOncePerRootGridTimeStep) {
+      Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                           B2Num, B3Num) == FAIL) {
+        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+      }
+
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   Time) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
+      }
+      Real OverDensityThreshold;
+      if (PopIIIOverDensityThreshold < 0) {
+        OverDensityThreshold = -PopIIIOverDensityThreshold * mh / DensityUnits;
+        if (OverDensityThreshold < 1)
+          OverDensityThreshold = huge_number;
+      } else {
+        OverDensityThreshold = PopIIIOverDensityThreshold;
+      }
+
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      std::vector<enzo::star::SubgridBox> sub_boxes;
+      for (HierarchyEntry *Subgrid = SubgridPointer; Subgrid;
+           Subgrid = Subgrid->NextGridThisLevel) {
+        grid *sg = Subgrid->GridData;
+        if (sg == NULL)
+          continue;
+        bool overlap = true;
+        Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+        for (Eint d = 0; d < 3; d++) {
+          if (sg->GridRightEdge[d] <= GridLeftEdge[d] || sg->GridLeftEdge[d] >= GridRightEdge[d]) {
+            overlap = false;
+            break;
+          }
+          ss[d] = enzo::nint((sg->GridLeftEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
+                  GridStartIndex[d];
+          se[d] = enzo::nint((sg->GridRightEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
+                  GridStartIndex[d] - 1;
+          ss[d] = enzo::max(ss[d], GridStartIndex[d]);
+          se[d] = enzo::min(se[d], GridEndIndex[d]);
+          if (ss[d] > se[d]) {
+            overlap = false;
+            break;
+          }
+        }
+        if (overlap) {
+          sub_boxes.push_back({static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
+                               static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
+                               static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
+        }
+      }
+
+      enzo::star::StarCandidateFilterParams fprm;
+      fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+      fprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+      fprm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+      fprm.gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
+      fprm.ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
+      fprm.gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
+      fprm.ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
+      fprm.gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
+      fprm.ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
+      fprm.f_dens = static_cast<std::int16_t>(DensNum);
+      fprm.f_te = static_cast<std::int16_t>(TENum);
+      fprm.f_ge = static_cast<std::int16_t>(GENum);
+      fprm.f_vx = static_cast<std::int16_t>(Vel1Num);
+      fprm.f_vy = static_cast<std::int16_t>(Vel2Num);
+      fprm.f_vz = static_cast<std::int16_t>(Vel3Num);
+      fprm.check_div = 1;
+      fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
+      fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
+      fprm.use_mhd = UseMHD ? 1 : 0;
+      fprm.rho_thresh = OverDensityThreshold;
+      std::vector<enzo::star::StarCandidateCell> cands;
+      cand_count = enzo::star::FilterStarCandidatesDevice(
+          this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), fprm, sub_boxes, cands, true);
+    }
+
+    if (cand_count == 0) {
+      if (StarFormationOncePerRootGridTimeStep)
+        this->MakeStars = 0;
+      LCAPERF_STOP("grid_StarParticleHandler");
+      return SUCCESS;
+    }
+    LCAPERF_STOP("grid_StarParticleHandler");
+  }
+
   /* First, set under_subgrid field */
   HierarchyEntry *Subgrid;
   this->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
@@ -1904,4 +2022,159 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   LCAPERF_STOP("grid_StarParticleHandler");
   return SUCCESS;
+}
+
+bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                   std::vector<std::uint8_t> &skip_star_out) {
+  skip_star_out.assign(static_cast<std::size_t>(NumberOfGrids > 0 ? NumberOfGrids : 0), 0);
+  if (!enzo::target::gpu_active() || NumberOfGrids <= 0 || Grids == NULL)
+    return false;
+  if (StarFormationOncePerRootGridTimeStep)
+    return false;
+
+  const Eint pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  bool ok = (StarParticleCreation != 0) && ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
+            ((StarParticleFeedback & ~pop3_cluster_mask) == 0) && (StarMakerTypeIaSNe == 0) &&
+            (StarMakerPlanetaryNebulae == 0);
+#ifdef EMISSIVITY
+  if (StarMakerEmissivityField > 0)
+    ok = false;
+#endif
+  if (!ok)
+    return false;
+
+  std::vector<enzo::star::StarCandidateBatchGrid> batch_grids;
+  std::vector<Eint> batch_gidx;
+  std::vector<enzo::star::SubgridBox> all_subs;
+  batch_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  batch_gidx.reserve(static_cast<std::size_t>(NumberOfGrids));
+
+  bool have_units = false;
+  FLOAT units_time = FLOAT(0.0);
+  Real OverDensityThreshold = PopIIIOverDensityThreshold;
+
+  for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1] == NULL || Grids[g1]->GridData == NULL)
+      continue;
+    grid *g = Grids[g1]->GridData;
+    if (g->ReturnProcessorNumber() != MyProcessorNumber || g->ReturnNumberOfBaryonFields() == 0)
+      continue;
+
+    Eint rank = 0;
+    Eint dims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT left[MAX_DIMENSION] = {0, 0, 0};
+    FLOAT right[MAX_DIMENSION] = {0, 0, 0};
+    g->ReturnGridInfo(&rank, dims, left, right);
+    if (rank != 3)
+      continue;
+
+    const FLOAT gtime = g->ReturnTime();
+    if (!have_units || gtime != units_time) {
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   gtime) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
+      }
+      if (PopIIIOverDensityThreshold < 0) {
+        OverDensityThreshold = -PopIIIOverDensityThreshold * mh / DensityUnits;
+        if (OverDensityThreshold < 1)
+          OverDensityThreshold = huge_number;
+      } else {
+        OverDensityThreshold = PopIIIOverDensityThreshold;
+      }
+      units_time = gtime;
+      have_units = true;
+    }
+
+    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                      B2Num, B3Num) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    }
+
+    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real *d_slab = g->GetDeviceBaryonSlab();
+    if (d_slab == nullptr)
+      continue;
+
+    const Eint gs[3] = {NumberOfGhostZones, NumberOfGhostZones, NumberOfGhostZones};
+    const Eint ge[3] = {dims[0] - NumberOfGhostZones - 1, dims[1] - NumberOfGhostZones - 1,
+                        dims[2] - NumberOfGhostZones - 1};
+    const FLOAT dx[3] = {(right[0] - left[0]) / FLOAT(ge[0] - gs[0] + 1),
+                         (right[1] - left[1]) / FLOAT(ge[1] - gs[1] + 1),
+                         (right[2] - left[2]) / FLOAT(ge[2] - gs[2] + 1)};
+
+    const std::int32_t sub_start = static_cast<std::int32_t>(all_subs.size());
+    for (HierarchyEntry *Subgrid = Grids[g1]->NextGridNextLevel; Subgrid != NULL;
+         Subgrid = Subgrid->NextGridThisLevel) {
+      grid *sg = Subgrid->GridData;
+      if (sg == NULL)
+        continue;
+      Eint srank = 0;
+      Eint sdims[MAX_DIMENSION] = {1, 1, 1};
+      FLOAT sleft[MAX_DIMENSION] = {0, 0, 0};
+      FLOAT sright[MAX_DIMENSION] = {0, 0, 0};
+      sg->ReturnGridInfo(&srank, sdims, sleft, sright);
+      bool overlap = true;
+      Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+      for (Eint d = 0; d < 3; d++) {
+        if (sright[d] <= left[d] || sleft[d] >= right[d]) {
+          overlap = false;
+          break;
+        }
+        ss[d] = enzo::nint((sleft[d] - left[d]) / dx[d]) + gs[d];
+        se[d] = enzo::nint((sright[d] - left[d]) / dx[d]) + gs[d] - 1;
+        ss[d] = enzo::max(ss[d], gs[d]);
+        se[d] = enzo::min(se[d], ge[d]);
+        if (ss[d] > se[d]) {
+          overlap = false;
+          break;
+        }
+      }
+      if (overlap) {
+        all_subs.push_back({static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
+                            static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
+                            static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
+      }
+    }
+    const std::int32_t sub_count = static_cast<std::int32_t>(all_subs.size()) - sub_start;
+
+    enzo::star::StarCandidateBatchGrid bg{};
+    bg.bslab = d_slab;
+    bg.fstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
+    bg.dim0 = static_cast<std::int32_t>(dims[0]);
+    bg.dim1 = static_cast<std::int32_t>(dims[1]);
+    bg.dim2 = static_cast<std::int32_t>(dims[2]);
+    bg.gs0 = static_cast<std::int32_t>(gs[0]);
+    bg.ge0 = static_cast<std::int32_t>(ge[0]);
+    bg.gs1 = static_cast<std::int32_t>(gs[1]);
+    bg.ge1 = static_cast<std::int32_t>(ge[1]);
+    bg.gs2 = static_cast<std::int32_t>(gs[2]);
+    bg.ge2 = static_cast<std::int32_t>(ge[2]);
+    bg.sub_start = sub_start;
+    bg.sub_count = sub_count;
+    bg.f_dens = static_cast<std::int16_t>(DensNum);
+    bg.f_vx = static_cast<std::int16_t>(Vel1Num);
+    bg.f_vy = static_cast<std::int16_t>(Vel2Num);
+    bg.f_vz = static_cast<std::int16_t>(Vel3Num);
+    bg.check_div = 1;
+    bg.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
+    bg.rho_thresh = OverDensityThreshold;
+
+    batch_grids.push_back(bg);
+    batch_gidx.push_back(g1);
+  }
+
+  if (batch_grids.empty())
+    return true;
+
+  std::vector<std::uint8_t> has_cand;
+  enzo::star::FilterStarCandidatesBatchDevice(batch_grids, all_subs, has_cand);
+  for (std::size_t bi = 0; bi < batch_gidx.size(); ++bi) {
+    if (has_cand[bi] == 0) {
+      skip_star_out[static_cast<std::size_t>(batch_gidx[bi])] = 1;
+    }
+  }
+  return true;
 }

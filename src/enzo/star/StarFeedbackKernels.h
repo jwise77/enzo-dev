@@ -184,6 +184,27 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
 std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
                                        const FeedbackSphereParams &prm, bool on_device);
 
+// 5. Batched multi-grid GPU star-candidate pre-filter (1 kernel launch per level,
+//    1-byte-per-grid D2H flag, 0 B baryon D2H).
+struct StarCandidateBatchGrid {
+  const enzo::Real *bslab = nullptr;
+  std::size_t fstride = 0;
+  std::int32_t dim0 = 0, dim1 = 0, dim2 = 0;
+  std::int32_t gs0 = 0, ge0 = 0;
+  std::int32_t gs1 = 0, ge1 = 0;
+  std::int32_t gs2 = 0, ge2 = 0;
+  std::int32_t sub_start = 0, sub_count = 0;
+  std::int16_t f_dens = -1;
+  std::int16_t f_vx = -1, f_vy = -1, f_vz = -1;
+  std::uint8_t check_div = 1;
+  std::uint8_t is_zeus = 0;
+  enzo::Real rho_thresh = enzo::Real(0);
+};
+
+void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &grids,
+                                     const std::vector<SubgridBox> &all_subgrids,
+                                     std::vector<std::uint8_t> &has_candidate_out);
+
 }  // namespace enzo::star
 
 #endif  // ENZO_STAR_FEEDBACK_KERNELS_H_

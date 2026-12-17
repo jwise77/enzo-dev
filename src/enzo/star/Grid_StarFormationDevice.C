@@ -1180,4 +1180,144 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   return cells_modified;
 }
 
+namespace {
+
+struct StarBatchTile {
+  std::int32_t grid_idx;
+  std::int32_t cell_start;
+};
+
+inline std::size_t star_align128(std::size_t n) noexcept {
+  return (n + std::size_t(127)) & ~std::size_t(127);
+}
+
+}  // namespace
+
+void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &grids,
+                                     const std::vector<SubgridBox> &all_subgrids,
+                                     std::vector<std::uint8_t> &has_candidate_out) {
+  const std::size_t ng = grids.size();
+  has_candidate_out.assign(ng, 0);
+  if (ng == 0)
+    return;
+
+  constexpr std::int32_t kTile = 256;
+  std::vector<StarBatchTile> h_tiles;
+  for (std::size_t gi = 0; gi < ng; ++gi) {
+    const StarCandidateBatchGrid &g = grids[gi];
+    if (g.bslab == nullptr || g.f_dens < 0)
+      continue;
+    const std::int32_t nx = g.ge0 - g.gs0 + 1;
+    const std::int32_t ny = g.ge1 - g.gs1 + 1;
+    const std::int32_t nz = g.ge2 - g.gs2 + 1;
+    const std::int32_t nact = nx * ny * nz;
+    if (nact <= 0)
+      continue;
+    for (std::int32_t cs = 0; cs < nact; cs += kTile) {
+      h_tiles.push_back({static_cast<std::int32_t>(gi), cs});
+    }
+  }
+  if (h_tiles.empty())
+    return;
+
+  const std::size_t ntiles = h_tiles.size();
+  const std::size_t grids_bytes = ng * sizeof(StarCandidateBatchGrid);
+  const std::size_t tiles_bytes = ntiles * sizeof(StarBatchTile);
+  const std::size_t subs_bytes = all_subgrids.empty()
+                                     ? sizeof(SubgridBox)
+                                     : (all_subgrids.size() * sizeof(SubgridBox));
+  const std::size_t flags_bytes = ng * sizeof(std::uint8_t);
+
+  const std::size_t off_grids = 0;
+  const std::size_t off_tiles = star_align128(grids_bytes);
+  const std::size_t off_subs = star_align128(off_tiles + tiles_bytes);
+  const std::size_t off_flags = star_align128(off_subs + subs_bytes);
+  const std::size_t total_bytes = star_align128(off_flags + flags_bytes);
+
+  std::vector<std::uint8_t> h_pack(total_bytes, 0);
+  std::memcpy(h_pack.data() + off_grids, grids.data(), grids_bytes);
+  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tiles_bytes);
+  if (!all_subgrids.empty()) {
+    std::memcpy(h_pack.data() + off_subs, all_subgrids.data(), subs_bytes);
+  }
+
+  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
+  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
+                                enzo::target::FieldGroupIndex::kCount);
+
+  const StarCandidateBatchGrid *d_grids =
+      reinterpret_cast<const StarCandidateBatchGrid *>(d_pack + off_grids);
+  const StarBatchTile *d_tiles = reinterpret_cast<const StarBatchTile *>(d_pack + off_tiles);
+  const SubgridBox *d_subs = reinterpret_cast<const SubgridBox *>(d_pack + off_subs);
+  std::uint8_t *d_flags = d_pack + off_flags;
+
+  const std::size_t total_threads = ntiles * static_cast<std::size_t>(kTile);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_grids, d_tiles, d_subs, d_flags)
+#endif
+  for (std::size_t wi = 0; wi < total_threads; ++wi) {
+    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+    const std::int32_t tid = static_cast<std::int32_t>(wi - bid * static_cast<std::size_t>(kTile));
+    const StarBatchTile tile = d_tiles[bid];
+    const std::int32_t gi = tile.grid_idx;
+    const StarCandidateBatchGrid gd = d_grids[gi];
+    const std::int32_t nx = gd.ge0 - gd.gs0 + 1;
+    const std::int32_t ny = gd.ge1 - gd.gs1 + 1;
+    const std::int32_t nz = gd.ge2 - gd.gs2 + 1;
+    const std::int32_t nact = nx * ny * nz;
+    const std::int32_t c = tile.cell_start + tid;
+    if (c < nact) {
+      const std::int32_t nxy = nx * ny;
+      const std::int32_t kk = c / nxy;
+      const std::int32_t rem = c - kk * nxy;
+      const std::int32_t jj = rem / nx;
+      const std::int32_t ii = rem - jj * nx;
+      const std::int32_t i = ii + gd.gs0;
+      const std::int32_t j = jj + gd.gs1;
+      const std::int32_t k = kk + gd.gs2;
+
+      const std::int64_t fs = static_cast<std::int64_t>(gd.fstride);
+      const std::int32_t idx = (k * gd.dim1 + j) * gd.dim0 + i;
+      const enzo::Real rho = gd.bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+      if (rho >= gd.rho_thresh) {
+        bool refined = false;
+        const std::int32_t sub_end = gd.sub_start + gd.sub_count;
+        for (std::int32_t s = gd.sub_start; s < sub_end; ++s) {
+          const SubgridBox b = d_subs[s];
+          if (i >= b.is0 && i <= b.ie0 && j >= b.is1 && j <= b.ie1 && k >= b.is2 && k <= b.ie2) {
+            refined = true;
+            break;
+          }
+        }
+        if (!refined) {
+          bool pass = true;
+          if (gd.check_div && gd.f_vx >= 0 && gd.f_vy >= 0 && gd.f_vz >= 0) {
+            const std::int32_t off_y = gd.dim0;
+            const std::int32_t off_z = gd.dim0 * gd.dim1;
+            const enzo::Real *f_vx = gd.bslab + static_cast<std::int64_t>(gd.f_vx) * fs;
+            const enzo::Real *f_vy = gd.bslab + static_cast<std::int64_t>(gd.f_vy) * fs;
+            const enzo::Real *f_vz = gd.bslab + static_cast<std::int64_t>(gd.f_vz) * fs;
+            const enzo::Real div =
+                gd.is_zeus
+                    ? ((f_vx[idx + 1] - f_vx[idx]) + (f_vy[idx + off_y] - f_vy[idx]) +
+                       (f_vz[idx + off_z] - f_vz[idx]))
+                    : ((f_vx[idx + 1] - f_vx[idx - 1]) + (f_vy[idx + off_y] - f_vy[idx - off_y]) +
+                       (f_vz[idx + off_z] - f_vz[idx - off_z]));
+            if (div >= enzo::Real(0))
+              pass = false;
+          }
+          if (pass) {
+            d_flags[gi] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  enzo::device_pool::memcpy_d2h(has_candidate_out.data(), d_flags, flags_bytes, 0,
+                                enzo::target::FieldGroupIndex::kCount);
+  enzo::device_pool::free_device_slab(d_pack, total_bytes);
+}
+
 }  // namespace enzo::star

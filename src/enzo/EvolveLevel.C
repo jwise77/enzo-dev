@@ -98,6 +98,11 @@
 #include "ppm/PpmKernels.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
+
+Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
+                                        Eint RTCoupledSolverIntermediateStep);
+bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
+                                   std::vector<std::uint8_t> &skip_star_out);
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
@@ -1162,13 +1167,44 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       Eint loop_status = SUCCESS;
       {
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
+
+        bool batched_rate_cool = false;
+        std::vector<std::uint8_t> skip_star_handler;
+        if (enzo::target::gpu_active()) {
+          bool use_grackle_flag = false;
+#ifdef USE_GRACKLE
+          use_grackle_flag = (grackle_data->use_grackle == TRUE);
+#endif
+          if (!use_grackle_flag && MultiSpecies && RadiativeCooling &&
+              GadgetEquilibriumCooling == 0 && ProblemType != 62) {
+            std::vector<grid *> phys_grids;
+            phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+            for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+              if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+                phys_grids.push_back(Grids[g1]->GridData);
+            }
+            if (!phys_grids.empty()) {
+              if (EnzoSolveRateAndCoolEquationsBatch(
+                      phys_grids.data(), static_cast<Eint>(phys_grids.size()), FALSE) == FAIL) {
+                loop_status = FAIL;
+              }
+            }
+            batched_rate_cool = true;
+          }
+          if (loop_status == SUCCESS) {
+            EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, skip_star_handler);
+          }
+        }
+
         auto run_phys_grid = [&](Eint g1) {
           if (loop_status == FAIL)
             return;
 
           START_LOAD_TIMER;
 
-          Grids[g1]->GridData->MultiSpeciesHandler();
+          if (!batched_rate_cool) {
+            Grids[g1]->GridData->MultiSpeciesHandler();
+          }
 
           /* Update particle positions (if present). */
 
@@ -1176,8 +1212,10 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
           /* Include 'star' particle creation and feedback. */
 
-          Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
-                                                   dtLevelAbove, TopGridTimeStep);
+          if (skip_star_handler.empty() || skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
+            Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
+                                                     dtLevelAbove, TopGridTimeStep);
+          }
 
           Grids[g1]->GridData->ActiveParticleHandler(Grids[g1]->NextGridNextLevel, level,
                                                      dtLevelAbove, NumberOfNewActiveParticles[g1]);

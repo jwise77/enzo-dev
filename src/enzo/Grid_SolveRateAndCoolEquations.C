@@ -15,6 +15,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTarget.h"
 #include "cooling/RateCoolKernels.h"
@@ -358,5 +359,201 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   delete[] TotalMetals;
 
+  return SUCCESS;
+}
+
+Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
+                                        Eint RTCoupledSolverIntermediateStep) {
+  if (!(MultiSpecies && RadiativeCooling) || NumberOfGrids <= 0 || Grids == NULL)
+    return SUCCESS;
+
+  const bool want_ss_cool =
+      !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
+  const bool on_dev = enzo::target::gpu_active();
+  if (!want_ss_cool || !on_dev) {
+    for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+      if (Grids[gi] != NULL) {
+        if (Grids[gi]->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
+          return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+
+  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  Eint RTcoupled = RadiativeTransferCoupledRateSolver;
+  if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
+    RTcoupled = 0;
+
+  std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
+  std::vector<grid *> fallback_grids;
+  batch_items.reserve(static_cast<std::size_t>(NumberOfGrids));
+
+  bool have_time_cache = false;
+  FLOAT cached_time = FLOAT(0.0);
+  Real cached_dt = Real(0.0);
+  Real afloat = Real(1.0);
+  Real aUnits = Real(1.0);
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+
+  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+    grid *g = Grids[gi];
+    if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnNumberOfBaryonFields() == 0) {
+      continue;
+    }
+
+    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    Real *d_slab = g->GetDeviceBaryonSlab();
+    const std::size_t fstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
+    if (d_slab == nullptr || fstride == 0) {
+      fallback_grids.push_back(g);
+      continue;
+    }
+
+    Eint rank = 0;
+    Eint dims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT left[MAX_DIMENSION] = {0, 0, 0};
+    FLOAT right[MAX_DIMENSION] = {0, 0, 0};
+    g->ReturnGridInfo(&rank, dims, left, right);
+    Eint start_idx[3] = {0, 0, 0};
+    Eint end_idx[3] = {0, 0, 0};
+    for (Eint d = 0; d < 3; ++d) {
+      if (d < rank && dims[d] > 1) {
+        start_idx[d] = NumberOfGhostZones;
+        end_idx[d] = dims[d] - NumberOfGhostZones - 1;
+      } else {
+        dims[d] = 1;
+        start_idx[d] = 0;
+        end_idx[d] = 0;
+      }
+    }
+    const Real dx_val =
+        static_cast<Real>((right[0] - left[0]) / FLOAT(end_idx[0] - start_idx[0] + 1));
+
+    const FLOAT gtime = g->ReturnTime();
+    const Real gdt = g->ReturnTimeStep();
+    if (!have_time_cache || gtime != cached_time || gdt != cached_dt) {
+      FLOAT a = 1.0, dadt = 0.0;
+      aUnits = Real(1.0);
+      if (ComovingCoordinates) {
+        if (CosmologyComputeExpansionFactor(gtime + 0.5 * gdt, &a, &dadt) == FAIL) {
+          ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+        }
+        aUnits = Real(1.0) / Real(1.0 + InitialRedshift);
+      }
+      afloat = static_cast<Real>(a);
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   gtime) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
+      }
+      if (!GadgetEquilibriumCooling) {
+        if (RadiationFieldCalculateRates(gtime + 0.5 * gdt) == FAIL) {
+          ENZO_FAIL("Error in RadiationFieldCalculateRates.");
+        }
+      }
+      cached_time = gtime;
+      cached_dt = gdt;
+      have_time_cache = true;
+    }
+
+    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                      B2Num, B3Num) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    }
+
+    Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+    }
+
+    Eint kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+         kphHMNum = -1, kdissH2IINum = -1;
+    g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                       kphHMNum, kdissH2IINum);
+
+    Eint SNColourNum = -1, MetalNum = -1, MetalIaNum = -1, MetalIINum = -1, MBHColourNum = -1,
+         Galaxy1ColourNum = -1, Galaxy2ColourNum = -1;
+    if (g->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifyColourFields.");
+    }
+    const Eint MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1) ? TRUE : FALSE;
+    if (MetalCooling && MetalFieldPresent == FALSE) {
+      if (debug)
+        enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      MetalCooling = FALSE;
+      MetalNum = -1;
+    }
+
+    const Real HIShieldFactor =
+        RadiationData.HIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
+    const Real HeIShieldFactor =
+        RadiationData.HeIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
+    const Real HeIIShieldFactor =
+        RadiationData.HeIIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
+
+    Real dtCool = gdt;
+#ifdef TRANSFER
+    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : gdt;
+#endif
+
+    enzo::cooling::RateCoolFieldIdx fidx{};
+    fidx.dens = DensNum;
+    fidx.te = TENum;
+    fidx.ge = DualEnergyFormalism ? GENum : -1;
+    fidx.vel1 = Vel1Num;
+    fidx.vel2 = (rank > 1) ? Vel2Num : -1;
+    fidx.vel3 = (rank > 2) ? Vel3Num : -1;
+    fidx.b1 = UseMHD ? B1Num : -1;
+    fidx.b2 = UseMHD ? B2Num : -1;
+    fidx.b3 = UseMHD ? B3Num : -1;
+    fidx.de = DeNum;
+    fidx.hi = HINum;
+    fidx.hii = HIINum;
+    fidx.hei = HeINum;
+    fidx.heii = HeIINum;
+    fidx.heiii = HeIIINum;
+    fidx.hm = (MultiSpecies > 1) ? HMNum : -1;
+    fidx.h2i = (MultiSpecies > 1) ? H2INum : -1;
+    fidx.h2ii = (MultiSpecies > 1) ? H2IINum : -1;
+    fidx.di = (MultiSpecies > 2) ? DINum : -1;
+    fidx.dii = (MultiSpecies > 2) ? DIINum : -1;
+    fidx.hdi = (MultiSpecies > 2) ? HDINum : -1;
+    fidx.metal = (MetalNum != -1) ? MetalNum : -1;
+    fidx.sn_colour = (SNColourNum != -1) ? SNColourNum : -1;
+    fidx.kphHI = addRT ? kphHINum : -1;
+    fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
+    fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
+    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? kdissH2INum : -1;
+    fidx.photogamma = addRT ? gammaNum : -1;
+
+    enzo::cooling::RateCoolBatchItem item{};
+    item.bslab = d_slab;
+    item.fstride = fstride;
+    item.fidx = fidx;
+    item.params = enzo::cooling::build_rate_cool_params(
+        dims, start_idx, end_idx, rank, dtCool, dx_val, afloat, aUnits, DensityUnits, LengthUnits,
+        TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling,
+        H2FormationOnDust, DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, addRT,
+        RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
+        HeIIShieldFactor, RadiativeCoolingModel);
+    batch_items.push_back(item);
+  }
+
+  if (!batch_items.empty()) {
+    if (enzo::cooling::run_solve_rate_cool_batch(batch_items.data(), batch_items.size(), true) ==
+        FAIL) {
+      return FAIL;
+    }
+  }
+  for (grid *fg : fallback_grids) {
+    if (fg->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
+      return FAIL;
+  }
   return SUCCESS;
 }

@@ -67,6 +67,8 @@ void PrintMemoryUsage(const char *str);
 void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
 double ReturnWallTime();
 void EnzoSetGrackleRTIntermediateStep(Eint step);
+Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
+                                        Eint RTCoupledSolverIntermediateStep);
 
 #define REPORT_PERF
 
@@ -565,10 +567,10 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
           }
         };
         if (enzo::target::gpu_active()) {
-          // Run GPU SolveRateAndCoolEquations sequentially on main thread so
-          // device pool & target launches remain race-free.
-          for (grid *g : rad_grids)
-            run_coupled(g);
+          if (nrad > 0) {
+            if (EnzoSolveRateAndCoolEquationsBatch(rad_grids.data(), nrad, TRUE) == FAIL)
+              cpl_status = FAIL;
+          }
         } else {
           if (!heavy_rad.empty()) {
             enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);

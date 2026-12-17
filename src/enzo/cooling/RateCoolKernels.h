@@ -1810,6 +1810,15 @@ RateCoolParams build_rate_cool_params(const Eint dims[3], const Eint start[3], c
 
 Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
                          RateCoolParams params, bool on_device, Eint *stiff_count_out = nullptr);
+
+struct RateCoolBatchItem {
+  Real *bslab = nullptr;
+  std::size_t fstride = 0;
+  RateCoolFieldIdx fidx{};
+  RateCoolParams params{};
+};
+
+Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device);
 Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
                     bool on_device, Eint *stiff_count_out = nullptr);
 Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
