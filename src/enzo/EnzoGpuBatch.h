@@ -33,6 +33,14 @@ struct EnzoGpuBatch {
   static bool CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
                                                   Eint EndGrid, SiblingGridList SiblingList[],
                                                   TopGridData *MetaData);
+
+  /* Batched GPU UpdateFromFinerGrids fused projection + refined flux correction. */
+  static bool UpdateFromFinerGridsFluxLevelDevice(HierarchyEntry *Grids[],
+                                                  const Eint *local_flux_grids, Eint nloc_flux,
+                                                  Eint NumberOfSubgrids[],
+                                                  fluxes **SubgridFluxesEstimate[],
+                                                  LevelHierarchyEntry *SUBlingList[],
+                                                  TopGridData *MetaData);
 };
 
 #endif  // ENZO_GPU_BATCH_H_

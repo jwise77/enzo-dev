@@ -34,6 +34,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -183,10 +184,17 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           }
         }
 
-        /* Step B (OpenMP parallel across local parent grids): process all local
-         subgrids and local SUBlings concurrently while MPI fluxes are in flight. */
+        /* Step B (OpenMP parallel across local parent grids, or batched GPU level pass):
+           process all local subgrids and local SUBlings concurrently while MPI fluxes are in flight. */
         const Eint nloc_flux = static_cast<Eint>(local_flux_grids.size());
-        [[maybe_unused]] const bool use_gpu_ufg = enzo::target::gpu_active();
+        const bool use_gpu_ufg = enzo::target::gpu_active();
+        bool gpu_ufg_done = false;
+        if (use_gpu_ufg && nloc_flux > 0) {
+          gpu_ufg_done = EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
+              Grids, local_flux_grids.data(), nloc_flux, NumberOfSubgrids, SubgridFluxesEstimate,
+              SUBlingList, MetaData);
+        }
+        if (!gpu_ufg_done) {
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_flux > 1 && !use_gpu_ufg) schedule(dynamic, 1)
 #endif
@@ -220,6 +228,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
             LocNextEntry = LocNextEntry->NextGridThisLevel;
           }
           DeleteFluxes(&LocalFluxRefined);
+        }
         }
       }
 
