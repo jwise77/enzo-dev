@@ -20,6 +20,19 @@ struct EnzoGpuBatch {
 
   /* Populate a ProtoSubgrid's active GridFlaggingField directly from a compact 1-byte active mask. */
   static void InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g, const std::uint8_t *mask);
+
+  /* Batched GPU PrepareDensityField level operations (zero GravMass/Baryons D2H). */
+  static bool DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                  Eint EndGrid, FLOAT EvaluateTime);
+  static bool PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid);
+  static bool PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
+                                      SiblingGridList SiblingList[], TopGridData *MetaData,
+                                      Eint level, FLOAT When);
+  static bool PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
+                                      Eint level);
+  static bool CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                  Eint EndGrid, SiblingGridList SiblingList[],
+                                                  TopGridData *MetaData);
 };
 
 #endif  // ENZO_GPU_BATCH_H_

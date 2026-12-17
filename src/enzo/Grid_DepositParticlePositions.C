@@ -24,12 +24,15 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdint>
+#include <cstring>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoExec.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -38,6 +41,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Hierarchy.h"
 #include "ActiveParticle.h"
 #include "communication.h"
 
@@ -705,4 +709,252 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
   }
 
   return SUCCESS;
+}
+
+namespace {
+
+struct DppZeroDesc {
+  Real *d_ptr;
+  Eint size;
+};
+
+struct DppPairDesc {
+  const FLOAT *px, *py, *pz;
+  const Real *vx, *vy, *vz;
+  const Real *pm;
+  Real *d_field;
+  enzo::cic::DepositParams dp;
+  Eint npart;
+};
+
+struct DppTile {
+  Eint desc_idx;
+  Eint start_idx;
+};
+
+inline std::size_t dpp_align128(std::size_t n) noexcept {
+  return (n + std::size_t(127)) & ~std::size_t(127);
+}
+
+}  // namespace
+
+bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                       Eint EndGrid, FLOAT EvaluateTime) {
+  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
+      EndGrid <= StartGrid) {
+    return false;
+  }
+
+  /* Validate all target grids and descendants before mutating. */
+  std::vector<HierarchyEntry *> stack;
+  stack.reserve(128);
+  for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
+    grid *tg = Grids[g1]->GridData;
+    if (tg->GridRank != 3 || tg->ProcessorNumber != MyProcessorNumber ||
+        tg->NumberOfActiveParticles > 0) {
+      return false;
+    }
+    if (DepositPositionsParticleSmoothRadius > tg->CellWidth[0][0]) {
+      return false;
+    }
+    if (Grids[g1]->NextGridNextLevel != NULL) {
+      stack.push_back(Grids[g1]->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *cur = stack.back();
+        stack.pop_back();
+        if (cur->GridData->GridRank != 3 || cur->GridData->ProcessorNumber != MyProcessorNumber ||
+            cur->GridData->NumberOfActiveParticles > 0) {
+          return false;
+        }
+        if (cur->NextGridThisLevel != NULL)
+          stack.push_back(cur->NextGridThisLevel);
+        if (cur->NextGridNextLevel != NULL)
+          stack.push_back(cur->NextGridNextLevel);
+      }
+    }
+  }
+
+  constexpr Eint kTile = 256;
+  std::vector<DppZeroDesc> h_zeros;
+  std::vector<DppTile> h_ztiles;
+  std::vector<DppPairDesc> h_pairs;
+  std::vector<DppTile> h_ptiles;
+  h_zeros.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
+  h_pairs.reserve(static_cast<std::size_t>(EndGrid - StartGrid) * 4);
+
+  auto add_pair = [&](grid *src, grid *target, FLOAT TimeMidStep, Real *d_target_field) {
+    if (src->NumberOfParticles <= 0) {
+      return;
+    }
+    const FLOAT CellSize = target->CellWidth[0][0];
+    FLOAT CloudSize = src->CellWidth[0][0];
+    if (ParticleSubgridDepositMode == CIC_DEPOSIT) {
+      CloudSize = CellSize;
+    }
+    Real MassFactor = Real(1.0);
+    if (src != target) {
+      Real RefinementFactors[MAX_DIMENSION] = {1, 1, 1};
+      src->ComputeRefinementFactorsFloat(target, RefinementFactors);
+      MassFactor *= RefinementFactors[0] * RefinementFactors[1] * RefinementFactors[2];
+    }
+    const Real TimeDifference = TimeMidStep - src->Time;
+    Real drift_coef = Real(0.0);
+    if (TimeDifference != Real(0.0)) {
+      FLOAT a = 1.0, dadt = 0.0;
+      if (ComovingCoordinates) {
+        if (CosmologyComputeExpansionFactor(src->Time + 0.5 * fabs(TimeDifference), &a, &dadt) ==
+            FAIL) {
+          ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+        }
+      }
+      drift_coef = TimeDifference / a;
+    }
+    const bool use_ngp =
+        (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize);
+    src->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+    DppPairDesc pd{};
+    pd.px = src->GetDeviceParticlePosition(0);
+    pd.py = src->GetDeviceParticlePosition(1);
+    pd.pz = src->GetDeviceParticlePosition(2);
+    pd.vx = src->GetDeviceParticleVelocity(0);
+    pd.vy = src->GetDeviceParticleVelocity(1);
+    pd.vz = src->GetDeviceParticleVelocity(2);
+    pd.pm = src->GetDeviceParticleMass();
+    pd.d_field = d_target_field;
+    pd.dp = enzo::cic::make_deposit_params(3, target->GravitatingMassFieldParticlesDimension,
+                                           target->GravitatingMassFieldParticlesLeftEdge, CellSize,
+                                           CloudSize, drift_coef, MassFactor, false, Real(0.0),
+                                           use_ngp);
+    pd.npart = src->NumberOfParticles;
+    if (pd.px == nullptr || pd.pm == nullptr || pd.d_field == nullptr) {
+      return;
+    }
+    const Eint pidx = static_cast<Eint>(h_pairs.size());
+    h_pairs.push_back(pd);
+    for (Eint s0 = 0; s0 < pd.npart; s0 += kTile) {
+      h_ptiles.push_back({pidx, s0});
+    }
+  };
+
+  for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
+    HierarchyEntry *he = Grids[g1];
+    grid *tg = he->GridData;
+    FLOAT TimeMidStep = EvaluateTime;
+    if (TimeMidStep < 0) {
+      TimeMidStep = tg->Time + 0.5 * tg->dtFixed;
+    }
+    if (tg->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+      ENZO_FAIL("Error in grid->InitializeGravitatingMassFieldParticles.\n");
+    }
+    const Eint gsize = tg->GravitatingMassFieldParticlesDimension[0] *
+                       tg->GravitatingMassFieldParticlesDimension[1] *
+                       tg->GravitatingMassFieldParticlesDimension[2];
+    tg->EnsureGravMassParticlesSlab(gsize, false);
+    tg->RequireOnDevice(enzo::target::kGravMassParticles,
+                        enzo::target::AccessMode::kWriteOverwrite);
+    Real *d_field = tg->GetDeviceGravitatingMassFieldParticles();
+    if (d_field == nullptr) {
+      return false;
+    }
+    const Eint zidx = static_cast<Eint>(h_zeros.size());
+    h_zeros.push_back({d_field, gsize});
+    for (Eint s0 = 0; s0 < gsize; s0 += kTile) {
+      h_ztiles.push_back({zidx, s0});
+    }
+
+    add_pair(tg, tg, TimeMidStep, d_field);
+    if (he->NextGridNextLevel != NULL) {
+      stack.push_back(he->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *cur = stack.back();
+        stack.pop_back();
+        add_pair(cur->GridData, tg, TimeMidStep, d_field);
+        if (cur->NextGridThisLevel != NULL)
+          stack.push_back(cur->NextGridThisLevel);
+        if (cur->NextGridNextLevel != NULL)
+          stack.push_back(cur->NextGridNextLevel);
+      }
+    }
+  }
+
+  if (h_ztiles.empty() && h_ptiles.empty()) {
+    return true;
+  }
+
+  const std::size_t b_z = h_zeros.empty() ? sizeof(DppZeroDesc) : (h_zeros.size() * sizeof(DppZeroDesc));
+  const std::size_t b_zt = h_ztiles.empty() ? sizeof(DppTile) : (h_ztiles.size() * sizeof(DppTile));
+  const std::size_t b_p = h_pairs.empty() ? sizeof(DppPairDesc) : (h_pairs.size() * sizeof(DppPairDesc));
+  const std::size_t b_pt = h_ptiles.empty() ? sizeof(DppTile) : (h_ptiles.size() * sizeof(DppTile));
+  const std::size_t o_z = 0;
+  const std::size_t o_zt = dpp_align128(b_z);
+  const std::size_t o_p = dpp_align128(o_zt + b_zt);
+  const std::size_t o_pt = dpp_align128(o_p + b_p);
+  const std::size_t total_bytes = dpp_align128(o_pt + b_pt);
+
+  std::vector<std::uint8_t> h_pack(total_bytes, 0);
+  if (!h_zeros.empty()) std::memcpy(h_pack.data() + o_z, h_zeros.data(), b_z);
+  if (!h_ztiles.empty()) std::memcpy(h_pack.data() + o_zt, h_ztiles.data(), b_zt);
+  if (!h_pairs.empty()) std::memcpy(h_pack.data() + o_p, h_pairs.data(), b_p);
+  if (!h_ptiles.empty()) std::memcpy(h_pack.data() + o_pt, h_ptiles.data(), b_pt);
+
+  std::uint8_t *d_pack = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_pack = h_pack.data();
+  } else {
+    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
+    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
+  const auto *d_z = reinterpret_cast<const DppZeroDesc *>(d_pack + o_z);
+  const auto *d_zt = reinterpret_cast<const DppTile *>(d_pack + o_zt);
+  const auto *d_p = reinterpret_cast<const DppPairDesc *>(d_pack + o_p);
+  const auto *d_pt = reinterpret_cast<const DppTile *>(d_pack + o_pt);
+
+  /* Kernel 1: Batch-zero all target GravitatingMassFieldParticles slabs on GPU. */
+  if (!h_ztiles.empty()) {
+    const std::size_t nthr = h_ztiles.size() * static_cast<std::size_t>(kTile);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_z, d_zt)
+#endif
+    for (std::size_t wi = 0; wi < nthr; ++wi) {
+      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+      const DppTile tile = d_zt[bid];
+      const DppZeroDesc zd = d_z[tile.desc_idx];
+      const Eint idx = tile.start_idx + tid;
+      if (idx < zd.size) {
+        zd.d_ptr[idx] = Real(0.0);
+      }
+    }
+  }
+
+  /* Kernel 2: Batch-deposit all local + descendant particles into GravitatingMassFieldParticles. */
+  if (!h_ptiles.empty()) {
+    const std::size_t nthr = h_ptiles.size() * static_cast<std::size_t>(kTile);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_p, d_pt)
+#endif
+    for (std::size_t wi = 0; wi < nthr; ++wi) {
+      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+      const DppTile tile = d_pt[bid];
+      const DppPairDesc pd = d_p[tile.desc_idx];
+      const Eint pidx = tile.start_idx + tid;
+      if (pidx < pd.npart) {
+        const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
+        const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
+        const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
+        const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
+        const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
+        enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx], pd.dp,
+                                             pd.d_field);
+      }
+    }
+  }
+
+  if (!enzo::target::unified_memory_compiled()) {
+    enzo::device_pool::free_device_slab(d_pack, total_bytes);
+  }
+  return true;
 }

@@ -26,7 +26,26 @@ namespace enzo::device_pool {
 
 namespace {
 
-constexpr std::size_t kHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 2048ull * 1024ull * 1024ull;
+#else
+constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
+#endif
+
+std::size_t host_pool_max_cached_bytes() noexcept {
+  static std::size_t cap = []() noexcept -> std::size_t {
+    const char *env = std::getenv("ENZO_HOST_POOL_MAX_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb >= 0) {
+        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+      }
+    }
+    return kDefaultHostPoolMaxCachedBytes;
+  }();
+  return cap;
+}
 
 const char *kTransferGroupNames[kNumTransferGroups] = {
     "Baryons",  "OldBaryons", "MHD_CT",    "OldMHD_CT", "Potential",
@@ -342,7 +361,8 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
                                            std::memory_order_relaxed);
   HostPoolState &pool = host_pool();
   std::lock_guard<std::mutex> lock(pool.mtx);
-  if (bin <= kHostPoolMaxCachedBytes / 2 && pool.cached_bytes + bin <= kHostPoolMaxCachedBytes) {
+  const std::size_t host_cap = host_pool_max_cached_bytes();
+  if (bin <= host_cap / 2 && pool.cached_bytes + bin <= host_cap) {
     pool.free_bins[bin].push_back(ptr);
     pool.cached_bytes += bin;
     return;

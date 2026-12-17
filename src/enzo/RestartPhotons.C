@@ -19,9 +19,11 @@
 #endif /* USE_MPI */
 #include <stdlib.h>
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -150,12 +152,27 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Ei
     NumberOfSources++;
   }
 
-  if (RadiativeTransferOpticallyThinH2)
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-        Temp->GridData->InitializeTemperatureFieldForH2Shield();
-        Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+  if (RadiativeTransferOpticallyThinH2) {
+    if (enzo::target::gpu_active()) {
+      std::vector<grid *> lw_grids;
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+        for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+          Temp->GridData->InitializeTemperatureFieldForH2Shield();
+          if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+            lw_grids.push_back(Temp->GridData);
+        }
+      if (!lw_grids.empty()) {
+        grid::AddH2DissociationBatch(lw_grids.data(), static_cast<Eint>(lw_grids.size()), AllStars,
+                                     NumberOfSources);
       }
+    } else {
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+        for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+          Temp->GridData->InitializeTemperatureFieldForH2Shield();
+          Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+        }
+    }
+  }
 
   return SUCCESS;
 }

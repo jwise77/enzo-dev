@@ -33,6 +33,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
 #include "typedefs.h"
@@ -245,6 +246,12 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
+      if (use_gpu_pdf && NumberOfProcessors == 1 &&
+          EnzoGpuBatch::DepositParticleMassFieldLevelDevice(Grids, StartGrid, EndGrid,
+                                                            EvaluateTime)) {
+        continue;
+      }
+
       /* First, generate the receive calls. */
 
       CommunicationReceiveIndex = 0;
@@ -414,6 +421,11 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
+      if (use_gpu_pdf && NumberOfProcessors == 1 &&
+          EnzoGpuBatch::PrepareGMF1LevelDevice(Grids, StartGrid, EndGrid)) {
+        continue;
+      }
+
       /* ----- section 1 ---- */
       /* First, generate the receive calls. */
 
@@ -482,6 +494,14 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF2A, level);
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+
+#if defined(FAST_SIB) && !defined(BITWISE_IDENTICALITY)
+      if (use_gpu_pdf && NumberOfProcessors == 1 &&
+          EnzoGpuBatch::PrepareGMF2aLevelDevice(Grids, StartGrid, EndGrid, SiblingList, MetaData,
+                                                level, When)) {
+        continue;
+      }
+#endif
 
       /* ----- section 2 ---- */
       /* First, generate the receive calls. */
@@ -628,6 +648,11 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
+      if (use_gpu_pdf && NumberOfProcessors == 1 &&
+          EnzoGpuBatch::PrepareGMF2bLevelDevice(Grids, StartGrid, EndGrid, level)) {
+        continue;
+      }
+
       /* ----- section 2 ---- */
       /* First, generate the receive calls. */
 
@@ -685,6 +710,14 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_COMF, level);
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
+
+#ifdef FAST_SIB
+      if (use_gpu_pdf && NumberOfProcessors == 1 &&
+          EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(Grids, StartGrid, EndGrid, SiblingList,
+                                                            MetaData)) {
+        continue;
+      }
+#endif
 
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       CommunicationReceiveIndex = 0;
