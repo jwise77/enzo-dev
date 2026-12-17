@@ -277,7 +277,7 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
       delete[] UpdateMask[i];
   }
 
-  enzo_rt::InvalidateSubgridMarkerDeviceCache();
+  enzo_rt::InvalidateSubgridMarkerDeviceCacheFromLevel(StartLevel);
 
   return SUCCESS;
 }

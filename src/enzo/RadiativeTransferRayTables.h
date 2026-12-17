@@ -614,15 +614,31 @@ class SuperSourceTable {
   std::vector<SuperSourceEntry *> LeafPtr;
 };
 
-// SubgridMarker invalidation epoch: bumped whenever SetSubgridMarker or
-// RT load balancing modifies any grid's SubgridMarker array.
+// SubgridMarker invalidation epochs: bumped per-level whenever SetSubgridMarker
+// or RT load balancing modifies any grid's SubgridMarker array on levels >= min_level.
 inline std::atomic<std::uint64_t> &SubgridMarkerEpochCounter() noexcept {
   static std::atomic<std::uint64_t> epoch{1};
   return epoch;
 }
 
-inline void InvalidateSubgridMarkerDeviceCache() noexcept {
+inline std::atomic<std::uint64_t> &SubgridMarkerLevelEpoch(int level) noexcept {
+  constexpr int kMaxLevels = 64;
+  static std::atomic<std::uint64_t> epochs[kMaxLevels] = {};
+  const int idx = (level >= 0 && level < kMaxLevels) ? level : 0;
+  return epochs[idx];
+}
+
+inline void InvalidateSubgridMarkerDeviceCacheFromLevel(int min_level) noexcept {
+  constexpr int kMaxLevels = 64;
   SubgridMarkerEpochCounter().fetch_add(1, std::memory_order_relaxed);
+  const int start = (min_level > 0) ? min_level : 0;
+  for (int l = start; l < kMaxLevels; ++l) {
+    SubgridMarkerLevelEpoch(l).fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+inline void InvalidateSubgridMarkerDeviceCache() noexcept {
+  InvalidateSubgridMarkerDeviceCacheFromLevel(0);
 }
 
 }  // namespace enzo_rt
