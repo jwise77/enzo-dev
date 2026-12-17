@@ -2957,6 +2957,8 @@ iveParticles;
   Eint UpdateStarParticles(Eint level);
 
   Eint AddH2Dissociation(Star *AllStars, Eint NumberOfSources);
+  static Eint AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllStars,
+                                     Eint NumberOfSources);
 
   Eint AddH2DissociationFromTree(void);
   Eint AddH2DissociationFromSources(Star *AllStars);

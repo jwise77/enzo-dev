@@ -1271,6 +1271,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
 
 if (ENZO_TRANSFER)
     list(APPEND ENZO_OMP_OFFLOAD_SOURCES
+        Grid_AddH2DissociationFromSources.C
         Grid_AddRadiationPressureAcceleration.C
         Grid_ComputePhotonTimestepHII.C
         Grid_FinalizeRadiationFields.C

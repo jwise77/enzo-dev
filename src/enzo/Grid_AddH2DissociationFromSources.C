@@ -21,7 +21,9 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -489,4 +491,249 @@ static double JeansLength(Real T, Real dens, Real density_units) {
 
   jeans_length = 15 * kboltz * T / (4.0 * pi * GravConst * mh * dens * density_units);
   return sqrt(jeans_length);
+}
+
+namespace {
+
+struct LWStarDesc {
+  FLOAT px;
+  FLOAT py;
+  FLOAT pz;
+  double kdr2;
+};
+
+struct LWGridDesc {
+  Real *d_kdiss;
+  FLOAT c0;
+  FLOAT c1;
+  FLOAT c2;
+  FLOAT cw0;
+  FLOAT cw1;
+  FLOAT cw2;
+  Eint gs0;
+  Eint gs1;
+  Eint gs2;
+  Eint nx;
+  Eint ny;
+  Eint nz;
+  Eint gd0;
+  Eint gd1;
+  Eint overwrite;
+};
+
+struct LWTileDesc {
+  Eint grid_idx;
+  Eint cell_start;
+};
+
+inline std::size_t lw_align128(std::size_t n) noexcept {
+  return (n + std::size_t(127)) & ~std::size_t(127);
+}
+
+}  // namespace
+
+Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllStars,
+                                  Eint NumberOfSources) {
+  if (NumberOfGrids <= 0 || Grids == NULL)
+    return SUCCESS;
+
+  const bool use_tree =
+      (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
+  if (!enzo::target::gpu_active() || use_tree || ProblemType == 50 ||
+      EnabledActiveParticlesCount > 0) {
+    for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+      if (Grids[gi] != NULL)
+        Grids[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+    }
+    return SUCCESS;
+  }
+
+  if (AllStars == NULL)
+    return SUCCESS;
+
+  /* Verify all local grids are 3D before taking the batched GPU path. */
+  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+    grid *g = Grids[gi];
+    if (g != NULL && g->ProcessorNumber == MyProcessorNumber && g->NumberOfBaryonFields > 0 &&
+        g->GridRank != 3) {
+      for (Eint gj = 0; gj < NumberOfGrids; ++gj) {
+        if (Grids[gj] != NULL)
+          Grids[gj]->AddH2Dissociation(AllStars, NumberOfSources);
+      }
+      return SUCCESS;
+    }
+  }
+
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
+
+  const double H2ISigma =
+      3.71e-18 * static_cast<double>(TimeUnits) /
+      (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
+  const Real dilutionRadius = 4.848e-6 * pc_cm / static_cast<double>(LengthUnits);
+  const double dil_r2_d = static_cast<double>(dilutionRadius * dilutionRadius);
+  const FLOAT dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
+  const FLOAT dw1 = DomainRightEdge[1] - DomainLeftEdge[1];
+  const FLOAT dw2 = DomainRightEdge[2] - DomainLeftEdge[2];
+
+  /* Collect living LW-emitting stars once per RT step. */
+  std::vector<LWStarDesc> h_stars;
+  double Luminosity[MAX_ENERGY_BINS];
+  Real energies[MAX_ENERGY_BINS];
+  Eint nbins = 0;
+  for (Star *cstar = AllStars; cstar != NULL; cstar = cstar->NextStar) {
+    if (!(cstar->FeedbackFlag == NO_FEEDBACK || cstar->FeedbackFlag == CONT_SUPERNOVA))
+      continue;
+    if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Luminosity) == FAIL) {
+      ENZO_FAIL("Error in ComputePhotonRates.");
+    }
+    const Real kdr2_r = static_cast<Real>(Luminosity[3] * H2ISigma / (4.0 * pi));
+    if (kdr2_r > Real(0.0)) {
+      LWStarDesc st{};
+      st.px = cstar->pos[0];
+      st.py = cstar->pos[1];
+      st.pz = cstar->pos[2];
+      st.kdr2 = static_cast<double>(kdr2_r);
+      h_stars.push_back(st);
+    }
+  }
+
+  constexpr Eint kTile = 256;
+  std::vector<LWGridDesc> h_grids;
+  std::vector<LWTileDesc> h_tiles;
+  h_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+
+  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+    grid *g = Grids[gi];
+    if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0)
+      continue;
+
+    Eint kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+         kphHMNum = -1, kdissH2IINum = -1;
+    g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                       kphHMNum, kdissH2IINum);
+    if (kdissH2INum < 0)
+      continue;
+
+    const bool can_overwrite =
+        (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
+    if (h_stars.empty()) {
+      if (!(can_overwrite && g->kdissH2IActiveNonZero == TRUE))
+        continue;
+      g->kdissH2IActiveNonZero = FALSE;
+    } else {
+      g->kdissH2IActiveNonZero = TRUE;
+    }
+
+    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    Real *d_slab = g->GetDeviceBaryonSlab();
+    const std::size_t fstride = g->GetBaryonFieldStride();
+    if (d_slab == nullptr)
+      continue;
+
+    LWGridDesc gd{};
+    gd.d_kdiss = d_slab + static_cast<std::size_t>(kdissH2INum) * fstride;
+    gd.gs0 = g->GridStartIndex[0];
+    gd.gs1 = g->GridStartIndex[1];
+    gd.gs2 = g->GridStartIndex[2];
+    gd.nx = g->GridEndIndex[0] - gd.gs0 + 1;
+    gd.ny = g->GridEndIndex[1] - gd.gs1 + 1;
+    gd.nz = g->GridEndIndex[2] - gd.gs2 + 1;
+    gd.gd0 = g->GridDimension[0];
+    gd.gd1 = g->GridDimension[1];
+    gd.cw0 = g->CellWidth[0][0];
+    gd.cw1 = g->CellWidth[1][0];
+    gd.cw2 = g->CellWidth[2][0];
+    gd.c0 = g->CellLeftEdge[0][gd.gs0] + FLOAT(0.5) * gd.cw0;
+    gd.c1 = g->CellLeftEdge[1][gd.gs1] + FLOAT(0.5) * gd.cw1;
+    gd.c2 = g->CellLeftEdge[2][gd.gs2] + FLOAT(0.5) * gd.cw2;
+    gd.overwrite = can_overwrite ? 1 : 0;
+
+    const Eint nact = gd.nx * gd.ny * gd.nz;
+    if (nact <= 0)
+      continue;
+    const Eint local_idx = static_cast<Eint>(h_grids.size());
+    h_grids.push_back(gd);
+    for (Eint cs = 0; cs < nact; cs += kTile) {
+      h_tiles.push_back({local_idx, cs});
+    }
+  }
+
+  if (h_tiles.empty())
+    return SUCCESS;
+
+  const Eint nstars = static_cast<Eint>(h_stars.size());
+  const std::size_t ntiles = h_tiles.size();
+  const std::size_t grids_bytes = h_grids.size() * sizeof(LWGridDesc);
+  const std::size_t tiles_bytes = ntiles * sizeof(LWTileDesc);
+  const std::size_t stars_bytes =
+      (nstars > 0) ? (h_stars.size() * sizeof(LWStarDesc)) : sizeof(LWStarDesc);
+
+  const std::size_t off_grids = 0;
+  const std::size_t off_tiles = lw_align128(grids_bytes);
+  const std::size_t off_stars = lw_align128(off_tiles + tiles_bytes);
+  const std::size_t total_bytes = lw_align128(off_stars + stars_bytes);
+
+  std::vector<std::uint8_t> h_pack(total_bytes, 0);
+  std::memcpy(h_pack.data() + off_grids, h_grids.data(), grids_bytes);
+  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tiles_bytes);
+  if (nstars > 0) {
+    std::memcpy(h_pack.data() + off_stars, h_stars.data(), stars_bytes);
+  }
+
+  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
+  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
+                                enzo::target::FieldGroupIndex::kCount);
+
+  const LWGridDesc *d_grids = reinterpret_cast<const LWGridDesc *>(d_pack + off_grids);
+  const LWTileDesc *d_tiles = reinterpret_cast<const LWTileDesc *>(d_pack + off_tiles);
+  const LWStarDesc *d_stars = reinterpret_cast<const LWStarDesc *>(d_pack + off_stars);
+
+  const std::size_t total_threads = ntiles * static_cast<std::size_t>(kTile);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_grids, d_tiles, d_stars)
+#endif
+  for (std::size_t wi = 0; wi < total_threads; ++wi) {
+    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+    const LWTileDesc tile = d_tiles[bid];
+    const LWGridDesc gd = d_grids[tile.grid_idx];
+    const Eint aidx = tile.cell_start + tid;
+    const Eint nact = gd.nx * gd.ny * gd.nz;
+    if (aidx < nact) {
+      const Eint ii = aidx % gd.nx;
+      const Eint rem = aidx / gd.nx;
+      const Eint jj = rem % gd.ny;
+      const Eint kk = rem / gd.ny;
+      const Eint cell = ((kk + gd.gs2) * gd.gd1 + (jj + gd.gs1)) * gd.gd0 + (ii + gd.gs0);
+      if (nstars == 0) {
+        gd.d_kdiss[cell] = Real(0.0);
+      } else {
+        const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
+        const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
+        const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+        Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
+        for (Eint si = 0; si < nstars; ++si) {
+          const LWStarDesc st = d_stars[si];
+          FLOAT dx = enzo::abs(cx - st.px);
+          dx = enzo::min(dx, dw0 - dx);
+          FLOAT dy = enzo::abs(cy - st.py);
+          dy = enzo::min(dy, dw1 - dy);
+          FLOAT dz = enzo::abs(cz - st.pz);
+          dz = enzo::min(dz, dw2 - dz);
+          const double dx_d = static_cast<double>(dx);
+          const double dy_d = static_cast<double>(dy);
+          const double dz_d = static_cast<double>(dz);
+          const double r2 = dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
+          const double r2c = (r2 < dil_r2_d) ? dil_r2_d : r2;
+          acc += static_cast<Real>(st.kdr2 / r2c);
+        }
+        gd.d_kdiss[cell] = acc;
+      }
+    }
+  }
+
+  enzo::device_pool::free_device_slab(d_pack, total_bytes);
+  return SUCCESS;
 }

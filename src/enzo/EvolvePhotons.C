@@ -503,11 +503,16 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     START_PERF();
     if (RadiativeTransferOpticallyThinH2) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
+      if (enzo::target::gpu_active()) {
+        grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, AllStars,
+                                     NumberOfSources);
+      } else {
 #ifdef _OPENMP
-#pragma omp parallel for if (n_nottop > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1)
+#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
-      for (Eint gi = 0; gi < n_nottop; gi++)
-        AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+        for (Eint gi = 0; gi < n_nottop; gi++)
+          AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+      }
     }
     END_PERF(10);
 
