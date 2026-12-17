@@ -412,6 +412,7 @@ void Star::UpdatePositionVelocity(void) {
   Eint i, dim;
   Eint _id = -1;
   if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
+    CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
       if (Identifier == CurrentGrid->ParticleNumber[i]) {

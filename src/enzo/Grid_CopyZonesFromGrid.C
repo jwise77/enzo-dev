@@ -309,7 +309,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
 
     const Eint bi = static_cast<Eint>(h_boxes.size());
     h_boxes.push_back(bd);
-    for (Eint s0 = 0; s0 < bd.total; s0 += kTile) {
+    for (Eint s0 = 0; s0 < bd.box; s0 += kTile) {
       h_tiles.push_back({bi, s0});
     }
   }
@@ -323,7 +323,10 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
   const std::size_t o_tiles = cz_align128(b_boxes);
   const std::size_t total_bytes = cz_align128(o_tiles + b_tiles);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
+  thread_local std::vector<std::uint8_t> h_pack;
+  if (h_pack.size() < total_bytes) {
+    h_pack.resize(total_bytes);
+  }
   std::memcpy(h_pack.data(), h_boxes.data(), b_boxes);
   std::memcpy(h_pack.data() + o_tiles, h_tiles.data(), b_tiles);
 
@@ -348,28 +351,27 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
     const CopyZoneTile tile = d_tiles[bid];
     const CopyZoneBoxDesc bd = d_boxes[tile.box_idx];
-    const Eint idx = tile.start_idx + tid;
-    if (idx >= bd.total)
+    const Eint cell_idx = tile.start_idx + tid;
+    if (cell_idx >= bd.box)
       continue;
-    const Eint f = idx / bd.box;
-    const Eint rem = idx - f * bd.box;
-    const Eint k = rem / bd.plane;
-    const Eint rem2 = rem - k * bd.plane;
+    const Eint k = cell_idx / bd.plane;
+    const Eint rem2 = cell_idx - k * bd.plane;
     const Eint j = rem2 / bd.d0;
     const Eint i = rem2 - j * bd.d0;
-    const std::size_t si =
-        static_cast<std::size_t>(f) * bd.src_stride +
+    const std::size_t si0 =
         (static_cast<std::size_t>(k + bd.s2) * static_cast<std::size_t>(bd.sdim1) +
          static_cast<std::size_t>(j + bd.s1)) *
             static_cast<std::size_t>(bd.sdim0) +
         static_cast<std::size_t>(i + bd.s0);
-    const std::size_t di =
-        static_cast<std::size_t>(f) * bd.dst_stride +
+    const std::size_t di0 =
         (static_cast<std::size_t>(k + bd.ds2) * static_cast<std::size_t>(bd.ddim1) +
          static_cast<std::size_t>(j + bd.ds1)) *
             static_cast<std::size_t>(bd.ddim0) +
         static_cast<std::size_t>(i + bd.ds0);
-    bd.dst_slab[di] = bd.src_slab[si];
+    for (Eint f = 0; f < bd.nbf; ++f) {
+      bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
+          bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
+    }
   }
 
   if (!enzo::target::unified_memory_compiled()) {

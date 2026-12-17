@@ -27,7 +27,7 @@ namespace enzo::device_pool {
 namespace {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
-constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 2048ull * 1024ull * 1024ull;
+constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 4096ull * 1024ull * 1024ull;
 #else
 constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
 #endif
@@ -54,7 +54,7 @@ const char *kTransferGroupNames[kNumTransferGroups] = {
 };
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
-constexpr std::size_t kDefaultDevicePoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
+constexpr std::size_t kDefaultDevicePoolMaxCachedBytes = 4096ull * 1024ull * 1024ull;
 
 std::size_t device_pool_max_cached_bytes() noexcept {
   static std::size_t cap = []() noexcept -> std::size_t {

@@ -41,6 +41,12 @@ struct EnzoGpuBatch {
                                                   fluxes **SubgridFluxesEstimate[],
                                                   LevelHierarchyEntry *SUBlingList[],
                                                   TopGridData *MetaData);
+
+  /* Batched GPU scan of device-resident ParticleType arrays for new Star candidates.
+     out_status[i]: 0 = GPU-scanned, no candidate; 1 = GPU-scanned, candidate(s) found;
+                    2 = not device-resident (caller should scan on host). */
+  static void ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint ngrids,
+                                                  std::uint8_t *out_status);
 };
 
 #endif  // ENZO_GPU_BATCH_H_

@@ -24,6 +24,8 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoGpuBatch.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -92,15 +94,33 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     }
   } else {
     const Eint nloc_all = static_cast<Eint>(all_local_grids.size());
+    std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 2);
+    if (enzo::target::gpu_active() && nloc_all > 0) {
+      std::vector<grid *> gptrs(static_cast<std::size_t>(nloc_all));
+      for (Eint idx = 0; idx < nloc_all; ++idx) {
+        gptrs[static_cast<std::size_t>(idx)] = all_local_grids[idx].second;
+      }
+      EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(gptrs.data(), nloc_all,
+                                                        gpu_cand_status.data());
+    }
     const Eint sf_max_t = static_cast<Eint>(enzo_omp::max_threads());
     Eint tot_p = 0;
-    for (Eint idx = 0; idx < nloc_all; idx++)
-      tot_p += all_local_grids[idx].second->ReturnNumberOfParticles();
+    for (Eint idx = 0; idx < nloc_all; idx++) {
+      if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 ||
+          all_local_grids[idx].second->ReturnNumberOfStars() > 0) {
+        tot_p += all_local_grids[idx].second->ReturnNumberOfParticles();
+      }
+    }
     std::vector<Eint> heavy_idx;
     std::vector<Eint> light_idx;
     heavy_idx.reserve(nloc_all);
     light_idx.reserve(nloc_all);
     for (Eint idx = 0; idx < nloc_all; idx++) {
+      const bool need_find = (gpu_cand_status[static_cast<std::size_t>(idx)] != 0);
+      const bool need_upd = (all_local_grids[idx].second->ReturnNumberOfStars() > 0);
+      if (!need_find && !need_upd) {
+        continue;
+      }
       const Eint np = all_local_grids[idx].second->ReturnNumberOfParticles();
       if (sf_max_t > 1 && (nloc_all == 1 || (np >= 8192 && np * 5 >= tot_p * 2))) {
         heavy_idx.push_back(idx);
@@ -116,7 +136,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
         grid *g = all_local_grids[idx].second;
         if (g->UpdateStarParticles(lv) == FAIL)
           star_err = 1;
-        if (g->FindNewStarParticles(lv) == FAIL)
+        if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
+            g->FindNewStarParticles(lv) == FAIL)
           star_err = 2;
       }
     }
@@ -136,7 +157,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 #endif
           star_err = 1;
         }
-        if (g->FindNewStarParticles(lv) == FAIL) {
+        if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
+            g->FindNewStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

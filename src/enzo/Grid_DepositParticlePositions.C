@@ -958,3 +958,124 @@ bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], 
   }
   return true;
 }
+
+namespace {
+
+struct StarScanGridDesc {
+  const Eint *d_type;
+  Eint npart;
+  Eint orig_idx;
+};
+
+struct StarScanTile {
+  Eint desc_idx;
+  Eint start_idx;
+};
+
+}  // namespace
+
+void EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint ngrids,
+                                                       std::uint8_t *out_status) {
+  if (ngrids <= 0 || grids == nullptr || out_status == nullptr) {
+    return;
+  }
+  for (Eint i = 0; i < ngrids; ++i) {
+    out_status[i] = 2;
+  }
+  if (!enzo::target::gpu_active()) {
+    return;
+  }
+
+  constexpr Eint kTile = 256;
+  std::vector<StarScanGridDesc> h_descs;
+  std::vector<StarScanTile> h_tiles;
+  h_descs.reserve(static_cast<std::size_t>(ngrids));
+
+  for (Eint i = 0; i < ngrids; ++i) {
+    grid *g = grids[i];
+    if (g == nullptr || g->NumberOfParticles <= 0) {
+      out_status[i] = 0;
+      continue;
+    }
+    const auto res = g->DeviceState_.residency(enzo::target::FieldGroupIndex::kParticles);
+    if ((res == enzo::target::Residency::kDeviceValid ||
+         res == enzo::target::Residency::kBothValid) &&
+        g->GetDeviceParticleType() != nullptr) {
+      const Eint di = static_cast<Eint>(h_descs.size());
+      h_descs.push_back({g->GetDeviceParticleType(), g->NumberOfParticles, i});
+      for (Eint p0 = 0; p0 < g->NumberOfParticles; p0 += kTile) {
+        h_tiles.push_back({di, p0});
+      }
+    }
+  }
+
+  if (h_descs.empty() || h_tiles.empty()) {
+    return;
+  }
+
+  auto align16 = [](std::size_t n) noexcept -> std::size_t { return (n + 15u) & ~std::size_t(15u); };
+  const std::size_t desc_bytes = h_descs.size() * sizeof(StarScanGridDesc);
+  const std::size_t tile_bytes = h_tiles.size() * sizeof(StarScanTile);
+  const std::size_t flag_bytes = h_descs.size() * sizeof(std::int32_t);
+  const std::size_t off_tiles = align16(desc_bytes);
+  const std::size_t off_flags = align16(off_tiles + tile_bytes);
+  const std::size_t total_bytes = align16(off_flags + flag_bytes);
+
+  thread_local std::vector<std::uint8_t> h_pack;
+  if (h_pack.size() < total_bytes) {
+    h_pack.resize(total_bytes);
+  }
+  std::memcpy(h_pack.data(), h_descs.data(), desc_bytes);
+  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tile_bytes);
+  std::memset(h_pack.data() + off_flags, 0, flag_bytes);
+
+  std::uint8_t *d_pack = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_pack = h_pack.data();
+  } else {
+    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
+    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
+  const auto *d_descs = reinterpret_cast<const StarScanGridDesc *>(d_pack);
+  const auto *d_tiles = reinterpret_cast<const StarScanTile *>(d_pack + off_tiles);
+  auto *d_flags = reinterpret_cast<std::int32_t *>(d_pack + off_flags);
+  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
+  const Eint rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_descs, d_tiles, d_flags)
+#endif
+  for (std::size_t wi = 0; wi < nthr; ++wi) {
+    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
+    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+    const StarScanTile tile = d_tiles[bid];
+    const StarScanGridDesc gd = d_descs[tile.desc_idx];
+    const Eint pidx = tile.start_idx + tid;
+    if (pidx < gd.npart) {
+      const Eint pt = gd.d_type[pidx];
+      if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
+          pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
+          pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
+          pt == -PARTICLE_TYPE_MBH || (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        d_flags[tile.desc_idx] = 1;
+      }
+    }
+  }
+
+  auto *h_flags = reinterpret_cast<std::int32_t *>(h_pack.data() + off_flags);
+  if (!enzo::target::unified_memory_compiled()) {
+    enzo::device_pool::memcpy_d2h(h_flags, d_flags, flag_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    enzo::device_pool::free_device_slab(d_pack, total_bytes);
+  }
+
+  for (std::size_t di = 0; di < h_descs.size(); ++di) {
+    out_status[h_descs[di].orig_idx] = (h_flags[di] != 0) ? 1 : 0;
+  }
+}

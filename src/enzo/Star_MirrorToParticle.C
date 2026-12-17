@@ -31,7 +31,7 @@ void Star::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
 
-  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
   Eint i, dim, place = -1;
   Real MassConversion;
@@ -64,12 +64,34 @@ void Star::MirrorToParticle(void) {
   }
   //assert(place >= 0);
 
+  // Only dirty kParticles on host when at least one particle field actually changes.
+  const Real new_mass = (Real)(this->Mass) / MassConversion;
+  bool changed = (CurrentGrid->ParticleMass[place] != new_mass) ||
+                 (CurrentGrid->ParticleType[place] != this->type) ||
+                 (CurrentGrid->ParticleAttribute[0][place] != this->BirthTime) ||
+                 (CurrentGrid->ParticleAttribute[1][place] != this->LifeTime) ||
+                 (CurrentGrid->ParticleAttribute[2][place] != this->Metallicity);
+  if (!changed) {
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      if (CurrentGrid->ParticlePosition[dim][place] != this->pos[dim] ||
+          CurrentGrid->ParticleVelocity[dim][place] != this->vel[dim]) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) {
+    return;
+  }
+
+  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+
   // Change all particle data in favor of updated Star particle
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     CurrentGrid->ParticlePosition[dim][place] = this->pos[dim];
     CurrentGrid->ParticleVelocity[dim][place] = this->vel[dim];
   }
-  CurrentGrid->ParticleMass[place] = (Real)(this->Mass) / MassConversion;
+  CurrentGrid->ParticleMass[place] = new_mass;
   CurrentGrid->ParticleType[place] = this->type;
   CurrentGrid->ParticleAttribute[0][place] = this->BirthTime;
   CurrentGrid->ParticleAttribute[1][place] = this->LifeTime;
