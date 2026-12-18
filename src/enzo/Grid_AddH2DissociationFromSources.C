@@ -674,29 +674,27 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   const std::size_t off_stars = lw_align128(off_tiles + tiles_bytes);
   const std::size_t total_bytes = lw_align128(off_stars + stars_bytes);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data() + off_grids, h_grids.data(), grids_bytes);
-  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tiles_bytes);
+  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
+  std::memcpy(stage.host() + off_grids, h_grids.data(), grids_bytes);
+  std::memcpy(stage.host() + off_tiles, h_tiles.data(), tiles_bytes);
   if (nstars > 0) {
-    std::memcpy(h_pack.data() + off_stars, h_stars.data(), stars_bytes);
+    std::memcpy(stage.host() + off_stars, h_stars.data(), stars_bytes);
   }
+  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
-  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
+  const LWGridDesc *d_grids = reinterpret_cast<const LWGridDesc *>(stage.device() + off_grids);
+  const LWTileDesc *d_tiles = reinterpret_cast<const LWTileDesc *>(stage.device() + off_tiles);
+  const LWStarDesc *d_stars = reinterpret_cast<const LWStarDesc *>(stage.device() + off_stars);
 
-  const LWGridDesc *d_grids = reinterpret_cast<const LWGridDesc *>(d_pack + off_grids);
-  const LWTileDesc *d_tiles = reinterpret_cast<const LWTileDesc *>(d_pack + off_tiles);
-  const LWStarDesc *d_stars = reinterpret_cast<const LWStarDesc *>(d_pack + off_stars);
-
-  const std::size_t total_threads = ntiles * static_cast<std::size_t>(kTile);
+  const std::uint32_t total_threads =
+      static_cast<std::uint32_t>(ntiles) * static_cast<std::uint32_t>(kTile);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_grids, d_tiles, d_stars)
 #endif
-  for (std::size_t wi = 0; wi < total_threads; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
+  for (std::uint32_t wi = 0; wi < total_threads; ++wi) {
+    const std::uint32_t bid = wi >> 8;
+    const Eint tid = static_cast<Eint>(wi & 255u);
     const LWTileDesc tile = d_tiles[bid];
     const LWGridDesc gd = d_grids[tile.grid_idx];
     const Eint aidx = tile.cell_start + tid;
@@ -734,6 +732,5 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
     }
   }
 
-  enzo::device_pool::free_device_slab(d_pack, total_bytes);
   return SUCCESS;
 }

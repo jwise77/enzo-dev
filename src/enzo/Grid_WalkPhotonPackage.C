@@ -549,7 +549,8 @@ struct SubgridMarkerDeviceCache {
       if (lvl_bytes > 0) {
         lc.d_slab = enzo::device_pool::alloc_device_slab(lvl_bytes);
         lc.slab_bytes = lvl_bytes;
-        void *h_stage = enzo::device_pool::alloc_host_slab(lvl_bytes);
+        enzo::device_pool::ScopedStagingBuffer stage(lvl_bytes);
+        void *h_stage = stage.host();
 #ifdef _OPENMP
 #pragma omp parallel for if (ng >= 4) schedule(dynamic, 1)
 #endif
@@ -567,7 +568,6 @@ struct SubgridMarkerDeviceCache {
         }
         enzo::device_pool::memcpy_h2d(lc.d_slab, h_stage, lvl_bytes, 0,
                                       enzo::target::FieldGroupIndex::kRtFields);
-        enzo::device_pool::free_host_slab(h_stage, lvl_bytes);
       }
 
       lc.cached_epoch = ep;
@@ -1120,38 +1120,48 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
       }
     }
 
-    // Pack MorayStepParams + RTDeviceGridCtx[] into 1 single slab + 1 H2D transfer
+    // Pack MorayStepParams + RTDeviceGridCtx[] into 1 single pinned staging slab + 1 H2D
     const std::size_t prm_off = 0;
     const std::size_t dctx_off = enzo_rt::AlignUp128(sizeof(enzo_rt::MorayStepParams));
     const std::size_t dctx_bytes =
         static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx);
     const std::size_t meta_bytes = dctx_off + dctx_bytes;
-    std::vector<std::uint8_t> h_meta(meta_bytes, 0);
-    std::memcpy(h_meta.data() + prm_off, &prm, sizeof(enzo_rt::MorayStepParams));
-    std::memcpy(h_meta.data() + dctx_off, h_dctx.data(), dctx_bytes);
-    auto *d_meta = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(meta_bytes));
-    enzo::device_pool::memcpy_h2d(d_meta, h_meta.data(), meta_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    auto *d_prm = reinterpret_cast<enzo_rt::MorayStepParams *>(d_meta + prm_off);
-    auto *d_grid_ctx = reinterpret_cast<enzo_rt::RTDeviceGridCtx *>(d_meta + dctx_off);
+    enzo::device_pool::ScopedStagingBuffer meta_stage(meta_bytes);
+    std::memcpy(meta_stage.host() + prm_off, &prm, sizeof(enzo_rt::MorayStepParams));
+    std::memcpy(meta_stage.host() + dctx_off, h_dctx.data(), dctx_bytes);
+    meta_stage.upload(meta_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+    auto *d_prm = reinterpret_cast<enzo_rt::MorayStepParams *>(meta_stage.device() + prm_off);
+    auto *d_grid_ctx = reinterpret_cast<enzo_rt::RTDeviceGridCtx *>(meta_stage.device() + dctx_off);
 
-    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N], escaped[4]) in 1 slab
+    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N], escaped[4]) in 1 pinned staging slab
     const std::size_t off_cnt = 0;
     const std::size_t off_gt = enzo_rt::AlignUp128(enzo_rt::kNumCounters * sizeof(std::int32_t));
     const std::size_t off_kt = enzo_rt::AlignUp128(off_gt + static_cast<std::size_t>(total_grids));
     const std::size_t off_esc = enzo_rt::AlignUp128(off_kt + static_cast<std::size_t>(total_grids));
     const std::size_t ctrl_bytes = enzo_rt::AlignUp128(off_esc + 4 * sizeof(double));
-    void *d_ctrl = enzo::device_pool::alloc_device_slab(ctrl_bytes);
-    enzo::device_pool::zero_device_slab(d_ctrl, ctrl_bytes);
-    auto *d_counters = reinterpret_cast<std::int32_t *>(static_cast<char *>(d_ctrl) + off_cnt);
-    auto *d_grid_touched = reinterpret_cast<std::uint8_t *>(static_cast<char *>(d_ctrl) + off_gt);
-    auto *d_kdiss_touched = reinterpret_cast<std::uint8_t *>(static_cast<char *>(d_ctrl) + off_kt);
-    auto *d_escaped = reinterpret_cast<double *>(static_cast<char *>(d_ctrl) + off_esc);
+    enzo::device_pool::ScopedStagingBuffer ctrl_stage(ctrl_bytes);
+    std::memset(ctrl_stage.host(), 0, ctrl_bytes);
+    ctrl_stage.upload(ctrl_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+    auto *d_counters = reinterpret_cast<std::int32_t *>(ctrl_stage.device() + off_cnt);
+    auto *d_grid_touched = reinterpret_cast<std::uint8_t *>(ctrl_stage.device() + off_gt);
+    auto *d_kdiss_touched = reinterpret_cast<std::uint8_t *>(ctrl_stage.device() + off_kt);
+    auto *d_escaped = reinterpret_cast<double *>(ctrl_stage.device() + off_esc);
 
-    enzo_rt::DevicePhotonQueue d_cur_q, d_nxt_q, d_remote_q, d_finished_q, d_paused_q;
-    PhotonPackageSoA h_tmp_q;
+    // Persistent GPU photon queues (reused across RT steps; intentionally no static destructor
+    // touching device_pool at process exit, matching SubgridMarkerDeviceCache).
+    struct PersistentMorayQueues {
+      enzo_rt::DevicePhotonQueue cur_q, nxt_q, remote_q, finished_q, paused_q;
+      ~PersistentMorayQueues() = default;
+    };
+    static PersistentMorayQueues s_moray_q;
+    enzo_rt::DevicePhotonQueue &d_cur_q = s_moray_q.cur_q;
+    enzo_rt::DevicePhotonQueue &d_nxt_q = s_moray_q.nxt_q;
+    enzo_rt::DevicePhotonQueue &d_remote_q = s_moray_q.remote_q;
+    enzo_rt::DevicePhotonQueue &d_finished_q = s_moray_q.finished_q;
+    enzo_rt::DevicePhotonQueue &d_paused_q = s_moray_q.paused_q;
+    static PhotonPackageSoA h_tmp_q;
     const std::size_t kMaxRaysPerLaunch = 2097152;
-    const std::int32_t h_zero_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
+    auto *h_cnt_pinned = reinterpret_cast<std::int32_t *>(ctrl_stage.host() + off_cnt);
 
     // 6. Main MPI-hop + source-clustering loop on GPU
     for (;;) {
@@ -1201,8 +1211,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
               pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
             }
 
-            enzo::device_pool::memcpy_h2d(d_counters, h_zero_cnt, sizeof(h_zero_cnt), 0,
-                                          enzo::target::FieldGroupIndex::kCount);
+            std::memset(h_cnt_pinned, 0, enzo_rt::kNumCounters * sizeof(std::int32_t));
+            ctrl_stage.upload_slice(off_cnt, enzo_rt::kNumCounters * sizeof(std::int32_t), 0,
+                                    enzo::target::FieldGroupIndex::kCount);
 
             PhotonSoAConstView cur_cv;
             cur_cv.Photons = d_cur_q.d_view.Photons;
@@ -1229,9 +1240,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                 d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
                 d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
 
-            std::int32_t h_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
-            enzo::device_pool::memcpy_d2h(h_cnt, d_counters, sizeof(h_cnt), 0,
-                                          enzo::target::FieldGroupIndex::kCount);
+            ctrl_stage.download_slice(off_cnt, enzo_rt::kNumCounters * sizeof(std::int32_t), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+            const std::int32_t *h_cnt = h_cnt_pinned;
 
             if (h_cnt[enzo_rt::kCntErr] != 0) {
               any_err = h_cnt[enzo_rt::kCntErr];
@@ -1317,8 +1328,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                 d_paused_q.rebind_full_capacity();
                 pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
               }
-              enzo::device_pool::memcpy_h2d(d_counters, h_zero_cnt, sizeof(h_zero_cnt), 0,
-                                            enzo::target::FieldGroupIndex::kCount);
+              std::memset(h_cnt_pinned, 0, enzo_rt::kNumCounters * sizeof(std::int32_t));
+              ctrl_stage.upload_slice(off_cnt, enzo_rt::kNumCounters * sizeof(std::int32_t), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
 
               PhotonSoAConstView cur_cv;
               cur_cv.Photons = d_cur_q.d_view.Photons;
@@ -1345,9 +1357,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
                   d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
 
-              std::int32_t h_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
-              enzo::device_pool::memcpy_d2h(h_cnt, d_counters, sizeof(h_cnt), 0,
-                                            enzo::target::FieldGroupIndex::kCount);
+              ctrl_stage.download_slice(off_cnt, enzo_rt::kNumCounters * sizeof(std::int32_t), 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+              const std::int32_t *h_cnt = h_cnt_pinned;
               if (h_cnt[enzo_rt::kCntErr] != 0) {
                 any_err = h_cnt[enzo_rt::kCntErr];
                 break;
@@ -1461,13 +1473,11 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
       break;
     }
 
-    // 7. Single coalesced D2H readback of control flags & escaped counts (1 PCIe call)
-    std::vector<std::uint8_t> h_ctrl(ctrl_bytes, 0);
-    enzo::device_pool::memcpy_d2h(h_ctrl.data(), d_ctrl, ctrl_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    const auto *h_gt = h_ctrl.data() + off_gt;
-    const auto *h_kt = h_ctrl.data() + off_kt;
-    const auto *h_esc = reinterpret_cast<const double *>(h_ctrl.data() + off_esc);
+    // 7. Single coalesced pinned D2H readback of control flags & escaped counts (1 PCIe call)
+    ctrl_stage.download(ctrl_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+    const auto *h_gt = ctrl_stage.host() + off_gt;
+    const auto *h_kt = ctrl_stage.host() + off_kt;
+    const auto *h_esc = reinterpret_cast<const double *>(ctrl_stage.host() + off_esc);
 
     for (int ei = 1; ei < 4; ei++)
       EscapedPhotonCount[ei] += h_esc[ei];
@@ -1500,10 +1510,10 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
     if (track_ifront && !if_slots.empty()) {
       const std::int32_t nsl = static_cast<std::int32_t>(if_slots.size());
       const std::size_t sl_bytes = if_slots.size() * sizeof(enzo_rt::IfrontReduceSlot);
-      auto *d_sl =
-          static_cast<enzo_rt::IfrontReduceSlot *>(enzo::device_pool::alloc_device_slab(sl_bytes));
-      enzo::device_pool::memcpy_h2d(d_sl, if_slots.data(), sl_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      enzo::device_pool::ScopedStagingBuffer sl_stage(sl_bytes);
+      std::memcpy(sl_stage.host(), if_slots.data(), sl_bytes);
+      sl_stage.upload(sl_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+      auto *d_sl = reinterpret_cast<enzo_rt::IfrontReduceSlot *>(sl_stage.device());
       std::vector<Real> h_mv;
       std::vector<std::int32_t> h_mi;
       enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi);
@@ -1516,17 +1526,9 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
           }
         }
       }
-      enzo::device_pool::free_device_slab(d_sl, sl_bytes);
     }
 
-    // Release all temporary pooled device slabs
-    d_cur_q.release();
-    d_nxt_q.release();
-    d_remote_q.release();
-    d_finished_q.release();
-    d_paused_q.release();
-    enzo::device_pool::free_device_slab(d_ctrl, ctrl_bytes);
-    enzo::device_pool::free_device_slab(d_meta, meta_bytes);
+    // Release only optional temporary pooled device slabs (Moray queues stay persistent)
     if (d_aux_temp_slab != nullptr)
       enzo::device_pool::free_device_slab(d_aux_temp_slab, aux_temp_bytes);
     if (d_ifront_slab != nullptr)

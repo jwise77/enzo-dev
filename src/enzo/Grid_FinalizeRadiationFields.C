@@ -167,39 +167,57 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
   if (ng == 0 || total_cells <= 0)
     return SUCCESS;
 
+  struct RTFinalizeTile {
+    std::int32_t grid_idx = 0;
+    std::int32_t cell_start = 0;
+  };
+  constexpr std::int32_t kTile = 256;
+  std::vector<RTFinalizeTile> h_tiles;
+  h_tiles.reserve(static_cast<std::size_t>((total_cells + kTile - 1) / kTile) + ng);
+  for (std::size_t i = 0; i < ng; i++) {
+    const std::int32_t nact = descs[i].nx * descs[i].ny * descs[i].nz;
+    for (std::int32_t cs = 0; cs < nact; cs += kTile) {
+      h_tiles.push_back({static_cast<std::int32_t>(i), cs});
+    }
+  }
+
   const std::size_t desc_bytes = ng * sizeof(RTFinalizeGridDesc);
-  const std::size_t pfx_bytes = (ng + 1) * sizeof(std::int64_t);
+  const std::size_t tiles_off = (desc_bytes + 127u) & ~std::size_t(127u);
+  const std::size_t tiles_bytes = h_tiles.size() * sizeof(RTFinalizeTile);
+  const std::size_t hi_off = (tiles_off + tiles_bytes + 127u) & ~std::size_t(127u);
   const std::size_t hi_bytes = ng * sizeof(Real);
-  auto *d_descs =
-      static_cast<RTFinalizeGridDesc *>(enzo::device_pool::alloc_device_slab(desc_bytes));
-  auto *d_pfx = static_cast<std::int64_t *>(enzo::device_pool::alloc_device_slab(pfx_bytes));
-  auto *d_hi_max = static_cast<Real *>(enzo::device_pool::alloc_device_slab(hi_bytes));
-  enzo::device_pool::memcpy_h2d(d_descs, descs.data(), desc_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-  enzo::device_pool::memcpy_h2d(d_pfx, prefix.data(), pfx_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-  const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
+  const std::size_t pack_bytes = (hi_off + hi_bytes + 127u) & ~std::size_t(127u);
+
+  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
+  std::memcpy(stage.host(), descs.data(), desc_bytes);
+  std::memcpy(stage.host() + tiles_off, h_tiles.data(), tiles_bytes);
+  stage.upload(tiles_off + tiles_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_descs = reinterpret_cast<const RTFinalizeGridDesc *>(stage.device());
+  const auto *d_tiles = reinterpret_cast<const RTFinalizeTile *>(stage.device() + tiles_off);
+  auto *d_hi_max = reinterpret_cast<Real *>(stage.device() + hi_off);
+  const std::uint32_t total_threads =
+      static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_pfx, d_hi_max)
+    is_device_ptr(d_descs, d_tiles, d_hi_max)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
-  for (std::int64_t c = 0; c < total_cells; c++) {
-    std::int32_t lo = 0, hi = ng_i32 - 1;
-    while (lo < hi) {
-      const std::int32_t mid = (lo + hi + 1) >> 1;
-      if (d_pfx[mid] <= c)
-        lo = mid;
-      else
-        hi = mid - 1;
-    }
+  for (std::uint32_t wi = 0; wi < total_threads; wi++) {
+    const std::uint32_t bid = wi >> 8;
+    const std::int32_t tid = static_cast<std::int32_t>(wi & 255u);
+    const RTFinalizeTile tile = d_tiles[bid];
+    const std::int32_t lo = tile.grid_idx;
     const RTFinalizeGridDesc &d = d_descs[lo];
-    const std::int64_t rem = c - d_pfx[lo];
+    const std::int32_t rem = tile.cell_start + tid;
     const std::int32_t nxy = d.nx * d.ny;
-    const std::int32_t kk = static_cast<std::int32_t>(rem / nxy);
-    const std::int32_t r2 = static_cast<std::int32_t>(rem - static_cast<std::int64_t>(kk) * nxy);
+    const std::int32_t nact = nxy * d.nz;
+    if (rem >= nact)
+      continue;
+    const std::int32_t kk = rem / nxy;
+    const std::int32_t r2 = rem - kk * nxy;
     const std::int32_t jj = r2 / d.nx;
     const std::int32_t ii = r2 - jj * d.nx;
     const std::int32_t index = ((kk + d.gs2) * d.dim1 + (jj + d.gs1)) * d.dim0 + (ii + d.gs0);
@@ -253,9 +271,8 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
     }
   }
   if (any_max) {
-    std::vector<Real> h_hi_max(ng, Real(1.0));
-    enzo::device_pool::memcpy_d2h(h_hi_max.data(), d_hi_max, hi_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
+    stage.download_slice(hi_off, hi_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+    const auto *h_hi_max = reinterpret_cast<const Real *>(stage.host() + hi_off);
     for (std::size_t i = 0; i < ng; i++) {
       if (descs[i].max_kph_idx >= 0) {
         active_grids[i]->MaximumkphIfront = safe_rt_div(
@@ -264,10 +281,6 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
       }
     }
   }
-
-  enzo::device_pool::free_device_slab(d_hi_max, hi_bytes);
-  enzo::device_pool::free_device_slab(d_pfx, pfx_bytes);
-  enzo::device_pool::free_device_slab(d_descs, desc_bytes);
 #endif
   return SUCCESS;
 }

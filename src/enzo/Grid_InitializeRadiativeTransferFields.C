@@ -38,50 +38,57 @@ struct RTZeroFieldJob {
   std::int32_t size = 0;
 };
 
+struct RTZeroTile {
+  std::int32_t job_idx = 0;
+  std::int32_t cell_start = 0;
+};
+
 void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (jobs.empty())
     return;
+  constexpr std::int32_t kTile = 256;
   const std::size_t nj = jobs.size();
-  std::vector<std::int64_t> prefix(nj + 1, 0);
-  for (std::size_t i = 0; i < nj; i++)
-    prefix[i + 1] = prefix[i] + static_cast<std::int64_t>(jobs[i].size);
-  const std::int64_t total_elems = prefix[nj];
-  if (total_elems <= 0)
+  std::vector<RTZeroTile> h_tiles;
+  h_tiles.reserve(nj * 4);
+  for (std::size_t i = 0; i < nj; i++) {
+    const std::int32_t sz = jobs[i].size;
+    for (std::int32_t cs = 0; cs < sz; cs += kTile) {
+      h_tiles.push_back({static_cast<std::int32_t>(i), cs});
+    }
+  }
+  if (h_tiles.empty())
     return;
 
   const std::size_t job_bytes = nj * sizeof(RTZeroFieldJob);
-  const std::size_t pfx_off = (job_bytes + 127u) & ~std::size_t(127u);
-  const std::size_t pfx_bytes = (nj + 1) * sizeof(std::int64_t);
-  const std::size_t pack_bytes = pfx_off + pfx_bytes;
-  std::vector<std::uint8_t> h_pack(pack_bytes, 0);
-  std::memcpy(h_pack.data(), jobs.data(), job_bytes);
-  std::memcpy(h_pack.data() + pfx_off, prefix.data(), pfx_bytes);
-  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(pack_bytes));
-  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), pack_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-  const auto *d_jobs = reinterpret_cast<const RTZeroFieldJob *>(d_pack);
-  const auto *d_pfx = reinterpret_cast<const std::int64_t *>(d_pack + pfx_off);
-  const std::int32_t nj_i32 = static_cast<std::int32_t>(nj);
+  const std::size_t tiles_off = (job_bytes + 127u) & ~std::size_t(127u);
+  const std::size_t tiles_bytes = h_tiles.size() * sizeof(RTZeroTile);
+  const std::size_t pack_bytes = tiles_off + tiles_bytes;
+
+  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
+  std::memcpy(stage.host(), jobs.data(), job_bytes);
+  std::memcpy(stage.host() + tiles_off, h_tiles.data(), tiles_bytes);
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_jobs = reinterpret_cast<const RTZeroFieldJob *>(stage.device());
+  const auto *d_tiles = reinterpret_cast<const RTZeroTile *>(stage.device() + tiles_off);
+  const std::uint32_t total_threads =
+      static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_jobs, d_pfx)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_jobs, d_tiles)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
-  for (std::int64_t idx = 0; idx < total_elems; idx++) {
-    std::int32_t lo = 0, hi = nj_i32 - 1;
-    while (lo < hi) {
-      const std::int32_t mid = (lo + hi + 1) >> 1;
-      if (d_pfx[mid] <= idx)
-        lo = mid;
-      else
-        hi = mid - 1;
+  for (std::uint32_t wi = 0; wi < total_threads; wi++) {
+    const std::uint32_t bid = wi >> 8;
+    const std::int32_t tid = static_cast<std::int32_t>(wi & 255u);
+    const RTZeroTile tile = d_tiles[bid];
+    const RTZeroFieldJob job = d_jobs[tile.job_idx];
+    const std::int32_t c = tile.cell_start + tid;
+    if (c < job.size) {
+      job.d_ptr[c] = Real(0.0);
     }
-    const std::int32_t c = static_cast<std::int32_t>(idx - d_pfx[lo]);
-    d_jobs[lo].d_ptr[c] = Real(0.0);
   }
-
-  enzo::device_pool::free_device_slab(d_pack, pack_bytes);
 }
 
 }  // namespace

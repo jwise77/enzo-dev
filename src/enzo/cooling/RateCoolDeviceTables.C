@@ -1696,15 +1696,14 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
     const std::size_t off_cnt = rc_align128(off_tiles + tiles_bytes);
     const std::size_t meta_bytes = rc_align128(off_cnt + cnt_bytes);
 
-    std::vector<std::uint8_t> h_meta(meta_bytes, 0);
-    std::memcpy(h_meta.data() + off_tv, &tv, tv_bytes);
-    std::memcpy(h_meta.data() + off_items, items + start_item, items_bytes);
-    std::memcpy(h_meta.data() + off_tiles, h_tiles.data(), tiles_bytes);
+    enzo::device_pool::ScopedStagingBuffer meta_stage(meta_bytes);
+    std::memset(meta_stage.host() + off_cnt, 0, cnt_bytes);
+    std::memcpy(meta_stage.host() + off_tv, &tv, tv_bytes);
+    std::memcpy(meta_stage.host() + off_items, items + start_item, items_bytes);
+    std::memcpy(meta_stage.host() + off_tiles, h_tiles.data(), tiles_bytes);
+    meta_stage.upload(meta_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
-    auto *d_meta = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(meta_bytes));
-    enzo::device_pool::memcpy_h2d(d_meta, h_meta.data(), meta_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-
+    std::uint8_t *d_meta = meta_stage.device();
     const RateCoolTableView *d_tv = reinterpret_cast<const RateCoolTableView *>(d_meta + off_tv);
     const RateCoolBatchItem *d_items =
         reinterpret_cast<const RateCoolBatchItem *>(d_meta + off_items);
@@ -1716,16 +1715,16 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
-    const std::size_t total_threads = ntiles * kTile;
+    const std::uint32_t total_threads = static_cast<std::uint32_t>(ntiles * kTile);
 
     /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_tv, d_items, d_tiles, d_queue, d_stiff_cnt)
 #endif
-    for (std::size_t wi = 0; wi < total_threads; ++wi) {
-      const std::size_t bid = wi / kTile;
-      const std::size_t tid = wi - bid * kTile;
+    for (std::uint32_t wi = 0; wi < total_threads; ++wi) {
+      const std::uint32_t bid = wi / static_cast<std::uint32_t>(kTile);
+      const std::uint32_t tid = wi - bid * static_cast<std::uint32_t>(kTile);
       const RateCoolTileDesc tile = d_tiles[bid];
       const std::int32_t li = tile.item_idx;
       const RateCoolBatchItem &it = d_items[li];
@@ -1733,9 +1732,10 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
       const Eint ax = dp.end[0] - dp.start[0] + 1;
       const Eint ay = dp.end[1] - dp.start[1] + 1;
       const Eint az = dp.end[2] - dp.start[2] + 1;
-      const std::size_t n_active = static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) *
-                                   static_cast<std::size_t>(az);
-      const std::size_t aidx = tile.cell_start + tid;
+      const std::uint32_t n_active =
+          static_cast<std::uint32_t>(ax) * static_cast<std::uint32_t>(ay) *
+          static_cast<std::uint32_t>(az);
+      const std::uint32_t aidx = static_cast<std::uint32_t>(tile.cell_start) + tid;
       if (aidx >= n_active)
         continue;
 
@@ -1744,12 +1744,15 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
       Real *bslab = it.bslab;
       const std::size_t fstride = it.fstride;
 
-      const Eint ix = dp.start[0] + static_cast<Eint>(aidx % static_cast<std::size_t>(ax));
-      const Eint iy = dp.start[1] + static_cast<Eint>((aidx / static_cast<std::size_t>(ax)) %
-                                                      static_cast<std::size_t>(ay));
-      const Eint iz =
-          dp.start[2] +
-          static_cast<Eint>(aidx / (static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay)));
+      const std::uint32_t uax = static_cast<std::uint32_t>(ax);
+      const std::uint32_t uay = static_cast<std::uint32_t>(ay);
+      const std::uint32_t uix = aidx % uax;
+      const std::uint32_t rem_y = aidx / uax;
+      const std::uint32_t uiy = rem_y % uay;
+      const std::uint32_t uiz = rem_y / uay;
+      const Eint ix = dp.start[0] + static_cast<Eint>(uix);
+      const Eint iy = dp.start[1] + static_cast<Eint>(uiy);
+      const Eint iz = dp.start[2] + static_cast<Eint>(uiz);
       const std::size_t cell = (static_cast<std::size_t>(iz) * static_cast<std::size_t>(dp.dims[1]) +
                                 static_cast<std::size_t>(iy)) *
                                    static_cast<std::size_t>(dp.dims[0]) +
@@ -1816,9 +1819,9 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
       }
     }
 
-    std::int32_t n_stiff = 0;
-    enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
+    meta_stage.download_slice(off_cnt, cnt_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+    const std::int32_t n_stiff =
+        *reinterpret_cast<const std::int32_t *>(meta_stage.host() + off_cnt);
 
     /* Regime 2: compacted pure-SPMD over ONLY stiff cells across all batched grids */
     if (n_stiff > 0) {
@@ -1878,7 +1881,6 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
     }
 
     enzo::device_pool::free_device_slab(d_queue, q_bytes);
-    enzo::device_pool::free_device_slab(d_meta, meta_bytes);
     start_item = end_item;
   }
 

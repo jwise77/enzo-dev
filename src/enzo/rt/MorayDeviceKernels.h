@@ -599,8 +599,8 @@ struct DevicePhotonQueue {
       return;
     ensure_capacity(count);
     const FieldLayout pack_l = ComputeLayout(count);
-    void *h_stage = enzo::device_pool::alloc_host_slab(pack_l.total_bytes);
-    PhotonSoAView hv = BindView(h_stage, pack_l);
+    enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
+    PhotonSoAView hv = BindView(stage.host(), pack_l);
     std::memcpy(hv.Photons, src.Photons + offset, count * sizeof(enzo::Real));
     std::memcpy(hv.Radius, src.Radius + offset, count * sizeof(enzo::Coord));
     std::memcpy(hv.SourcePositionX, src.SourcePositionX + offset, count * sizeof(enzo::Coord));
@@ -622,9 +622,8 @@ struct DevicePhotonQueue {
 
     layout = pack_l;
     d_view = BindView(d_slab, layout);
-    enzo::device_pool::memcpy_h2d(d_slab, h_stage, pack_l.total_bytes, 0,
+    enzo::device_pool::memcpy_h2d(d_slab, stage.host(), pack_l.total_bytes, 0,
                                   enzo::target::FieldGroupIndex::kRtFields);
-    enzo::device_pool::free_host_slab(h_stage, pack_l.total_bytes);
   }
 
   void rebind_full_capacity() noexcept {
@@ -639,27 +638,116 @@ struct DevicePhotonQueue {
     if (count == 0 || d_slab == nullptr)
       return;
     dst.resize_uninit(count);
-    auto cpy = [&](void *h_ptr, const void *d_ptr, std::size_t bytes) {
-      enzo::device_pool::memcpy_d2h(h_ptr, d_ptr, bytes, 0,
+    // Coalesce all 17 SoA fields into 1 pinned D2H transfer when layout is compact
+    // (or pack on GPU via 1 launch + 1 pinned D2H when count << capacity).
+    if (count * 2 >= capacity || layout.total_bytes <= std::size_t(256 * 1024)) {
+      enzo::device_pool::ScopedStagingBuffer stage(layout.total_bytes);
+      enzo::device_pool::memcpy_d2h(stage.host(), d_slab, layout.total_bytes, 0,
                                     enzo::target::FieldGroupIndex::kRtFields);
-    };
-    cpy(dst.Photons, d_view.Photons, count * sizeof(enzo::Real));
-    cpy(dst.Radius, d_view.Radius, count * sizeof(enzo::Coord));
-    cpy(dst.SourcePositionX, d_view.SourcePositionX, count * sizeof(enzo::Coord));
-    cpy(dst.SourcePositionY, d_view.SourcePositionY, count * sizeof(enzo::Coord));
-    cpy(dst.SourcePositionZ, d_view.SourcePositionZ, count * sizeof(enzo::Coord));
-    cpy(dst.ipix, d_view.ipix, count * sizeof(std::int64_t));
-    cpy(dst.level, d_view.level, count * sizeof(std::int32_t));
-    cpy(dst.Type, d_view.Type, count * sizeof(std::int32_t));
-    cpy(dst.Energy, d_view.Energy, count * sizeof(enzo::Real));
-    cpy(dst.CrossSection, d_view.CrossSection, count * sizeof(double));
-    cpy(dst.ColumnDensity, d_view.ColumnDensity, count * sizeof(enzo::Real));
-    cpy(dst.SourcePositionDiff, d_view.SourcePositionDiff, count * sizeof(enzo::Real));
-    cpy(dst.EmissionTimeInterval, d_view.EmissionTimeInterval, count * sizeof(enzo::Coord));
-    cpy(dst.EmissionTime, d_view.EmissionTime, count * sizeof(enzo::Coord));
-    cpy(dst.CurrentTime, d_view.CurrentTime, count * sizeof(enzo::Coord));
-    cpy(dst.SuperSourceID, d_view.SuperSourceID, count * sizeof(std::int32_t));
-    cpy(dst.GridFlatID, d_view.GridFlatID, count * sizeof(std::int32_t));
+      const PhotonSoAView hv = BindView(stage.host(), layout);
+      std::memcpy(dst.Photons, hv.Photons, count * sizeof(enzo::Real));
+      std::memcpy(dst.Radius, hv.Radius, count * sizeof(enzo::Coord));
+      std::memcpy(dst.SourcePositionX, hv.SourcePositionX, count * sizeof(enzo::Coord));
+      std::memcpy(dst.SourcePositionY, hv.SourcePositionY, count * sizeof(enzo::Coord));
+      std::memcpy(dst.SourcePositionZ, hv.SourcePositionZ, count * sizeof(enzo::Coord));
+      std::memcpy(dst.ipix, hv.ipix, count * sizeof(std::int64_t));
+      std::memcpy(dst.level, hv.level, count * sizeof(std::int32_t));
+      std::memcpy(dst.Type, hv.Type, count * sizeof(std::int32_t));
+      std::memcpy(dst.Energy, hv.Energy, count * sizeof(enzo::Real));
+      std::memcpy(dst.CrossSection, hv.CrossSection, count * sizeof(double));
+      std::memcpy(dst.ColumnDensity, hv.ColumnDensity, count * sizeof(enzo::Real));
+      std::memcpy(dst.SourcePositionDiff, hv.SourcePositionDiff, count * sizeof(enzo::Real));
+      std::memcpy(dst.EmissionTimeInterval, hv.EmissionTimeInterval, count * sizeof(enzo::Coord));
+      std::memcpy(dst.EmissionTime, hv.EmissionTime, count * sizeof(enzo::Coord));
+      std::memcpy(dst.CurrentTime, hv.CurrentTime, count * sizeof(enzo::Coord));
+      std::memcpy(dst.SuperSourceID, hv.SuperSourceID, count * sizeof(std::int32_t));
+      std::memcpy(dst.GridFlatID, hv.GridFlatID, count * sizeof(std::int32_t));
+      return;
+    }
+    const FieldLayout pack_l = ComputeLayout(count);
+    enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
+    const PhotonSoAView dv_src = d_view;
+    const PhotonSoAView dv_dst = BindView(stage.device(), pack_l);
+    const auto *s_Photons = dv_src.Photons;
+    const auto *s_Radius = dv_src.Radius;
+    const auto *s_SPX = dv_src.SourcePositionX;
+    const auto *s_SPY = dv_src.SourcePositionY;
+    const auto *s_SPZ = dv_src.SourcePositionZ;
+    const auto *s_ipix = dv_src.ipix;
+    const auto *s_level = dv_src.level;
+    const auto *s_Type = dv_src.Type;
+    const auto *s_Energy = dv_src.Energy;
+    const auto *s_CS = dv_src.CrossSection;
+    const auto *s_CD = dv_src.ColumnDensity;
+    const auto *s_SPD = dv_src.SourcePositionDiff;
+    const auto *s_ETI = dv_src.EmissionTimeInterval;
+    const auto *s_ET = dv_src.EmissionTime;
+    const auto *s_CT = dv_src.CurrentTime;
+    const auto *s_SSID = dv_src.SuperSourceID;
+    const auto *s_GFID = dv_src.GridFlatID;
+    auto *d_Photons = dv_dst.Photons;
+    auto *d_Radius = dv_dst.Radius;
+    auto *d_SPX = dv_dst.SourcePositionX;
+    auto *d_SPY = dv_dst.SourcePositionY;
+    auto *d_SPZ = dv_dst.SourcePositionZ;
+    auto *d_ipix = dv_dst.ipix;
+    auto *d_level = dv_dst.level;
+    auto *d_Type = dv_dst.Type;
+    auto *d_Energy = dv_dst.Energy;
+    auto *d_CS = dv_dst.CrossSection;
+    auto *d_CD = dv_dst.ColumnDensity;
+    auto *d_SPD = dv_dst.SourcePositionDiff;
+    auto *d_ETI = dv_dst.EmissionTimeInterval;
+    auto *d_ET = dv_dst.EmissionTime;
+    auto *d_CT = dv_dst.CurrentTime;
+    auto *d_SSID = dv_dst.SuperSourceID;
+    auto *d_GFID = dv_dst.GridFlatID;
+    const std::uint32_t cnt = static_cast<std::uint32_t>(count);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256)                            \
+    is_device_ptr(s_Photons, s_Radius, s_SPX, s_SPY, s_SPZ, s_ipix, s_level, s_Type,          \
+                  s_Energy, s_CS, s_CD, s_SPD, s_ETI, s_ET, s_CT, s_SSID, s_GFID, d_Photons,  \
+                  d_Radius, d_SPX, d_SPY, d_SPZ, d_ipix, d_level, d_Type, d_Energy, d_CS,     \
+                  d_CD, d_SPD, d_ETI, d_ET, d_CT, d_SSID, d_GFID)
+#endif
+    for (std::uint32_t i = 0; i < cnt; ++i) {
+      d_Photons[i] = s_Photons[i];
+      d_Radius[i] = s_Radius[i];
+      d_SPX[i] = s_SPX[i];
+      d_SPY[i] = s_SPY[i];
+      d_SPZ[i] = s_SPZ[i];
+      d_ipix[i] = s_ipix[i];
+      d_level[i] = s_level[i];
+      d_Type[i] = s_Type[i];
+      d_Energy[i] = s_Energy[i];
+      d_CS[i] = s_CS[i];
+      d_CD[i] = s_CD[i];
+      d_SPD[i] = s_SPD[i];
+      d_ETI[i] = s_ETI[i];
+      d_ET[i] = s_ET[i];
+      d_CT[i] = s_CT[i];
+      d_SSID[i] = s_SSID[i];
+      d_GFID[i] = s_GFID[i];
+    }
+    stage.download(pack_l.total_bytes, 0, enzo::target::FieldGroupIndex::kRtFields);
+    const PhotonSoAView hv = BindView(stage.host(), pack_l);
+    std::memcpy(dst.Photons, hv.Photons, count * sizeof(enzo::Real));
+    std::memcpy(dst.Radius, hv.Radius, count * sizeof(enzo::Coord));
+    std::memcpy(dst.SourcePositionX, hv.SourcePositionX, count * sizeof(enzo::Coord));
+    std::memcpy(dst.SourcePositionY, hv.SourcePositionY, count * sizeof(enzo::Coord));
+    std::memcpy(dst.SourcePositionZ, hv.SourcePositionZ, count * sizeof(enzo::Coord));
+    std::memcpy(dst.ipix, hv.ipix, count * sizeof(std::int64_t));
+    std::memcpy(dst.level, hv.level, count * sizeof(std::int32_t));
+    std::memcpy(dst.Type, hv.Type, count * sizeof(std::int32_t));
+    std::memcpy(dst.Energy, hv.Energy, count * sizeof(enzo::Real));
+    std::memcpy(dst.CrossSection, hv.CrossSection, count * sizeof(double));
+    std::memcpy(dst.ColumnDensity, hv.ColumnDensity, count * sizeof(enzo::Real));
+    std::memcpy(dst.SourcePositionDiff, hv.SourcePositionDiff, count * sizeof(enzo::Real));
+    std::memcpy(dst.EmissionTimeInterval, hv.EmissionTimeInterval, count * sizeof(enzo::Coord));
+    std::memcpy(dst.EmissionTime, hv.EmissionTime, count * sizeof(enzo::Coord));
+    std::memcpy(dst.CurrentTime, hv.CurrentTime, count * sizeof(enzo::Coord));
+    std::memcpy(dst.SuperSourceID, hv.SuperSourceID, count * sizeof(std::int32_t));
+    std::memcpy(dst.GridFlatID, hv.GridFlatID, count * sizeof(std::int32_t));
   }
 
   void swap_with(DevicePhotonQueue &other) noexcept {
@@ -2139,7 +2227,8 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
   constexpr std::int32_t kLanesPerGrid = 256;
   const std::int32_t total_lanes = nslots * kLanesPerGrid;
   const std::size_t res_bytes = static_cast<std::size_t>(total_lanes) * sizeof(IfrontLaneRes);
-  auto *d_res = static_cast<IfrontLaneRes *>(enzo::device_pool::alloc_device_slab(res_bytes));
+  enzo::device_pool::ScopedStagingBuffer res_stage(res_bytes);
+  auto *d_res = reinterpret_cast<IfrontLaneRes *>(res_stage.device());
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_slots, d_res)
@@ -2165,9 +2254,8 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
     d_res[w].idx = best_i;
   }
 
-  std::vector<IfrontLaneRes> h_res(static_cast<std::size_t>(total_lanes));
-  enzo::device_pool::memcpy_d2h(h_res.data(), d_res, res_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
+  res_stage.download(res_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+  const auto *h_res = reinterpret_cast<const IfrontLaneRes *>(res_stage.host());
 
   for (std::int32_t s = 0; s < nslots; s++) {
     enzo::Real bv = enzo::Real(0.0);
@@ -2184,8 +2272,6 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
     h_out_max[s] = bv;
     h_out_idx[s] = bi;
   }
-
-  enzo::device_pool::free_device_slab(d_res, res_bytes);
 }
 
 }  // namespace enzo_rt
