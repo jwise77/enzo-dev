@@ -1075,7 +1075,6 @@ Real EnzoVector::relative_vol_difference(Real *x, Eint var) const {
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
-  gsum = gsum;
 #else
   gsum = sum;
 #endif

@@ -10,6 +10,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "DebugTools.h"
 #include "phys_constants.h"
 
@@ -18,22 +19,7 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
   enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
   Eint field = 0;
 
-  FieldType[NumberOfBaryonFields++] = Density;
-  if (EquationOfState == 0)
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
+  this->ApplyFieldSchema(enzo::init::BuildMHDBlastLoopFieldSchema(false, false));
 
   Eint Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
   if (this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng, BxNum, ByNum,

@@ -29,8 +29,6 @@
 #include "CosmologyParameters.h"
 
 // Function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
 Eint grid::ComputeCRDiffusionTimeStep(Real &dt) {

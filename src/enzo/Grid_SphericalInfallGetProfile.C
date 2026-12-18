@@ -26,8 +26,6 @@
 #include "Grid.h"
 #include "SphericalInfall.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
   /* Return if this grid is not on this processor
       (this routine is not multi-processor safe). */

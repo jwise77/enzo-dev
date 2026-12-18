@@ -27,9 +27,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
+#include "StarTypeDescriptors.h"
 
 void Star::SetFeedbackFlag(Eint flag) {
   this->FeedbackFlag = flag;
@@ -44,11 +42,6 @@ void Star::SetFeedbackFlag(int flag) {
 #endif
 
 Eint Star::SetFeedbackFlag(FLOAT Time) {
-  const Real TypeIILowerMass = 11, TypeIIUpperMass = 40.1;
-  const Real PISNLowerMass = 140, PISNUpperMass = 260;
-  const Real StarClusterSNeStart = 4.0;  // Myr after cluster is born
-  const Real StarClusterSNeEnd = 20.0;   // Myr (lifetime of a 8 SolarMass star)
-
   Eint abs_type;
   Real AgeInMyr;
 
@@ -61,9 +54,7 @@ Eint Star::SetFeedbackFlag(FLOAT Time) {
       if (this->type < 0)  // birth
         this->FeedbackFlag = FORMATION;
       else if (Time > this->BirthTime + this->LifeTime)  // endpoint
-        if (((this->Mass >= PISNLowerMass && this->Mass <= PISNUpperMass) ||
-             (this->Mass >= TypeIILowerMass && this->Mass <= TypeIIUpperMass)) &&
-            PopIIISupernovaExplosions == TRUE)
+        if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE))
           this->FeedbackFlag = SUPERNOVA;
         else
           this->FeedbackFlag = NO_FEEDBACK;  // BH formation
@@ -74,11 +65,15 @@ Eint Star::SetFeedbackFlag(FLOAT Time) {
     case SimpleSource:
       if (this->type < 0)  // birth
         this->FeedbackFlag = FORMATION;
+      else
+        this->FeedbackFlag = NO_FEEDBACK;
+      break;
 
     case PopII:
       AgeInMyr = (Time - BirthTime) * TimeUnits / Myr_s;
       if (this->type > 0)
-        if ((AgeInMyr > StarClusterSNeStart && AgeInMyr < StarClusterSNeEnd) ||
+        if ((AgeInMyr > enzo::star::kStarClusterSNeStartMyr &&
+             AgeInMyr < enzo::star::kStarClusterSNeEndMyr) ||
             StarClusterUnresolvedModel)
           this->FeedbackFlag = CONT_SUPERNOVA;
         else

@@ -24,12 +24,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::FlagCellsToBeRefinedByMetallicity(Eint level) {
   /* declarations */
 
-  Eint i, dim, NumberOfFlaggedCells = 0;
+  Eint i, NumberOfFlaggedCells = 0;
 
   /* Return if this grid is not on this processor. */
   if (MyProcessorNumber != ProcessorNumber)
@@ -46,28 +44,21 @@ Eint grid::FlagCellsToBeRefinedByMetallicity(Eint level) {
   if (MetallicityRefinementMinLevel <= level)
     return NumberOfFlaggedCells;
 
-  /* Find metallicity field.  If no metallicity field exists, quit and
-     yell at user. */
-  Eint MetalNum, SNColourNum;
-  MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-  SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_colours = true;
+  opts.include_units = false;
+  const auto ctx = this->BuildPhysicsContext(opts);
 
+  const Eint MetalNum = ctx.colours.Metal;
+  const Eint SNColourNum = ctx.colours.SNColour;
   if (MetalNum < 0 && SNColourNum < 0) {
     enzo::print(stderr, "FlagCellsToBeRefinedByMetallicity: no metallicity field!\n");
     return -1;
   }
 
-  /* Find fields: density, total energy, velocity1-3. */
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
-    return -1;
-  }
-
-  /* compute size */
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint size = ctx.size;
 
   if (MetalNum > 0)
     for (i = 0; i < size; i++)

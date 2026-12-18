@@ -36,50 +36,20 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, double floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint ReadEquilibriumTable(char *name, FLOAT Time);
 
 Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, ExternalBoundary &Exterior) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *CRName = "CREnergyDensity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *MetalName = "Metal_Density";
-  const char *MetalIaName = "MetalSNIa_Density";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, level, i;
+  Eint dim, ret, i;
 
   /* make sure it is 3D */
 
@@ -308,74 +278,39 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  for (i = 0; i < MAX_FLAGGING_METHODS; i++)
-    if (MinimumMassForRefinement[i] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[i] = MinimumOverDensityForRefinement[i];
-      for (dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[i] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
+  for (i = 0; i < MAX_FLAGGING_METHODS; i++) {
+    enzo::init::SetDefaultMinMassForRefinement(MetaData, i);
+  }
 
   /* If requested, refine the grid to the desired level. */
 
   if (GalaxySimulationRefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->GalaxySimulationInitializeGrid(
-                GalaxySimulationDiskRadius, GalaxySimulationGalaxyMass, GalaxySimulationGasMass,
-                GalaxySimulationDiskPosition, GalaxySimulationDiskScaleHeightz,
-                GalaxySimulationDiskScaleHeightR, GalaxySimulationTruncationRadius,
-                GalaxySimulationDiskDensityCap, GalaxySimulationDarkMatterConcentrationParameter,
-                GalaxySimulationDiskTemperature, GalaxySimulationDiskPressureBalance,
-                GalaxySimulationInitialTemperature, GalaxySimulationUniformDensity,
-                GalaxySimulationEquilibrateChem, GalaxySimulationGasHalo,
-                GalaxySimulationGasHaloScaleRadius, GalaxySimulationGasHaloDensity,
-                GalaxySimulationGasHaloDensity2, GalaxySimulationGasHaloTemperature,
-                GalaxySimulationGasHaloAlpha, GalaxySimulationGasHaloZeta,
-                GalaxySimulationGasHaloZeta2, GalaxySimulationGasHaloCoreEntropy,
-                GalaxySimulationGasHaloRatio, GalaxySimulationGasHaloMetallicity,
-                GalaxySimulationGasHaloRotation, GalaxySimulationGasHaloRotationScaleVelocity,
-                GalaxySimulationGasHaloRotationScaleRadius, GalaxySimulationGasHaloRotationIndex,
-                GalaxySimulationDiskMetallicityEnhancementFactor, GalaxySimulationAngularMomentum,
-                GalaxySimulationUniformVelocity, GalaxySimulationUseMetallicityField,
-                GalaxySimulationInflowTime, GalaxySimulationInflowDensity, level,
-                GalaxySimulationCR) == FAIL) {
-          ENZO_FAIL("Error in GalaxySimulationInitialize[Sub]Grid.");
-        } else {  // if initialization didn't fail, set flag
-          Temp->GridData->_GalaxySimulationInitialization = 1;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+          if (subgrid->GalaxySimulationInitializeGrid(
+                  GalaxySimulationDiskRadius, GalaxySimulationGalaxyMass, GalaxySimulationGasMass,
+                  GalaxySimulationDiskPosition, GalaxySimulationDiskScaleHeightz,
+                  GalaxySimulationDiskScaleHeightR, GalaxySimulationTruncationRadius,
+                  GalaxySimulationDiskDensityCap, GalaxySimulationDarkMatterConcentrationParameter,
+                  GalaxySimulationDiskTemperature, GalaxySimulationDiskPressureBalance,
+                  GalaxySimulationInitialTemperature, GalaxySimulationUniformDensity,
+                  GalaxySimulationEquilibrateChem, GalaxySimulationGasHalo,
+                  GalaxySimulationGasHaloScaleRadius, GalaxySimulationGasHaloDensity,
+                  GalaxySimulationGasHaloDensity2, GalaxySimulationGasHaloTemperature,
+                  GalaxySimulationGasHaloAlpha, GalaxySimulationGasHaloZeta,
+                  GalaxySimulationGasHaloZeta2, GalaxySimulationGasHaloCoreEntropy,
+                  GalaxySimulationGasHaloRatio, GalaxySimulationGasHaloMetallicity,
+                  GalaxySimulationGasHaloRotation, GalaxySimulationGasHaloRotationScaleVelocity,
+                  GalaxySimulationGasHaloRotationScaleRadius, GalaxySimulationGasHaloRotationIndex,
+                  GalaxySimulationDiskMetallicityEnhancementFactor, GalaxySimulationAngularMomentum,
+                  GalaxySimulationUniformVelocity, GalaxySimulationUseMetallicityField,
+                  GalaxySimulationInflowTime, GalaxySimulationInflowDensity, child_level - 1,
+                  GalaxySimulationCR) == FAIL) {
+            ENZO_FAIL("Error in GalaxySimulationInitialize[Sub]Grid.");
+          }
+          subgrid->_GalaxySimulationInitialization = 1;
+          return SUCCESS;
+        }) == FAIL) {
+      return FAIL;
     }
   }  // end: if (GalaxySimulationRefineAtStart)
 
@@ -420,6 +355,12 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     GalaxySimulationPreWindVelocity[0] = 0.0;
     GalaxySimulationPreWindVelocity[1] = 0.0;
     GalaxySimulationPreWindVelocity[2] = 0.0;
+
+    if (GalaxySimulationRPSWind == 2) {
+      if (InitializeGalaxySimulationRPSWindTable() == FAIL) {
+        ENZO_FAIL("Error in InitializeGalaxySimulationRPSWindTable.\n");
+      }
+    }
   }
 
   // If we used the Equilibrium Table, delete it
@@ -446,51 +387,10 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  if (MetaData.TopGridRank > 1)
-    DataLabel[count++] = Vel2Name;
-  if (MetaData.TopGridRank > 2)
-    DataLabel[count++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[count++] = BxName;
-    DataLabel[count++] = ByName;
-    DataLabel[count++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[count++] = PhiName;
-  }
-  if (CRModel)
-    DataLabel[count++] = CRName;
-  if (MultiSpecies) {
-    DataLabel[count++] = ElectronName;
-    DataLabel[count++] = HIName;
-    DataLabel[count++] = HIIName;
-    DataLabel[count++] = HeIName;
-    DataLabel[count++] = HeIIName;
-    DataLabel[count++] = HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[count++] = HMName;
-      DataLabel[count++] = H2IName;
-      DataLabel[count++] = H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[count++] = DIName;
-      DataLabel[count++] = DIIName;
-      DataLabel[count++] = HDIName;
-    }
-  }
-  if (GalaxySimulationUseMetallicityField)
-    DataLabel[count++] = MetalName;
-  if (StarMakerTypeIaSNe)
-    DataLabel[count++] = MetalIaName;
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildGalaxySimulationFieldSchema(MetaData.TopGridRank,
+                                                   GalaxySimulationUseMetallicityField != 0),
+      false);
 
   /* Write parameters to parameter output file */
 

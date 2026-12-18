@@ -26,9 +26,7 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
+#include "EnzoScratchPool.h"
 
 Eint grid::ComputeCRStreaming() {
   if (ProcessorNumber != MyProcessorNumber)
@@ -38,43 +36,35 @@ Eint grid::ComputeCRStreaming() {
     return SUCCESS;
 
   // Some locals
-  Eint size = 1, idx, i, j, k;
+  Eint idx, i, j, k;
   Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho, stability_factor;
   Real dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
 
-  Real *dx = new Real[GridRank];
+  Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
+                            (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
+                            (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
 
-  dx[0] = CellWidth[0][0];
-  dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
-  dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = true;
+  opts.require_phi_for_mhd_rk = true;
+  opts.include_cr = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint CRNum = ctx.hydro.CR;
 
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  enzo::ScratchScope scratch;
+  const std::size_t n_cells = static_cast<std::size_t>(size);
+  Real *Fcx = scratch.alloc<Real>(n_cells);
+  Real *Fcy = scratch.alloc<Real>(n_cells);
+  Real *Fcz = scratch.alloc<Real>(n_cells);
 
-  Real *Fcx = new Real[size];
-  Real *Fcy = new Real[size];
-  Real *Fcz = new Real[size];
-
-  // We obtain the current cr field ...
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
   cr = BaryonField[CRNum];
-  Bx = BaryonField[B1Num];
-  By = BaryonField[B2Num];
-  Bz = BaryonField[B3Num];
-
-  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  Real VelocityUnits = 1.0, TimeUnits = 1.0;
-  double MassUnits = 1.0;
-
-  // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
+  Bx = BaryonField[ctx.mhd.B1];
+  By = BaryonField[ctx.mhd.B2];
+  Bz = BaryonField[ctx.mhd.B3];
   stability_factor = CRStreamStabilityFactor * dx[0];
 
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
@@ -148,11 +138,6 @@ Eint grid::ComputeCRStreaming() {
           BaryonField[CRNum][idx] = 3.0;
         }
   }
-
-  delete[] Fcx;
-  delete[] Fcy;
-  delete[] Fcz;
-  delete[] dx;
 
   return SUCCESS;
 }

@@ -33,6 +33,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 
+#ifdef USE_SQLITE
 const char creation_query[] =
     "CREATE TABLE IF NOT EXISTS simulation_outputs ("
     "dset_uuid TEXT PRIMARY KEY, "
@@ -43,12 +44,9 @@ const char creation_query[] =
     "simulation_uuid TEXT NOT NULL, "
     "redshift REAL, time REAL, "
     "topgrid0 INTEGER, topgrid1 INTEGER, topgrid2 INTEGER)";
+#endif
 
 /* function prototypes */
-
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 
 Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID, char *dset_uuid,
                          char *Filename) {

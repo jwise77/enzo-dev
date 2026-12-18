@@ -31,8 +31,6 @@
 #include "CommunicationUtilities.h"
 
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint StarParticleSetRefinementLevel(Star *AllStars) {
   if (PopIIISupernovaMustRefine == FALSE)

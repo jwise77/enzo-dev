@@ -23,14 +23,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 #define TOLERANCE 1.0e-6
 
 /* function prototypes */
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::ZeldovichPancakeInitializeGrid(
     Eint ZeldovichPancakeDirection, Real ZeldovichPancakeCentralOffset,
@@ -50,30 +48,10 @@ Eint grid::ZeldovichPancakeInitializeGrid(
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  Eint vel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (MaxVelocityIndex > 1) {
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  }
-  if (MaxVelocityIndex > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-  Eint iTE = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-    if (UsePoissonDivergenceCleaning) {
-      FieldType[NumberOfBaryonFields++] = Phi_pField;
-    }
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildZeldovichPancakeFieldSchema();
+  this->ApplyFieldSchema(schema);
+  const Eint vel = schema.find_or_zero(Velocity1);
+  const Eint iTE = schema.find_or_zero(TotalEnergy);
 
   /* Return if this doesn't concern us. */
 

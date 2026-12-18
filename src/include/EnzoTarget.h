@@ -36,6 +36,7 @@ ENZO_OMP_PRAGMA(omp requires unified_shared_memory)
 
 namespace enzo::target {
 
+ENZO_BEGIN_DECLARE_TARGET
 inline constexpr std::size_t kSlabAlignBytes = 128;
 
 constexpr std::size_t slab_elem_alignment(std::size_t elem_size) noexcept {
@@ -52,6 +53,7 @@ constexpr std::size_t align_up_elements(std::size_t count, std::size_t elem_size
 constexpr std::size_t align_up_bytes(std::size_t bytes) noexcept {
   return (bytes == 0) ? 0 : (((bytes + kSlabAlignBytes - 1) / kSlabAlignBytes) * kSlabAlignBytes);
 }
+ENZO_END_DECLARE_TARGET
 
 enum class DeviceMode : std::uint8_t {
   kAuto = 0,

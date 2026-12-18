@@ -23,8 +23,6 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGrids, Eint level,
                              Real dt) {
   /* Preserves the energy values:

@@ -23,10 +23,9 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 #include "EOS.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
                           Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
 
@@ -38,101 +37,39 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   /* declarations */
 
   Eint dim, i, j, k, l, n, size, igrid, activesize;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-#ifdef TRANSFER
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0,
-       RPresNum2 = 0, RPresNum3 = 0;
-#endif
-
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  //  if(HydroMethod == Zeus_Hydro)
-  //  FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  //else
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  if (UsePoissonDivergenceCleaning)
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
-
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-  //  FieldType[ColourNum = NumberOfBaryonFields++] = Metallicity;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
     return FAIL;
   }
 
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  schema_opts.include_driving = true;
+  schema_opts.include_grav_potential = true;
+  schema_opts.include_accel_fields = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
 #ifdef TRANSFER
   if (RadiativeTransfer) {
-    if (MultiSpecies) {
-      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
-      FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
-      FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
-      if (MultiSpecies > 1) {
-        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
-      }
-    }
-
-    if (RadiationPressure) {
-      FieldType[RPresNum1 = NumberOfBaryonFields++] = RadPressure0;
-      FieldType[RPresNum2 = NumberOfBaryonFields++] = RadPressure1;
-      FieldType[RPresNum3 = NumberOfBaryonFields++] = RadPressure2;
-    }
-
     NumberOfPhotonPackages = 0;
     PhotonPackages.clear();
   }
 #endif
-
-  Eint idrivex = 0, idrivey = 0, idrivez = 0;
-  if (UseDrivingField) {
-    idrivex = NumberOfBaryonFields;
-    idrivey = idrivex + 1;
-    idrivez = idrivex + 2;
-    FieldType[NumberOfBaryonFields++] = DrivingField1;
-    FieldType[NumberOfBaryonFields++] = DrivingField2;
-    FieldType[NumberOfBaryonFields++] = DrivingField3;
-  }
-
-  if (WritePotential) {
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-    FieldType[NumberOfBaryonFields++] = AccelerationField1;
-    FieldType[NumberOfBaryonFields++] = AccelerationField2;
-    FieldType[NumberOfBaryonFields++] = AccelerationField3;
-  }
+  const Eint idrivex = schema.find_or_zero(DrivingField1);
+  const Eint idrivey = schema.find_or_zero(DrivingField2);
+  const Eint idrivez = schema.find_or_zero(DrivingField3);
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -585,11 +522,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   if (PutSink == 1 && level == 0) {  // set it up on level zero and make it mustrefine
 
     //    double mass_p = 20.0*1.989e33;
-    double mass_p = 3.415 * 1.989e33;
+    double mass_p = 3.415 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
-    double t_dyn = sqrt(3 * M_PI / (6.672e-8 * den_p * DensityUnits));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * DensityUnits));
     t_dyn /= TimeUnits;
 
     double dxm = dx / pow(RefineBy, MaximumRefinementLevel);
@@ -648,11 +585,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     this->AllocateNewParticles(NumberOfParticles);
 
     //    double mass_p = 20.0*1.989e33;
-    double mass_m = 3.415 * 1.989e33;  //Mass of massive stars
+    double mass_m = 3.415 * enzo::phys::SolarMass;  // Mass of massive stars
     mass_m /= MassUnits;
     double dx = CellWidth[0][0];
     double den_m = mass_m / pow(dx, 3);
-    double t_dyn_m = sqrt(3 * M_PI / (6.672e-8 * den_m * DensityUnits));
+    double t_dyn_m = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_m * DensityUnits));
     t_dyn_m /= TimeUnits;
     double dxm = dx / pow(RefineBy, MaximumRefinementLevel);
 
@@ -770,11 +707,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   printf("XXX PutSinkParticle = %" ISYM"\n", PutSinkParticle);
   if (PutSinkParticle == 1 && level == 0) {
     NumberOfParticleAttributes = 6;
-    double mass_p = 1.1*1.989e33;
+    double mass_p = 1.1 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx,3);
-    double t_dyn = sqrt(3*Pi/(6.672e-8*den_p*DensityUnits));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * DensityUnits));
     t_dyn /= TimeUnits;
 
     NumberOfParticles = 1;
@@ -805,7 +742,7 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
 
   Eint TestMerge = 0;
   if (TestMerge == 1 && level == 0) {
-    double mass_p = 0.05 * 1.989e33;
+    double mass_p = 0.05 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

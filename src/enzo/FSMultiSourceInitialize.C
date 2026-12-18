@@ -27,6 +27,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 /* default constants */
 #define DEFAULT_MU 0.6  // mean molecular mass
@@ -40,13 +41,6 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering FSMultiSourceInitialize routine\n");
-
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel0Name = "x-velocity";
-  const char *Vel1Name = "y-velocity";
-  const char *Vel2Name = "z-velocity";
-  const char *RadName = "FS_Radiation";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
@@ -98,16 +92,10 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   // set up field names and units
-  Eint BaryonField = 0;
-  DataLabel[BaryonField++] = DensName;
-  DataLabel[BaryonField++] = TEName;
-  DataLabel[BaryonField++] = Vel0Name;
-  DataLabel[BaryonField++] = Vel1Name;
-  DataLabel[BaryonField++] = Vel2Name;
-  DataLabel[BaryonField++] = RadName;
-
-  for (Eint i = 0; i < BaryonField; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildRadHydroFLDFieldSchema(false, false, false, false, "Internal_Energy",
+                                              "FS_Radiation", false),
+      false);
 
   return SUCCESS;
 

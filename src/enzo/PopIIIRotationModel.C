@@ -34,46 +34,41 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint j, bin, nvalue;
-Real frac, a, b, c, Mass, age;
-double Q, Q_lower, Q_upper;
+Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
+
+namespace {
 
 const Eint nentries = 9;
 const Real mass_list[] = {9.0, 12.0, 15.0, 20.0, 30.0, 40.0, 60.0, 85.0, 120.0};
 
-Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
-
 Eint find_element(Real element, const Real array[], Eint n) {
-  nvalue = -1;
-  for (j = 0; j < n; j++) {
+  for (Eint j = 0; j < n; j++) {
     if (array[j] == element) {
-      nvalue = j;
-      break;
+      return j;
     }
   }
-  return nvalue;
+  return -1;
 }
 
-double InterpolateQ(Real Mass, Real age, Real *parameters_a, Real *parameters_b,
-                    Real *parameters_c) {
-  Real age2 = age * age;
-
-  if (find_element(Mass, (Real *)mass_list, nentries) != -1) {
-    Q = (parameters_a[nvalue] * age2 + parameters_b[nvalue] * age + parameters_c[nvalue]);
-    return Q;
-  } else {
-    bin = search_lower_bound((Real *)mass_list, Mass, 0, nentries, nentries);
-    frac = (Mass - mass_list[bin]) / (mass_list[bin + 1] - mass_list[bin]);
-    Q_lower = ((parameters_a[bin] * age2) + (parameters_b[bin] * age) + parameters_c[bin]);
-    Q_upper =
-        ((parameters_a[bin + 1] * age2) + (parameters_b[bin + 1] * age) + parameters_c[bin + 1]);
-
-    Q = Q_lower + frac * (Q_upper - Q_lower);
-    return Q;
+double InterpolateQ(Real Mass, Real age, const Real *parameters_a, const Real *parameters_b,
+                    const Real *parameters_c) {
+  const Real age2 = age * age;
+  const Eint exact_idx = find_element(Mass, mass_list, nentries);
+  if (exact_idx != -1) {
+    return parameters_a[exact_idx] * age2 + parameters_b[exact_idx] * age + parameters_c[exact_idx];
   }
+  const Eint bin = search_lower_bound(const_cast<Real *>(mass_list), Mass, 0, nentries, nentries);
+  const Real frac = (Mass - mass_list[bin]) / (mass_list[bin + 1] - mass_list[bin]);
+  const double Q_lower = (parameters_a[bin] * age2) + (parameters_b[bin] * age) + parameters_c[bin];
+  const double Q_upper =
+      (parameters_a[bin + 1] * age2) + (parameters_b[bin + 1] * age) + parameters_c[bin + 1];
+  return Q_lower + frac * (Q_upper - Q_lower);
 }
 
-double CalculateRotationalPhotonRates(Real Mass, Real age, Eint species) {
+}  // namespace
+
+Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species) {
+  double Q = 0.0;
   if (species == 0) {
     static Real parameters_a[] = {-0.3014, 0.03601, 0.1357, 0.2404, 0.2116,
                                   0.1807,  0.1118,  0.0901, 0.0683};
@@ -108,10 +103,11 @@ double CalculateRotationalPhotonRates(Real Mass, Real age, Eint species) {
 
     Q = InterpolateQ(Mass, age, parameters_a, parameters_b, parameters_c);
   }
-  return Q;
+  return static_cast<Real>(Q);
 }
 
-double CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species) {
+Real CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species) {
+  double Q = 0.0;
   if (species == 0) {
     static Real parameters_a[] = {-0.35938, -0.03421, 0.05179, 0.17966, 0.18772,
                                   0.17035,  0.15019,  0.12873, 0.12268};
@@ -147,5 +143,5 @@ double CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species) {
     Q = InterpolateQ(Mass, age, parameters_a, parameters_b, parameters_c);
   }
 
-  return Q;
+  return static_cast<Real>(Q);
 }

@@ -28,6 +28,8 @@
 /
 ************************************************************************/
 #ifdef TRANSFER
+#include <vector>
+
 #include "gFLDProblem.h"
 
 Eint gFLDProblem::lsetup(EnzoVector *u) {
@@ -164,13 +166,13 @@ Eint gFLDProblem::lsetup(EnzoVector *u) {
     // we compute the local components of the Jacobian system via
     // finite-differencing.
     //   get typical values for input vectors
-    Real utypical[2 + Nchem];
+    std::vector<Real> utypical(2 + Nchem, 0.0);
     utypical[0] = U0->rmsnorm_component(0);  // radiation energy
     for (i = 2; i < Nchem + 2; i++)          // chemistry
       utypical[i] = U0->rmsnorm_component(i);
 
     //      override fluid energy correction typical value (since ec0=0)
-    Real dtmp1 = 0.0, dtmp2 = 0.0;
+    Real dtmp1 = 0.0;
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       dtmp1 += eh[i] * eh[i];
     dtmp1 = sqrt(dtmp1 / ArrDims[0] / ArrDims[1] / ArrDims[2]) / ecScale;
@@ -178,7 +180,8 @@ Eint gFLDProblem::lsetup(EnzoVector *u) {
     if (layout[0] * layout[1] * layout[2] == 1)
       utypical[1] = dtmp1;
     else {
-      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      Real dtmp2 = 0.0;
+      MPI_Datatype DataType = enzo::mpi_type<Real>();
       int one = 1;
       MPI_Allreduce(&dtmp1, &dtmp2, one, DataType, MPI_SUM, MPI_COMM_WORLD);
       utypical[1] = dtmp2 / NumberOfProcessors;  // estimate based on equidistribution

@@ -26,8 +26,6 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid);
 
 // the following HDF5 helper routines are defined in
@@ -132,7 +130,7 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   if (io_log)
     enzo::print(log_fptr, "FinestLevel = {}\n", FinestLevel);
 
-  Eint NumberOfGrids[FinestLevel + 1];
+  Eint NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
   Eint TotalNumberOfGrids = 0;
   for (level = 0; level <= FinestLevel; level++) {
     NumberOfGrids[level] = 0;

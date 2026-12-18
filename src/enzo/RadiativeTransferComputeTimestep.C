@@ -39,10 +39,6 @@ extern Eint LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //int LastTimestepUseHII = FALSE;
 Real LastPhotonDT[2] = {-1, -1};
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                       Real dtLevelAbove, Eint level) {
   if (RadiativeTransferAdaptiveTimestep == FALSE && dtPhoton != FLOAT_UNDEFINED)

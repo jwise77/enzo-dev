@@ -23,8 +23,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "phys_constants.h"
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint grid::PutSinkRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
   /* declarations */
 

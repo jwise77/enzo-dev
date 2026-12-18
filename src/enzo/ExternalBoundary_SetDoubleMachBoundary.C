@@ -25,8 +25,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint ExternalBoundary::SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]) {
   /* declarations */
 

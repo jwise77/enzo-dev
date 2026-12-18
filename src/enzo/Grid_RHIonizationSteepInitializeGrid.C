@@ -23,12 +23,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 #include "phys_constants.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RHIonizationSteepInitializeGrid(Eint NumChemicals, Real NumDensity, Real DensityRadius,
                                            Real DensityCenter0, Real DensityCenter1,
@@ -51,37 +50,24 @@ Eint grid::RHIonizationSteepInitializeGrid(Eint NumChemicals, Real NumDensity, R
     return SUCCESS;
 
   // create necessary baryon fields
-  Eint RhoNum = 0, TENum = 0, IENum = 0, V0Num = 0, V1Num = 0, V2Num = 0, EgNum = 0, DeNum = 0,
-       HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, kphHINum = 0, kphHeINum = 0,
-       kphHeIINum = 0, gammaNum = 0, kdissH2INum = 0;
-  NumberOfBaryonFields = 0;
-  FieldType[RhoNum = NumberOfBaryonFields++] = Density;
-  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
-  FieldType[V0Num = NumberOfBaryonFields++] = Velocity1;
-  FieldType[V1Num = NumberOfBaryonFields++] = Velocity2;
-  FieldType[V2Num = NumberOfBaryonFields++] = Velocity3;
-  FieldType[EgNum = NumberOfBaryonFields++] = RadiationFreq0;
-  FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-  FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-  FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-  if ((NumChemicals == 3) || (MultiSpecies > 0)) {
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-  }
-  // if using external chemistry/cooling, set rate fields
-  if (RadiativeCooling) {
-    FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
-    FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
-    if (RadiativeTransferHydrogenOnly == FALSE) {
-      FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
-      FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
-    }
-    if (MultiSpecies > 1)
-      FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildRadHydroFLDFieldSchema(
+      true, (NumChemicals == 3) || (MultiSpecies > 0), RadiativeCooling != 0, false);
+  this->ApplyFieldSchema(schema);
+  const Eint RhoNum = schema.find_or_zero(Density);
+  const Eint TENum = schema.find_or_zero(TotalEnergy);
+  const Eint IENum = schema.find_or_zero(InternalEnergy);
+  const Eint V0Num = schema.find_or_zero(Velocity1);
+  const Eint V1Num = schema.find_or_zero(Velocity2);
+  const Eint V2Num = schema.find_or_zero(Velocity3);
+  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
+  const Eint DeNum = schema.find_or_zero(ElectronDensity);
+  const Eint HINum = schema.find_or_zero(HIDensity);
+  const Eint HIINum = schema.find_or_zero(HIIDensity);
+  const Eint HeINum = schema.find_or_zero(HeIDensity);
+  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
+  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const Eint kphHINum = schema.find_or_zero(kphHI);
+  const Eint gammaNum = schema.find_or_zero(PhotoGamma);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;

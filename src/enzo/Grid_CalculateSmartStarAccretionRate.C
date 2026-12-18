@@ -26,16 +26,14 @@
 #include "phys_constants.h"
 #include "ActiveParticle_SmartStar.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
+#include "EnzoSubgridKernels.h"
 
 #define USEBOUNDEDNESS 0
 #define TINY_NUMBER 1e-20
 #define SMALL_NUMBER 1e-6
 #define ACCRETION_LIMIT 1e-1
 #define C_VISC 2.1e6
-Real bondi_alpha(Real x);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                            FLOAT *KernelRadius, FLOAT *SumOfWeights) {
@@ -50,23 +48,18 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
                        ThisParticle->ReturnVelocity()[2]};
   Eint cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
   Eint cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
-  Real CellVolume = 1.0;
-  /* Calculate cell volume */
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    CellVolume *= CellWidth[dim][0];
-  }
+  Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
   Real mparticle = ThisParticle->ReturnMass() * CellVolume;
   ActiveParticleType_SmartStar *SS;
   SS = static_cast<ActiveParticleType_SmartStar *>(ThisParticle);
   SS->mass_in_accretion_sphere = 0.0;
-  Real WeightedSum = 0, AverageDensity = 0, RhoInfinity = 0.0;
+  Real AverageDensity = 0, RhoInfinity = 0.0;
   Real AverageT = 0, TotalGasMass = 0;
-  Real lambda_c = 0.25 * exp(1.5);
-  FLOAT radius2 = 0.0;
   Real Weight = 0.0;
   /* Find the Bondi-Hoyle radius */
   Eint size = this->GetGridSize();
-  Real *Temperature = new Real[size]();
+  enzo::ScratchScope scratch;
+  Real *Temperature = scratch.alloc_zeroed<Real>(size);
 
   this->ComputeTemperatureField(Temperature);
   /* Get indices in BaryonField for density, internal energy, thermal energy,
@@ -116,33 +109,21 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
     *KernelRadius = enzo::max(BondiHoyleRadius, AccretionRadius);
   }
 
-  Eint numcells = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        radius2 = enzo::pow((CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xparticle[0], 2) +
-                  enzo::pow((CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) - xparticle[1], 2) +
-                  enzo::pow((CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]) - xparticle[2], 2);
-
-        if ((AccretionRadius * AccretionRadius) > radius2) {
-          //printf("Grid:index = %" ISYM "\n", index);
-          WeightedSum +=
-              BaryonField[DensNum][index] * exp(-radius2 / ((*KernelRadius) * (*KernelRadius)));
-          (*SumOfWeights) += exp(-radius2 / ((*KernelRadius) * (*KernelRadius)));
-          AverageT += Temperature[index];
-          TotalGasMass += BaryonField[DensNum][index] * CellVolume;
-          numcells++;
-        }
-      }
-    }
+  const enzo::subgrid::GaussianAccretionSphereStats sphere_stats =
+      enzo::subgrid::AccumulateGaussianAccretionSphere(
+          GridStartIndex, GridEndIndex, GridDimension, CellLeftEdge, CellWidth,
+          BaryonField[DensNum], Temperature, xparticle, AccretionRadius, *KernelRadius, CellVolume);
+  (*SumOfWeights) += sphere_stats.weight_sum;
+  AverageT = sphere_stats.temp_sum;
+  TotalGasMass = sphere_stats.total_gas_mass;
+  const Real cg_temp = Temperature[cgindex];
+  if (sphere_stats.num_cells > 0) {
+    Weight = 1.0 / static_cast<Real>(sphere_stats.num_cells);
+    AverageT *= Weight;
   }
-  delete[] Temperature;
-  Weight = 1.0 / numcells;
-  AverageT *= Weight;
-  if (AverageT <= 0.0)
-    AverageT = Temperature[cgindex];
-  AverageDensity = WeightedSum / (*SumOfWeights);
+  if (!(AverageT > 0.0))
+    AverageT = cg_temp;
+  AverageDensity = sphere_stats.weighted_density_sum / (*SumOfWeights);
 #ifdef DEBUG_AP
   enzo::print("AverageDensity = {:g}\n", AverageDensity);
 #endif
@@ -163,13 +144,12 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
     enzo::print("Doing SPHERICAL_BONDI_HOYLE_FORMALISM, SmartStarAccretion = {}\n",
                 SmartStarAccretion);
 #endif
-    RhoInfinity = AverageDensity / bondi_alpha(1.2 * CellWidth[0][0] / BondiHoyleRadius);
-
     /* Bondi Hoyle */
-    AccretionRate = (4 * pi * RhoInfinity * enzo::pow(BondiHoyleRadius, 2) *
-                     sqrt(enzo::pow(lambda_c * cInfinity, 2) + enzo::pow(vInfinity, 2)));
+    AccretionRate = enzo::subgrid::ComputeBondiHoyleAccretionRate(
+        AverageDensity, CellWidth[0][0], BondiHoyleRadius, cInfinity, vInfinity);
     /* Include Vorticity component if specified */
     if (SPHERICAL_BONDI_HOYLE_FORMALISM_WITH_VORTICITY == SmartStarAccretion) {
+      RhoInfinity = AverageDensity / bondi_alpha(1.2 * CellWidth[0][0] / BondiHoyleRadius);
 #ifdef DEBUG_AP
       enzo::print(
           "Doing SPHERICAL_BONDI_HOYLE_FORMALISM_WIDTH_VORTICITY, SmartStarAccretion = {}\n",
@@ -236,9 +216,8 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
     Real c_s = sqrt(Gamma * kboltz * AverageT / (Mu * mh)) * TimeUnits / LengthUnits;
     Real V_phi = CalculateCirculisationSpeed(Vel1Num, AccretionRadius, xparticle, vparticle);
     /* Bondi Hoyle */
-    RhoInfinity = AverageDensity / bondi_alpha(1.2 * CellWidth[0][0] / BondiHoyleRadius);
-    AccretionRate = (4 * pi * RhoInfinity * enzo::pow(BondiHoyleRadius, 2) *
-                     sqrt(enzo::pow(lambda_c * cInfinity, 2) + enzo::pow(vInfinity, 2)));
+    AccretionRate = enzo::subgrid::ComputeBondiHoyleAccretionRate(
+        AverageDensity, CellWidth[0][0], BondiHoyleRadius, cInfinity, vInfinity);
     //printf("AccretionRate = %g\n", AccretionRate);
     //printf("C_VISC = %g C_VISC^{1/3} = %g\t V_phi = %g\t c_s = %g km/s\n",
     //	   C_VISC, POW(C_VISC, 1.0/3.0), V_phi*VelUnits, c_s*VelUnits);
@@ -448,10 +427,16 @@ Real grid::ConvergentMassFlow(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius,
 #endif
   Real mdot = 0.0;
   Real epsilon = AccretionRadius * 0.1;
+  Eint DensNumLocal = 0, GENumLocal = 0, TENumLocal = 0;
+  Eint Vel1Local = 0, Vel2Local = 0, Vel3Local = 0;
+  if (this->IdentifyPhysicalQuantities(DensNumLocal, GENumLocal, Vel1Local, Vel2Local, Vel3Local,
+                                       TENumLocal) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  }
   Real *density = BaryonField[DensNum];
   Real *gasvelx = BaryonField[Vel1Num];
-  Real *gasvely = BaryonField[Vel1Num++];
-  Real *gasvelz = BaryonField[Vel1Num++];
+  Real *gasvely = BaryonField[Vel2Local];
+  Real *gasvelz = BaryonField[Vel3Local];
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
@@ -551,6 +536,8 @@ Real grid::CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius, FLOA
       }
     }
   }
+  if (numcells == 0)
+    return 0.0;
   total_vorticity[0] /= numcells;
   total_vorticity[1] /= numcells;
   total_vorticity[2] /= numcells;
@@ -596,5 +583,5 @@ FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Tem
   enzo::print("{}: CellTemperature = {:f} K\n", __FUNCTION__, CellTemperature);
   enzo::print("{}: Celllength = {:e} pc\n", __FUNCTION__, CellWidth[0][0] * LengthUnits / pc_cm);
 #endif
-  return Gcode * mparticle / (pow(vInfinity, 2) + pow(cInfinity, 2));
+  return enzo::subgrid::ComputeBondiHoyleRadius(Gcode, mparticle, vInfinity, cInfinity);
 }

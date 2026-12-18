@@ -525,20 +525,113 @@ inline int fscan_param_str(std::FILE *fp, std::string_view name, char *buf,
 }
 
 // --- Parameter Writers ---
+namespace detail {
+
+template <typename T>
+inline void print_param_value(std::FILE *fp, const T &val) {
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, bool>) {
+    enzo::print(fp, "{}", val ? 1 : 0);
+  } else if constexpr (std::is_same_v<U, float>) {
+    enzo::print(fp, "{:.7g}", val);
+  } else if constexpr (std::is_same_v<U, double>) {
+    enzo::print(fp, "{:.14g}", val);
+  } else if constexpr (std::is_floating_point_v<U>) {
+    enzo::print(fp, "{:.21g}", val);
+  } else if constexpr (std::is_same_v<U, char *> || std::is_same_v<U, const char *>) {
+    enzo::print(fp, "{}", static_cast<const char *>(val));
+  } else {
+    enzo::print(fp, "{}", val);
+  }
+}
+
+inline void print_param_value(std::FILE *fp, const char *val) {
+  enzo::print(fp, "{}", val);
+}
+
+}  // namespace detail
+
 template <typename T>
 inline void write_param(std::FILE *fp, std::string_view name, const T &val) {
-  if constexpr (std::is_same_v<T, bool>) {
-    enzo::print(fp, "{} = {}\n", name, val ? 1 : 0);
-  } else if constexpr (std::is_floating_point_v<T>) {
-    enzo::print(fp, "{} = {:g}\n", name, val);
-  } else {
-    enzo::print(fp, "{} = {}\n", name, val);
+  enzo::print(fp, "{} = ", name);
+  detail::print_param_value(fp, val);
+  std::fputc('\n', fp);
+}
+
+inline void write_param(std::FILE *fp, std::string_view name, const char *val) {
+  enzo::print(fp, "{} = {}\n", name, val);
+}
+
+inline void write_param_if_set(std::FILE *fp, std::string_view name, const char *val) {
+  if (val != nullptr) {
+    write_param(fp, name, val);
   }
 }
 
 template <typename T>
 inline void write_param_full(std::FILE *fp, std::string_view name, const T &val) {
   enzo::print(fp, "{} = {}\n", name, enzo::full_prec(val));
+}
+
+template <typename T>
+inline void write_param_array(std::FILE *fp, std::string_view name, const T *arr,
+                              std::size_t count) {
+  enzo::print(fp, "{} =", name);
+  if (arr != nullptr) {
+    for (std::size_t i = 0; i < count; ++i) {
+      std::fputc(' ', fp);
+      detail::print_param_value(fp, arr[i]);
+    }
+  }
+  std::fputc('\n', fp);
+}
+
+template <typename T, std::size_t N>
+inline void write_param_array(std::FILE *fp, std::string_view name, const T (&arr)[N]) {
+  write_param_array(fp, name, arr, N);
+}
+
+template <typename... Args>
+inline void write_param_multi(std::FILE *fp, std::string_view name, const Args &...args) {
+  enzo::print(fp, "{} =", name);
+  ((std::fputc(' ', fp), detail::print_param_value(fp, args)), ...);
+  std::fputc('\n', fp);
+}
+
+template <typename IdxT, typename T>
+inline void write_param_indexed(std::FILE *fp, std::string_view name, IdxT idx, const T &val) {
+  enzo::print(fp, "{}[{}] = ", name, idx);
+  detail::print_param_value(fp, val);
+  std::fputc('\n', fp);
+}
+
+template <typename IdxT>
+inline void write_param_indexed(std::FILE *fp, std::string_view name, IdxT idx, const char *val) {
+  enzo::print(fp, "{}[{}] = {}\n", name, idx, val);
+}
+
+template <typename IdxT, typename T>
+inline void write_param_indexed_full(std::FILE *fp, std::string_view name, IdxT idx, const T &val) {
+  enzo::print(fp, "{}[{}] = {}\n", name, idx, enzo::full_prec(val));
+}
+
+template <typename IdxT, typename T>
+inline void write_param_indexed_array(std::FILE *fp, std::string_view name, IdxT idx, const T *arr,
+                                      std::size_t count) {
+  enzo::print(fp, "{}[{}] =", name, idx);
+  if (arr != nullptr) {
+    for (std::size_t i = 0; i < count; ++i) {
+      std::fputc(' ', fp);
+      detail::print_param_value(fp, arr[i]);
+    }
+  }
+  std::fputc('\n', fp);
+}
+
+template <typename IdxT, typename T, std::size_t N>
+inline void write_param_indexed_array(std::FILE *fp, std::string_view name, IdxT idx,
+                                      const T (&arr)[N]) {
+  write_param_indexed_array(fp, name, idx, arr, N);
 }
 
 }  // namespace enzo

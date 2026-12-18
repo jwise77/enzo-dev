@@ -41,8 +41,6 @@ extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Ei
                                         Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
                                         Eint *dstart3);
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
                    FLOAT t[MAX_DIMENSION], Eint dims, FLOAT period[MAX_DIMENSION], Eint *shift,
                    Eint skipto);

@@ -15,6 +15,8 @@
 ************************************************************************/
 #ifdef TRANSFER
 
+#include <vector>
+
 #include "gFLDProblem.h"
 #include "InexactNewton.h"
 #include "CosmologyParameters.h"
@@ -22,9 +24,6 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
@@ -221,8 +220,8 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("gFLDProblem Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  Real UTypVals[Nchem + 2];
-  Real UMaxVals[Nchem + 2];
+  std::vector<Real> UTypVals(Nchem + 2, 0.0);
+  std::vector<Real> UMaxVals(Nchem + 2, 0.0);
   UTypVals[0] = U0->rmsnorm_component(0);
   UMaxVals[0] = U0->infnorm_component(0);
   for (ns = 1; ns <= Nchem; ns++) {
@@ -233,7 +232,6 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //    set fluid energy correction "typical" value (since ec0=0)
   UTypVals[1] = 0.0;
   UMaxVals[1] = 0.0;
-  Real dtmp;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
     UTypVals[1] += eh[i] * eh[i];
     UMaxVals[1] = enzo::max(UMaxVals[1], eh[i] * eh[i]);
@@ -241,7 +239,8 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  Real dtmp = 0.0;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int one = 1;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   UMaxVals[1] = dtmp;

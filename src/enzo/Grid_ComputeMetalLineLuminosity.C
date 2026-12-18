@@ -31,8 +31,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, Real *temperature) {
   /* Return if this doesn't concern us. */
 

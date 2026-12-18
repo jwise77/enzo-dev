@@ -29,8 +29,6 @@
 
 void my_exit(Eint status);
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint SetStellarMassThreshold(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   Real early_mass, late_mass, current_mass, float_time = 0.0, float_redshift = 0.0;

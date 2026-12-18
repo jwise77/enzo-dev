@@ -12,6 +12,8 @@
 /
 ************************************************************************/
 
+#include <vector>
+
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -29,7 +31,7 @@ void grid::Phases() {
   Eint j1 = Forcing.get_LeftBoundary(2), j2 = Forcing.get_RightBoundary(2);
   Eint k2 = Forcing.get_RightBoundary(3);
   Eint size = Forcing.get_NumModes();
-  Eint mask[size];
+  std::vector<Eint> mask(size);
 
   Real delta[MAX_DIMENSION];
   Real wave_number[MAX_DIMENSION];
@@ -45,7 +47,7 @@ void grid::Phases() {
   PhaseFctInitEven = new Real[size];
   PhaseFctInitOdd = new Real[size];
 
-  Forcing.copy_mask(mask);
+  Forcing.copy_mask(mask.data());
 
   for (dim = 0; dim < GridRank; dim++) {
     delta[dim] =

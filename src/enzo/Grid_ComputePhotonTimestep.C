@@ -31,13 +31,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "RadiativeTransferParameters.h"
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
 
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 extern "C" void FORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
                                       Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
                                       hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,
@@ -63,28 +61,15 @@ Real grid::ComputePhotonTimestep() {
   Real dtAcceleration = huge_number;
   Eint dim, i, result;
 
-  /* If using cosmology, get units. */
-
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
+  const auto units = this->BuildUnitContext();
+  const Real VelocityUnits = units.VelocityUnits;
+  const FLOAT a = units.a;
+  Real afloat = units.afloat();
 
   /* Compute the field size. */
 
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  /* If using comoving coordinates, compute the expansion factor a.  Otherwise,
-     set it to one. */
-
-  FLOAT a = 1, dadt;
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  Real afloat = Real(a);
+  const Eint size = this->GetGridSize();
+  enzo::ScratchScope scratch;
 
   /* GPU-resident fast path: reuse GPU ComputeTimeStep() when hydro is active
      and RadiationPressure is off, then apply the RT velocity-limit floor. */
@@ -126,7 +111,7 @@ Real grid::ComputePhotonTimestep() {
 
     /* Compute the pressure. */
 
-    Real *pressure_field = new Real[size];
+    Real *pressure_field = scratch.alloc<Real>(static_cast<std::size_t>(size));
     result = this->ComputePressure(Time, pressure_field);
 
     if (result == FAIL) {
@@ -150,10 +135,6 @@ Real grid::ComputePhotonTimestep() {
         CellWidth[1], CellWidth[2], GridVelocity, GridVelocity + 1, GridVelocity + 2, &Gamma,
         &PressureFree, &afloat, BaryonField[DensNum], pressure_field, BaryonField[Vel1Num],
         BaryonField[Vel2Num], BaryonField[Vel3Num], &dtBaryons, &dtViscous);
-
-    /* Clean up */
-
-    delete[] pressure_field;
 
     /* Multiply resulting dt by CourantSafetyNumber (for extra safety!). */
 

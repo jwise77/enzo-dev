@@ -38,8 +38,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size, const Real &MergeMass,
                              const FLOAT &MergeDistance, Eint *Flag, Eint &GroupSize);
 void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size, const Real &MergeMass,

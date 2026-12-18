@@ -21,8 +21,6 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::SetNumberOfColours(void) {
   Eint _nc = NColor;  // alter only a local variable and return it.
 

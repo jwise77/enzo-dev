@@ -27,10 +27,6 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
-#include "../hydro_rk/tools.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
                              FLOAT dt0) {
@@ -64,7 +60,7 @@ Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
   dz0 = (MetaData->TopGridRank > 2)
             ? (DomainRightEdge[2] - DomainLeftEdge[2]) / MetaData->TopGridDims[2]
             : 1e8;
-  h_min = my_MIN(dx0, dy0, dz0);
+  h_min = enzo::min(dx0, dy0, dz0);
   h_min /= pow(RefineBy, lmax);
   C_h = 0.3 * MetaData->CourantSafetyNumber * (h_min / dt0);
   //  C_h = min( C_h, 1e6/VelocityUnits); // never faster than __ cm/s (for very small dt0 a problems)

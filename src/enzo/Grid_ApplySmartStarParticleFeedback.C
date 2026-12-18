@@ -21,9 +21,10 @@
 #include "phys_constants.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
+#include "EnzoSubgridKernels.h"
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
-#include "phys_constants.h"
 #include "ActiveParticle_SmartStar.h"
 
 #define SSFEED_DEBUG 1
@@ -69,15 +70,46 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     ENZO_FAIL("Error in GetUnits.");
   }
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_mhd = enzo::eos::is_mhd_active();
+  const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
+  auto cell_old_ge = [&](Eint idx, Real rho_old) -> Real {
+    const Real vx = this->BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
+    const Real bx = is_mhd ? this->BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? this->BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? this->BaryonField[B3Num][idx] : Real(0);
+    const Real ge_field = use_dual ? this->BaryonField[GENum][idx] : Real(0);
+    return enzo::eos::extract_internal_energy(this->BaryonField[TENum][idx], ge_field, rho_old, vx,
+                                              vy, vz, bx, by, bz, use_dual, is_mhd, is_zeus);
+  };
+  auto cell_write_energy = [&](Eint idx, Real rho_new, Real ge_val) {
+    const Real vx = this->BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
+    const Real bx = is_mhd ? this->BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? this->BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? this->BaryonField[B3Num][idx] : Real(0);
+    Real *ge_ptr = use_dual ? &this->BaryonField[GENum][idx] : nullptr;
+    enzo::eos::update_mass_and_thermal_at_fixed_B(rho_new, vx, vy, vz, bx, by, bz, ge_val,
+                                                  this->BaryonField[TENum][idx], ge_ptr, use_dual,
+                                                  is_mhd, is_zeus);
+  };
+
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
+  enzo::subgrid::SpeciesIndices sp;
+  Eint &DeNum = sp.de, &HINum = sp.hi, &HIINum = sp.hii, &HeINum = sp.hei, &HeIINum = sp.heii,
+       &HeIIINum = sp.heiii, &HMNum = sp.hm, &H2INum = sp.h2i, &H2IINum = sp.h2ii, &DINum = sp.di,
+       &DIINum = sp.dii, &HDINum = sp.hdi;
   if (MultiSpecies)
     if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                     H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -116,8 +148,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     enzo::print("{}: OuterRadius = {}\n", __FUNCTION__,
                 enzo::full_prec(sqrt(outerRadius2) * LengthUnits / pc_cm));
     Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  //In solar masses
-    Real eddrate =
-        4 * M_PI * GravConst * BHMass * mh / (SS->eta_disk * clight * sigma_thompson);  // Msolar/s
+    Real eddrate = static_cast<Real>(
+        enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk) /
+        SolarMass);               // Msolar/s
     eddrate = eddrate * 3.154e7;  //in Msolar/yr
     enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\n", __FUNCTION__, eddrate,
                 accrate);
@@ -164,46 +197,15 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
                     enzo::pow(CellLeftEdge[2][k] + 0.5 * dx - pos[2], 2.0);
           if (radius2 < outerRadius2) {
             Real r1 = sqrt(radius2) / rad;
-            Real norm = 0.98;
-            Real ramp = norm * (0.5 - 0.5 * tanh(10.0 * (r1 - 1.0)));
-            /* 1/1.2^3 factor to dilute the density since we're
-	       depositing a uniform ejecta in a sphere of 1.2*radius
-	       without a ramp.  The ramp is only applied to the
-	       energy*density factor. */
-            Real factor = 0.578704;
+            Real ramp = enzo::subgrid::SphericalTanhRamp(r1);
+            Real factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
 
             Real Density = this->BaryonField[DensNum][index];
-            /* Get specific energy */
-            if (GENum >= 0 && DualEnergyFormalism) {
-              /* When injected energy is uniform throughout the volume;
-		 EjectaThermalEnergy in EnergyUnits/VolumeUnits */
-              newGE = (Density * this->BaryonField[GENum][index] +
-                       ramp * factor * EjectaThermalEnergy) /
-                      Density;
-
-              newGE = enzo::min(newGE, maxGE);
-              //printf("%s: Energy Before = %e\t Energy injected = %e\t Increase = %e\n", __FUNCTION__,
-              //	     oldGE,ramp * factor * EjectaThermalEnergy / Density, (newGE - oldGE)/oldGE);
-              fflush(stdout);
-
-              this->BaryonField[GENum][index] = newGE;
-              this->BaryonField[TENum][index] = newGE;
-
-              for (Eint dim = 0; dim < GridRank; dim++)
-                this->BaryonField[TENum][index] += 0.5 * this->BaryonField[Vel1Num + dim][index] *
-                                                   this->BaryonField[Vel1Num + dim][index];
-
-              //printf("%s: Increase in GE energy is %e\n", __FUNCTION__, (newGE - oldGE)/oldGE);
-
-            } else {
-              newGE = (Density * this->BaryonField[TENum][index] +
-                       ramp * factor * EjectaThermalEnergy) /
-                      Density;
-
-              newGE = enzo::min(newGE, maxGE);
-              this->BaryonField[TENum][index] = newGE;
-
-            }  //end if(GENum >= 0 && DualEnergyFormalism)
+            /* Get specific thermal energy and cap thermal energy only */
+            const Real oldGE = cell_old_ge(index, Density);
+            newGE = (Density * oldGE + ramp * factor * EjectaThermalEnergy) / Density;
+            newGE = enzo::min(newGE, maxGE);
+            cell_write_energy(index, Density, newGE);
 
             /* Update species and colour fields */
 
@@ -258,11 +260,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   Eint i = 0, j = 0, k = 0;
 #define MAX_SUPERCELL_NUMBER 1000
   Eint SUPERCELL = 1;  //2 for supercell of 5 cells wide = 5^3
-  Eint ind_cell_edge[MAX_SUPERCELL_NUMBER];
-  Real nx_cell_edge[MAX_SUPERCELL_NUMBER], ny_cell_edge[MAX_SUPERCELL_NUMBER],
-      nz_cell_edge[MAX_SUPERCELL_NUMBER];
+  enzo::subgrid::SupercellJetEdge jet_edges[MAX_SUPERCELL_NUMBER];
   Eint n_cell_inside = 0, n_cell_edge = 0, ibuff = NumberOfGhostZones;
-  Eint ii = 0, jj = 0, kk = 0, r_s = 0, ic = 0, sign = 0;
+  Eint ic = 0, sign = 0;
   Real L_x, L_y, L_z, L_s, nx_L = 0.0, ny_L = 0.0, nz_L = 0.0, costheta = cos(OPENING_ANGLE);
 
   if (SmartStarBHJetFeedback == FALSE || SS->MassToBeEjected * MassUnits / SolarMass < 1e-10) {
@@ -287,9 +287,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   /* find mdot */
   Real mdot = SS->AccretionRate[SS->TimeIndex];
   Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  //In solar masses
-  Real eddrate = 4 * M_PI * GravConst * BHMass * SolarMass * mh /
-                 (SS->eta_disk * clight * sigma_thompson);  // g/s
-  eddrate = eddrate * 3.154e7 / SolarMass;                  //in Msolar/yr
+  Real eddrate = static_cast<Real>(
+      enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk));  // g/s
+  eddrate = eddrate * 3.154e7 / SolarMass;  //in Msolar/yr
 
   Real AccretionRate = mdot * MassUnits / (SolarMass * TimeUnits);  //in Msolar/s
   /* 
@@ -384,39 +384,11 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   //printf("%s: Angular momentum = %e %e %e\t L_s = %e\n", __FUNCTION__,
   //	   nx_L, ny_L, nz_L, L_s);
 
-  /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells, 
-       but only the edges), and record the cells eligible for jet injection */
-  Eint nsupercells = 0;
-  for (kk = -SUPERCELL; kk <= SUPERCELL; kk++) {
-    for (jj = -SUPERCELL; jj <= SUPERCELL; jj++) {
-      for (ii = -SUPERCELL; ii <= SUPERCELL; ii++) {
-        nsupercells++;
-        r_s = sqrt(pow(ii, 2) + pow(jj, 2) + pow(kk, 2));
-        if (fabs(ii) != SUPERCELL && fabs(jj) != SUPERCELL &&
-            fabs(kk) != SUPERCELL) {  //if not on edges
-          //	    printf("%s: Inside: CosTheta = %f\t cellangle = %f (%f degrees)\n", __FUNCTION__,
-          //	   costheta, fabs((ii*nx_L + jj*ny_L + kk*nz_L)/r_s),
-          n_cell_inside++;
-
-        } else {  //if on edges
-          if (fabs((ii * nx_L + jj * ny_L + kk * nz_L) / r_s) > costheta) {
-            //printf("%s: Edge: CosTheta = %f\t cellangle = %f (%f degrees)\n", __FUNCTION__,
-            //     costheta, fabs((ii*nx_L + jj*ny_L + kk*nz_L)/r_s),
-            //     (360/pi)*acos(fabs((ii*nx_L + jj*ny_L + kk*nz_L)/r_s)));
-            ind_cell_edge[n_cell_edge] =
-                i + ii +
-                (j + jj + (k + kk) * this->GetGridDimension(1)) * this->GetGridDimension(0);
-            nx_cell_edge[n_cell_edge] = ii / r_s;  //directional vector
-            ny_cell_edge[n_cell_edge] = jj / r_s;
-            nz_cell_edge[n_cell_edge] = kk / r_s;
-
-            n_cell_edge++;
-          }
-        }
-
-      }  // END ii-direction
-    }  // END jj-direction
-  }  // END kk-direction
+  /* Loop over the supercell around the MBH particle (edges only) and record eligible cells */
+  n_cell_edge = enzo::subgrid::CollectSupercellJetEdges(
+      i, j, k, this->GetGridDimension(0), this->GetGridDimension(1), SUPERCELL, nx_L, ny_L, nz_L,
+      costheta, MAX_SUPERCELL_NUMBER, jet_edges, &n_cell_inside);
+  const Eint nsupercells = (2 * SUPERCELL + 1) * (2 * SUPERCELL + 1) * (2 * SUPERCELL + 1);
 #if SSFEED_DEBUG
   enzo::print("{}: n_cell_inside = {}\n", __FUNCTION__, n_cell_inside);
   enzo::print("{}: n_cell_edge = {}\n", __FUNCTION__, n_cell_edge);
@@ -479,12 +451,12 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   /* Finally, add the jet feedback at the edges (outer part of the supercell) */
 
   for (ic = 0; ic < n_cell_edge; ic++) {
-    Eint index = ind_cell_edge[ic];
+    Eint index = jet_edges[ic].index;
 
     /* Update velocities and TE; note that we now have kinetic (jet) energy added, so 
 	 for DualEnergyFormalism = 0 you don't have to update any energy field */
 
-    sign = enzo::sign(nx_cell_edge[ic] * nx_L + ny_cell_edge[ic] * ny_L + nz_cell_edge[ic] * nz_L);
+    sign = enzo::sign(jet_edges[ic].nx * nx_L + jet_edges[ic].ny * ny_L + jet_edges[ic].nz * nz_L);
 
     /* Calculate grid velocity: the actual veloctiy injected in supercell edges.
 	 This is different from MBHJetsVelocity because it is the mass-weighted average 
@@ -492,35 +464,27 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
 
 #if DENSITY_WEIGHTED
 
-    Eint dim = 0;
-    if (GENum >= 0 && DualEnergyFormalism)
-      for (dim = 0; dim < GridRank; dim++)
-        this->BaryonField[TENum][index] -=
-            0.5 * this->BaryonField[Vel1Num + dim][index] * this->BaryonField[Vel1Num + dim][index];
+    const Real pre_jet_density = this->BaryonField[DensNum][index];
+    const Real oldGE = cell_old_ge(index, pre_jet_density);
 
     this->BaryonField[Vel1Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel1Num][index] +
+        (pre_jet_density * this->BaryonField[Vel1Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * nx_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
     this->BaryonField[Vel2Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel2Num][index] +
+        (pre_jet_density * this->BaryonField[Vel2Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * ny_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
     this->BaryonField[Vel3Num][index] =
-        (this->BaryonField[DensNum][index] * this->BaryonField[Vel3Num][index] +
+        (pre_jet_density * this->BaryonField[Vel3Num][index] +
          MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)) * sign * nz_L *
              MBHJetsVelocity) /
-        (this->BaryonField[DensNum][index] +
-         MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
+        (pre_jet_density + MassEjected / ((Real)n_cell_edge * pow(this->GetCellWidth(0, 0), 3)));
 
-    if (GENum >= 0 && DualEnergyFormalism)
-      for (dim = 0; dim < GridRank; dim++)
-        this->BaryonField[TENum][index] +=
-            0.5 * this->BaryonField[Vel1Num + dim][index] * this->BaryonField[Vel1Num + dim][index];
+    const Real post_jet_density = pre_jet_density + rho_jet;
+    cell_write_energy(index, post_jet_density, oldGE);
 
 #elif SINE_WAVE
     this->BaryonField[Vel1Num][index] += sign * nx_L * MBHJetsVelocity * angle;
@@ -588,26 +552,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     Real OldDensity = this->BaryonField[DensNum][index];
     Real increase = (OldDensity + rho_jet) / OldDensity;
     this->BaryonField[DensNum][index] += rho_jet;
-    //printf("%s: Increase in Density due to Jet = %e\n", __FUNCTION__, increase);
-    if (MultiSpecies) {
-      this->BaryonField[DeNum][index] *= increase;
-      this->BaryonField[HINum][index] *= increase;
-      this->BaryonField[HIINum][index] *= increase;
-      this->BaryonField[HeINum][index] *= increase;
-      this->BaryonField[HeIINum][index] *= increase;
-      this->BaryonField[HeIIINum][index] *= increase;
-    }
-    if (MultiSpecies > 1) {
-      this->BaryonField[HMNum][index] *= increase;
-      this->BaryonField[H2INum][index] *= increase;
-      this->BaryonField[H2IINum][index] *= increase;
-    }
-    if (MultiSpecies > 2) {
-      this->BaryonField[DINum][index] *= increase;
-      this->BaryonField[DIINum][index] *= increase;
-      this->BaryonField[HIINum][index] *= increase;
-      this->BaryonField[HDINum][index] *= increase;
-    }
+    enzo::subgrid::ScaleMultiSpeciesAtCell(this->BaryonField, index, MultiSpecies, sp, increase);
   }
 #if IMPOSETHRESHOLD
   SS->NotEjectedMass = MassKeptInReserve;

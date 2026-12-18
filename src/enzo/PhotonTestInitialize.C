@@ -32,6 +32,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
@@ -49,36 +50,6 @@ static Real PhotonTestInitialFractionH2II = 3.0e-14;
 
 Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                           bool Reinitialize) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ColourName = "colour";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *kphHIName = "HI_kph";
-  const char *gammaName = "PhotoGamma";
-  const char *kphHeIName = "HeI_kph";
-  const char *kphHeIIName = "HeII_kph";
-  const char *kphHMName = "HM_kph";
-  const char *kdissH2IIName = "H2II_kdiss";
-  const char *kdissH2IName = "H2I_kdiss";
-  const char *RadAccel1Name = "x-RadPressure";
-  const char *RadAccel2Name = "y-RadPressure";
-  const char *RadAccel3Name = "z-RadPressure";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -285,12 +256,7 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
@@ -302,8 +268,7 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     /* Declare, initialize and fill out the LevelArray. */
 
     LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
+    enzo::init::ClearLevelArray(LevelArray);
     AddLevel(LevelArray, &TopGrid, 0);
 
     /* Add levels to the maximum depth or until no new levels are created,
@@ -393,15 +358,8 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
 
       /* Loop back from the bottom, restoring the consistency among levels. */
 
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
-            ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
+      if (enzo::init::ProjectHierarchyToParents(LevelArray, MaximumRefinementLevel) == FAIL) {
+        ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
       }
 
     } /* ENDIF RefineByOpticalDepth */
@@ -417,56 +375,10 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   /* set up field names and units */
 
   if (!Reinitialize) {
-    Eint count = 0;
-    DataLabel[count++] = (char *)DensName;
-    DataLabel[count++] = (char *)TEName;
-    if (DualEnergyFormalism)
-      DataLabel[count++] = (char *)GEName;
-    DataLabel[count++] = (char *)Vel1Name;
-    DataLabel[count++] = (char *)Vel2Name;
-    DataLabel[count++] = (char *)Vel3Name;
-    if (MultiSpecies) {
-      DataLabel[count++] = (char *)ElectronName;
-      DataLabel[count++] = (char *)HIName;
-      DataLabel[count++] = (char *)HIIName;
-      DataLabel[count++] = (char *)HeIName;
-      DataLabel[count++] = (char *)HeIIName;
-      DataLabel[count++] = (char *)HeIIIName;
-      if (MultiSpecies > 1) {
-        DataLabel[count++] = (char *)HMName;
-        DataLabel[count++] = (char *)H2IName;
-        DataLabel[count++] = (char *)H2IIName;
-      }
-      if (MultiSpecies > 2) {
-        DataLabel[count++] = (char *)DIName;
-        DataLabel[count++] = (char *)DIIName;
-        DataLabel[count++] = (char *)HDIName;
-      }
-    }  // if Multispecies
-    if (PhotonTestUseColour)
-      DataLabel[count++] = (char *)ColourName;
-
-    if (RadiativeTransfer)
-      if (MultiSpecies) {
-        DataLabel[count++] = (char *)kphHIName;
-        DataLabel[count++] = (char *)gammaName;
-        DataLabel[count++] = (char *)kphHeIName;
-        DataLabel[count++] = (char *)kphHeIIName;
-        if (MultiSpecies > 1) {
-          DataLabel[count++] = (char *)kdissH2IName;
-          DataLabel[count++] = (char *)kdissH2IIName;
-          DataLabel[count++] = (char *)kphHMName;
-        }
-      }  // if RadiativeTransfer
-
-    if (RadiationPressure) {
-      DataLabel[count++] = (char *)RadAccel1Name;
-      DataLabel[count++] = (char *)RadAccel2Name;
-      DataLabel[count++] = (char *)RadAccel3Name;
-    }
-
-    for (i = 0; i < count; i++)
-      DataUnits[i] = NULL;
+    enzo::init::RegisterGlobalFieldSchema(
+        enzo::init::BuildPhotonTestFieldSchema(MetaData.TopGridRank, PhotonTestUseColour != 0,
+                                               "colour"),
+        false);
 
     /* Write parameters to parameter output file */
 

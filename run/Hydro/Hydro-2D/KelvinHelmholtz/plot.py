@@ -1,10 +1,11 @@
-from yt.mods import *
+import os
+import sys
 
-ts = TimeSeriesData.from_filenames("DD*/*.hierarchy")
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
 
-for pf in ts:
-    num = pf.basename[-4:]
-    p = SlicePlot(pf,'z',"Density")
-    p.set_log("Density", False)
-    p.set_zlim("Density", 1,2)
-    p.save('plot_%s.png' % num)
+from enzo_test_utils.plotting import plot_kelvin_helmholtz
+
+if __name__ == "__main__":
+    plot_kelvin_helmholtz(annotate_grids=False)

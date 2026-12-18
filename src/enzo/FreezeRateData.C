@@ -33,8 +33,6 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint InitializeRateData(FLOAT Time);
 
 Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {

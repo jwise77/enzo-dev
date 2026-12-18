@@ -40,10 +40,6 @@ extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 extern "C" void FORTRAN_NAME(calc_rad)(Eint *NFREQ, Real *FREQDEL, Real *AAA, Real *ANEW,
                                        Real *OMEGA0, Real *H, Real *DT1, Real *UTIM, Eint *NFREQT,
                                        Real *FREQTDEL, Real *TMIN, Real *JUSTBURN, Real *EUVSTAR,

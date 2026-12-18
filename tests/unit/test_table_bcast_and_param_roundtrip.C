@@ -1,0 +1,255 @@
+#include "EnzoFormat.h"
+#include "EnzoParamIO.h"
+#include "EnzoTableBroadcast.h"
+#include "EnzoTypes.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#include "EnzoTestHelpers.h"
+
+namespace {
+
+void test_typed_broadcasts() {
+  const bool root = enzo::is_mpi_root();
+
+  bool bval = root ? true : false;
+  enzo::bcast_value(bval);
+  ENZO_TEST_REQUIRE(bval == true);
+
+  std::int32_t i32 = root ? -7654321 : 0;
+  enzo::bcast_value(i32);
+  ENZO_TEST_REQUIRE(i32 == -7654321);
+
+  std::int64_t i64 = root ? 9876543210123LL : 0;
+  enzo::bcast_value(i64);
+  ENZO_TEST_REQUIRE(i64 == 9876543210123LL);
+
+  decltype(0L) lval = root ? 1234567L : 0L;
+  enzo::bcast_value(lval);
+  ENZO_TEST_REQUIRE(lval == 1234567L);
+
+  enzo::Real rval = root ? static_cast<enzo::Real>(3.25) : static_cast<enzo::Real>(0.0);
+  enzo::bcast_value(rval);
+  ENZO_TEST_NEAR(rval, static_cast<enzo::Real>(3.25), static_cast<enzo::Real>(1.0));
+
+  enzo::Coord cval = root ? static_cast<enzo::Coord>(0.875) : static_cast<enzo::Coord>(0.0);
+  enzo::bcast_value(cval);
+  ENZO_TEST_NEAR(cval, static_cast<enzo::Coord>(0.875), static_cast<enzo::Coord>(1.0));
+
+  // Fixed array broadcast
+  enzo::Real arr[4] = {0, 0, 0, 0};
+  if (root) {
+    arr[0] = static_cast<enzo::Real>(1.5);
+    arr[1] = static_cast<enzo::Real>(-2.5);
+    arr[2] = static_cast<enzo::Real>(4.25);
+    arr[3] = static_cast<enzo::Real>(8.75);
+  }
+  enzo::bcast_array(arr, 4);
+  ENZO_TEST_NEAR(arr[0], static_cast<enzo::Real>(1.5), static_cast<enzo::Real>(1.0));
+  ENZO_TEST_NEAR(arr[3], static_cast<enzo::Real>(8.75), static_cast<enzo::Real>(1.0));
+
+  // Allocated array broadcast (non-zero and zero counts)
+  enzo::Int *dyn = nullptr;
+  if (root) {
+    dyn = new enzo::Int[3];
+    dyn[0] = 11;
+    dyn[1] = 22;
+    dyn[2] = 33;
+  }
+  enzo::bcast_alloc_array(dyn, 3);
+  ENZO_TEST_REQUIRE(dyn != nullptr);
+  ENZO_TEST_REQUIRE(dyn[0] == 11 && dyn[1] == 22 && dyn[2] == 33);
+  delete[] dyn;
+
+  enzo::Int *empty_dyn = nullptr;
+  enzo::bcast_alloc_array(empty_dyn, 0);
+  ENZO_TEST_REQUIRE(empty_dyn == nullptr);
+
+  // Vector & string broadcasts
+  std::vector<double> vec;
+  if (root) {
+    vec = {1.25, 2.5, 5.0, 10.0};
+  }
+  enzo::bcast_vector(vec);
+  ENZO_TEST_REQUIRE(vec.size() == 4);
+  ENZO_TEST_NEAR(vec[2], 5.0, 1.0);
+
+  std::string msg = root ? "EnzoRank0Payload" : "";
+  enzo::bcast_string(msg);
+  ENZO_TEST_REQUIRE(msg == "EnzoRank0Payload");
+}
+
+void test_rank0_text_file_and_reader() {
+  const bool root = enzo::is_mpi_root();
+  std::string path;
+  if (root) {
+    char buf[128] = {0};
+    enzo::format_to_buf(buf, "/tmp/enzo_unit_table_bcast_{}.dat", enzo::mpi_size());
+    path = buf;
+    std::FILE *fp = std::fopen(path.c_str(), "w");
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    std::fputs("# Header comment line 1\n", fp);
+    std::fputs("# 3 2\n", fp);
+    std::fputs("# extra comment\n", fp);
+    std::fputs("NumberOfDensityPoints = 2\n", fp);
+    std::fputs("1.5  2.5\n3.5  4.5\n", fp);
+    std::fclose(fp);
+  }
+  enzo::bcast_string(path);
+
+  // Existence check (rank 0 only opens file)
+  ENZO_TEST_REQUIRE(enzo::file_exists_rank0_bcast(path.c_str()) == true);
+  ENZO_TEST_REQUIRE(enzo::file_exists_rank0_bcast("/tmp/enzo_unit_nonexistent_file_99999.dat") ==
+                    false);
+
+  // Rank-0 read & broadcast
+  std::string contents;
+  ENZO_TEST_REQUIRE(enzo::read_text_file_rank0_bcast(path.c_str(), contents) == true);
+  if (root) {
+    std::remove(path.c_str());
+  }
+
+  // Synchronous missing-file failure without MPI deadlock
+  std::string missing_contents = "stale";
+  ENZO_TEST_REQUIRE(enzo::read_text_file_rank0_bcast("/tmp/enzo_unit_nonexistent_file_99999.dat",
+                                                     missing_contents) == false);
+  ENZO_TEST_REQUIRE(missing_contents.empty());
+
+  // MemoryLineReader operations on the broadcast buffer
+  enzo::MemoryLineReader reader(contents);
+  char line[256] = {0};
+  ENZO_TEST_REQUIRE(reader.getline(line, sizeof(line)));
+  ENZO_TEST_REQUIRE(std::strncmp(line, "# Header comment", 16) == 0);
+  ENZO_TEST_REQUIRE(reader.getline(line, sizeof(line)));
+  enzo::Int n1 = 0, n2 = 0;
+  ENZO_TEST_REQUIRE(line[0] == '#' && enzo::scan_values(line + 1, n1, n2) == 2);
+  ENZO_TEST_REQUIRE(n1 == 3 && n2 == 2);
+
+  reader.skip_comment_lines('#');
+
+  // scan_param_line rollback on mismatch, then match
+  enzo::Int ndens = 0;
+  ENZO_TEST_REQUIRE(reader.scan_param_line("WrongKey", ndens) == 0);
+  ENZO_TEST_REQUIRE(ndens == 0);
+  ENZO_TEST_REQUIRE(reader.scan_param_line("NumberOfDensityPoints", ndens) == 1);
+  ENZO_TEST_REQUIRE(ndens == 2);
+
+  // Multi-line whitespace-delimited token scanning
+  enzo::Real a = 0, b = 0, c = 0, d = 0;
+  ENZO_TEST_REQUIRE(reader.scan_tokens(a, b, c, d) == 4);
+  ENZO_TEST_NEAR(a, static_cast<enzo::Real>(1.5), static_cast<enzo::Real>(1.0));
+  ENZO_TEST_NEAR(b, static_cast<enzo::Real>(2.5), static_cast<enzo::Real>(1.0));
+  ENZO_TEST_NEAR(c, static_cast<enzo::Real>(3.5), static_cast<enzo::Real>(1.0));
+  ENZO_TEST_NEAR(d, static_cast<enzo::Real>(4.5), static_cast<enzo::Real>(1.0));
+  ENZO_TEST_REQUIRE(reader.scan_tokens(a) == 0);
+
+  // Rewind verification
+  reader.rewind();
+  ENZO_TEST_REQUIRE(reader.getline(line, sizeof(line)));
+  ENZO_TEST_REQUIRE(std::strncmp(line, "# Header comment", 16) == 0);
+}
+
+void test_param_writer_reader_roundtrip() {
+  std::FILE *fp = std::tmpfile();
+  ENZO_TEST_REQUIRE(fp != nullptr);
+
+  const enzo::Real gamma_in = static_cast<enzo::Real>(5.0 / 3.0);
+  const enzo::Coord time_in = static_cast<enzo::Coord>(0.123456789012345);
+  const enzo::Int dims_in[3] = {16, 32, 64};
+  const enzo::Coord edges_in[3] = {static_cast<enzo::Coord>(0.0), static_cast<enzo::Coord>(0.5),
+                                   static_cast<enzo::Coord>(1.0)};
+  const enzo::Real mass_lo = static_cast<enzo::Real>(10.5);
+  const enzo::Real mass_hi = static_cast<enzo::Real>(300.25);
+  char uuid_buf[64] = {};
+  std::strcpy(uuid_buf, "test-uuid-01234");
+  const char *null_str = nullptr;
+
+  enzo::write_param(fp, "Gamma", gamma_in);
+  enzo::write_param_full(fp, "InitialTime", time_in);
+  enzo::write_param(fp, "MetaDataSimulationUUID", uuid_buf);
+  enzo::write_param_if_set(fp, "OptionalMissingDir", null_str);
+  enzo::write_param_if_set(fp, "OptionalPresentDir", "DD0001");
+  enzo::write_param_array(fp, "TopGridDimensions", dims_in);
+  enzo::write_param_array(fp, "DomainRightEdge", edges_in, 3);
+  enzo::write_param_multi(fp, "PopIIIMassRange", mass_lo, mass_hi);
+  enzo::write_param_indexed(fp, "DataLabel", static_cast<enzo::Int>(2), "TotalEnergy");
+  enzo::write_param_indexed_full(fp, "TimeActionTime", static_cast<enzo::Int>(1), time_in);
+  enzo::write_param_indexed_array(fp, "StaticRefineRegionLeftEdge", static_cast<enzo::Int>(0),
+                                  edges_in);
+
+  ENZO_TEST_REQUIRE(std::fseek(fp, 0, SEEK_SET) == 0);
+
+  enzo::Real gamma_out = 0;
+  enzo::Coord time_out = 0;
+  char uuid_out[64] = {0};
+  char opt_missing[64] = {0};
+  char opt_present[64] = {0};
+  enzo::Int dims_out[3] = {0, 0, 0};
+  enzo::Coord edges_out[3] = {0, 0, 0};
+  enzo::Real mass_lo_out = 0, mass_hi_out = 0;
+  enzo::Int label_idx = -1;
+  char label_out[64] = {0};
+  enzo::Coord action_times[4] = {0, 0, 0, 0};
+  enzo::Coord static_left[2][3] = {};
+
+  char line[512] = {0};
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    enzo::read_param(line, "Gamma", gamma_out);
+    enzo::read_param(line, "InitialTime", time_out);
+    enzo::read_param(line, "MetaDataSimulationUUID", uuid_out);
+    enzo::read_param(line, "OptionalMissingDir", opt_missing);
+    enzo::read_param(line, "OptionalPresentDir", opt_present);
+    enzo::read_param_array(line, "TopGridDimensions", dims_out);
+    enzo::read_param_array(line, "DomainRightEdge", edges_out);
+    enzo::read_param_multi(line, "PopIIIMassRange", mass_lo_out, mass_hi_out);
+    enzo::read_param_indexed_str(line, "DataLabel", label_idx, label_out, sizeof(label_out));
+    enzo::read_param_indexed(line, "TimeActionTime", action_times);
+    enzo::read_param_indexed_array(line, "StaticRefineRegionLeftEdge", static_left);
+  }
+  std::fclose(fp);
+
+  ENZO_TEST_NEAR(gamma_out, gamma_in, static_cast<enzo::Real>(1.0));
+  ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(time_out - time_in)) < 1e-6);
+  ENZO_TEST_REQUIRE(std::strcmp(uuid_out, "test-uuid-01234") == 0);
+  ENZO_TEST_REQUIRE(opt_missing[0] == '\0');
+  ENZO_TEST_REQUIRE(std::strcmp(opt_present, "DD0001") == 0);
+  ENZO_TEST_REQUIRE(dims_out[0] == 16 && dims_out[1] == 32 && dims_out[2] == 64);
+  ENZO_TEST_NEAR(edges_out[1], static_cast<enzo::Coord>(0.5), static_cast<enzo::Coord>(1.0));
+  ENZO_TEST_NEAR(mass_lo_out, mass_lo, static_cast<enzo::Real>(10.0));
+  ENZO_TEST_NEAR(mass_hi_out, mass_hi, static_cast<enzo::Real>(300.0));
+  ENZO_TEST_REQUIRE(label_idx == 2 && std::strcmp(label_out, "TotalEnergy") == 0);
+  ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(action_times[1] - time_in)) < 1e-6);
+  ENZO_TEST_NEAR(static_left[0][2], static_cast<enzo::Coord>(1.0), static_cast<enzo::Coord>(1.0));
+}
+
+}  // namespace
+
+#ifdef USE_MPI
+int main(int argc, char **argv) {
+  MPI_Init(&argc, &argv);
+#else
+int main() {
+#endif
+
+  test_typed_broadcasts();
+  test_rank0_text_file_and_reader();
+  test_param_writer_reader_roundtrip();
+
+  if (enzo::is_mpi_root()) {
+    enzo::print("test_table_bcast_and_param_roundtrip PASSED (ranks={})\n", enzo::mpi_size());
+  }
+
+#ifdef USE_MPI
+  MPI_Finalize();
+#endif
+  return 0;
+}

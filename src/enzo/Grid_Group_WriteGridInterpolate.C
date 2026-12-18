@@ -33,8 +33,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 /* This macro converts a float and writes it to the local buffer, which,
    when full is written to the file pointed to by fptr. */
 

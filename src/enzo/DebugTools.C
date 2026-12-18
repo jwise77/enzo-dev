@@ -136,7 +136,7 @@ Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
 // 5.) close file,space,set.
 void WriteSingleCube(Real *array, Eint Dims[], char *string, Eint dNum, Eint gNum, char *label) {
   hid_t file_id, dataset_id, dataspace_id, float_type_id;
-  Eint FieldRankOut = 3;
+  constexpr Eint FieldRankOut = 3;
   hsize_t DimsInv[FieldRankOut];
 
   char filename[64];

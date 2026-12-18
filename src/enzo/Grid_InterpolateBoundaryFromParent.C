@@ -30,7 +30,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -44,8 +44,6 @@
 #include "communication.h"
 
 /* function prototypes */
-
-Eint FindField(Eint f, Eint farray[], Eint n);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)(
     Real *parentx, Real *parenty, Real *parentz, Eint parentdim[], Eint refine[], Real *childx,
@@ -163,6 +161,16 @@ struct InterpSubDesc {
   Real coef1 = Real(0.0);
   Real coef2 = Real(1.0);
 };
+
+ENZO_BEGIN_DECLARE_TARGET
+inline Real interp_load_parent_3d(const Real *pold_f, const Real *pnew_f, Real coef1, Real coef2,
+                                  std::size_t pd0_s, std::size_t pplane_s, Eint px, Eint py,
+                                  Eint pz) noexcept {
+  const std::size_t pidx = static_cast<std::size_t>(pz) * pplane_s +
+                           static_cast<std::size_t>(py) * pd0_s + static_cast<std::size_t>(px);
+  return coef1 * pold_f[pidx] + coef2 * pnew_f[pidx];
+}
+ENZO_END_DECLARE_TARGET
 
 struct InterpPrepInput {
   grid *child = nullptr;
@@ -594,43 +602,39 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
 
           const Real *pold_f = sd.d_pold + static_cast<std::size_t>(f) * pold_s;
           const Real *pnew_f = sd.d_pnew + static_cast<std::size_t>(f) * pnew_s;
-          auto load_p = [=](Eint px, Eint py, Eint pz) -> Real {
-            const std::size_t pidx = static_cast<std::size_t>(pz) * pplane_s +
-                                     static_cast<std::size_t>(py) * pd0_s +
-                                     static_cast<std::size_t>(px);
-            return sd.coef1 * pold_f[pidx] + sd.coef2 * pnew_f[pidx];
-          };
+#define LOAD_P(px, py, pz) \
+  interp_load_parent_3d(pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s, (px), (py), (pz))
 
           if (fm.method == kMethodSecondOrderA) {
-            const Real p000 = load_p(pi_c - 1, pj_c - 1, pk_c - 1);
-            const Real p100 = load_p(pi_c, pj_c - 1, pk_c - 1);
-            const Real p200 = load_p(pi_c + 1, pj_c - 1, pk_c - 1);
-            const Real p010 = load_p(pi_c - 1, pj_c, pk_c - 1);
-            const Real p110 = load_p(pi_c, pj_c, pk_c - 1);
-            const Real p210 = load_p(pi_c + 1, pj_c, pk_c - 1);
-            const Real p020 = load_p(pi_c - 1, pj_c + 1, pk_c - 1);
-            const Real p120 = load_p(pi_c, pj_c + 1, pk_c - 1);
-            const Real p220 = load_p(pi_c + 1, pj_c + 1, pk_c - 1);
+            const Real p000 = LOAD_P(pi_c - 1, pj_c - 1, pk_c - 1);
+            const Real p100 = LOAD_P(pi_c, pj_c - 1, pk_c - 1);
+            const Real p200 = LOAD_P(pi_c + 1, pj_c - 1, pk_c - 1);
+            const Real p010 = LOAD_P(pi_c - 1, pj_c, pk_c - 1);
+            const Real p110 = LOAD_P(pi_c, pj_c, pk_c - 1);
+            const Real p210 = LOAD_P(pi_c + 1, pj_c, pk_c - 1);
+            const Real p020 = LOAD_P(pi_c - 1, pj_c + 1, pk_c - 1);
+            const Real p120 = LOAD_P(pi_c, pj_c + 1, pk_c - 1);
+            const Real p220 = LOAD_P(pi_c + 1, pj_c + 1, pk_c - 1);
 
-            const Real p001 = load_p(pi_c - 1, pj_c - 1, pk_c);
-            const Real p101 = load_p(pi_c, pj_c - 1, pk_c);
-            const Real p201 = load_p(pi_c + 1, pj_c - 1, pk_c);
-            const Real p011 = load_p(pi_c - 1, pj_c, pk_c);
-            const Real fbar = load_p(pi_c, pj_c, pk_c);
-            const Real p211 = load_p(pi_c + 1, pj_c, pk_c);
-            const Real p021 = load_p(pi_c - 1, pj_c + 1, pk_c);
-            const Real p121 = load_p(pi_c, pj_c + 1, pk_c);
-            const Real p221 = load_p(pi_c + 1, pj_c + 1, pk_c);
+            const Real p001 = LOAD_P(pi_c - 1, pj_c - 1, pk_c);
+            const Real p101 = LOAD_P(pi_c, pj_c - 1, pk_c);
+            const Real p201 = LOAD_P(pi_c + 1, pj_c - 1, pk_c);
+            const Real p011 = LOAD_P(pi_c - 1, pj_c, pk_c);
+            const Real fbar = LOAD_P(pi_c, pj_c, pk_c);
+            const Real p211 = LOAD_P(pi_c + 1, pj_c, pk_c);
+            const Real p021 = LOAD_P(pi_c - 1, pj_c + 1, pk_c);
+            const Real p121 = LOAD_P(pi_c, pj_c + 1, pk_c);
+            const Real p221 = LOAD_P(pi_c + 1, pj_c + 1, pk_c);
 
-            const Real p002 = load_p(pi_c - 1, pj_c - 1, pk_c + 1);
-            const Real p102 = load_p(pi_c, pj_c - 1, pk_c + 1);
-            const Real p202 = load_p(pi_c + 1, pj_c - 1, pk_c + 1);
-            const Real p012 = load_p(pi_c - 1, pj_c, pk_c + 1);
-            const Real p112 = load_p(pi_c, pj_c, pk_c + 1);
-            const Real p212 = load_p(pi_c + 1, pj_c, pk_c + 1);
-            const Real p022 = load_p(pi_c - 1, pj_c + 1, pk_c + 1);
-            const Real p122 = load_p(pi_c, pj_c + 1, pk_c + 1);
-            const Real p222 = load_p(pi_c + 1, pj_c + 1, pk_c + 1);
+            const Real p002 = LOAD_P(pi_c - 1, pj_c - 1, pk_c + 1);
+            const Real p102 = LOAD_P(pi_c, pj_c - 1, pk_c + 1);
+            const Real p202 = LOAD_P(pi_c + 1, pj_c - 1, pk_c + 1);
+            const Real p012 = LOAD_P(pi_c - 1, pj_c, pk_c + 1);
+            const Real p112 = LOAD_P(pi_c, pj_c, pk_c + 1);
+            const Real p212 = LOAD_P(pi_c + 1, pj_c, pk_c + 1);
+            const Real p022 = LOAD_P(pi_c - 1, pj_c + 1, pk_c + 1);
+            const Real p122 = LOAD_P(pi_c, pj_c + 1, pk_c + 1);
+            const Real p222 = LOAD_P(pi_c + 1, pj_c + 1, pk_c + 1);
 
             if (fbar != fbar) {
               enzo::exec::latch_device_error(d_err, 1);
@@ -785,13 +789,13 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
                   const Eint ip = sd.ps0 + ip1 - 1;
                   const Real omx = Real(1.0) - dx;
                   dst_f[row + static_cast<std::size_t>(ci)] =
-                      dx * dy * dz * load_p(ip, jp, kp) + omx * dy * dz * load_p(ip + 1, jp, kp) +
-                      dx * omy * dz * load_p(ip, jp + 1, kp) +
-                      omx * omy * dz * load_p(ip + 1, jp + 1, kp) +
-                      dx * dy * omz * load_p(ip, jp, kp + 1) +
-                      omx * dy * omz * load_p(ip + 1, jp, kp + 1) +
-                      dx * omy * omz * load_p(ip, jp + 1, kp + 1) +
-                      omx * omy * omz * load_p(ip + 1, jp + 1, kp + 1);
+                      dx * dy * dz * LOAD_P(ip, jp, kp) + omx * dy * dz * LOAD_P(ip + 1, jp, kp) +
+                      dx * omy * dz * LOAD_P(ip, jp + 1, kp) +
+                      omx * omy * dz * LOAD_P(ip + 1, jp + 1, kp) +
+                      dx * dy * omz * LOAD_P(ip, jp, kp + 1) +
+                      omx * dy * omz * LOAD_P(ip + 1, jp, kp + 1) +
+                      dx * omy * omz * LOAD_P(ip, jp + 1, kp + 1) +
+                      omx * omy * omz * LOAD_P(ip + 1, jp + 1, kp + 1);
                 }
               }
             }
@@ -818,11 +822,12 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
                   if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
                     continue;
                   const Eint ip = sd.ps0 + (sd.pts_i0 + i * sd.r0 + i1) / sd.r0;
-                  dst_f[row + static_cast<std::size_t>(ci)] = load_p(ip, jp, kp);
+                  dst_f[row + static_cast<std::size_t>(ci)] = LOAD_P(ip, jp, kp);
                 }
               }
             }
           }
+#undef LOAD_P
         }
 
         if (sd.dual_energy) {

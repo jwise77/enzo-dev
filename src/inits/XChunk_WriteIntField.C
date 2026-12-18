@@ -20,10 +20,6 @@
 
 #include "macros_and_parameters.h"
 
-// HDF5 function prototypes
-
-#include "extern_hdf5.h"
-
 Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, Eint Npart,
                    Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3]) {
   hid_t file_id, dset_id, attr_id;

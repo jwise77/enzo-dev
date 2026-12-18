@@ -370,7 +370,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     flow_trace1("ENZO");
 
 #ifdef TRANSFER
-  ImplicitProblemABC *ImplicitSolver;
+  ImplicitProblemABC *ImplicitSolver = NULL;
 #endif
 
 #ifdef MPI_INSTRUMENTATION

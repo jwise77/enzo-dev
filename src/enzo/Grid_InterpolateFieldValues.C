@@ -26,7 +26,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -40,7 +40,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
 extern "C" void FORTRAN_NAME(interpolate)(Eint *rank, Real *pfield, Eint pdim[], Eint pis[],
                                           Eint pie[], Eint r[], Real *field, Eint dim[], Eint is[],
                                           Real *work, interpolation_type *imethod, Eint *posflag,

@@ -29,8 +29,6 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 namespace {
 
 struct RTZeroFieldJob {

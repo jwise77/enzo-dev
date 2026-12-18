@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity, Real SphereExteriorDensity,
@@ -34,22 +35,10 @@ Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity, Real Sphe
   Real phi, r, theta;
 
   if (UseBaryons) {
-    /* create fields */
-
-    NumberOfBaryonFields = 0;
-    FieldType[NumberOfBaryonFields++] = Density;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-    vel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    if (GridRank > 1)
-      FieldType[NumberOfBaryonFields++] = Velocity2;
-    if (GridRank > 2)
-      FieldType[NumberOfBaryonFields++] = Velocity3;
-
-    if (WritePotential)
-      FieldType[NumberOfBaryonFields++] = GravPotential;
+    const enzo::init::FieldSchema schema = enzo::init::BuildBasicHydroFieldSchema(
+        GridRank, DualEnergyFormalism != 0, WritePotential != 0, "Grav_Potential");
+    this->ApplyFieldSchema(schema);
+    vel = schema.find_or_zero(Velocity1);
   }
 
   /* Return if this doesn't concern us. */

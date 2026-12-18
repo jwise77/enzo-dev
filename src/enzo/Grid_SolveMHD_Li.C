@@ -1,22 +1,23 @@
 /***********************************************************************
 /
-/  GRID CLASS (WRAPPER FOR MHD Li (MHDCT) method
-/
+/  GRID CLASS (WRAPPER FOR MHD Li (MHDCT) method)
 /
 /  written by: dcollins
-/  date:       March 19, 2013, 3:54 pm.  
-/  modified1:
+/  date:       March 19, 2013, 3:54 pm.
+/  modified1:  Unified x/y/z sweeps via Axis-parameterized helper
 /
-/  PURPOSE:  
+/  PURPOSE:
 /
 /  RETURNS:
 /    SUCCESS or FAIL
 /
 ************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -25,94 +26,84 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoDirectionalAxis.h"
+#include "EnzoScratchPool.h"
 
 extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
     Real *wx, Real *colours, Eint *idim, Eint *nu, Eint *startindex, Eint *endindex,
     Eint *numberofcolours, Real *dx, Real *dtstrang,
-    Real *fluxBx,  //remove
+    Real *fluxBx,  // remove
     Real *fluxx,
-    Real *fluxEx,  //remove
+    Real *fluxEx,  // remove
     Real *fluxcolour, Real *diffcoefx, Real *gamma, Real *csmin, Real *rhomin,
     Eint *MHDCTDualEnergyMethod, Eint *MHDCTSlopeLimiter, Eint *RiemannSolver,
     Eint *ReconstructionMethod, Eint *idiffusion, Eint *MHDCTPowellSource, Real *Theta, Eint *nhy,
     Eint *gravityon, Real *gravityx, FLOAT *a, Eint *EquationOfState, Real *SoundSpeed,
     Eint *hack2);
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Real *Bz, Real *F1,
                             Real *F2, Eint *CellDims, Eint *FaceDims) {
-  //For GridRank<3, the electric field still needs to be computed from transverse velocity and magnetic field.
-  //This routine fills only the transverse fluxes necessary for electric field computation.
-  //This is often refered to as "2.5 dimensions" in the literature.
-  Eint index_cell, index_face, i, j, k;
-  for (k = 0; k < CellDims[2]; k++)
-    for (j = 0; j < CellDims[1]; j++)
-      for (i = 0; i < CellDims[0]; i++) {
-        index_face = i + FaceDims[0] * (j + FaceDims[1] * k);
-        index_cell = i + CellDims[0] * (j + CellDims[1] * k);
+  // For GridRank<3, the electric field still needs to be computed from transverse velocity and
+  // magnetic field ("2.5 dimensions").
+  for (Eint k = 0; k < CellDims[2]; ++k) {
+    for (Eint j = 0; j < CellDims[1]; ++j) {
+      for (Eint i = 0; i < CellDims[0]; ++i) {
+        const Eint index_face = i + FaceDims[0] * (j + FaceDims[1] * k);
+        const Eint index_cell = i + CellDims[0] * (j + CellDims[1] * k);
         F1[index_face] = -(Vy[index_cell] * Bx[index_cell] - Vx[index_cell] * By[index_cell]);
         F2[index_face] = -(Vz[index_cell] * Bx[index_cell] - Vx[index_cell] * Bz[index_cell]);
       }
+    }
+  }
 }
 
 Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real **Fluxes) {
-  //Big questions:
-  //1.) Strang?  Do I want to do the full pairwise strang, or the simpler style?
-  //2.) What is needed for rank < 3?
-  //DO clean up arrays.  Check all news in code.
-  //DO check UseSpecificEnergy
-  //DO strang
-  //DO 2d
-
-  FLOAT a[4];
-  a[0] = 1.0;
-  a[1] = 0.0;
-  a[2] = 1.0;
-  a[3] = 0.0;
+  FLOAT a[4] = {1.0, 0.0, 1.0, 0.0};
 
   Eint line_size = enzo::max(GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Eint ixyz = CycleNumber % 3;
-  Eint nxz, nyz, nzz, nColour;
-  nxz = GridEndIndex[0] - GridStartIndex[0] + 1;
-  nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
-  nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
-  Eint n, ii, jj, kk, index_bf, dim, subgrid;
-  Eint hack = 0;  //a flag for testing the solver.
-  Real dtdx;
-
+  const Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  const Eint ixyz = CycleNumber % 3;
+  const Eint n_active[3] = {
+      GridEndIndex[0] - GridStartIndex[0] + 1,
+      GridEndIndex[1] - GridStartIndex[1] + 1,
+      GridEndIndex[2] - GridStartIndex[2] + 1,
+  };
+  Eint hack = 0;  // flag for testing the solver
   Eint nu = 6;
   Real csmin = 1e-13, rhomin = 1e-6;
 
-  Eint line_width = 9;  //the number of conserved quantities.
-  Real *field_line = new Real[line_size * line_width];
-  Real *flux_line = new Real[line_size * line_width];
-  Real *colour_line = new Real[line_size * NumberOfColours];
-  Real *flux_colour = new Real[line_size * NumberOfColours];
-  Real *gravity_line = new Real[line_size];
-  Real *diffusion_line = new Real[line_size];
+  enzo::ScratchScope scratch;
+  const Eint line_width = 9;  // number of conserved quantities
+  const std::size_t line_n = static_cast<std::size_t>(line_size);
+  Real *field_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(line_width));
+  Real *flux_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(line_width));
+  Real *colour_line = scratch.alloc<Real>(line_n * static_cast<std::size_t>(NumberOfColours));
+  Real *flux_colour = scratch.alloc<Real>(line_n * static_cast<std::size_t>(NumberOfColours));
+  Real *gravity_line = scratch.alloc<Real>(line_n);
+  Real *diffusion_line = scratch.alloc<Real>(line_n);
+  Real *flux_magnetic_line = scratch.alloc<Real>(line_n);  // for Powell fluxes
+  Real *flux_def_line = scratch.alloc<Real>(line_n);       // for dual energy
 
-  //Both of these need to be convolved with the above.
-  Real *flux_magnetic_line = new Real[line_size];  //for Powell fluxes
-  Real *flux_def_line = new Real[line_size];       //For dual energy.  Get rid of this.
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num);
+  const Eint vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
+  const Eint b_num[3] = {B1Num, B2Num, B3Num};
 
-  Real *pressure;
+  Real *pressure = nullptr;
   if (DualEnergyFormalism) {
-    //Pressure is computed in-place for "historical reasons"
-    //DO clean this up.
+    // Pressure is computed in-place for historical reasons.
     pressure = BaryonField[GENum];
-    for (ii = 0; ii < size; ii++)
+    for (Eint ii = 0; ii < size; ++ii) {
       pressure[ii] *= BaryonField[DensNum][ii] * (Gamma - 1);
+    }
   } else {
-    pressure = new Real[size];
+    pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
     if (EquationOfState == 0) {
-      for (ii = 0; ii < size; ii++) {
+      for (Eint ii = 0; ii < size; ++ii) {
         pressure[ii] = (Gamma - 1) * (BaryonField[TENum][ii] -
                                       0.5 *
                                           (BaryonField[Vel1Num][ii] * BaryonField[Vel1Num][ii] +
@@ -126,497 +117,185 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
     }
   }
 
-  //Pointers to magnetic fluxes for simplicity below.
-  Real *MagFluxX1 = Fluxes[0], *MagFluxX2 = Fluxes[0] + MagneticSize[0], *MagFluxY1 = Fluxes[1],
-       *MagFluxY2 = Fluxes[1] + MagneticSize[1], *MagFluxZ1 = Fluxes[2],
-       *MagFluxZ2 = Fluxes[2] + MagneticSize[2];
-
   Eint *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
-  for (dim = 0; dim < 3; dim++) {
-    fistart[dim] = new Eint[NumberOfSubgrids];
-    fiend[dim] = new Eint[NumberOfSubgrids];
-    fjstart[dim] = new Eint[NumberOfSubgrids];
-    fjend[dim] = new Eint[NumberOfSubgrids];
-    nfi[dim] = new Eint[NumberOfSubgrids];
-    lindex[dim] = new Eint[NumberOfSubgrids];
-    rindex[dim] = new Eint[NumberOfSubgrids];
+  const std::size_t subgrid_n = static_cast<std::size_t>(NumberOfSubgrids);
+  for (Eint dim = 0; dim < 3; ++dim) {
+    fistart[dim] = scratch.alloc<Eint>(subgrid_n);
+    fiend[dim] = scratch.alloc<Eint>(subgrid_n);
+    fjstart[dim] = scratch.alloc<Eint>(subgrid_n);
+    fjend[dim] = scratch.alloc<Eint>(subgrid_n);
+    nfi[dim] = scratch.alloc<Eint>(subgrid_n);
+    lindex[dim] = scratch.alloc<Eint>(subgrid_n);
+    rindex[dim] = scratch.alloc<Eint>(subgrid_n);
   }
 
-  Eint idim, jdim, offset;
-  for (n = 0; n < NumberOfSubgrids; n++) {
-    //Transverse start and end index (y and z coordinates for x flux, etc.)
-    for (dim = 0; dim < 3; dim++) {
-      idim = (dim == 0) ? 1 : ((dim == 1) ? 0 : 0);
-      jdim = (dim == 0) ? 2 : ((dim == 1) ? 2 : 1);
+  for (Eint n = 0; n < NumberOfSubgrids; ++n) {
+    for (Eint dim = 0; dim < 3; ++dim) {
+      const Eint idim = enzo::axis::kFaceTransverseAxes[dim][0];
+      const Eint jdim = enzo::axis::kFaceTransverseAxes[dim][1];
       fistart[dim][n] =
           SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][idim] - GridGlobalStart[idim];
       fiend[dim][n] = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][idim] - GridGlobalStart[idim];
       fjstart[dim][n] =
           SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][jdim] - GridGlobalStart[jdim];
       fjend[dim][n] = SubgridFluxes[n]->RightFluxEndGlobalIndex[dim][jdim] - GridGlobalStart[jdim];
-      //width of plane for computing offsets
       nfi[dim][n] = fiend[dim][n] - fistart[dim][n] + 1;
       lindex[dim][n] = SubgridFluxes[n]->LeftFluxStartGlobalIndex[dim][dim] - GridGlobalStart[dim] -
-                       1;  //-1 for fortran indices
+                       1;  // -1 for Fortran indices
       rindex[dim][n] = SubgridFluxes[n]->RightFluxStartGlobalIndex[dim][dim] -
-                       GridGlobalStart[dim];  //-1 for fortran, +1 for the right face.
-    }
-    //Position of planes, longitudinal (x position for x flux, etc)
-  }  //index allocation
-
-  //strang loop.
-
-  Eint startindex, endindex;
-  for (n = ixyz; n < ixyz + 3; n++) {
-    startindex = 3;
-    endindex = GridDimension[0] - 2;
-    dtdx = dtFixed / CellWidthTemp[0][0];
-    //x loope
-    if ((n % 3 == 0) && nxz > 1) {
-      for (kk = 0; kk < GridDimension[2]; kk++) {
-        for (jj = 0; jj < GridDimension[1]; jj++) {
-          for (ii = 0; ii < GridDimension[0]; ii++) {
-            index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-            field_line[ii + line_size * 0] = BaryonField[DensNum][index_bf];
-            field_line[ii + line_size * 1] =
-                BaryonField[Vel1Num][index_bf] * BaryonField[DensNum][index_bf];
-            field_line[ii + line_size * 2] =
-                BaryonField[Vel2Num][index_bf] * BaryonField[DensNum][index_bf];
-            field_line[ii + line_size * 3] =
-                BaryonField[Vel3Num][index_bf] * BaryonField[DensNum][index_bf];
-            field_line[ii + line_size * 4] = BaryonField[B1Num][index_bf];
-            field_line[ii + line_size * 5] = BaryonField[B2Num][index_bf];
-            field_line[ii + line_size * 6] = BaryonField[B3Num][index_bf];
-            if (EquationOfState == 0) {
-              field_line[ii + line_size * 7] = BaryonField[TENum][index_bf];
-              field_line[ii + line_size * 8] =
-                  pressure[index_bf] / enzo::pow(BaryonField[DensNum][index_bf], Gamma - 1);
-            }
-            if (GravityOn)
-              gravity_line[ii] = AccelerationField[0][index_bf];
-            if (NumberOfColours > 0) {
-              for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                colour_line[ii + line_size * nColour] = BaryonField[colnum[nColour]][index_bf];
-              }
-            }  //colours?
-          }  //ii loop
-          //DO diffusion term
-          for (ii = 1; ii < GridDimension[0]; ii++) {
-            diffusion_line[ii] = 0.0;
-          }
-          FORTRAN_NAME(pde1dsolver_mhd_new)(
-              field_line, colour_line, &line_size, &nu, &startindex, &endindex, &NumberOfColours,
-              CellWidthTemp[0], &dtFixed,
-              flux_magnetic_line,  //kill this
-              flux_line,
-              flux_def_line,  //kill this too
-              flux_colour, diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod,
-              &MHDCTSlopeLimiter, &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter,
-              &MHDCTPowellSource, &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a,
-              &EquationOfState, &IsothermalSoundSpeed, &hack);
-
-          for (ii = 0; ii < GridDimension[0]; ii++) {
-            index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-            BaryonField[DensNum][index_bf] = field_line[ii + line_size * 0];
-            BaryonField[Vel1Num][index_bf] =
-                field_line[ii + line_size * 1] / field_line[ii + line_size * 0];
-            BaryonField[Vel2Num][index_bf] =
-                field_line[ii + line_size * 2] / field_line[ii + line_size * 0];
-            BaryonField[Vel3Num][index_bf] =
-                field_line[ii + line_size * 3] / field_line[ii + line_size * 0];
-            BaryonField[B1Num][index_bf] = field_line[ii + line_size * 4];
-            BaryonField[B2Num][index_bf] = field_line[ii + line_size * 5];
-            BaryonField[B3Num][index_bf] = field_line[ii + line_size * 6];
-            if (EquationOfState == 0) {
-              BaryonField[TENum][index_bf] = field_line[ii + line_size * 7];
-              pressure[index_bf] = field_line[ii + line_size * 8] *
-                                   enzo::pow(field_line[ii + line_size * 0], (Gamma - 1));
-            }
-            if (NumberOfColours > 0) {
-              for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                BaryonField[colnum[nColour]][index_bf] = colour_line[ii + line_size * nColour];
-              }
-            }  //colours
-
-          }  //ii
-          //Fill subgrids.
-          dim = 0;
-          //xflux
-          for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-            if ((jj >= fistart[dim][subgrid] && jj <= fiend[dim][subgrid]) &&
-                (kk >= fjstart[dim][subgrid] && kk <= fjend[dim][subgrid])) {
-              offset =
-                  (jj - fistart[dim][subgrid]) + (kk - fjstart[dim][subgrid]) * nfi[dim][subgrid];
-              ii = lindex[dim][subgrid];
-              SubgridFluxes[subgrid]->LeftFluxes[DensNum][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 0];
-              SubgridFluxes[subgrid]->LeftFluxes[Vel1Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 1];
-              SubgridFluxes[subgrid]->LeftFluxes[Vel2Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 2];
-              SubgridFluxes[subgrid]->LeftFluxes[Vel3Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 3];
-              if (EquationOfState == 0) {
-                SubgridFluxes[subgrid]->LeftFluxes[TENum][dim][offset] =
-                    dtdx * flux_line[ii + line_size * 7];
-              }
-              if (DualEnergyFormalism) {
-                SubgridFluxes[subgrid]->LeftFluxes[GENum][dim][offset] = dtdx * flux_def_line[ii];
-              }
-              if (NumberOfColours > 0) {
-                for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                  SubgridFluxes[subgrid]->LeftFluxes[colnum[nColour]][dim][offset] =
-                      dtdx * flux_colour[ii + line_size * nColour];
-                }
-              }
-              ii = rindex[dim][subgrid];
-              SubgridFluxes[subgrid]->RightFluxes[DensNum][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 0];
-              SubgridFluxes[subgrid]->RightFluxes[Vel1Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 1];
-              SubgridFluxes[subgrid]->RightFluxes[Vel2Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 2];
-              SubgridFluxes[subgrid]->RightFluxes[Vel3Num][dim][offset] =
-                  dtdx * flux_line[ii + line_size * 3];
-              if (EquationOfState == 0) {
-                SubgridFluxes[subgrid]->RightFluxes[TENum][dim][offset] =
-                    dtdx * flux_line[ii + line_size * 7];
-              }
-              if (DualEnergyFormalism) {
-                SubgridFluxes[subgrid]->RightFluxes[GENum][dim][offset] = dtdx * flux_def_line[ii];
-              }  //GE flux
-              //color fluxes
-              if (NumberOfColours > 0) {
-                for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                  SubgridFluxes[subgrid]->RightFluxes[colnum[nColour]][dim][offset] =
-                      dtdx * flux_colour[ii + line_size * nColour];
-                }
-              }
-              //end color fluxes
-
-            }  //subgrid ok.
-          }  //subgrid loop
-          for (ii = 3; ii < GridDimension[0] - 1; ii++) {
-            index_bf = ii + MagneticDims[0][0] * (jj + MagneticDims[0][1] * kk);
-            MagFluxX1[index_bf] = flux_line[ii - 1 + line_size * 5];
-            MagFluxX2[index_bf] = flux_line[ii - 1 + line_size * 6];
-          }
-        }  //x sweep jj loop
-      }  //x sweep kk loop
-    }  //x sweep conditional
-
-    startindex = 3;
-    endindex = GridDimension[1] - 2;
-    dtdx = dtFixed / CellWidthTemp[1][0];
-    // Y SWEEP
-    if ((n % 3 == 1)) {
-      if (nyz == 1) {
-        TransverseMagneticFlux(BaryonField[Vel2Num], BaryonField[Vel3Num], BaryonField[Vel1Num],
-                               BaryonField[B2Num], BaryonField[B3Num], BaryonField[B1Num],
-                               MagFluxY2, MagFluxY1, GridDimension, MagneticDims[1]);
-
-      } else if (nyz > 1) {
-        for (kk = 0; kk < GridDimension[2]; kk++) {
-          for (ii = 0; ii < GridDimension[0]; ii++) {
-            for (jj = 0; jj < GridDimension[1]; jj++) {
-              index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-              field_line[jj + line_size * 0] = BaryonField[DensNum][index_bf];
-              field_line[jj + line_size * 1] =
-                  BaryonField[Vel2Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[jj + line_size * 2] =
-                  BaryonField[Vel3Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[jj + line_size * 3] =
-                  BaryonField[Vel1Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[jj + line_size * 4] = BaryonField[B2Num][index_bf];
-              field_line[jj + line_size * 5] = BaryonField[B3Num][index_bf];
-              field_line[jj + line_size * 6] = BaryonField[B1Num][index_bf];
-              if (EquationOfState == 0) {
-                field_line[jj + line_size * 7] = BaryonField[TENum][index_bf];
-                field_line[jj + line_size * 8] =
-                    pressure[index_bf] / enzo::pow(BaryonField[DensNum][index_bf], Gamma - 1);
-              }
-              for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                colour_line[jj + line_size * nColour] = BaryonField[colnum[nColour]][index_bf];
-              }
-
-              if (GravityOn)
-                gravity_line[jj] = AccelerationField[1][index_bf];
-            }
-            for (jj = 1; jj < GridDimension[1]; jj++) {
-              diffusion_line[jj] = 0.0;
-            }
-            FORTRAN_NAME(pde1dsolver_mhd_new)(
-                field_line, colour_line, &line_size, &nu, &startindex, &endindex, &NumberOfColours,
-                CellWidthTemp[1], &dtFixed,
-                flux_magnetic_line,  //kill this
-                flux_line,
-                flux_def_line,  //kill this too
-                flux_colour, diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod,
-                &MHDCTSlopeLimiter, &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter,
-                &MHDCTPowellSource, &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a,
-                &EquationOfState, &IsothermalSoundSpeed, &hack);
-
-            for (jj = 0; jj < GridDimension[1]; jj++) {
-              index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-              BaryonField[DensNum][index_bf] = field_line[jj + line_size * 0];
-              BaryonField[Vel1Num][index_bf] =
-                  field_line[jj + line_size * 3] / field_line[jj + line_size * 0];
-              BaryonField[Vel2Num][index_bf] =
-                  field_line[jj + line_size * 1] / field_line[jj + line_size * 0];
-              BaryonField[Vel3Num][index_bf] =
-                  field_line[jj + line_size * 2] / field_line[jj + line_size * 0];
-              BaryonField[B1Num][index_bf] = field_line[jj + line_size * 6];
-              BaryonField[B2Num][index_bf] = field_line[jj + line_size * 4];
-              BaryonField[B3Num][index_bf] = field_line[jj + line_size * 5];
-              if (EquationOfState == 0) {
-                BaryonField[TENum][index_bf] = field_line[jj + line_size * 7];
-                pressure[index_bf] = field_line[jj + line_size * 8] *
-                                     enzo::pow(field_line[jj + line_size * 0], (Gamma - 1));
-              }
-              if (NumberOfColours > 0) {
-                for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                  BaryonField[colnum[nColour]][index_bf] = colour_line[jj + line_size * nColour];
-                }
-              }  //colours
-            }
-            dim = 1;
-            //yflux
-            for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-              if ((ii >= fistart[dim][subgrid] && ii <= fiend[dim][subgrid]) &&
-                  (kk >= fjstart[dim][subgrid] && kk <= fjend[dim][subgrid])) {
-                offset =
-                    (ii - fistart[dim][subgrid]) + (kk - fjstart[dim][subgrid]) * nfi[dim][subgrid];
-                jj = lindex[dim][subgrid];
-                SubgridFluxes[subgrid]->LeftFluxes[DensNum][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 0];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel1Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 3];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel2Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 1];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel3Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 2];
-                if (EquationOfState == 0) {
-                  SubgridFluxes[subgrid]->LeftFluxes[TENum][dim][offset] =
-                      dtdx * flux_line[jj + line_size * 7];
-                }  //te flux
-                if (DualEnergyFormalism) {
-                  SubgridFluxes[subgrid]->LeftFluxes[GENum][dim][offset] = dtdx * flux_def_line[jj];
-                }  //ge flux
-                if (NumberOfColours > 0) {
-                  for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                    SubgridFluxes[subgrid]->LeftFluxes[colnum[nColour]][dim][offset] =
-                        dtdx * flux_colour[jj + line_size * nColour];
-                  }
-                }
-                jj = rindex[dim][subgrid];
-                SubgridFluxes[subgrid]->RightFluxes[DensNum][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 0];
-                SubgridFluxes[subgrid]->RightFluxes[Vel1Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 3];
-                SubgridFluxes[subgrid]->RightFluxes[Vel2Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 1];
-                SubgridFluxes[subgrid]->RightFluxes[Vel3Num][dim][offset] =
-                    dtdx * flux_line[jj + line_size * 2];
-                if (EquationOfState == 0) {
-                  SubgridFluxes[subgrid]->RightFluxes[TENum][dim][offset] =
-                      dtdx * flux_line[jj + line_size * 7];
-                }  //TE flux
-                if (DualEnergyFormalism) {
-                  SubgridFluxes[subgrid]->RightFluxes[GENum][dim][offset] =
-                      dtdx * flux_def_line[jj];
-                }  //GE flux
-                if (NumberOfColours > 0) {
-                  for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                    SubgridFluxes[subgrid]->RightFluxes[colnum[nColour]][dim][offset] =
-                        dtdx * flux_colour[jj + line_size * nColour];
-                  }
-                }
-
-              }  //subgrid ok.
-            }  //subgrid loop
-            for (jj = 3; jj < GridDimension[1] - 1; jj++) {
-              index_bf = ii + MagneticDims[1][0] * (jj + MagneticDims[1][1] * kk);
-              MagFluxY2[index_bf] = flux_line[jj - 1 + line_size * 5];
-              MagFluxY1[index_bf] = flux_line[jj - 1 + line_size * 6];
-            }
-          }  //y sweep ii loop
-        }  //y sweep kk loop
-      }  //strang conditional
-    }  //y sweep
-
-    startindex = 3;
-    endindex = GridDimension[2] - 2;
-    dtdx = dtFixed / CellWidthTemp[2][0];
-    // z sweep
-    if ((n % 3 == 2)) {
-      if (nzz == 1) {
-        TransverseMagneticFlux(BaryonField[Vel3Num], BaryonField[Vel1Num], BaryonField[Vel2Num],
-                               BaryonField[B3Num], BaryonField[B1Num], BaryonField[B2Num],
-                               MagFluxZ1, MagFluxZ2, GridDimension, MagneticDims[2]);
-
-      } else if (nzz > 1) {
-        for (ii = 0; ii < GridDimension[0]; ii++) {  //DO is this the fastest order?
-          for (jj = 0; jj < GridDimension[1]; jj++) {
-            for (kk = 0; kk < GridDimension[2]; kk++) {
-              index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-              field_line[kk + line_size * 0] = BaryonField[DensNum][index_bf];
-              field_line[kk + line_size * 1] =
-                  BaryonField[Vel3Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[kk + line_size * 2] =
-                  BaryonField[Vel1Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[kk + line_size * 3] =
-                  BaryonField[Vel2Num][index_bf] * BaryonField[DensNum][index_bf];
-              field_line[kk + line_size * 4] = BaryonField[B3Num][index_bf];
-              field_line[kk + line_size * 5] = BaryonField[B1Num][index_bf];
-              field_line[kk + line_size * 6] = BaryonField[B2Num][index_bf];
-              if (EquationOfState == 0) {
-                field_line[kk + line_size * 7] = BaryonField[TENum][index_bf];
-                field_line[kk + line_size * 8] =
-                    pressure[index_bf] / enzo::pow(BaryonField[DensNum][index_bf], Gamma - 1);
-              }
-              if (NumberOfColours > 0) {
-                for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                  colour_line[kk + line_size * nColour] = BaryonField[colnum[nColour]][index_bf];
-                }
-              }  //colours?
-
-              if (GravityOn)
-                gravity_line[kk] = AccelerationField[2][index_bf];
-            }
-            //DO diffusion term
-            for (kk = 1; kk < GridDimension[1]; kk++) {
-              diffusion_line[kk] = 0.0;
-            }
-
-            FORTRAN_NAME(pde1dsolver_mhd_new)(
-                field_line, colour_line, &line_size, &nu, &startindex, &endindex, &NumberOfColours,
-                CellWidthTemp[2], &dtFixed,
-                flux_magnetic_line,  //kill this
-                flux_line,
-                flux_def_line,  //kill this too
-                flux_colour, diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod,
-                &MHDCTSlopeLimiter, &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter,
-                &MHDCTPowellSource, &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a,
-                &EquationOfState, &IsothermalSoundSpeed, &hack);
-
-            for (kk = 0; kk < GridDimension[2]; kk++) {
-              index_bf = ii + GridDimension[0] * (jj + GridDimension[1] * kk);
-              BaryonField[DensNum][index_bf] = field_line[kk + line_size * 0];
-              BaryonField[Vel1Num][index_bf] =
-                  field_line[kk + line_size * 2] / field_line[kk + line_size * 0];
-              BaryonField[Vel2Num][index_bf] =
-                  field_line[kk + line_size * 3] / field_line[kk + line_size * 0];
-              BaryonField[Vel3Num][index_bf] =
-                  field_line[kk + line_size * 1] / field_line[kk + line_size * 0];
-              BaryonField[B1Num][index_bf] = field_line[kk + line_size * 5];
-              BaryonField[B2Num][index_bf] = field_line[kk + line_size * 6];
-              BaryonField[B3Num][index_bf] = field_line[kk + line_size * 4];
-              if (EquationOfState == 0) {
-                BaryonField[TENum][index_bf] = field_line[kk + line_size * 7];
-                pressure[index_bf] = field_line[kk + line_size * 8] *
-                                     enzo::pow(field_line[kk + line_size * 0], (Gamma - 1));
-              }
-              if (NumberOfColours > 0) {
-                for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                  BaryonField[colnum[nColour]][index_bf] = colour_line[kk + line_size * nColour];
-                }
-              }  //colours
-            }
-            dim = 2;
-            //zflux
-            for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-              if ((ii >= fistart[dim][subgrid] && ii <= fiend[dim][subgrid]) &&
-                  (jj >= fjstart[dim][subgrid] && jj <= fjend[dim][subgrid])) {
-                offset =
-                    (ii - fistart[dim][subgrid]) + (jj - fjstart[dim][subgrid]) * nfi[dim][subgrid];
-                kk = lindex[dim][subgrid];
-                SubgridFluxes[subgrid]->LeftFluxes[DensNum][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 0];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel1Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 2];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel2Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 3];
-                SubgridFluxes[subgrid]->LeftFluxes[Vel3Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 1];
-                if (EquationOfState == 0) {
-                  SubgridFluxes[subgrid]->LeftFluxes[TENum][dim][offset] =
-                      dtdx * flux_line[kk + line_size * 7];
-                }  //te flux
-                if (DualEnergyFormalism) {
-                  SubgridFluxes[subgrid]->LeftFluxes[GENum][dim][offset] = dtdx * flux_def_line[kk];
-                }  //ge flux
-                if (NumberOfColours > 0) {
-                  for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                    SubgridFluxes[subgrid]->LeftFluxes[colnum[nColour]][dim][offset] =
-                        dtdx * flux_colour[kk + line_size * nColour];
-                  }
-                }
-                kk = rindex[dim][subgrid];
-                SubgridFluxes[subgrid]->RightFluxes[DensNum][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 0];
-                SubgridFluxes[subgrid]->RightFluxes[Vel1Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 2];
-                SubgridFluxes[subgrid]->RightFluxes[Vel2Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 3];
-                SubgridFluxes[subgrid]->RightFluxes[Vel3Num][dim][offset] =
-                    dtdx * flux_line[kk + line_size * 1];
-                if (EquationOfState == 0) {
-                  SubgridFluxes[subgrid]->RightFluxes[TENum][dim][offset] =
-                      dtdx * flux_line[kk + line_size * 7];
-                }  //TE flux
-
-                if (DualEnergyFormalism) {
-                  SubgridFluxes[subgrid]->RightFluxes[GENum][dim][offset] =
-                      dtdx * flux_def_line[kk];
-                }  //GE flux
-                if (NumberOfColours > 0) {
-                  for (nColour = 0; nColour < NumberOfColours; nColour++) {
-                    SubgridFluxes[subgrid]->RightFluxes[colnum[nColour]][dim][offset] =
-                        dtdx * flux_colour[kk + line_size * nColour];
-                  }
-                }
-              }  //subgrid ok.
-            }  //subgrid loop
-            for (kk = 3; kk < GridDimension[2] - 1; kk++) {
-              index_bf = ii + MagneticDims[2][0] * (jj + MagneticDims[2][1] * kk);
-              MagFluxZ1[index_bf] = flux_line[kk - 1 + line_size * 5];
-              MagFluxZ2[index_bf] = flux_line[kk - 1 + line_size * 6];
-            }
-          }  //z sweep jj loop
-        }  //z sweep kk loop
-      }  //strang conditional
-    }  //z sweep
-
-  }  //strang order loop
-
-  if (DualEnergyFormalism) {
-    for (ii = 0; ii < size; ii++) {
-      BaryonField[GENum][ii] /= BaryonField[DensNum][ii] * (Gamma - 1);
+                       GridGlobalStart[dim];  // -1 for Fortran, +1 for right face
     }
   }
 
-  delete[] field_line;
-  delete[] flux_line;
-  delete[] colour_line;
-  delete[] flux_colour;
-  delete[] gravity_line;
-  delete[] diffusion_line;
+  auto run_sweep_axis = [&](Eint dim) {
+    const Eint d0 = enzo::axis::kCyclicMap[dim][0];
+    const Eint d1 = enzo::axis::kCyclicMap[dim][1];
+    const Eint d2 = enzo::axis::kCyclicMap[dim][2];
+    const Eint idim = enzo::axis::kFaceTransverseAxes[dim][0];
+    const Eint jdim = enzo::axis::kFaceTransverseAxes[dim][1];
 
-  //Both of these need to be convolved with the above.
-  delete[] flux_magnetic_line;
-  delete[] flux_def_line;
+    // Y-sweep swaps MagFluxY2 / MagFluxY1 relative to X and Z sweeps.
+    Real *mag_f5 = (dim == 1) ? (Fluxes[dim] + MagneticSize[dim]) : Fluxes[dim];
+    Real *mag_f6 = (dim == 1) ? Fluxes[dim] : (Fluxes[dim] + MagneticSize[dim]);
 
-  if (!DualEnergyFormalism)
-    delete[] pressure;
+    if (n_active[dim] == 1) {
+      if (dim > 0) {
+        TransverseMagneticFlux(BaryonField[vel_num[d0]], BaryonField[vel_num[d1]],
+                               BaryonField[vel_num[d2]], BaryonField[b_num[d0]],
+                               BaryonField[b_num[d1]], BaryonField[b_num[d2]], mag_f5, mag_f6,
+                               GridDimension, MagneticDims[dim]);
+      }
+      return;
+    }
 
-  for (dim = 0; dim < 3; dim++) {
-    delete[] fistart[dim];
-    delete[] fiend[dim];
-    delete[] fjstart[dim];
-    delete[] fjend[dim];
-    delete[] nfi[dim];
-    delete[] lindex[dim];
-    delete[] rindex[dim];
+    if (n_active[dim] <= 1) {
+      return;
+    }
+
+    Eint startindex = 3;
+    Eint endindex = GridDimension[dim] - 2;
+    const Real dtdx = dtFixed / CellWidthTemp[dim][0];
+
+    const Eint n0 = GridDimension[dim];
+    const Eint n1 = GridDimension[idim];
+    const Eint n2 = GridDimension[jdim];
+
+    auto cell_idx = [&](Eint s, Eint c1, Eint c2) -> Eint {
+      Eint coord[3];
+      coord[dim] = s;
+      coord[idim] = c1;
+      coord[jdim] = c2;
+      return enzo::axis::cell_index_3d(coord[0], coord[1], coord[2], GridDimension[0],
+                                       GridDimension[1]);
+    };
+
+    auto face_idx = [&](Eint s, Eint c1, Eint c2) -> Eint {
+      Eint coord[3];
+      coord[dim] = s;
+      coord[idim] = c1;
+      coord[jdim] = c2;
+      return enzo::axis::cell_index_3d(coord[0], coord[1], coord[2], MagneticDims[dim][0],
+                                       MagneticDims[dim][1]);
+    };
+
+    auto save_subgrid_face = [&](auto &FaceFluxes, Eint offset, Eint s_idx) {
+      FaceFluxes[DensNum][dim][offset] = dtdx * flux_line[s_idx + line_size * 0];
+      FaceFluxes[vel_num[d0]][dim][offset] = dtdx * flux_line[s_idx + line_size * 1];
+      FaceFluxes[vel_num[d1]][dim][offset] = dtdx * flux_line[s_idx + line_size * 2];
+      FaceFluxes[vel_num[d2]][dim][offset] = dtdx * flux_line[s_idx + line_size * 3];
+      if (EquationOfState == 0) {
+        FaceFluxes[TENum][dim][offset] = dtdx * flux_line[s_idx + line_size * 7];
+      }
+      if (DualEnergyFormalism) {
+        FaceFluxes[GENum][dim][offset] = dtdx * flux_def_line[s_idx];
+      }
+      for (Eint nColour = 0; nColour < NumberOfColours; ++nColour) {
+        FaceFluxes[colnum[nColour]][dim][offset] = dtdx * flux_colour[s_idx + line_size * nColour];
+      }
+    };
+
+    for (Eint c2 = 0; c2 < n2; ++c2) {
+      for (Eint c1 = 0; c1 < n1; ++c1) {
+        for (Eint s = 0; s < n0; ++s) {
+          const Eint index_bf = cell_idx(s, c1, c2);
+          const Real rho = BaryonField[DensNum][index_bf];
+          field_line[s + line_size * 0] = rho;
+          field_line[s + line_size * 1] = BaryonField[vel_num[d0]][index_bf] * rho;
+          field_line[s + line_size * 2] = BaryonField[vel_num[d1]][index_bf] * rho;
+          field_line[s + line_size * 3] = BaryonField[vel_num[d2]][index_bf] * rho;
+          field_line[s + line_size * 4] = BaryonField[b_num[d0]][index_bf];
+          field_line[s + line_size * 5] = BaryonField[b_num[d1]][index_bf];
+          field_line[s + line_size * 6] = BaryonField[b_num[d2]][index_bf];
+          if (EquationOfState == 0) {
+            field_line[s + line_size * 7] = BaryonField[TENum][index_bf];
+            field_line[s + line_size * 8] = pressure[index_bf] / enzo::pow(rho, Gamma - 1);
+          }
+          for (Eint nColour = 0; nColour < NumberOfColours; ++nColour) {
+            colour_line[s + line_size * nColour] = BaryonField[colnum[nColour]][index_bf];
+          }
+          if (GravityOn) {
+            gravity_line[s] = AccelerationField[dim][index_bf];
+          }
+        }
+
+        for (Eint s = 1; s < n0; ++s) {
+          diffusion_line[s] = 0.0;
+        }
+
+        FORTRAN_NAME(pde1dsolver_mhd_new)(
+            field_line, colour_line, &line_size, &nu, &startindex, &endindex, &NumberOfColours,
+            CellWidthTemp[dim], &dtFixed, flux_magnetic_line, flux_line, flux_def_line, flux_colour,
+            diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod, &MHDCTSlopeLimiter,
+            &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter, &MHDCTPowellSource,
+            &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a, &EquationOfState,
+            &IsothermalSoundSpeed, &hack);
+
+        for (Eint s = 0; s < n0; ++s) {
+          const Eint index_bf = cell_idx(s, c1, c2);
+          const Real rho_new = field_line[s + line_size * 0];
+          BaryonField[DensNum][index_bf] = rho_new;
+          BaryonField[vel_num[d0]][index_bf] = field_line[s + line_size * 1] / rho_new;
+          BaryonField[vel_num[d1]][index_bf] = field_line[s + line_size * 2] / rho_new;
+          BaryonField[vel_num[d2]][index_bf] = field_line[s + line_size * 3] / rho_new;
+          BaryonField[b_num[d0]][index_bf] = field_line[s + line_size * 4];
+          BaryonField[b_num[d1]][index_bf] = field_line[s + line_size * 5];
+          BaryonField[b_num[d2]][index_bf] = field_line[s + line_size * 6];
+          if (EquationOfState == 0) {
+            BaryonField[TENum][index_bf] = field_line[s + line_size * 7];
+            pressure[index_bf] = field_line[s + line_size * 8] * enzo::pow(rho_new, (Gamma - 1));
+          }
+          for (Eint nColour = 0; nColour < NumberOfColours; ++nColour) {
+            BaryonField[colnum[nColour]][index_bf] = colour_line[s + line_size * nColour];
+          }
+        }
+
+        for (Eint subgrid = 0; subgrid < NumberOfSubgrids; ++subgrid) {
+          if ((c1 >= fistart[dim][subgrid] && c1 <= fiend[dim][subgrid]) &&
+              (c2 >= fjstart[dim][subgrid] && c2 <= fjend[dim][subgrid])) {
+            const Eint offset =
+                (c1 - fistart[dim][subgrid]) + (c2 - fjstart[dim][subgrid]) * nfi[dim][subgrid];
+            save_subgrid_face(SubgridFluxes[subgrid]->LeftFluxes, offset, lindex[dim][subgrid]);
+            save_subgrid_face(SubgridFluxes[subgrid]->RightFluxes, offset, rindex[dim][subgrid]);
+          }
+        }
+
+        for (Eint s = 3; s < n0 - 1; ++s) {
+          const Eint index_face = face_idx(s, c1, c2);
+          mag_f5[index_face] = flux_line[s - 1 + line_size * 5];
+          mag_f6[index_face] = flux_line[s - 1 + line_size * 6];
+        }
+      }
+    }
+  };
+
+  for (Eint n = ixyz; n < ixyz + 3; ++n) {
+    run_sweep_axis(n % 3);
+  }
+
+  if (DualEnergyFormalism) {
+    for (Eint ii = 0; ii < size; ++ii) {
+      BaryonField[GENum][ii] /= BaryonField[DensNum][ii] * (Gamma - 1);
+    }
   }
 
   return SUCCESS;

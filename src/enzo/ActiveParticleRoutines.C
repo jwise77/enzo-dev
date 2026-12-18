@@ -26,6 +26,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
+#include "EnzoGeometry.h"
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
@@ -42,9 +43,6 @@ class SmartStarGrid : private grid {
   friend class ActiveParticleType_SmartStar;
 };
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /*******************************
 
    CONSTRUCTORS AND DESTRUCTOR
@@ -134,7 +132,7 @@ void ActiveParticleType::operator=(ActiveParticleType *a) {
 
 template <class active_particle_class>
 active_particle_class *ActiveParticleType::copy(void) {
-  Eint i, dim;
+  Eint dim;
   active_particle_class *a = new active_particle_class();
   a->CurrentGrid = CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -279,7 +277,7 @@ Real ActiveParticleType::Separation2(ActiveParticleType *a) {
  * particles
  */
 Real ActiveParticleType::Separation(ActiveParticleType *a) {
-  return sqrt(this->Separation2(a));
+  return static_cast<Real>(enzo::geo::euclidean_dist(pos, a->pos));
 }
 
 Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {

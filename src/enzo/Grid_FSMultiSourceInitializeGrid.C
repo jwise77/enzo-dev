@@ -23,10 +23,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Real VyConstant,
                                        Real VzConstant, Real TEConstant, Real RadConstant,
@@ -41,14 +40,15 @@ Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Re
     NewData = FALSE;
 
   // create necessary baryon fields
-  Eint RhoNum, TENum, V0Num, V1Num, V2Num, RadNum;
-  NumberOfBaryonFields = 0;
-  FieldType[RhoNum = NumberOfBaryonFields++] = Density;
-  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
-  FieldType[V0Num = NumberOfBaryonFields++] = Velocity1;
-  FieldType[V1Num = NumberOfBaryonFields++] = Velocity2;
-  FieldType[V2Num = NumberOfBaryonFields++] = Velocity3;
-  FieldType[RadNum = NumberOfBaryonFields++] = RadiationFreq0;
+  const enzo::init::FieldSchema schema = enzo::init::BuildRadHydroFLDFieldSchema(
+      false, false, false, false, "Internal_Energy", "FS_Radiation", false);
+  this->ApplyFieldSchema(schema);
+  const Eint RhoNum = schema.find_or_zero(Density);
+  const Eint TENum = schema.find_or_zero(TotalEnergy);
+  const Eint V0Num = schema.find_or_zero(Velocity1);
+  const Eint V1Num = schema.find_or_zero(Velocity2);
+  const Eint V2Num = schema.find_or_zero(Velocity3);
+  const Eint RadNum = schema.find_or_zero(RadiationFreq0);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids

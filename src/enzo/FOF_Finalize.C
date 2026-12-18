@@ -38,8 +38,6 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[]);
 Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level,
                                    bool ParticlesAreLocal, bool SyncNumberOfParticles,

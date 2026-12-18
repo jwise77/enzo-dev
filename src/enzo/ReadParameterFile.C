@@ -43,8 +43,6 @@
 /* function prototypes */
 
 void my_exit(Eint status);
-Eint ReadListOfFloats(FILE *fptr, Eint N, Real floats[]);
-Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime);
 Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime);
 Eint GrackleSetDefaultParameters(FILE *fptr);
@@ -54,9 +52,6 @@ Eint InitializeRateData(FLOAT Time);
 Eint InitializeEquilibriumCoolData(FLOAT Time);
 Eint InitializeGadgetEquilibriumCoolData(FLOAT Time);
 Eint InitializeRadiationFieldData(FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint ReadEvolveRefineFile(void);
 
 Eint CheckShearingBoundaryConsistency(TopGridData &MetaData);
@@ -1418,10 +1413,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   if ((HydroMethod != MHD_RK) && (UseGasDrag != 0)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HM=MHD_RK \n");
+      enzo::print(stderr, "WARNING:  UseGasDrag != 0 yet HydroMethod != MHD_RK \n");
       enzo::print(stderr, "WARNING:  setting UseGasDrag = 0. I.e no Gas drag included. \n");
-      UseGasDrag = 0;
     }
+    UseGasDrag = 0;
   }
 
   /* Count static nested grids since this isn't written in the
@@ -1538,6 +1533,20 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
   }
 
+  /* Collectively preload optional external tables on rank 0 + broadcast so
+     per-grid routines (mbh_maker, ExternalBoundary_SetGalaxySimulationBoundary)
+     never open files on all MPI ranks or call MPI_Bcast non-collectively. */
+  if (STARMAKE_METHOD(MBH_PARTICLE) && MBHInsertLocationFilename != NULL) {
+    if (InitializeMBHInsertLocationTable() == FAIL) {
+      ENZO_FAIL("Error in InitializeMBHInsertLocationTable.");
+    }
+  }
+  if (GalaxySimulationRPSWind == 2) {
+    if (InitializeGalaxySimulationRPSWindTable() == FAIL) {
+      ENZO_FAIL("Error in InitializeGalaxySimulationRPSWindTable.");
+    }
+  }
+
   if (((RefineRegionTimeType == 1) || (MustRefineRegionTimeType == 1) ||
        (CoolingRefineRegionTimeType == 1)) &&
       (ComovingCoordinates == 0)) {
@@ -1624,9 +1633,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   /* Set some star feedback parameters. */
 
-  if (((STARFEED_METHOD(NORMAL_STAR) || STARFEED_METHOD(UNIGRID_STAR)) ||
-       STARFEED_METHOD(SINGLE_SUPERNOVA)) &&
-      (StarFeedbackDistRadius > 0)) {
+  if (StarFeedbackDistRadius > 0) {
     // Calculate number of cells in the shape over which to distribute feedback.
     StarFeedbackDistRadius = enzo::min(StarFeedbackDistRadius, StarFeedbackDistCellStep);
     Eint i, j, k, cell_step;

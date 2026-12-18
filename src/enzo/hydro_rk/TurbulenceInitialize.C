@@ -27,64 +27,17 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "EnzoPhysConstants.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-void MHDCTSetupFieldLabels();
 
 Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                           Eint SetBaryonFields) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-#ifdef TRANSFER
-  const char *kphHIName = "HI_kph";
-  const char *gammaHIName = "HI_gamma";
-  const char *kphHeIName = "HeI_kph";
-  const char *gammaHeIName = "HeI_gamma";
-  const char *kphHeIIName = "HeII_kph";
-  const char *gammaHeIIName = "HeII_gamma";
-  const char *kdissH2IName = "H2I_kdiss";
-  const char *RadAccel1Name = "RadAccel1";
-  const char *RadAccel2Name = "RadAccel2";
-  const char *RadAccel3Name = "RadAccel3";
-#endif
-  const char *Drive1Name = "DrivingField1";
-  const char *Drive2Name = "DrivingField2";
-  const char *Drive3Name = "DrivingField3";
-  const char *GravPotenName = "PotentialField";
-  const char *Acce1Name = "AccelerationField1";
-  const char *Acce2Name = "AccelerationField2";
-  const char *Acce3Name = "AccelerationField3";
-  const char *Phi_pName = "Phip";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, i;
 
   /* set default parameters */
 
@@ -135,7 +88,8 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   enzo::print(
       "DensityUnits={:g},VelocityUnits={:g},LengthUnits={:g},TimeUnits={:g} ({:g} "
       "yr),PressureUnits={:g}\n",
-      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / 3.1558e7, PressureUnits);
+      DensityUnits, VelocityUnits, LengthUnits, TimeUnits, TimeUnits / enzo::phys::yr_s,
+      PressureUnits);
   enzo::print(
       "CloudDensity={:g}, CloudSoundSpeed={:g}, CloudRadius={}, CloudAngularVelocity={:g}\n",
       CloudDensity, CloudSoundSpeed, enzo::full_prec(CloudRadius), CloudAngularVelocity);
@@ -194,13 +148,7 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-    if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-      for (Eint dim = 0; dim < MetaData.TopGridRank; dim++) {
-        MinimumMassForRefinement[0] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-      }
-    }
+    enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
     /*
   if (UsePhysicalUnit){
@@ -211,132 +159,32 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      /* Declare, initialize and fill out the LevelArray. */
-
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          enzo::print(stderr, "Error in RebuildHierarchy.\n");
-          return FAIL;
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (Temp->GridData->TurbulenceInitializeGrid(
-                  CloudDensity, CloudSoundSpeed, CloudRadius, fac, CloudAngularVelocity,
-                  InitialBField, SetTurbulence, CloudType, RandomSeed, PutSink, level + 1,
-                  SetBaryonFields) == FAIL) {
-            enzo::print(stderr, "Error in TurbulenceInitializeGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }  // end: loop over levels
-
-      /* Loop back from the bottom, restoring the consistency among levels. */
-
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          enzo::print("Project solution back to parent:\n");
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
-            enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
+      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+            if (g->TurbulenceInitializeGrid(CloudDensity, CloudSoundSpeed, CloudRadius, fac,
+                                            CloudAngularVelocity, InitialBField, SetTurbulence,
+                                            CloudType, RandomSeed, PutSink, child_level,
+                                            SetBaryonFields) == FAIL) {
+              enzo::print(stderr, "Error in TurbulenceInitializeGrid.\n");
+              return FAIL;
+            }
+            return SUCCESS;
+          }) == FAIL) {
+        return FAIL;
       }
-
     }  // end: if (RefineAtStart)
 
     /* set up field names and units */
 
-    Eint count = 0;
-    DataLabel[count++] = DensName;
-    DataLabel[count++] = Vel1Name;
-    DataLabel[count++] = Vel2Name;
-    DataLabel[count++] = Vel3Name;
-    DataLabel[count++] = TEName;
-    if (DualEnergyFormalism) {
-      DataLabel[count++] = GEName;
-    }
-    if (UseMHD) {
-      DataLabel[count++] = BxName;
-      DataLabel[count++] = ByName;
-      DataLabel[count++] = BzName;
-    }
-    if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = PhiName;
-      if (UsePoissonDivergenceCleaning) {
-        DataLabel[count++] = Phi_pName;
-      }
-    }
-    if (MultiSpecies) {
-      DataLabel[count++] = ElectronName;
-      DataLabel[count++] = HIName;
-      DataLabel[count++] = HIIName;
-      DataLabel[count++] = HeIName;
-      DataLabel[count++] = HeIIName;
-      DataLabel[count++] = HeIIIName;
-      if (MultiSpecies > 1) {
-        DataLabel[count++] = HMName;
-        DataLabel[count++] = H2IName;
-        DataLabel[count++] = H2IIName;
-      }
-      if (MultiSpecies > 2) {
-        DataLabel[count++] = DIName;
-        DataLabel[count++] = DIIName;
-        DataLabel[count++] = HDIName;
-      }
-    }  // if Multispecies
-    //  DataLabel[count++] = MetalName;
-    //if (PhotonTestUseColour)
-    //DataLabel[count++] = ColourName;
-#ifdef TRANSFER
-    if (RadiativeTransfer)
-      if (MultiSpecies) {
-        DataLabel[count++] = kphHIName;
-        DataLabel[count++] = gammaHIName;
-        DataLabel[count++] = kphHeIName;
-        DataLabel[count++] = gammaHeIName;
-        DataLabel[count++] = kphHeIIName;
-        DataLabel[count++] = gammaHeIIName;
-        if (MultiSpecies > 1)
-          DataLabel[count++] = kdissH2IName;
-      }  // if RadiativeTransfer
-
-    if (RadiationPressure) {
-      DataLabel[count++] = RadAccel1Name;
-      DataLabel[count++] = RadAccel2Name;
-      DataLabel[count++] = RadAccel3Name;
-    }
-#endif
-    if (UseDrivingField) {
-      DataLabel[count++] = Drive1Name;
-      DataLabel[count++] = Drive2Name;
-      DataLabel[count++] = Drive3Name;
-    }
-    if (WritePotential) {
-      DataLabel[count++] = GravPotenName;
-      DataLabel[count++] = Acce1Name;
-      DataLabel[count++] = Acce2Name;
-      DataLabel[count++] = Acce3Name;
-    }
-    MHDCTSetupFieldLabels();
-
-    for (i = 0; i < count; i++) {
-      DataUnits[i] = NULL;
-    }
+    enzo::init::HydroRKSchemaOptions schema_opts;
+    schema_opts.include_mhd = true;
+    schema_opts.mhd_when_use_mhd = true;
+    schema_opts.include_phip = true;
+    schema_opts.include_species = true;
+    schema_opts.include_rt = true;
+    schema_opts.include_driving = true;
+    schema_opts.include_grav_potential = true;
+    schema_opts.include_accel_fields = true;
+    enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
 
     /* If streaming movie output, write header file. */
 

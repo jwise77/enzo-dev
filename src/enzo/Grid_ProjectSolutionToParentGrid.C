@@ -25,7 +25,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -39,7 +39,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
 extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
                                      Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
                                      Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,

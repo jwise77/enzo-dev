@@ -2,7 +2,7 @@
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake)
 
-set_source_files_properties(Mpich_V1_Dims_create.c PROPERTIES LANGUAGE CXX)
+set_source_files_properties(../enzo/Mpich_V1_Dims_create.c PROPERTIES LANGUAGE CXX)
 
 add_executable(ring ${RING_SOURCES})
 target_link_libraries(ring PRIVATE enzo_core)

@@ -23,6 +23,7 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 //start
 
@@ -35,24 +36,7 @@ Eint grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0
   //Every processor needs to know this for every grid,
   //WHETHER OR NOT IT HAS THE DATA.
 
-  NumberOfBaryonFields = 0;
-
-  FieldType[NumberOfBaryonFields++] = Density;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  if (EquationOfState == 0)
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
+  this->ApplyFieldSchema(enzo::init::BuildMHDOrszagTangFieldSchema());
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

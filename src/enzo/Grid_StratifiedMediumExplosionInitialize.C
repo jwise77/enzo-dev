@@ -25,10 +25,6 @@
 #include "phys_constants.h"
 
 // Function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 // Grid Initializer: all input values are in Enzo internal units
 Eint grid::StratifiedMediumExplosionInitialize(FLOAT BubbleRadius, Eint PulseType,

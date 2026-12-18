@@ -25,10 +25,6 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::AddRadiationImpulse(Eint field, double Luminosity, double sigma, FLOAT BirthTime,
                                FLOAT *pos) {
   Eint i, j, k, index, dim, FieldNum;

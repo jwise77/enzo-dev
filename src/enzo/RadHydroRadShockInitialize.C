@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 #define DEF_MU 0.5  // fully ionized hydrogen gas
@@ -38,14 +39,6 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RadHydroRadShockInitialize routine\n");
-
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *IEName = "Internal_Energy";
-  const char *Vel0Name = "x-velocity";
-  const char *Vel1Name = "y-velocity";
-  const char *Vel2Name = "z-velocity";
-  const char *RadName = "Grey_Radiation_Energy";
 
   // local declarations
 
@@ -136,18 +129,8 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   }
 
   // set up field names and units
-  Eint BaryonField = 0;
-  DataLabel[BaryonField++] = DensName;
-  DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[BaryonField++] = IEName;
-  DataLabel[BaryonField++] = Vel0Name;
-  DataLabel[BaryonField++] = Vel1Name;
-  DataLabel[BaryonField++] = Vel2Name;
-  DataLabel[BaryonField++] = RadName;
-
-  for (Eint i = 0; i < BaryonField; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildRadHydroFLDFieldSchema(false, false, false, false), false);
 
   return SUCCESS;
 

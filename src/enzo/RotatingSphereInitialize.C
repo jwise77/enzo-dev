@@ -28,9 +28,7 @@
 #include "LevelHierarchy.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
-
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+#include "EnzoProblemInitHelpers.h"
 
 Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                               TopGridData &MetaData) {
@@ -43,27 +41,6 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   if (MetaData.TopGridRank != 3) {
     ENZO_VFAIL("Cannot do RotatingSphere in {} dimension(s)\n", MetaData.TopGridRank)
   }
-
-  // Field Names
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *MetalName = "Metal_Density";
 
   /* parameter declarations */
 
@@ -84,7 +61,7 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
   // Local variable declarations
   char line[MAX_LINE_LENGTH];
-  Eint i, j, ret;
+  Eint ret;
 
   // Initialize parameters to default values
   RotatingSphereNFWMass = 1.0e7;
@@ -127,29 +104,7 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
     ret += enzo::read_param(line, "RotatingSphereUseTurbulence", RotatingSphereUseTurbulence);
     ret += enzo::read_param(line, "RotatingSphereTurbulenceRMS", RotatingSphereTurbulenceRMS);
     ret += enzo::read_param(line, "RotatingSphereRedshift", RotatingSphereRedshift);
-
-    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
-                            TestProblemData.HydrogenFractionByMass);
-    ret += enzo::read_param(line, "TestProblemDeuteriumToHydrogenRatio",
-                            TestProblemData.DeuteriumToHydrogenRatio);
-
-    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialDIFraction", TestProblemData.DI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialDIIFraction", TestProblemData.DII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHDIFraction", TestProblemData.HDI_Fraction);
-
-    ret += enzo::read_param(line, "TestProblemUseMetallicityField",
-                            TestProblemData.UseMetallicityField);
-    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
-                            TestProblemData.MetallicityField_Fraction);
+    ret += enzo::init::ReadTestProblemChemistryParam(line);
 
     // Issue a warning if the line is suspicious
     if (ret == 0 && strstr(line, "=") &&
@@ -296,104 +251,23 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   Eint RotatingSphereRefineAtStart = 1;
 
   if (RotatingSphereRefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-
-    for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-         and re-initialize the level after it is created. */
-
-    for (Eint level = 0; level < MaximumRefinementLevel; level++) {
-      enzo::print("In level {}\n", level);
-
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-
-      if (LevelArray[level + 1] == NULL)
-        break;
-
-      enzo::print("Going to create a new grid!\n");
-      fflush(stdout);
-
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        Temp->GridData->RotatingSphereInitializeGrid(
-            RotatingSphereNFWMass, RotatingSphereNFWConcentration, RotatingSphereCoreRadius,
-            RotatingSphereCentralDensity, RotatingSphereCoreDensityExponent,
-            RotatingSphereOuterDensityExponent, RotatingSphereExternalTemperature,
-            RotatingSphereSpinParameter, RotatingSphereAngularMomentumExponent,
-            RotatingSphereUseTurbulence, RotatingSphereTurbulenceRMS, RotatingSphereRedshift);
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (Eint level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(
+            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+              subgrid->RotatingSphereInitializeGrid(
+                  RotatingSphereNFWMass, RotatingSphereNFWConcentration, RotatingSphereCoreRadius,
+                  RotatingSphereCentralDensity, RotatingSphereCoreDensityExponent,
+                  RotatingSphereOuterDensityExponent, RotatingSphereExternalTemperature,
+                  RotatingSphereSpinParameter, RotatingSphereAngularMomentumExponent,
+                  RotatingSphereUseTurbulence, RotatingSphereTurbulenceRMS, RotatingSphereRedshift);
+              return SUCCESS;
+            }) == FAIL) {
+      return FAIL;
     }
   }  // end: if (RotatingSphereRefineAtStart)
 
-  /* set up field names and units -- NOTE: these absolutely MUST be in 
-       the same order that they are in Grid_InitializeUniformGrids.C, or 
-       else you'll find out that data gets written into incorrectly-named
-       fields.   Just FYI. */
+  /* set up field names and units */
 
-  i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-
-  if (MetaData.TopGridRank > 1)
-    DataLabel[i++] = Vel2Name;
-
-  if (MetaData.TopGridRank > 2)
-    DataLabel[i++] = Vel3Name;
-
-  if (TestProblemData.MultiSpecies) {
-    DataLabel[i++] = ElectronName;
-    DataLabel[i++] = HIName;
-    DataLabel[i++] = HIIName;
-    DataLabel[i++] = HeIName;
-    DataLabel[i++] = HeIIName;
-    DataLabel[i++] = HeIIIName;
-
-    if (TestProblemData.MultiSpecies > 1) {
-      DataLabel[i++] = HMName;
-      DataLabel[i++] = H2IName;
-      DataLabel[i++] = H2IIName;
-    }
-
-    if (TestProblemData.MultiSpecies > 2) {
-      DataLabel[i++] = DIName;
-      DataLabel[i++] = DIIName;
-      DataLabel[i++] = HDIName;
-    }
-  }
-
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[i++] = MetalName;
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   if (debug) {
     enzo::print("Exiting RotatingSphereInitialize\n");

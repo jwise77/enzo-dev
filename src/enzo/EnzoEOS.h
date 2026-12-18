@@ -1,0 +1,597 @@
+/***********************************************************************
+/
+/  CENTRALIZED SINGLE-SOURCE CPU/GPU EOS, DUAL-ENERGY, & MHD PRIMITIVES
+/
+/  Single-source target-offloadable physics helpers for:
+/    - Equations of state (EOSType 0..7) with precomputed per-grid units
+/    - NaN-safe floors
+/    - Hydro / DualEnergyFormalism / ZEUS / MHD internal & total energy
+/    - Fixed-B mass & thermal energy updates (preserving volumetric 0.5*B^2)
+/    - H2 rotational-vibrational effective gamma (MultiSpecies > 1)
+/    - Cell pressure & sound-speed evaluation (with CR and min support)
+/    - Minimum pressure support coefficient
+/
+/  Define ENZO_EOS_PURE_CORE before including this header to compile the
+/  pure C++ kernels without Enzo global_data.h / units.h dependencies
+/  (used by standalone unit tests linked only against enzo_core).
+/
+************************************************************************/
+
+#ifndef ENZO_EOS_H_
+#define ENZO_EOS_H_
+
+#include <cmath>
+
+#include "EnzoPhysConstants.h"
+#include "EnzoTarget.h"
+#include "EnzoTraits.h"
+#include "EnzoTypes.h"
+
+#ifndef ENZO_EOS_PURE_CORE
+#include "macros_and_parameters.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#endif
+
+namespace enzo::eos {
+
+enum class Mode : enzo::Int {
+  Barotropic = 0,
+  FromPressureRho = 1,
+  FromInternalEnergyRho = 2,
+};
+
+struct UnitScale {
+  double density_units = 1.0;
+  double velocity_units = 1.0;
+};
+
+struct Params {
+  enzo::Int eos_type = 0;
+  Real gamma = static_cast<Real>(5.0 / 3.0);
+  double eos_gamma = 1.0;
+  double eos_cs = 0.0;
+  double eos_critical_density = 0.0;
+  UnitScale units{};
+};
+
+struct FieldIndexBundle {
+  enzo::Int dens = -1;
+  enzo::Int ge = -1;
+  enzo::Int te = -1;
+  enzo::Int vel1 = -1;
+  enzo::Int vel2 = -1;
+  enzo::Int vel3 = -1;
+  enzo::Int b1 = -1;
+  enzo::Int b2 = -1;
+  enzo::Int b3 = -1;
+  enzo::Int cr = -1;
+  enzo::Int de = -1;
+  enzo::Int hi = -1;
+  enzo::Int hii = -1;
+  enzo::Int hei = -1;
+  enzo::Int heii = -1;
+  enzo::Int heiii = -1;
+  enzo::Int h2i = -1;
+  enzo::Int h2ii = -1;
+};
+
+struct EOSParams {
+  enzo::Int rank = 3;
+  enzo::Int max_vel_index = 3;
+  enzo::Int hydro_method = 0;
+  enzo::Int equation_of_state = 0;
+  enzo::Int eos_type = 0;
+  enzo::Int dual_energy = 0;
+  enzo::Int use_mhd = 0;
+  enzo::Int use_mhd_ct = 0;
+  enzo::Int pressure_free = 0;
+  enzo::Int multi_species = 0;
+  enzo::Int cr_model = 0;
+  enzo::Int include_crs = 0;
+  Real gamma = static_cast<Real>(5.0 / 3.0);
+  Real cr_gamma = static_cast<Real>(4.0 / 3.0);
+  Real iso_cs = static_cast<Real>(1.0);
+  Real eos_cs = static_cast<Real>(1.0);
+  Real eos_gamma = static_cast<Real>(1.4);
+  Real eos_rho_cr = static_cast<Real>(1.0);
+  Real eos_pmin_coeff = static_cast<Real>(0.0);
+  Real min_support_coeff = static_cast<Real>(0.0);
+  Real temp_units = static_cast<Real>(1.0);
+  Real tiny_val = static_cast<Real>(1.0e-20);
+};
+
+struct RKEOSResult {
+  Real pressure;
+  Real cs;
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+
+constexpr bool is_barotropic(enzo::Int eos_type) noexcept {
+  return (eos_type >= 1 && eos_type <= 5) || (eos_type == 7);
+}
+
+constexpr bool needs_units(enzo::Int eos_type) noexcept {
+  return (eos_type == 1) || (eos_type == 2) || (eos_type == 6) || (eos_type == 7);
+}
+
+// NaN-safe floor: if val is NaN or < floor_val, returns floor_val.
+constexpr Real apply_floor(Real val, Real floor_val) noexcept {
+  return !(val >= floor_val) ? floor_val : val;
+}
+
+constexpr Real kinetic_specific(Real vx, Real vy = static_cast<Real>(0),
+                                Real vz = static_cast<Real>(0)) noexcept {
+  return static_cast<Real>(0.5) * (vx * vx + vy * vy + vz * vz);
+}
+
+constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, enzo::Int max_vel_idx,
+                                   bool zeus_hydro) noexcept {
+  if (zeus_hydro) {
+    return static_cast<Real>(0.0);
+  }
+  Real v2 = vx * vx;
+  if (max_vel_idx > 1) {
+    v2 += vy * vy;
+  }
+  if (max_vel_idx > 2) {
+    v2 += vz * vz;
+  }
+  return static_cast<Real>(0.5) * v2;
+}
+
+constexpr Real magnetic_specific(Real rho, Real bx, Real by, Real bz, bool is_mhd) noexcept {
+  return is_mhd ? (static_cast<Real>(0.5) * (bx * bx + by * by + bz * bz) / rho)
+                : static_cast<Real>(0);
+}
+
+constexpr Real magnetic_energy_spec(Real bx, Real by, Real bz, Real rho) noexcept {
+  const Real b2 = bx * bx + by * by + bz * bz;
+  return static_cast<Real>(0.5) * b2 / rho;
+}
+
+constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy_field, Real rho,
+                                       Real vx, Real vy, Real vz, Real bx, Real by, Real bz,
+                                       bool dual_energy, bool is_mhd,
+                                       bool is_zeus = false) noexcept {
+  if (is_zeus) {
+    return total_or_gas_energy;
+  }
+  if (dual_energy) {
+    return gas_energy_field;
+  }
+  return total_or_gas_energy - kinetic_specific(vx, vy, vz) -
+         magnetic_specific(rho, bx, by, bz, is_mhd);
+}
+
+constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Real vy, Real vz,
+                                    Real bx, Real by, Real bz, bool is_mhd,
+                                    bool is_zeus = false) noexcept {
+  if (is_zeus) {
+    return internal_energy;
+  }
+  return internal_energy + kinetic_specific(vx, vy, vz) +
+         magnetic_specific(rho, bx, by, bz, is_mhd);
+}
+
+inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx, Real by,
+                                 Real bz, enzo::Int rank, bool include_mhd) noexcept {
+  Real etot = ge + static_cast<Real>(0.5) * vx * vx;
+  if (rank > 1) {
+    etot += static_cast<Real>(0.5) * vy * vy;
+  }
+  if (rank > 2) {
+    etot += static_cast<Real>(0.5) * vz * vz;
+  }
+  if (include_mhd) {
+    etot += magnetic_energy_spec(bx, by, bz, rho);
+  }
+  return etot;
+}
+
+// Reconstructs TotalEnergy (and co-updates GasEnergy under DualEnergyFormalism)
+// after gas mass, velocity, or thermal energy changes while holding volumetric
+// magnetic energy density 0.5*B^2 fixed.
+inline void update_mass_and_thermal_at_fixed_B(Real rho_new, Real vx_new, Real vy_new, Real vz_new,
+                                               Real bx, Real by, Real bz, Real ge_new,
+                                               Real &te_inout, Real *ge_ptr, bool dual_energy,
+                                               bool is_mhd, bool is_zeus = false) noexcept {
+  if (dual_energy && ge_ptr != nullptr && !is_zeus) {
+    *ge_ptr = ge_new;
+  }
+  te_inout =
+      compose_total_energy(ge_new, rho_new, vx_new, vy_new, vz_new, bx, by, bz, is_mhd, is_zeus);
+}
+
+inline Real barotropic_internal_energy(Real poverrho, Real gamma_eff) noexcept {
+  const Real gm1 = gamma_eff - static_cast<Real>(1.0);
+  return (enzo::abs(gm1) > static_cast<Real>(10.0) * enzo::real_epsilon) ? (poverrho / gm1)
+                                                                         : poverrho;
+}
+
+inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real cosmo_a,
+                                         Real support_param, Coord cell_width) noexcept {
+  const Real gm1 = gamma - static_cast<Real>(1.0);
+  if (enzo::abs(gm1) <= static_cast<Real>(10.0) * enzo::real_epsilon) {
+    return static_cast<Real>(0.0);
+  }
+  const Real cosmo_factor = static_cast<Real>(1.0) / cosmo_a;
+  const Real dx = static_cast<Real>(cell_width);
+  const Real pi_r = static_cast<Real>(enzo::phys::pi);
+  return grav_const_code / (static_cast<Real>(4.0) * pi_r) / (pi_r * (gamma * gm1)) * cosmo_factor *
+         support_param * dx * dx;
+}
+
+// Effective adiabatic index gamma1 accounting for H2 rotational-vibrational excitation.
+inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma) noexcept {
+  Real gamma_h2_inv = static_cast<Real>(2.5);
+  if (n_h2 / num_dens > static_cast<Real>(1.0e-3)) {
+    const Real x = static_cast<Real>(6100.0) / temp;
+    if (x < static_cast<Real>(10.0)) {
+      const Real ex = enzo::exp(x);
+      const Real exm1 = ex - static_cast<Real>(1.0);
+      gamma_h2_inv = static_cast<Real>(0.5) *
+                     (static_cast<Real>(5.0) + static_cast<Real>(2.0) * x * x * ex / (exm1 * exm1));
+    }
+  }
+  const Real gamma_inv = static_cast<Real>(1.0) / (gamma - static_cast<Real>(1.0));
+  return static_cast<Real>(1.0) + (n_h2 + num_dens) / (n_h2 * gamma_h2_inv + num_dens * gamma_inv);
+}
+
+inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde, Mode mode,
+                 const Params &params) noexcept {
+  Real poverrho = static_cast<Real>(0.0);
+  const enzo::Int eostype = params.eos_type;
+
+  if (eostype == 0) {
+    if (mode == Mode::FromPressureRho) {
+      poverrho = p / rho;
+      e = barotropic_internal_energy(poverrho, params.gamma);
+    } else {
+      p = (params.gamma - static_cast<Real>(1.0)) * rho * e;
+      poverrho = p / rho;
+    }
+
+    dpdrho = poverrho;
+    dpde = (params.gamma - static_cast<Real>(1.0)) * rho;
+    h = e + poverrho;
+    cs = enzo::sqrt(params.gamma * poverrho);
+    return;
+  }
+
+  if (eostype == 1) {
+    const double c_s = params.eos_cs;
+    const double rho_cr = params.eos_critical_density / params.units.density_units;
+    const double ratio_pow = enzo::pow(static_cast<double>(rho) / rho_cr, params.eos_gamma - 1.0);
+
+    cs = static_cast<Real>(c_s * enzo::sqrt(1.0 + params.eos_gamma * ratio_pow));
+    p = static_cast<Real>(static_cast<double>(rho) * c_s * c_s * (1.0 + ratio_pow));
+
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, params.gamma);
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  if (eostype == 2) {
+    const double c_s = params.eos_cs;
+    const double rho_cr = params.eos_critical_density / params.units.density_units;
+    const double exp_idx = (static_cast<double>(rho) <= rho_cr) ? -0.125 : 0.05;
+
+    cs = static_cast<Real>(c_s * enzo::pow(static_cast<double>(rho) / rho_cr, exp_idx));
+    p = rho * cs * cs;
+
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, params.gamma);
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  if (eostype == 3) {
+    cs = static_cast<Real>(params.eos_cs);
+    p = rho * cs * cs;
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, params.gamma);
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  if (eostype == 4) {
+    const double rho_d = static_cast<double>(rho);
+    cs = static_cast<Real>(params.eos_cs * enzo::sqrt(params.eos_critical_density +
+                                                      1.0 / (1.0 + rho_d * enzo::sqrt(rho_d))));
+    p = rho * cs * cs;
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, params.gamma);
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  if (eostype == 5) {
+    const double c_s = params.eos_cs;
+    const double rho_d = static_cast<double>(rho);
+    cs = (rho > static_cast<Real>(1.0))
+             ? static_cast<Real>(c_s *
+                                 enzo::sqrt(enzo::max(1.0 / (rho_d * enzo::sqrt(rho_d)), 1.0e-3)))
+             : static_cast<Real>(c_s);
+    p = rho * cs * cs;
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, params.gamma);
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  if (eostype == 6) {
+    const double rho_cr = params.eos_critical_density / params.units.density_units;
+    const double velu = params.units.velocity_units;
+    double pmin = 1.0e4 * rho_cr / enzo::phys::mh * enzo::phys::kboltz / (velu * velu);
+    const double r_ratio = static_cast<double>(rho) / rho_cr;
+    pmin *= r_ratio * r_ratio;  // effective gamma = 2 at high density
+
+    if (mode == Mode::FromPressureRho) {
+      poverrho = p / rho;
+      e = barotropic_internal_energy(poverrho, params.gamma);
+    } else {
+      p = (params.gamma - static_cast<Real>(1.0)) * rho * e + static_cast<Real>(pmin);
+      poverrho = p / rho;
+    }
+
+    dpdrho = poverrho;
+    dpde = (params.gamma - static_cast<Real>(1.0)) * rho;
+    h = e + poverrho;
+    cs = enzo::sqrt(params.gamma * poverrho);
+    return;
+  }
+
+  if (eostype == 7) {
+    const double rho_cr = 1.0e-15 / params.units.density_units;
+    const double c_s = params.eos_cs;
+    const double ratio = static_cast<double>(rho) / rho_cr;
+    double new_gamma = 0.0;
+
+    if (ratio <= 0.25) {
+      new_gamma = static_cast<double>(params.gamma);
+    } else if (ratio <= 5.0) {
+      new_gamma = 1.1;
+    } else {
+      new_gamma = 4.0 / 3.0;
+    }
+    cs = static_cast<Real>(c_s * enzo::pow(ratio, new_gamma));
+
+    p = rho * cs * cs;
+    poverrho = p / rho;
+    e = barotropic_internal_energy(poverrho, static_cast<Real>(new_gamma));
+    dpdrho = static_cast<Real>(1.0);
+    dpde = static_cast<Real>(1.0);
+    h = e + poverrho;
+    return;
+  }
+
+  // Fallback for unrecognized eostype: ensure all output parameters are defined.
+  if (mode == Mode::FromPressureRho) {
+    e = static_cast<Real>(0.0);
+  } else {
+    p = static_cast<Real>(0.0);
+  }
+  h = static_cast<Real>(0.0);
+  cs = static_cast<Real>(0.0);
+  dpdrho = static_cast<Real>(0.0);
+  dpde = static_cast<Real>(0.0);
+}
+
+inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexcept {
+  RKEOSResult res{static_cast<Real>(0.0), static_cast<Real>(0.0)};
+  const Real gm1 = enzo::max(p.gamma - static_cast<Real>(1.0), p.tiny_val);
+  if (p.eos_type == 0) {
+    res.pressure = gm1 * rho * eint;
+    const Real poverrho = enzo::max(res.pressure / rho, p.tiny_val);
+    res.cs = enzo::sqrt(p.gamma * poverrho);
+    return res;
+  }
+  if (p.eos_type == 1) {
+    const Real ratio = enzo::max(rho / p.eos_rho_cr, p.tiny_val);
+    const Real term = enzo::pow(ratio, p.eos_gamma - static_cast<Real>(1.0));
+    res.cs = p.eos_cs * enzo::sqrt(static_cast<Real>(1.0) + p.eos_gamma * term);
+    res.pressure = rho * p.eos_cs * p.eos_cs * (static_cast<Real>(1.0) + term);
+    return res;
+  }
+  if (p.eos_type == 2) {
+    const Real ratio = enzo::max(rho / p.eos_rho_cr, p.tiny_val);
+    const Real expnt =
+        (rho <= p.eos_rho_cr) ? static_cast<Real>(-0.125) : static_cast<Real>(0.05);
+    res.cs = p.eos_cs * enzo::pow(ratio, expnt);
+    res.pressure = rho * res.cs * res.cs;
+    return res;
+  }
+  if (p.eos_type == 3) {
+    res.cs = p.eos_cs;
+    res.pressure = rho * res.cs * res.cs;
+    return res;
+  }
+  if (p.eos_type == 4) {
+    res.cs = p.eos_cs *
+             enzo::sqrt(p.eos_rho_cr +
+                        static_cast<Real>(1.0) /
+                            (static_cast<Real>(1.0) +
+                             rho * enzo::sqrt(enzo::max(rho, static_cast<Real>(0.0)))));
+    res.pressure = rho * res.cs * res.cs;
+    return res;
+  }
+  if (p.eos_type == 5) {
+    res.cs = (rho > static_cast<Real>(1.0))
+                 ? p.eos_cs * enzo::sqrt(enzo::max(static_cast<Real>(1.0) / (rho * enzo::sqrt(rho)),
+                                                   static_cast<Real>(1.0e-3)))
+                 : p.eos_cs;
+    res.pressure = rho * res.cs * res.cs;
+    return res;
+  }
+  if (p.eos_type == 6) {
+    const Real ratio = rho / p.eos_rho_cr;
+    const Real pmin = p.eos_pmin_coeff * ratio * ratio;
+    res.pressure = gm1 * rho * eint + pmin;
+    const Real poverrho = enzo::max(res.pressure / rho, p.tiny_val);
+    res.cs = enzo::sqrt(p.gamma * poverrho);
+    return res;
+  }
+  res.pressure = gm1 * rho * eint;
+  res.cs = enzo::sqrt(p.gamma * enzo::max(res.pressure / rho, p.tiny_val));
+  return res;
+}
+
+inline void eval_rk_eos_mode2(Real rho, Real eint, const EOSParams &p, Real &pressure,
+                              Real &cs) noexcept {
+  const RKEOSResult res = compute_rk_eos_mode2(rho, eint, p);
+  pressure = res.pressure;
+  cs = res.cs;
+}
+
+#ifndef ENZO_EOS_PURE_CORE
+inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, Real vz, Real bx,
+                               Real by, Real bz, EOSParams p) noexcept {
+  if (p.dual_energy != 0) {
+    return ge;
+  }
+  const bool is_zeus = (p.hydro_method == static_cast<enzo::Int>(Zeus_Hydro));
+  Real eint = etot - kinetic_energy_spec(vx, vy, vz, p.max_vel_index, is_zeus);
+  if (p.use_mhd != 0 || p.hydro_method == static_cast<enzo::Int>(MHD_RK) || p.use_mhd_ct != 0) {
+    eint -= magnetic_energy_spec(bx, by, bz, rho);
+  }
+  return eint;
+}
+
+inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy, Real vz, Real bx,
+                                  Real by, Real bz, Real cr_dens, Real num_dens, Real n_h2,
+                                  EOSParams p) noexcept {
+  Real pres = p.tiny_val;
+  if (p.equation_of_state == 1) {
+    pres = p.iso_cs * p.iso_cs * rho;
+  } else if (p.eos_type > 0) {
+    const Real eint = extract_gas_energy(etot, ge, rho, vx, vy, vz, bx, by, bz, p);
+    pres = compute_rk_eos_mode2(rho, eint, p).pressure;
+  } else {
+    const Real eint = extract_gas_energy(etot, ge, rho, vx, vy, vz, bx, by, bz, p);
+    const Real gm1 = p.gamma - static_cast<Real>(1.0);
+    pres = gm1 * rho * eint;
+    pres = apply_floor(pres, p.tiny_val);
+    const Real min_p = p.min_support_coeff * gm1 * rho * rho;
+    if (pres < min_p) {
+      pres = min_p;
+    }
+  }
+
+  if (p.multi_species > 1) {
+    const Real nd = (num_dens == static_cast<Real>(0.0)) ? p.tiny_val : num_dens;
+    const Real temp = enzo::max(p.temp_units * pres / (nd + n_h2), static_cast<Real>(1.0));
+    const Real gamma1 = compute_h2_gamma_eff(temp, nd, n_h2, p.gamma);
+    pres *= (gamma1 - static_cast<Real>(1.0)) / (p.gamma - static_cast<Real>(1.0));
+  }
+
+  if (p.cr_model != 0 && p.include_crs != 0) {
+    pres += enzo::max((p.cr_gamma - static_cast<Real>(1.0)) * cr_dens, static_cast<Real>(0.0));
+  }
+  return pres;
+}
+#endif  // ENZO_EOS_PURE_CORE
+
+inline Real compute_cell_sound_speed(Real rho, Real pres, EOSParams p) noexcept {
+  if (p.pressure_free != 0) {
+    return p.tiny_val;
+  }
+  return enzo::max(enzo::sqrt(enzo::max(p.gamma * pres / rho, static_cast<Real>(0.0))), p.tiny_val);
+}
+
+ENZO_END_DECLARE_TARGET
+
+#ifndef ENZO_EOS_PURE_CORE
+
+inline bool is_mhd_active() noexcept {
+  return (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+}
+
+inline bool is_zeus_hydro() noexcept {
+  return HydroMethod == Zeus_Hydro;
+}
+
+inline UnitScale make_unit_scale(FLOAT time) {
+  UnitScale u{};
+  if (ComovingCoordinates) {
+    Real denu = static_cast<Real>(1.0), lenu = static_cast<Real>(1.0);
+    Real tempu = static_cast<Real>(1.0), tu = static_cast<Real>(1.0);
+    Real velu = static_cast<Real>(1.0);
+    GetUnits(&denu, &lenu, &tempu, &tu, &velu, time);
+    u.density_units = static_cast<double>(denu);
+    u.velocity_units = static_cast<double>(velu);
+  } else {
+    u.density_units = static_cast<double>(GlobalDensityUnits);
+    u.velocity_units =
+        static_cast<double>(GlobalLengthUnits) / static_cast<double>(GlobalTimeUnits);
+  }
+  return u;
+}
+
+inline Params make_params(Eint eos_type, const UnitScale &units) noexcept {
+  Params params{};
+  params.eos_type = eos_type;
+  params.gamma = Gamma;
+  params.eos_gamma = static_cast<double>(EOSGamma);
+  params.eos_cs = static_cast<double>(EOSSoundSpeed);
+  params.eos_critical_density = static_cast<double>(EOSCriticalDensity);
+  params.units = units;
+  return params;
+}
+
+inline Params make_params_at_time(Eint eos_type, FLOAT time) {
+  UnitScale units{};
+  if (needs_units(eos_type)) {
+    units = make_unit_scale(time);
+  }
+  return make_params(eos_type, units);
+}
+
+inline EOSParams make_cell_eos_params(Eint grid_rank, Real temp_units = static_cast<Real>(1.0),
+                                      Real min_support_coeff = static_cast<Real>(0.0),
+                                      Eint include_crs = -1) noexcept {
+  EOSParams ep{};
+  ep.rank = grid_rank;
+  ep.max_vel_index = (grid_rank > 1) ? grid_rank : 1;
+  if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
+    ep.max_vel_index = 3;
+  }
+  ep.hydro_method = static_cast<Eint>(HydroMethod);
+  ep.equation_of_state = EquationOfState;
+  ep.eos_type = EOSType;
+  ep.dual_energy = DualEnergyFormalism;
+  ep.use_mhd = UseMHD;
+  ep.use_mhd_ct = UseMHDCT;
+  ep.pressure_free = PressureFree;
+  ep.multi_species = MultiSpecies;
+  ep.cr_model = CRModel;
+  ep.include_crs = (include_crs >= 0) ? include_crs : CRModel;
+  ep.gamma = Gamma;
+  ep.cr_gamma = CRgamma;
+  ep.iso_cs = IsothermalSoundSpeed;
+  ep.eos_cs = EOSSoundSpeed;
+  ep.eos_gamma = EOSGamma;
+  ep.min_support_coeff = min_support_coeff;
+  ep.temp_units = temp_units;
+  ep.tiny_val = tiny_number;
+  return ep;
+}
+
+#endif  // ENZO_EOS_PURE_CORE
+
+}  // namespace enzo::eos
+
+#endif  // ENZO_EOS_H_

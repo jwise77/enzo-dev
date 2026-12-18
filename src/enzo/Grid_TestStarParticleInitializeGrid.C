@@ -25,9 +25,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
                                           FLOAT TestStarParticleStarVelocity[],
                                           FLOAT TestStarParticleStarPosition[]) {
@@ -35,6 +32,11 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
 
   Real CentralMass = 1.0;
   Eint i, dim;
+
+  /* Keep NumberOfParticleAttributes consistent across all MPI ranks. */
+
+  if (NumberOfParticleAttributes < 4)
+    NumberOfParticleAttributes = 4;
 
   /* Return if this doesn't concern us. */
 
@@ -53,16 +55,17 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
 
   /* Set Central Mass in simulation units */
 
-  CentralMass =
-      TestStarParticleStarMass * 1.99e33 * pow(LengthUnits * CellWidth[0][0], -3.0) / DensityUnits;
+  CentralMass = TestStarParticleStarMass * SolarMass * pow(LengthUnits * CellWidth[0][0], -3.0) /
+                DensityUnits;
 
   enzo::print("Central Mass: {:f} \n", CentralMass);
 
   /* Set number of particles for this grid and allocate space. */
 
   NumberOfParticles = 1;
-  NumberOfParticleAttributes = 4;
   this->AllocateNewParticles(NumberOfParticles);
+  for (Eint attr = 0; attr < NumberOfParticleAttributes; attr++)
+    ParticleAttribute[attr][0] = 0.0;
   enzo::print("Allocated {} particles\n", NumberOfParticles);
 
   /* Set particle IDs and types */

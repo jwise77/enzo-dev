@@ -18,6 +18,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <memory>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -33,9 +35,6 @@
 #include "CommunicationUtilities.h"
 
 /****************************** Prototypes ******************************/
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 /************************************************************************/
 
 Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
@@ -233,8 +232,10 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
   }  // ENDIF RadiativeTransfer
 #endif /* TRANSFER */
 
-  Eint NumberOfStarParticlesOnProcOnLvl[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY];
-  Eint alreadyopened[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY];
+  std::unique_ptr<Eint[][MAX_DEPTH_OF_HIERARCHY]> NumberOfStarParticlesOnProcOnLvl(
+      new Eint[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
+  std::unique_ptr<Eint[][MAX_DEPTH_OF_HIERARCHY]> alreadyopened(
+      new Eint[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
 
   for (i = 0; i < NumberOfProcessors; i++)
     for (j = 0; j < MAX_DEPTH_OF_HIERARCHY; j++) {
@@ -311,11 +312,11 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
     while (Temp != NULL) {
       /* Write data */
-      Temp->GridData->WriteNewMovieData(MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge,
-                                        MetaData->TopGridDims[0], MetaData->StopTime,
-                                        MetaData->AmiraGrid, Zero, MetaData->CycleNumber, WriteMe,
-                                        MetaData->MovieTimestepCounter, open, WriteTime,
-                                        alreadyopened, NumberOfStarParticlesOnProcOnLvl);
+      Temp->GridData->WriteNewMovieData(
+          MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge, MetaData->TopGridDims[0],
+          MetaData->StopTime, MetaData->AmiraGrid, Zero, MetaData->CycleNumber, WriteMe,
+          MetaData->MovieTimestepCounter, open, WriteTime, alreadyopened.get(),
+          NumberOfStarParticlesOnProcOnLvl.get());
 
 #define NOFIND_DENSEST
 #ifdef FIND_DENSEST
@@ -374,8 +375,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
      when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
-    Eint NumberOfStarParticlesOnProc[NumberOfProcessors];
-    Eint alreadyopened[NumberOfProcessors];
+    std::vector<Eint> NumberOfStarParticlesOnProc(NumberOfProcessors, 0);
+    std::vector<Eint> alreadyopened(NumberOfProcessors, FALSE);
 
     for (i = 0; i < NumberOfProcessors; i++) {
       alreadyopened[i] = FALSE;  //whether the group for a certain timestep is already opened
@@ -413,8 +414,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
         /* Write data */
         Temp->GridData->WriteNewMovieDataSeparateParticles(
             MetaData->NewMovieLeftEdge, MetaData->NewMovieRightEdge, MetaData->StopTime,
-            MetaData->AmiraGrid, Zero, WriteMe, WriteTime, alreadyopened,
-            NumberOfStarParticlesOnProc);
+            MetaData->AmiraGrid, Zero, WriteMe, WriteTime, alreadyopened.data(),
+            NumberOfStarParticlesOnProc.data());
 
         Temp = Temp->NextGridThisLevel;
       }

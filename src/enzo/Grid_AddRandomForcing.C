@@ -29,7 +29,7 @@ Eint grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
     return SUCCESS;
 
   Eint i, dim;
-  Real *ForcingField[GridRank];
+  Real *ForcingField[MAX_DIMENSION] = {NULL};
   Real levelNorm = (*norm) * dtFixed / dtTopGrid;
 
   // use original RandomForcing field

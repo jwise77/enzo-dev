@@ -31,11 +31,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
+#include "EnzoHydroStageCommon.h"
 
 /* function prototypes */
-
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint FindField(Eint f, Eint farray[], Eint n);
 
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
@@ -73,15 +72,14 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
-    Eint dim, i, j, field, size, colnum[MAX_COLOR];
+    Eint dim, i, field, size, colnum[MAX_COLOR];
     std::int64_t GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
     /* Compute size (in floats) of the current grid. */
 
-    size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
+    size = this->GetGridSize();
+    enzo::ScratchScope scratch;
 
     /* If multi-species being used, then treat them as colour variables
        (note: the solver has been modified to treat these as density vars). */
@@ -282,12 +280,12 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
-      GammaField = new Real[size];
+      GammaField = scratch.alloc<Real>(static_cast<std::size_t>(size));
       if (this->ComputeGammaField(GammaField) == FAIL) {
         ENZO_FAIL("Error in grid->ComputeGammaField.");
       }
     } else {
-      GammaField = new Real[1];
+      GammaField = scratch.alloc<Real>(1);
       GammaField[0] = Gamma;
     }
 
@@ -308,21 +306,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* Set up our restart dump fluxes container */
     this->SubgridFluxStorage = SubgridFluxes;
     this->NumberOfSubgrids = NumberOfSubgrids;
-
-    for (i = 0; i < NumberOfSubgrids; i++) {
-      for (dim = 0; dim < GridRank; dim++) {
-        /* set unused dims (for the solver, which is hardwired for 3d). */
-
-        for (j = GridRank; j < 3; j++) {
-          SubgridFluxes[i]->LeftFluxStartGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->LeftFluxEndGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->RightFluxStartGlobalIndex[dim][j] = 0;
-          SubgridFluxes[i]->RightFluxEndGlobalIndex[dim][j] = 0;
-        }
-      }  // next dimension
-
-      AllocateFluxesSlab(SubgridFluxes[i], GridRank, NumberOfBaryonFields, true, use_gpu_ppm);
-    }  // end of loop over subgrids
+    enzo::hydro::AllocateAndZeroSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridRank,
+                                              NumberOfBaryonFields, use_gpu_ppm);
 
     /* compute global start index for left edge of entire grid 
        (including boundary zones) */
@@ -356,7 +341,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     Real *CellWidthTemp[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      CellWidthTemp[dim] = new Real[GridDimension[dim]];
+      CellWidthTemp[dim] = scratch.alloc<Real>(static_cast<std::size_t>(GridDimension[dim]));
       for (i = 0; i < GridDimension[dim]; i++)
         if (dim < GridRank)
           CellWidthTemp[dim][i] = Real(a * CellWidth[dim][i]);
@@ -386,10 +371,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
           ElectricField[field][i] = 0.0;
       }
       for (field = 0; field < 3; field++) {
-        MagneticFlux[field][0] = new Real[2 * MagneticSize[field]];
+        MagneticFlux[field][0] =
+            scratch.alloc_zeroed<Real>(static_cast<std::size_t>(2 * MagneticSize[field]));
         MagneticFlux[field][1] = MagneticFlux[field][0] + MagneticSize[field];
-        for (i = 0; i < 2 * MagneticSize[field]; i++)
-          MagneticFlux[field][0][i] = 0.0;
       }
       CenterMagneticField();
 #ifdef BIERMANN
@@ -452,10 +436,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
       CenterMagneticField();
 
       MHDCT_ConvertEnergyToSpecificS();
-      for (field = 0; field < 3; field++) {
-        delete[] MagneticFlux[field][0];
-      }
-    }
+    }  //UseMHDCT
     /* Call Solver on this grid.
        Notice that it is hard-wired for three dimensions, but it does
        the right thing for < 3 dimensions. */
@@ -492,18 +473,11 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
                            MinimumSupportEnergyCoefficient) == FAIL)
         ENZO_FAIL("ZeusSolver() failed!\n");
 
-    /* Clean up allocated fields. */
-
-    delete[] GammaField;
-
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      delete[] CellWidthTemp[dim];
-
     /* If we're supposed to be outputting on Density, we need to update
      the current maximum value of that Density. */
 
-    if (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
-        StopFirstTimeAtMetalEnrichedDensity > 0.) {
+    if (use_gpu_ppm && (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
+                        StopFirstTimeAtMetalEnrichedDensity > 0.)) {
       Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
       Eint MetalNum = -1, SNColourNum = -1;
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
@@ -513,64 +487,38 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
           ENZO_FAIL("StopFirstTimeAtMetalEnrichedDensity is set, but no metal field is present.\n");
         }
       }
-
-      if (use_gpu_ppm) {
-        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-        const Real *d_bslab = this->GetDeviceBaryonSlab();
-        const std::size_t fstride = static_cast<std::size_t>(this->GetBaryonFieldStride());
-        const Real *d_dens = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
-        enzo::exec::ExecPolicy pol{};
-        pol.allow_gpu = true;
-        const Real max_d = enzo::exec::parallel_reduce_max<Real>(
-            size, CurrentMaximumDensity, pol,
-            [=](Eint i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
-        CurrentMaximumDensity = enzo::max(CurrentMaximumDensity, max_d);
-        if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-          const Real *d_m1 =
-              (MetalNum != -1) ? (d_bslab + static_cast<std::size_t>(MetalNum) * fstride) : nullptr;
-          const Real *d_m2 = (SNColourNum != -1)
-                                 ? (d_bslab + static_cast<std::size_t>(SNColourNum) * fstride)
-                                 : nullptr;
-          const Real thresh = EnrichedMetalFraction;
-          const Real max_md = enzo::exec::parallel_reduce_max<Real>(
-              size, CurrentMaximumMetalEnrichedDensity, pol, [=](Eint i_cell) noexcept -> Real {
-                const std::size_t idx = static_cast<std::size_t>(i_cell);
-                const Real d = d_dens[idx];
-                const Real m = ((d_m1 != nullptr) ? d_m1[idx] : Real(0.0)) +
-                               ((d_m2 != nullptr) ? d_m2[idx] : Real(0.0));
-                return ((m / d) > thresh) ? d : Real(0.0);
-              });
-          CurrentMaximumMetalEnrichedDensity =
-              enzo::max(CurrentMaximumMetalEnrichedDensity, max_md);
-        }
-      } else {
-        Real *MetalPointer = NULL;
-        Real *TotalMetals = NULL;
-        if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-          if (MetalNum != -1 && SNColourNum != -1) {
-            TotalMetals = new Real[size];
-            for (Eint ii = 0; ii < size; ii++)
-              TotalMetals[ii] = BaryonField[MetalNum][ii] + BaryonField[SNColourNum][ii];
-            MetalPointer = TotalMetals;
-          } else if (MetalNum != -1) {
-            MetalPointer = BaryonField[MetalNum];
-          } else if (SNColourNum != -1) {
-            MetalPointer = BaryonField[SNColourNum];
-          }
-        }
-        for (i = 0; i < size; i++) {
-          CurrentMaximumDensity = enzo::max(BaryonField[DensNum][i], CurrentMaximumDensity);
-
-          if (StopFirstTimeAtMetalEnrichedDensity > 0. &&
-              (MetalPointer[i] / BaryonField[DensNum][i]) > EnrichedMetalFraction) {
-            CurrentMaximumMetalEnrichedDensity =
-                enzo::max(BaryonField[DensNum][i], CurrentMaximumMetalEnrichedDensity);
-          }
-        }
-        delete[] TotalMetals;
+      this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *d_bslab = this->GetDeviceBaryonSlab();
+      const std::size_t fstride = static_cast<std::size_t>(this->GetBaryonFieldStride());
+      const Real *d_dens = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
+      enzo::exec::ExecPolicy pol{};
+      pol.allow_gpu = true;
+      const Real max_d = enzo::exec::parallel_reduce_max<Real>(
+          size, CurrentMaximumDensity, pol,
+          [=](Eint i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
+      CurrentMaximumDensity = enzo::max(CurrentMaximumDensity, max_d);
+      if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
+        const Real *d_m1 =
+            (MetalNum != -1) ? (d_bslab + static_cast<std::size_t>(MetalNum) * fstride) : nullptr;
+        const Real *d_m2 = (SNColourNum != -1)
+                               ? (d_bslab + static_cast<std::size_t>(SNColourNum) * fstride)
+                               : nullptr;
+        const Real thresh = EnrichedMetalFraction;
+        const Real max_md = enzo::exec::parallel_reduce_max<Real>(
+            size, CurrentMaximumMetalEnrichedDensity, pol, [=](Eint i_cell) noexcept -> Real {
+              const std::size_t idx = static_cast<std::size_t>(i_cell);
+              const Real d = d_dens[idx];
+              const Real m = ((d_m1 != nullptr) ? d_m1[idx] : Real(0.0)) +
+                             ((d_m2 != nullptr) ? d_m2[idx] : Real(0.0));
+              return ((m / d) > thresh) ? d : Real(0.0);
+            });
+        CurrentMaximumMetalEnrichedDensity =
+            enzo::max(CurrentMaximumMetalEnrichedDensity, max_md);
       }
-
-    }  // end: if (OutputOnDensity == 1 || ...
+    } else {
+      enzo::hydro::UpdateMaxDensityDiagnostics(this, BaryonField, FieldType, NumberOfBaryonFields,
+                                               size, scratch);
+    }
 
   }  // end: if (NumberOfBaryonFields > 0)
 

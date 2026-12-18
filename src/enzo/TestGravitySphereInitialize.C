@@ -30,28 +30,19 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #define DEFINE_STORAGE
 #include "TestGravitySphereGlobalData.h"
 #undef DEFINE_STORAGE
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
 Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                  TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *GPotName = "Grav_Potential";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, level;
+  Eint dim, ret;
   Eint NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
@@ -112,57 +103,23 @@ Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
   if (TestGravitySphereRefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        ENZO_FAIL("Error in RebuildHierarchy.");
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->TestGravitySphereInitializeGrid(
-                TestGravitySphereInteriorDensity, TestGravitySphereExteriorDensity,
-                TestGravitySphereRadius, TestGravitySphereType, TestGravitySphereUseBaryons,
-                TestGravitySphereCenter) == FAIL) {
-          ENZO_FAIL("Error in TestGravitySphereInitializeGrid.");
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency amoung levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(
+            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+              if (subgrid->TestGravitySphereInitializeGrid(
+                      TestGravitySphereInteriorDensity, TestGravitySphereExteriorDensity,
+                      TestGravitySphereRadius, TestGravitySphereType, TestGravitySphereUseBaryons,
+                      TestGravitySphereCenter) == FAIL) {
+                ENZO_FAIL("Error in TestGravitySphereInitializeGrid.");
+              }
+              return SUCCESS;
+            }) == FAIL) {
+      ENZO_FAIL("Error in RefineHierarchyAtStart.");
     }
-
   }  // end: if (TestGravitySphereRefineAtStart)
 
   /* If requested, create a subgrid */
@@ -212,22 +169,10 @@ Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-
-  if (WritePotential) {
-    DataLabel[count++] = GPotName;
-  }
-
-  for (Eint j = 0; j < count; j++) {
-    DataUnits[j] = NULL;
-  }
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, DualEnergyFormalism != 0,
+                                             WritePotential != 0, "Grav_Potential"),
+      false);
 
   /* Write parameters to parameter output file */
 

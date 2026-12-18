@@ -20,6 +20,12 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "fortran.def"
+
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
+                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
+                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
+                                     Eint *dstart2, Eint *dststart3);
 
 void grid::ConvertColorFieldsToFractions() {
   /* Convert the species densities into fractional densities (i.e. divide
@@ -33,7 +39,8 @@ void grid::ConvertColorFieldsToFractions() {
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
     /* Note how fragile this color field detection mechanism is */
-    if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
+    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
+        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
@@ -54,11 +61,34 @@ void grid::ConvertColorFieldsFromFractions() {
   }
   for (field = 0; field < NumberOfBaryonFields; field++)
     /* Note how fragile this color field detection mechanism is */
-    if (FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1)
+    if ((FieldType[field] >= ElectronDensity && FieldType[field] <= ExtraType1) ||
+        FieldType[field] == MetalSNIaDensity || FieldType[field] == MetalSNIIDensity)
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
         for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
           index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
             BaryonField[field][index] *= BaryonField[DensNum][index];
         }
+}
+
+void grid::CopyDarkMatterFieldForSubgrid(Eint level, Real *dmfield) {
+  const Eint size = this->GetGridSize();
+  Eint StartIndex[MAX_DIMENSION];
+  Eint Zero[3] = {0, 0, 0};
+  if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+      StartIndex[dim] =
+          enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldParticlesLeftEdge[dim]) /
+                     GravitatingMassFieldParticlesCellSize);
+    }
+    FORTRAN_NAME(copy3d)(
+        GravitatingMassFieldParticles, dmfield, GravitatingMassFieldParticlesDimension,
+        GravitatingMassFieldParticlesDimension + 1, GravitatingMassFieldParticlesDimension + 2,
+        GridDimension, GridDimension + 1, GridDimension + 2, Zero, Zero + 1, Zero + 2, StartIndex,
+        StartIndex + 1, StartIndex + 2);
+  } else {
+    for (Eint i = 0; i < size; i++) {
+      dmfield[i] = 0;
+    }
+  }
 }

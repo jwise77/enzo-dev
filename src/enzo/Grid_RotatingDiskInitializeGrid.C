@@ -25,13 +25,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 #include "units.h"
 
 /* External routines */
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* Internal routines */
 
@@ -46,18 +44,10 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Re
                                       Real RDCentralDensity, Real RDOuterRadius) {
   /* create fields */
 
-  Eint vel;
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  vel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0);
+  this->ApplyFieldSchema(schema);
+  const Eint vel = schema.find_or_zero(Velocity1);
 
   /* Set various units. */
 

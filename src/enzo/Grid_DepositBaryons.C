@@ -41,8 +41,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 #ifdef USE_MPI
 Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
                                MPI_Comm CommWorld, Eint BufferSize);
@@ -70,7 +68,6 @@ Eint RK2SecondStepBaryonDeposit = 0;
 extern bool g_enzo_atomic_deposit_baryons;
 
 /* InterpolateBoundaryFromParent function */
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   /* If this doesn't concern us, return. */

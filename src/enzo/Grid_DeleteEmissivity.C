@@ -22,8 +22,6 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::DeleteEmissivity(void) {
   Eint field, FieldNum, FirstField, LastField;
 

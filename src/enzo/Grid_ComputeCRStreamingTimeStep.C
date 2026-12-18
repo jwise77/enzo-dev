@@ -46,12 +46,17 @@ Eint grid::ComputeCRStreamingTimeStep(Real &dt) {
 
   FLOAT dx = CellWidth[0][0];
 
-  // We obtain the current cr field ...
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum, B1Num, B2Num, B3Num, PhiNum;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-  }
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = true;
+  opts.require_phi_for_mhd_rk = true;
+  opts.include_cr = true;
+  opts.include_units = false;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint B1Num = ctx.mhd.B1;
+  const Eint B2Num = ctx.mhd.B2;
+  const Eint B3Num = ctx.mhd.B3;
 
   // Find shortest time scale on the grid patch
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};

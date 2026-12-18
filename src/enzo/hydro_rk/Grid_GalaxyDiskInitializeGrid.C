@@ -21,10 +21,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Real gasdev();
 
 double BESSI0(double X);
@@ -52,48 +51,27 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  Eint ivel = 0;
-  Eint phip_num = 0;
-  if (UseGas) {
-    FieldType[NumberOfBaryonFields++] = Density;
-    ivel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-    if (HydroMethod == MHD_RK) {
-      FieldType[NumberOfBaryonFields++] = Bfield1;
-      FieldType[NumberOfBaryonFields++] = Bfield2;
-      FieldType[NumberOfBaryonFields++] = Bfield3;
-      FieldType[NumberOfBaryonFields++] = PhiField;
-    }
-    if (MultiSpecies) {
-      FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-      FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-      FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-      FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-      FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-      FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-      if (MultiSpecies > 1) {
-        FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-        FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-        FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-      }
-      if (MultiSpecies > 2) {
-        FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-        FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-        FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-      }
-    }
-  }
-
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[phip_num = NumberOfBaryonFields++] = Phi_pField;
-    FieldType[NumberOfBaryonFields++] = DebugField;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.use_gas = (UseGas != 0);
+  schema_opts.include_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  const Eint ivel = schema.find_or_zero(Velocity1);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -638,7 +616,7 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   if (level == 0 && UseBH) {
     double m = 1e8;
-    m *= 1.989e33;
+    m *= enzo::phys::SolarMass;
     m /= MassUnits;
     ParticleType[NumberOfParticles - 1] = PARTICLE_TYPE_DARK_MATTER;
     ParticleNumber[NumberOfParticles - 1] = CollapseTestParticleCount++;

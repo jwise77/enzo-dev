@@ -27,45 +27,18 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "EnzoPhysConstants.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData, Eint SetBaryonFields) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-  const char *GravPotenName = "PotentialField";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, level, sphere, i;
+  Eint dim, sphere;
 
   /* set default parameters */
 
@@ -153,11 +126,11 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   enzo::print(
       "rhou={:g},velu={:g},lenu={:g},tu={:g} ({:g} yr),tempu={:g},presu={:g}, bfieldu={:g}, "
       "tempu={:g}\n",
-      rhou, velu, lenu, tu, tu / 3.1558e7, tempu, presu, bfieldu, tempu);
+      rhou, velu, lenu, tu, tu / enzo::phys::yr_s, tempu, presu, bfieldu, tempu);
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType[0] == 3) {
-    double G = 6.67e-8;
+    double G = enzo::phys::GravConst;
 
     double f = 1.5;  // BE sphere overdensity parameter
     double re = SphereRadius[0] * lenu;
@@ -171,7 +144,7 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     MediumPressure = rhoc / 14.0 * cs * cs / Gamma;
     double m_be = pow(f, 1.5) * 1.18 * pow(cs, 4) / pow(G, 1.5) / sqrt(MediumPressure);
-    double msun = 1.989e33;
+    double msun = enzo::phys::SolarMass;
     m_be /= msun;
 
     enzo::print("rhoc={:g}, cs={:g}, re={:g}, m={:g}\n", rhoc, cs, re, m_be);
@@ -258,133 +231,36 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     /* Convert minimum initial overdensity for refinement to mass
        (unless MinimumMass itself was actually set). */
 
-    if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-      for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[0] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
+    enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      /* Declare, initialize and fill out the LevelArray. */
-
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-	 and re-initialize the level after it is created. */
-
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          enzo::print(stderr, "Error in RebuildHierarchy.\n");
-          return FAIL;
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (Temp->GridData->CollapseMHD3DInitializeGrid(
-                  n_sphere, SphereRadius, SphereCoreRadius, SphereDensity, SpherePressure,
-                  SphereSoundVelocity, SpherePosition, SphereAngVel, SphereTurbulence, Bnaught,
-                  theta_B, Bdirection, SphereType, MediumDensity, MediumPressure, level + 1,
-                  SetBaryonFields) == FAIL) {
-            enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }  // end: loop over levels
-
-      /* Loop back from the bottom, restoring the consistency among levels. */
-
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
-            enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
+      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+            if (g->CollapseMHD3DInitializeGrid(
+                    n_sphere, SphereRadius, SphereCoreRadius, SphereDensity, SpherePressure,
+                    SphereSoundVelocity, SpherePosition, SphereAngVel, SphereTurbulence, Bnaught,
+                    theta_B, Bdirection, SphereType, MediumDensity, MediumPressure, child_level,
+                    SetBaryonFields) == FAIL) {
+              enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
+              return FAIL;
+            }
+            return SUCCESS;
+          }) == FAIL) {
+        return FAIL;
       }
-
     }  // end: if (RefineAtStart)
 
   }  // end if  SetBaryonField
 
   /* set up field names and units */
-  count = 0;
-  DataLabel[count++] = (char *)DensName;
-  DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
-  DataLabel[count++] = (char *)TEName;
-  if (DualEnergyFormalism) {
-    DataLabel[count++] = (char *)GEName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[count++] = (char *)BxName;
-    DataLabel[count++] = (char *)ByName;
-    DataLabel[count++] = (char *)BzName;
-    DataLabel[count++] = (char *)PhiName;
-  }
-  if (UseMHDCT) {
-    MHDLabel[0] = "BxF";
-    MHDLabel[1] = "ByF";
-    MHDLabel[2] = "BzF";
-
-    MHDeLabel[0] = "Ex";
-    MHDeLabel[1] = "Ey";
-    MHDeLabel[2] = "Ez";
-
-    MHDUnits[0] = "None";
-    MHDUnits[1] = "None";
-    MHDUnits[2] = "None";
-
-    MHDeUnits[0] = "None";
-    MHDeUnits[1] = "None";
-    MHDeUnits[2] = "None";
-  }
-
-  if (MultiSpecies) {
-    DataLabel[count++] = (char *)ElectronName;
-    DataLabel[count++] = (char *)HIName;
-    DataLabel[count++] = (char *)HIIName;
-    DataLabel[count++] = (char *)HeIName;
-    DataLabel[count++] = (char *)HeIIName;
-    DataLabel[count++] = (char *)HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[count++] = (char *)HMName;
-      DataLabel[count++] = (char *)H2IName;
-      DataLabel[count++] = (char *)H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[count++] = (char *)DIName;
-      DataLabel[count++] = (char *)DIIName;
-      DataLabel[count++] = (char *)HDIName;
-    }
-  }  // if Multispecies
-
-  if (UsePoissonDivergenceCleaning) {
-    DataLabel[count++] = (char *)Phi_pName;
-  }
-
-  if (WritePotential) {
-    DataLabel[count++] = (char *)GravPotenName;
-    //    DataLabel[count++] = (char*) Acce1Name;
-    //    DataLabel[count++] = (char*) Acce2Name;
-    //    DataLabel[count++] = (char*) Acce3Name;
-  }
-
-  for (i = 0; i < count; i++) {
-    DataUnits[i] = NULL;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_grav_potential = true;
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
 
   return SUCCESS;
 }

@@ -27,8 +27,6 @@
 #include "CudaMHD.h"
 #include "CUDAUtil.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 extern dim3 CudaBlock, CudaGrid;
 
 // Helper routine using pointer arithmetics for memory allocation

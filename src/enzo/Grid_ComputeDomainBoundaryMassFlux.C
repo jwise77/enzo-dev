@@ -28,9 +28,6 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
                                          TopGridData *MetaData) {
   /* Return if this doesn't concern us */

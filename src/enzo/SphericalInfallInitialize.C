@@ -31,6 +31,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #define DEFINE_STORAGE
 #include "SphericalInfall.h"
 #undef DEFINE_STORAGE
@@ -39,18 +40,10 @@ void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
 Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *GPotName = "Grav_Potential";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, i;
+  Eint dim, ret;
   Eint NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
@@ -189,39 +182,18 @@ Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
      Note: multiply MinimumMassForRefinement by the OmegaBaryonNow since the
      routine that uses this parameter only counts baryonic mass. */
 
-  for (i = 0; i < MAX_FLAGGING_METHODS; i++) {
-    if (MinimumMassForRefinement[i] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[i] = SphericalInfallOmegaBaryonNow / OmegaMatterNow;
-      if (CellFlaggingMethod[i] == 4)
-        MinimumMassForRefinement[i] = SphericalInfallOmegaCDMNow / OmegaMatterNow;
-
-      MinimumMassForRefinement[i] *= MinimumOverDensityForRefinement[i];
-      for (dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[i] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
-  }
+  enzo::init::SetDefaultCosmoMinMassForRefinement(MetaData, SphericalInfallOmegaBaryonNow,
+                                                  SphericalInfallOmegaCDMNow, OmegaMatterNow);
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  if (WritePotential)
-    DataLabel[count++] = GPotName;
-
-  DataUnits[0] = NULL;
-  DataUnits[1] = NULL;
-  DataUnits[2] = NULL;
-  DataUnits[3] = NULL;
-  DataUnits[4] = NULL;
-  DataUnits[5] = NULL;
-  DataUnits[6] = NULL;
+  enzo::init::FieldSchema schema;
+  if (SphericalInfallUseBaryons) {
+    schema.add_hydro(enzo::init::HydroFieldOrder::TotalEnergyFirst, MetaData.TopGridRank, false,
+                     DualEnergyFormalism != 0);
+  }
+  schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+  enzo::init::RegisterGlobalFieldSchema(schema, false);
 
   /* Write parameters to parameter output file */
 

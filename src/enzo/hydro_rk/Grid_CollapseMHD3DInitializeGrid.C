@@ -21,10 +21,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
                           Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
@@ -59,58 +58,27 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   Eint dim, i, j, k, sphere, activesize;
 
-  Eint phip_num = 0;
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_species = true;
+  schema_opts.include_grav_potential = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
 
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[phip_num = NumberOfBaryonFields++] = Phi_pField;
-    FieldType[NumberOfBaryonFields++] = DebugField;
-  }
-
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
-  if (WritePotential) {
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField1;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField2;
-    //    FieldType[NumberOfBaryonFields++] = AccelerationField3;
-  }
+  const Eint DeNum = schema.find_or_zero(ElectronDensity);
+  const Eint HINum = schema.find_or_zero(HIDensity);
+  const Eint HIINum = schema.find_or_zero(HIIDensity);
+  const Eint HeINum = schema.find_or_zero(HeIDensity);
+  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
+  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const Eint HMNum = schema.find_or_zero(HMDensity);
+  const Eint H2INum = schema.find_or_zero(H2IDensity);
+  const Eint H2IINum = schema.find_or_zero(H2IIDensity);
+  const Eint DINum = schema.find_or_zero(DIDensity);
+  const Eint DIINum = schema.find_or_zero(DIIDensity);
+  const Eint HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -130,7 +98,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double MassUnits = DensityUnits * pow(LengthUnits, 3);
   Real MagneticUnits = sqrt(4.0 * M_PI * DensityUnits) * VelocityUnits;
-  double G = 6.67e-8;
+  double G = enzo::phys::GravConst;
 
   for (dim = 0; dim < GridRank; dim++) {
   }
@@ -156,15 +124,15 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  Eint n_bin = 6401;
-  Real radius[n_bin];
-  Real rho_be[n_bin];
+  constexpr Eint n_bin_be = 6401;
+  Real radius[n_bin_be];
+  Real rho_be[n_bin_be];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     enzo::print("Opening ./be.dat\n");
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin_be; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -177,17 +145,17 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   /* If use SIT, read in the SIT sphere density profile */
 
-  Real theta_sit[n_bin];
-  Real R_sit[n_bin], phi_sit[n_bin], dphi_sit[n_bin], v_sit = 0.0;
+  constexpr Eint n_bin_sit = 1000;
+  Real theta_sit[n_bin_sit];
+  Real R_sit[n_bin_sit], phi_sit[n_bin_sit], dphi_sit[n_bin_sit], v_sit = 0.0;
 
   if (sphere_type[0] == 5) {
     filename = "sit.dat";
-    n_bin = 1000;
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
     fgets(line, MAX_LINE_LENGTH, fptr);
-    for (Eint i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < n_bin_sit; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("SIT data not enough\n");
         return FAIL;
@@ -322,7 +290,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
               // find the position of r_be in rho_be
               FLOAT dis_old = 1e10, dis;
               Eint n;
-              for (n = 0; n < n_bin; n++) {
+              for (n = 0; n < n_bin_be; n++) {
                 dis = fabs(radius[n] - r_be);
                 if (dis > dis_old) {
                   break;
@@ -330,8 +298,8 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
                   dis_old = dis;
                 }
               }
-              if (n == n_bin) {
-                n = n_bin - 1;
+              if (n == n_bin_be) {
+                n = n_bin_be - 1;
               }
               rho = rho_sphere[sphere] * rho_be[n];
               Real p, cs, h, dpdrho, dpde;
@@ -354,7 +322,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
               FLOAT dis_theta_old = 1e10, dis_theta;
               Eint ii;
               Real theta1 = (theta < M_PI / 2.0) ? theta : M_PI - theta;
-              for (ii = 0; ii < n_bin; ii++) {
+              for (ii = 0; ii < n_bin_sit; ii++) {
                 dis_theta = fabs(theta_sit[ii] - theta1);
                 if (dis_theta > dis_theta_old) {
                   break;
@@ -362,8 +330,8 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
                   dis_theta_old = dis_theta;
                 }
               }
-              if (ii == n_bin) {
-                ii = n_bin - 1;
+              if (ii == n_bin_sit) {
+                ii = n_bin_sit - 1;
               }
               rho = pow(cs_sphere[sphere] * VelocityUnits, 2) * R_sit[ii] /
                     (2.0 * M_PI * G * pow(r * LengthUnits, 2)) / DensityUnits;
@@ -585,7 +553,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   if (PutSinkParticle == 1 && GridLeftEdge[0] < ppos[0] && GridRightEdge[0] > ppos[0] &&
       GridLeftEdge[1] < ppos[1] && GridRightEdge[1] > ppos[1] && GridLeftEdge[2] < ppos[2] &&
       GridRightEdge[2] > ppos[2]) {
-    double mass_p = 1. * 1.989e32;
+    double mass_p = 0.1 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

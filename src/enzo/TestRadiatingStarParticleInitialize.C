@@ -31,39 +31,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                          TopGridData &MetaData, Real *Initialdt) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *MetalName = "Metal_Density";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *HMName = "HM_Density";
-  const char *H2IName = "H2I_Density";
-  const char *H2IIName = "H2II_Density";
-  const char *DIName = "DI_Density";
-  const char *DIIName = "DII_Density";
-  const char *HDIName = "HDI_Density";
-  const char *kphHIName = "HI_kph";
-  const char *gammaName = "PhotoGamma";
-  const char *kphHeIName = "HeI_kph";
-  const char *kphHeIIName = "HeII_kph";
-  const char *kphHMName = "HM_kph";
-  const char *kdissH2IIName = "H2II_kdiss";
-  const char *kdissH2IName = "H2I_kdiss";
-  const char *RadAccel1Name = "x-RadPressure";
-  const char *RadAccel2Name = "y-RadPressure";
-  const char *RadAccel3Name = "z-RadPressure";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -109,13 +80,6 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
     ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
                             TestProblemData.MetallicityField_Fraction);
 
-    //ret += sscanf(line, "TestProblemInitialHIFraction  = %" FSYM, &TestProblemData.HI_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHIIFraction  = %" FSYM, &TestProblemData.HII_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHeIFraction  = %" FSYM, &TestProblemData.HeI_Fraction);
-    ////ret += sscanf(line, "TestProblemInitialHeIIFraction  = %" FSYM, &TestProblemData.HeII_Fraction);
-    //ret += sscanf(line, "TestProblemInitialHeIIIIFraction  = %" FSYM, &TestProblemData.HeIII_Fraction);
-    //ret += sscanf(line, "TestProblemHydrogenFractionByMass = %" FSYM, &TestProblemData.HydrogenFractionByMass);
-
     /* if the line is suspicious, issue a warning */
 
     if (ret == 0 && strstr(line, "=") && strstr(line, "TestStarParticle") && line[0] != '#')
@@ -133,57 +97,10 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = (char *)DensName;
-  DataLabel[count++] = (char *)TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = (char *)GEName;
-  DataLabel[count++] = (char *)Vel1Name;
-  DataLabel[count++] = (char *)Vel2Name;
-  DataLabel[count++] = (char *)Vel3Name;
-  if (MultiSpecies) {
-    DataLabel[count++] = (char *)ElectronName;
-    DataLabel[count++] = (char *)HIName;
-    DataLabel[count++] = (char *)HIIName;
-    DataLabel[count++] = (char *)HeIName;
-    DataLabel[count++] = (char *)HeIIName;
-    DataLabel[count++] = (char *)HeIIIName;
-    if (MultiSpecies > 1) {
-      DataLabel[count++] = (char *)HMName;
-      DataLabel[count++] = (char *)H2IName;
-      DataLabel[count++] = (char *)H2IIName;
-    }
-    if (MultiSpecies > 2) {
-      DataLabel[count++] = (char *)DIName;
-      DataLabel[count++] = (char *)DIIName;
-      DataLabel[count++] = (char *)HDIName;
-    }
-  }  // if Multispecies
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[count++] = (char *)MetalName;
-
-  if (RadiativeTransfer)
-    if (MultiSpecies) {
-      DataLabel[count++] = (char *)kphHIName;
-      DataLabel[count++] = (char *)gammaName;
-      DataLabel[count++] = (char *)kphHeIName;
-      DataLabel[count++] = (char *)kphHeIIName;
-      if (MultiSpecies > 1) {
-        DataLabel[count++] = (char *)kdissH2IName;
-        DataLabel[count++] = (char *)kdissH2IIName;
-        DataLabel[count++] = (char *)kphHMName;
-      }
-    }  // if RadiativeTransfer
-
-  if (RadiationPressure) {
-    DataLabel[count++] = (char *)RadAccel1Name;
-    DataLabel[count++] = (char *)RadAccel2Name;
-    DataLabel[count++] = (char *)RadAccel3Name;
-  }
-
-  Eint j;
-  for (j = 0; j < count; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildPhotonTestFieldSchema(
+          MetaData.TopGridRank, TestProblemData.UseMetallicityField != 0, "Metal_Density"),
+      false);
 
   /* Write parameters to parameter output file */
 

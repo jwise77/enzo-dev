@@ -25,7 +25,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "BrickBatch.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -38,16 +38,13 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 #include "RadiativeTransferParameters.h"
-#include "hydro_rk/EOS.h"
-#include "hydro_rk/tools.h"
+#include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
 
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 extern "C" void PFORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
                                        Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
                                        hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,
@@ -284,26 +281,16 @@ Real grid::ComputeTimeStep() {
   Eint dim, i, j, k, index;
   Real dtQuantum = huge_number;  //FDM
 
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
+  const auto units = this->BuildUnitContext();
+  const Real LengthUnits = units.LengthUnits;
+  const Real TimeUnits = units.TimeUnits;
+  const FLOAT a = units.a;
+  Real afloat = units.afloat();
 
   /* Compute the field size. */
 
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  /* If using comoving coordinates, compute the expansion factor a.  Otherwise,
-     set it to one. */
-
-  FLOAT a = 1, dadt;
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time, &a, &dadt);
-  Real afloat = Real(a);
+  const Eint size = this->GetGridSize();
+  enzo::ScratchScope scratch;
 
   /* Fast single-source device CFL path (0 B bulk D2H, scalar min reduction only). */
   if (enzo::target::gpu_active() && can_use_fast_cfl_path()) {
@@ -348,8 +335,8 @@ Real grid::ComputeTimeStep() {
         fb.h2i = h2i;
         fb.h2ii = h2ii;
       }
-      const enzo::eos::EOSParams ep =
-          make_cfl_eos_params(GridRank, TemperatureUnits, VelocityUnits, DensityUnits);
+      const enzo::eos::EOSParams ep = make_cfl_eos_params(
+          GridRank, units.TemperatureUnits, units.VelocityUnits, units.DensityUnits);
       const Eint d0 = GridDimension[0];
       const Eint d1 = GridDimension[1];
       const Eint d2 = GridDimension[2];
@@ -482,7 +469,7 @@ Real grid::ComputeTimeStep() {
 #ifdef TRANSFER
     if (TimestepSafetyVelocity > 0) {
       const Real dtSafetyVelocity = static_cast<Real>(a * CellWidth[0][0]) /
-                                    (TimestepSafetyVelocity * Real(1e5) / VelocityUnits);
+                                    (TimestepSafetyVelocity * Real(1e5) / units.VelocityUnits);
       dt = enzo::min(dt, dtSafetyVelocity);
     }
     if (RadiativeTransferFLD)
@@ -517,7 +504,7 @@ Real grid::ComputeTimeStep() {
 
     /* For one-zone free-fall test, just compute free-fall time. */
     if (ProblemType == 63) {
-      Real *force_factor = new Real[size];
+      Real *force_factor = scratch.alloc<Real>(static_cast<std::size_t>(size));
       if (this->ComputeOneZoneCollapseFactor(force_factor) == FAIL) {
         ENZO_FAIL("Error in ComputeOneZoneCollapseFactor.\n");
       }
@@ -538,18 +525,13 @@ Real grid::ComputeTimeStep() {
         }
       }
 
-      delete[] force_factor;
       dt *= TestProblemData.OneZoneFreefallTimestepFraction;
       return dt;
     }
 
     /* Compute the pressure. */
 
-    thread_local std::vector<Real> dt_pressure_buf;
-    if (dt_pressure_buf.size() < static_cast<std::size_t>(size)) {
-      dt_pressure_buf.resize(static_cast<std::size_t>(size));
-    }
-    Real *pressure_field = dt_pressure_buf.data();
+    Real *pressure_field = scratch.alloc<Real>(static_cast<std::size_t>(size));
     this->ComputePressure(Time, pressure_field, 0,
                           1);  // Note: Force use of CRs to get sound speed correct
 
@@ -612,9 +594,11 @@ Real grid::ComputeTimeStep() {
     FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
+    const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, Time);
+    const bool use_dual = (DualEnergyFormalism != 0);
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, dpdrho, dpde, v_signal_x, v_signal_y,
-        v_signal_z;
+    Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, dpdrho = 0, dpde = 0, v_signal_x, v_signal_y,
+              v_signal_z;
     Eint n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -624,15 +608,12 @@ Real grid::ComputeTimeStep() {
           vy = BaryonField[Vel2Num][n];
           vz = BaryonField[Vel3Num][n];
 
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][n];
-          } else {
-            etot = BaryonField[TENum][n];
-            v2 = vx * vx + vy * vy + vz * vz;
-            eint = etot - 0.5 * v2;
-          }
+          const Real ge_field = use_dual ? BaryonField[GENum][n] : Real(0);
+          eint = enzo::eos::extract_internal_energy(BaryonField[TENum][n], ge_field, rho, vx, vy,
+                                                    vz, Real(0), Real(0), Real(0), use_dual, false);
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
+                          eos_params);
 
           v_signal_y = v_signal_z = 0;
 
@@ -646,7 +627,7 @@ Real grid::ComputeTimeStep() {
           dt_y = v_signal_y * dyinv;
           dt_z = v_signal_z * dzinv;
 
-          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          dt_ltemp = enzo::max(dt_x, dt_y, dt_z);
 
           if (dt_ltemp > dt_temp) {
             dt_temp = dt_ltemp;
@@ -673,9 +654,11 @@ Real grid::ComputeTimeStep() {
     FLOAT dxinv = 1.0 / CellWidth[0][0] / a;
     FLOAT dyinv = (GridRank > 1) ? 1.0 / CellWidth[1][0] / a : 0.0;
     FLOAT dzinv = (GridRank > 2) ? 1.0 / CellWidth[2][0] / a : 0.0;
+    const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, Time);
+    const bool use_dual = (DualEnergyFormalism != 0);
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
-    Real rho, p, vx, vy, vz, v2, eint, etot, h, cs, cs2, dpdrho, dpde, v_signal_x, v_signal_y,
-        v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
+    Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, cs2, dpdrho = 0, dpde = 0, v_signal_x,
+              v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
     Eint n = 0;
     Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
@@ -692,17 +675,14 @@ Real grid::ComputeTimeStep() {
             Pcr = (CRgamma - 1.0) * BaryonField[CRNum][n];
 
           B2 = Bx * Bx + By * By + Bz * Bz;
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][n];
-          } else {
-            etot = BaryonField[TENum][n];
-            v2 = vx * vx + vy * vy + vz * vz;
-            eint = etot - 0.5 * v2 - 0.5 * B2 / rho;
-          }
+          const Real ge_field = use_dual ? BaryonField[GENum][n] : Real(0);
+          eint = enzo::eos::extract_internal_energy(BaryonField[TENum][n], ge_field, rho, vx, vy,
+                                                    vz, Bx, By, Bz, use_dual, true);
 
           v_signal_y = v_signal_z = 0;
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
+                          eos_params);
           cs2 = cs * cs;
           if (CRModel) {
             cs2 += CRgamma * Pcr / rho;
@@ -733,7 +713,7 @@ Real grid::ComputeTimeStep() {
           dt_y = v_signal_y * dyinv;
           dt_z = v_signal_z * dzinv;
 
-          dt_ltemp = my_MAX(dt_x, dt_y, dt_z);
+          dt_ltemp = enzo::max(dt_x, dt_y, dt_z);
 
           if (dt_ltemp > dt_temp) {
             dt_temp = dt_ltemp;
@@ -845,7 +825,7 @@ Real grid::ComputeTimeStep() {
   /* Cooling time */
 
   if (UseCoolingTimestep == TRUE) {
-    Real *cooling_time = new Real[size];
+    Real *cooling_time = scratch.alloc<Real>(static_cast<std::size_t>(size));
     if (this->ComputeCoolingTime(cooling_time, TRUE) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeCoolingTime.\n");
     }
@@ -859,8 +839,6 @@ Real grid::ComputeTimeStep() {
       }
     }
     dtCooling *= CoolingTimestepSafetyFactor;
-
-    delete[] cooling_time;
   }
 
   /* FDM: Calculate minimum dt due to quantum pressure. */
@@ -938,8 +916,8 @@ Real grid::ComputeTimeStep() {
 
   Real dtSafetyVelocity = huge_number;
   if (TimestepSafetyVelocity > 0)
-    dtSafetyVelocity =
-        a * CellWidth[0][0] / (TimestepSafetyVelocity * 1e5 / VelocityUnits);  // parameter in km/s
+    dtSafetyVelocity = a * CellWidth[0][0] /
+                       (TimestepSafetyVelocity * 1e5 / units.VelocityUnits);  // parameter in km/s
 
   dt = enzo::min(dt, dtSafetyVelocity);
 

@@ -27,12 +27,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 
 /* function prototypes */
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient,
                            Eint IncludeCRs) {
@@ -61,160 +58,86 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Find fields: density, total energy, velocity1-3. */
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, CRNum;
-  if (CRModel) {
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
-        FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
-  } else {
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                         B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
-    }
+  /* Find fields: density, total energy, velocity1-3, magnetic fields, cosmic rays. */
+  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  /* If using Zeus_Hydro, then TotalEnergy is really GasEnergy so don't
-     subtract the kinetic energy term. */
+  const bool is_mhd = enzo::eos::is_mhd_active();
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_barotropic_eos = enzo::eos::is_barotropic(EOSType);
+  const bool no_interp = (time == Time);
+  const bool use_dual = (DualEnergyFormalism != 0);
+  const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, time);
 
-  Real OneHalf = 0.5;
-  if (HydroMethod == Zeus_Hydro)
-    OneHalf = 0.0;
+  auto load_field = [&](Eint field_idx, Eint cell_idx) -> Real {
+    if (no_interp) {
+      return BaryonField[field_idx][cell_idx];
+    }
+    return coef * BaryonField[field_idx][cell_idx] + coefold * OldBaryonField[field_idx][cell_idx];
+  };
+  auto load_bfield = [&](Eint field_idx, Eint cell_idx) -> Real {
+    if (no_interp || OldBaryonField[field_idx] == NULL) {
+      return BaryonField[field_idx][cell_idx];
+    }
+    return coef * BaryonField[field_idx][cell_idx] + coefold * OldBaryonField[field_idx][cell_idx];
+  };
 
-  /* Loop over the grid, compute the thermal energy, then the pressure,
-     the timestep and finally the implied timestep. */
+  /* Loop over the grid, compute thermal energy and pressure. */
 
-  /* special loop for no interpolate. */
-
+  this->RequireOnHost(
+      no_interp ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons),
+      enzo::target::AccessMode::kReadOnly);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
-  if (time == Time) {
 #ifdef _OPENMP
-#pragma omp parallel for if (inner_nt > 1 && size >= 4096 && EOSType == 0) num_threads(inner_nt) \
-    schedule(static)
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
 #endif
-    for (Eint ci = 0; ci < size; ci++) {
-      if (EquationOfState == 1) {
-        pressure[ci] = IsothermalSoundSpeed * IsothermalSoundSpeed * BaryonField[DensNum][ci];
-      } else {
-        Real l_total_energy = (EquationOfState == 0) ? BaryonField[TENum][ci] : Real(0);
-        Real l_density = BaryonField[DensNum][ci];
-        Real l_v1 = BaryonField[Vel1Num][ci];
-        Real l_v2 = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][ci] : Real(0);
-        Real l_v3 = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][ci] : Real(0);
+  for (Eint ci = 0; ci < size; ci++) {
+    const Real l_density = load_field(DensNum, ci);
+    if (EquationOfState == 1) {
+      pressure[ci] = IsothermalSoundSpeed * IsothermalSoundSpeed * l_density;
+      continue;
+    }
 
-        if (EOSType > 0) {
-          /* If using polytropic EOS, calculate pressure directly from density */
+    if (is_barotropic_eos) {
+      /* Barotropic/polytropic EOS: calculate pressure directly from density. */
+      Real e = Real(0), h = Real(0), cs = Real(0), dpdrho = Real(0), dpde = Real(0);
+      enzo::eos::eval(pressure[ci], l_density, e, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic,
+                      eos_params);
+      continue;
+    }
 
-          Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[ci], l_density, e, h, cs, dpdrho, dpde, EOSType, 0);
+    const Real l_total_energy =
+        (EquationOfState == 0 || !no_interp) ? load_field(TENum, ci) : Real(0);
+    const Real l_v1 = load_field(Vel1Num, ci);
+    const Real l_v2 = (MaxVelocityIndex > 1) ? load_field(Vel2Num, ci) : Real(0);
+    const Real l_v3 = (MaxVelocityIndex > 2) ? load_field(Vel3Num, ci) : Real(0);
+    const Real bx = is_mhd ? load_bfield(B1Num, ci) : Real(0);
+    const Real by = is_mhd ? load_bfield(B2Num, ci) : Real(0);
+    const Real bz = is_mhd ? load_bfield(B3Num, ci) : Real(0);
+    const Real ge_field = use_dual ? load_field(GENum, ci) : Real(0);
 
-          /* also reset energy */
-          Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
-          BaryonField[TENum][ci] = e + kineticE;
+    Real l_gas_energy =
+        enzo::eos::extract_internal_energy(l_total_energy, ge_field, l_density, l_v1, l_v2, l_v3,
+                                           bx, by, bz, use_dual, is_mhd, is_zeus);
 
-          if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
-                      pow(BaryonField[B3Num][ci], 2);
-            BaryonField[TENum][ci] += OneHalf * B2 / l_density;
-          }
+    if (EOSType == 6) {
+      Real h = Real(0), cs = Real(0), dpdrho = Real(0), dpde = Real(0);
+      enzo::eos::eval(pressure[ci], l_density, l_gas_energy, h, cs, dpdrho, dpde,
+                      enzo::eos::Mode::FromInternalEnergyRho, eos_params);
+    } else {
+      pressure[ci] = (Gamma - Real(1.0)) * l_density * l_gas_energy;
+    }
 
-        } else {
-          Real l_gas_energy;
-          if (DualEnergyFormalism == 0) {
-            /* gas energy = E - 1/2 v^2. */
-            l_gas_energy = l_total_energy - OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
-
-            if (UseMHD) {
-              Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
-                        pow(BaryonField[B3Num][ci], 2);
-              l_gas_energy -= OneHalf * B2 / l_density;
-            }
-          } else {
-            l_gas_energy = BaryonField[GENum][ci];
-          }
-
-          Real l_p = (Gamma - 1.0) * l_density * l_gas_energy;
-          if (l_p < tiny_number)
-            l_p = tiny_number;
-
-          Real l_min_p = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * l_density * l_density;
-          if (l_p < l_min_p)
-            l_p = l_min_p;
-          pressure[ci] = l_p;
-        }
-
-      }  //EquationOfState == 0
-
-    }  // end of loop
-  } else {
-    /* general case: */
-
-#ifdef _OPENMP
-#pragma omp parallel for if (inner_nt > 1 && size >= 4096 && EOSType == 0) num_threads(inner_nt) \
-    schedule(static)
-#endif
-    for (Eint ci = 0; ci < size; ci++) {
-      if (EquationOfState == 1) {
-        pressure[ci] = coef * BaryonField[DensNum][ci] + coefold * OldBaryonField[DensNum][ci];
-        pressure[ci] *= IsothermalSoundSpeed * IsothermalSoundSpeed;
-
-      } else {
-        Real l_total_energy = coef * BaryonField[TENum][ci] + coefold * OldBaryonField[TENum][ci];
-        Real l_density = coef * BaryonField[DensNum][ci] + coefold * OldBaryonField[DensNum][ci];
-        Real l_v1 = coef * BaryonField[Vel1Num][ci] + coefold * OldBaryonField[Vel1Num][ci];
-        Real l_v2 = (MaxVelocityIndex > 1)
-                        ? (coef * BaryonField[Vel2Num][ci] + coefold * OldBaryonField[Vel2Num][ci])
-                        : Real(0);
-        Real l_v3 = (MaxVelocityIndex > 2)
-                        ? (coef * BaryonField[Vel3Num][ci] + coefold * OldBaryonField[Vel3Num][ci])
-                        : Real(0);
-
-        if (EOSType > 0) {
-          /* If using polytropic EOS, calculate pressure directly from density */
-          Real e, h, cs, dpdrho, dpde;
-          EOS(pressure[ci], l_density, e, h, cs, dpdrho, dpde, EOSType, 0);
-
-          /* also reset energy */
-          Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
-          BaryonField[TENum][ci] = e + kineticE;
-
-          if (HydroMethod == MHD_RK || UseMHDCT) {
-            Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
-                      pow(BaryonField[B3Num][ci], 2);
-            BaryonField[TENum][ci] += OneHalf * B2 / l_density;
-          }
-
-        } else {
-          /* gas energy = E - 1/2 v^2. */
-          Real l_gas_energy;
-          if (DualEnergyFormalism == 0) {
-            Real kineticE = OneHalf * (l_v1 * l_v1 + l_v2 * l_v2 + l_v3 * l_v3);
-            l_gas_energy = l_total_energy - kineticE;
-
-            if (HydroMethod == MHD_RK || UseMHDCT) {
-              Real B2 = pow(BaryonField[B1Num][ci], 2) + pow(BaryonField[B2Num][ci], 2) +
-                        pow(BaryonField[B3Num][ci], 2);
-              l_gas_energy -= OneHalf * B2 / l_density;
-            }
-          } else {
-            l_gas_energy = coef * BaryonField[GENum][ci] + coefold * OldBaryonField[GENum][ci];
-          }
-
-          Real l_p = (Gamma - 1.0) * l_density * l_gas_energy;
-          if (l_p < tiny_number)
-            l_p = tiny_number;
-
-          Real l_min_p = MinimumSupportEnergyCoefficient * (Gamma - 1.0) * l_density * l_density;
-          if (l_p < l_min_p)
-            l_p = l_min_p;
-          pressure[ci] = l_p;
-        }
-      }  //EquationOfState == 0
-
-    } /* end of loop over cells */
-  }
+    pressure[ci] = enzo::eos::apply_floor(pressure[ci], tiny_number);
+    const Real l_min_p =
+        MinimumSupportEnergyCoefficient * (Gamma - Real(1.0)) * l_density * l_density;
+    pressure[ci] = enzo::eos::apply_floor(pressure[ci], l_min_p);
+  } /* end of loop over cells */
 
   /* Correct for Gamma from H2. */
 

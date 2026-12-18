@@ -11,9 +11,6 @@
 #include "TopGridData.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::AddSelfGravity(Real coef) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

@@ -25,8 +25,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::IdentifySpeciesFields(Eint &DeNum, Eint &HINum, Eint &HIINum, Eint &HeINum,
                                  Eint &HeIINum, Eint &HeIIINum, Eint &HMNum, Eint &H2INum,
                                  Eint &H2IINum, Eint &DINum, Eint &DIINum, Eint &HDINum) {

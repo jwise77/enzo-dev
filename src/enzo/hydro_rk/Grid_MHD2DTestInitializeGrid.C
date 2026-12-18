@@ -21,43 +21,23 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real RampWidth, Real rhol,
                                    Real rhou, Real vxl, Real vxu, Real vyl, Real vyu, Real pl,
                                    Real pu, Real Bxl, Real Bxu, Real Byl, Real Byu,
                                    Eint SetBaryonFields) {
-  Eint iZ;
-
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (UseMHD) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
-    //FieldType[NumberOfBaryonFields++] = DebugField;
-  }
-  if (UseColour) {
-    FieldType[iZ = NumberOfBaryonFields++] = SNColour;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_mhd = true;
+  schema_opts.mhd_when_use_mhd = true;
+  schema_opts.include_phip = true;
+  schema_opts.include_sn_colour = (UseColour != 0);
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  const Eint iZ = schema.find_or_zero(SNColour);
 
   /* Return if this doesn't concern us. */
 
@@ -474,15 +454,16 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
      cold/warm ISM interface. */
 
   if (MHD2DProblemType == 4) {
-    Real DensityUnits = 1.67e-24;
-    Real LengthUnits = 3.0856e19;
-    Real TimeUnits = 1.0 / sqrt(6.673e-8 * DensityUnits);
+    Real DensityUnits = enzo::phys::mh;
+    Real LengthUnits = 10.0 * enzo::phys::pc_cm;
+    Real TimeUnits = 1.0 / sqrt(enzo::phys::GravConst * DensityUnits);
     Real VelocityUnits = LengthUnits / TimeUnits;
 
     Real eint, h, cs, dpdrho, dpde, etot;
 
-    Real rho0 = 1.67e-22 / DensityUnits, rho1 = 1.67e-24 / DensityUnits, cs0 = 1e5 / VelocityUnits,
-         cs1 = 1e6 / VelocityUnits, vx0 = 0, vx1 = 1e6 / VelocityUnits, Bx = 0.0;
+    Real rho0 = 100.0 * enzo::phys::mh / DensityUnits, rho1 = enzo::phys::mh / DensityUnits,
+         cs0 = enzo::phys::km_cm / VelocityUnits, cs1 = 1e6 / VelocityUnits, vx0 = 0,
+         vx1 = 1e6 / VelocityUnits, Bx = 0.0;
     Real pres0 = rho0 * cs0 * cs0, pres1 = rho1 * cs1 * cs1;
 
     srand(1564);

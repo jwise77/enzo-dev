@@ -37,8 +37,6 @@
 Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStar(Star *&Node);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Star *ThisStar, *OtherStar, *MoveStar, *LastStar;

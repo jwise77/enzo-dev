@@ -5,7 +5,7 @@ set(P_GROUPFINDER_SOURCES
     io_enzo.c
     io_hdf.c
     io_hdf5.c
-    h5utilities.c
+    ../enzo/h5utilities.C
     cmpfunc.c
     allvars.c
     allocate.c

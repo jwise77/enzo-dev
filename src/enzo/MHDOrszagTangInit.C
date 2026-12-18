@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint MHDCTSetupFieldLabels();
 Eint MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                        ExternalBoundary &Exterior) {
   Real Density = 25.0 / (36 * pi);
@@ -41,46 +41,11 @@ Eint MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
     B0 = IsothermalSoundSpeed * sqrt(3. / 5.);
   }
 
-  Eint count = 0;
-  const char *DensName = "Density";
-
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *GEName = "GasEnergy";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-
-  DataLabel[count++] = DensName;
-  if (EquationOfState == 0)
-    DataLabel[count++] = TEName;
   if (DualEnergyFormalism) {
-    DataLabel[count++] = GEName;
-    //<dbg>
     enzo::print(stderr, "MHDORszagTangInit: Dual Energy Formailism not completely installed.\n");
     return FAIL;
   }
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[count++] = BxName;
-    DataLabel[count++] = ByName;
-    DataLabel[count++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[count++] = PhiName;
-  }
-
-  for (Eint i = 0; i < count; i++)
-    DataUnits[i] = NULL;
-
-  if (UseMHDCT) {
-    MHDCTSetupFieldLabels();
-  }
+  enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildMHDOrszagTangFieldSchema());
 
   if (TopGrid.GridData->MHDOrszagTangInitGrid(Density, Pressure, V0, B0) == FAIL) {
     enzo::print(stderr, " Error in Orszag Tang\n");

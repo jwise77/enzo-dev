@@ -57,25 +57,6 @@ static void util_fail_(const char *file, int line, const char *func, const char 
   util_fail_(__FILE__, __LINE__, UTIL_FUNC_NAME__, msg)
 #define UTIL_FAIL(msg) util_fail_(__FILE__, __LINE__, UTIL_FUNC_NAME__, msg)
 #define RALLOC(type, num) ((type *)util_malloc_((num) * sizeof(type)))
-#define DEALLOC(ptr) \
-  do {               \
-    util_free_(ptr); \
-    (ptr) = NULL;    \
-  } while (0)
-
-static inline void *util_malloc_(size_t sz) {
-  void *res;
-  if (sz == 0)
-    return NULL;
-  res = malloc(sz);
-  UTIL_ASSERT(res, "malloc() failed");
-  return res;
-}
-static inline void util_free_(void *ptr) {
-  if ((ptr) != NULL)
-    free(ptr);
-}
-
 /*! Returns the remainder of the division \a v1/v2.
     The result is non-negative.
     \a v1 can be positive or negative; \a v2 must be positive. */

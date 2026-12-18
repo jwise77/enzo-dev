@@ -37,9 +37,6 @@ EXTERN char outfilename[];
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
 Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Function prototypes
 Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,

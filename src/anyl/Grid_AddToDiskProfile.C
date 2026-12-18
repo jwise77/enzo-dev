@@ -25,13 +25,11 @@
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
 #include "../enzo/CosmologyParameters.h"
+#include "EnzoPhysConstants.h"
 #include "../enzo/units.h"
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, Eint Size);
 
 Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
@@ -52,7 +50,7 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
   FLOAT dtForSFR;
   FLOAT radius2, radial_vel, vel[MAX_DIMENSION], circ_vel, phi_vel, height, dradius2, length,
       gas_dens, delx, dely, delz, xpos, ypos, zpos;
-  const double SolarMass = 1.989e33, Mpc = 3.086e24, yr = 3.15557e7;
+  const double SolarMass = enzo::phys::SolarMass, Mpc = enzo::phys::Mpc_cm, yr = enzo::phys::yr_s;
 
   if (ComovingCoordinates != 1) {
     InitialRedshift = 0;

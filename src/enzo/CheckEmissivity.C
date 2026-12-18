@@ -27,8 +27,6 @@
 #include "Grid.h"
 #include "fortran.def"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 #ifdef EMISSIVITY
 Eint grid::CheckEmissivity() {
   if (MyProcessorNumber != ProcessorNumber)

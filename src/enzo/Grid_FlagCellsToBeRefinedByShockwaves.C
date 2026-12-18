@@ -25,11 +25,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level) {
   /* declarations */
 

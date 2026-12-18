@@ -80,7 +80,6 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename);
 Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData);
 Eint WriteRadiationData(FILE *fptr);
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
                                FLOAT WriteTime, Eint CheckpointDump);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);

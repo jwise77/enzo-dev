@@ -26,6 +26,7 @@
 #include "TopGridData.h"
 #include "ProblemType.h"
 #include "EventHooks.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 class ProblemType_CollapsingCoolingCloud;
@@ -33,11 +34,6 @@ class ProblemType_CollapsingCoolingCloud;
 class CollapsingCoolingCloudGrid : private grid {
   friend class ProblemType_CollapsingCoolingCloud;
 };
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* stuff from BWO for this problem type */
 void mt_init(unsigned int seed);
@@ -97,31 +93,10 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
       fflush(stdout);
     }
 
-    char *DensName = "Density";
-    char *TEName = "TotalEnergy";
-    char *GEName = "GasEnergy";
-    char *Vel1Name = "x-velocity";
-    char *Vel2Name = "y-velocity";
-    char *Vel3Name = "z-velocity";
-    char *ElectronName = "Electron_Density";
-    char *HIName = "HI_Density";
-    char *HIIName = "HII_Density";
-    char *HeIName = "HeI_Density";
-    char *HeIIName = "HeII_Density";
-    char *HeIIIName = "HeIII_Density";
-    char *HMName = "HM_Density";
-    char *H2IName = "H2I_Density";
-    char *H2IIName = "H2II_Density";
-    char *DIName = "DI_Density";
-    char *DIIName = "DII_Density";
-    char *HDIName = "HDI_Density";
-    char *MetalName = "Metal_Density";
-    char *ExtraNames[2] = {"Z_Field1", "Z_Field2"};
-
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+    Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
     /* make sure it is 3D */
 
@@ -195,54 +170,7 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
       ret += enzo::read_param(line, "CollapsingCoolingCloudFluctuationLevel",
                               CollapsingCoolingCloudFluctuationLevel);
 
-      ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
-      ret +=
-          enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
-      ret +=
-          enzo::read_param(line, "TestProblemInitialHeIIIFraction", TestProblemData.HeIII_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialHMFraction", TestProblemData.HM_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialH2IFraction", TestProblemData.H2I_Fraction);
-      ret +=
-          enzo::read_param(line, "TestProblemInitialH2IIFraction", TestProblemData.H2II_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialDIFraction", TestProblemData.DI_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialDIIFraction", TestProblemData.DII_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialHDIFraction", TestProblemData.HDI_Fraction);
-
-      ret += enzo::read_param(line, "TestProblemInitialHIFractionInner",
-                              TestProblemData.HI_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHIIFractionInner",
-                              TestProblemData.HII_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHeIFractionInner",
-                              TestProblemData.HeI_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHeIIFractionInner",
-                              TestProblemData.HeII_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHeIIIFractionInner",
-                              TestProblemData.HeIII_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHMFractionInner",
-                              TestProblemData.HM_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialH2IFractionInner",
-                              TestProblemData.H2I_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialH2IIFractionInner",
-                              TestProblemData.H2II_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialDIFractionInner",
-                              TestProblemData.DI_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialDIIFractionInner",
-                              TestProblemData.DII_Fraction_Inner);
-      ret += enzo::read_param(line, "TestProblemInitialHDIFractionInner",
-                              TestProblemData.HDI_Fraction_Inner);
-
-      ret += enzo::read_param(line, "TestProblemUseMetallicityField",
-                              TestProblemData.UseMetallicityField);
-      ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
-                              TestProblemData.MetallicityField_Fraction);
-
-      ret += enzo::read_param(line, "TestProblemMultiMetals", TestProblemData.MultiMetals);
-      ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField1Fraction",
-                              TestProblemData.MultiMetalsField1_Fraction);
-      ret += enzo::read_param(line, "TestProblemInitialMultiMetalsField2Fraction",
-                              TestProblemData.MultiMetalsField2_Fraction);
+      ret += enzo::init::ReadTestProblemChemistryParam(line, true);
 
       /* if the line is suspicious, issue a warning */
 
@@ -366,54 +294,9 @@ class ProblemType_CollapsingCoolingCloud : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
-    /* set up field names and units -- NOTE: these absolutely MUST be in 
-         the same order that they are in Grid_InitializeUniformGrids.C, or 
-         else you'll find out that data gets written into incorrectly-named
-         fields.  Just FYI. */
+    /* set up field names and units */
 
-    i = 0;
-    DataLabel[i++] = DensName;
-    DataLabel[i++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[i++] = GEName;
-    DataLabel[i++] = Vel1Name;
-
-    if (MetaData.TopGridRank > 1)
-      DataLabel[i++] = Vel2Name;
-
-    if (MetaData.TopGridRank > 2)
-      DataLabel[i++] = Vel3Name;
-
-    if (TestProblemData.MultiSpecies) {
-      DataLabel[i++] = ElectronName;
-      DataLabel[i++] = HIName;
-      DataLabel[i++] = HIIName;
-      DataLabel[i++] = HeIName;
-      DataLabel[i++] = HeIIName;
-      DataLabel[i++] = HeIIIName;
-      if (TestProblemData.MultiSpecies > 1) {
-        DataLabel[i++] = HMName;
-        DataLabel[i++] = H2IName;
-        DataLabel[i++] = H2IIName;
-      }
-      if (TestProblemData.MultiSpecies > 2) {
-        DataLabel[i++] = DIName;
-        DataLabel[i++] = DIIName;
-        DataLabel[i++] = HDIName;
-      }
-    }
-
-    if (TestProblemData.UseMetallicityField) {
-      DataLabel[i++] = MetalName;
-
-      if (TestProblemData.MultiMetals) {
-        DataLabel[i++] = ExtraNames[0];
-        DataLabel[i++] = ExtraNames[1];
-      }
-    }
-
-    for (j = 0; j < i; j++)
-      DataUnits[j] = NULL;
+    enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
     /* Write parameters to parameter output file */
 

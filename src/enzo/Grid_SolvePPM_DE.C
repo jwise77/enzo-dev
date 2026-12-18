@@ -30,6 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ppm/PpmKernels.h"
+#include "EnzoScratchPool.h"
 #ifdef ECUDA
 #include "cuPPM.h"
 #endif
@@ -54,11 +55,8 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  thread_local std::vector<Real> ppm_pressure_buf;
-  if (ppm_pressure_buf.size() < static_cast<std::size_t>(size)) {
-    ppm_pressure_buf.resize(static_cast<std::size_t>(size));
-  }
-  Real *Pressure = ppm_pressure_buf.data();
+  enzo::ScratchScope scratch;
+  Real *Pressure = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   this->ComputePressure(Time, Pressure, MinimumSupportEnergyCoefficient);
 
 #ifdef ECUDA

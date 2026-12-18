@@ -43,8 +43,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
                        Real *TimeUnits, Real *VelocityUnits, FLOAT Time) {
   /* From the time, compute the current redshift. */

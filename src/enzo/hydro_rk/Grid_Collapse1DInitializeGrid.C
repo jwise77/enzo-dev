@@ -10,10 +10,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
                                     Real cs_sphere, Real omega_sphere, Eint sphere_type,
@@ -22,15 +20,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
 
   Eint dim, i;
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
+  this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(enzo::init::HydroRKSchemaOptions{}));
 
   /* Return if this doesn't concern us. */
 
@@ -47,7 +37,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  Eint n_bin = 6401;
+  constexpr Eint n_bin = 6401;
   Real radius[n_bin];
   Real rho_be[n_bin];
 

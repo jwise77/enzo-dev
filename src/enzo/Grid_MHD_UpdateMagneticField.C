@@ -44,8 +44,6 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::MHD_UpdateMagneticField(Eint level, LevelHierarchyEntry *NextLevel,
                                    Eint TimeIsBeforeSetLevelTimestep) {
   if (MyProcessorNumber != ProcessorNumber || UseMHDCT != TRUE)

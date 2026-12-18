@@ -26,27 +26,18 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
 
 Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                        ExternalBoundary &Exterior) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *ColourName = "colour";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, level, sphere, i;
+  Eint dim, ret, sphere;
 
   /* set default parameters */
 
@@ -119,12 +110,7 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   Exterior.Prepare(TopGrid.GridData);
 
@@ -146,70 +132,28 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   /* If requested, refine the grid to the desired level. */
 
   if (ClusterRefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->ClusterInitializeGrid(
-                ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
-                ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,
-                ClusterSphereVelocity, ClusterSphereType, ClusterUseParticles,
-                ClusterUniformVelocity, ClusterUseColour, ClusterInitialTemperature,
-                ClusterInitialSpinParameter, level + 1) == FAIL) {
-          enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          //                                 *LevelArray[level-1]->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+          if (subgrid->ClusterInitializeGrid(
+                  ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
+                  ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,
+                  ClusterSphereVelocity, ClusterSphereType, ClusterUseParticles,
+                  ClusterUniformVelocity, ClusterUseColour, ClusterInitialTemperature,
+                  ClusterInitialSpinParameter, child_level) == FAIL) {
+            enzo::print(stderr, "Error in ClusterInitializeGrid.\n");
+            return FAIL;
+          }
+          return SUCCESS;
+        }) == FAIL) {
+      return FAIL;
     }
-
   }  // end: if (ClusterRefineAtStart)
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  if (ClusterUseColour)
-    DataLabel[count++] = ColourName;
-
-  for (i = 0; i < count; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildSphereCollapseFieldSchema(MetaData.TopGridRank, false, ClusterUseColour != 0,
+                                                 "colour"),
+      false);
 
   /* Write parameters to parameter output file */
 

@@ -39,8 +39,6 @@
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 #define sigma_unit 2.08854e-4  //convert Msolar pc^-2 -> cm^-2
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 static double CalculateH2IICrossSection(Real Energy);
 static double CalculateIRCrossSection(Real Energy);
 static double JeansLength(Real T, Real dens, Real density_units);
@@ -52,9 +50,6 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   Real energies[MAX_ENERGY_BINS], kdiss_r2;
   Eint dim, i, j, k, index, nbins;
   Eint ActiveDims[MAX_DIMENSION];
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
 
   double l_char = 0.0, N_H2 = 0.0;
   double H2ISigma = 3.71e-18;
@@ -66,43 +61,28 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 
   this->DebugCheck((char *)"Grid_AddH2Dissociation");
 
-  /* Find fields: density, total energy, velocity1-3. */
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = true;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  opts.custom_time = PhotonTime;
+  const auto ctx = this->BuildPhysicsContext(opts);
 
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
+  if (AllStars == NULL && ProblemType != 50 && EnabledActiveParticlesCount == 0)
+    return SUCCESS;
 
-  /* Find Multi-species fields. */
-
-  if (this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                  H2IINum, DINum, DIINum, HDINum) == FAIL) {
-    ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
-  }
-
-  /* Get photo-ionization fields */
-
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
-
-  /* For now, initialize H2 photo-dissociation field. */
-
-  for (dim = 0; dim < GridRank; dim++)
-
-    // Now done in Grid_InitializeRadiativeTransferFields.C
-    //  for (i = 0; i < size; i++)
-    //    BaryonField[kdissH2INum][i] = 0;
-
-    if (AllStars == NULL && ProblemType != 50 && EnabledActiveParticlesCount == 0)
-      return SUCCESS;
-
-  /* If using cosmology, get units. */
-
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint H2INum = ctx.species.H2I;
+  const Eint kdissH2INum = ctx.rt.kdissH2I;
+  const Eint kphHMNum = ctx.rt.kphHM;
+  const Eint kdissH2IINum = ctx.rt.kdissH2II;
+  const Real DensityUnits = ctx.units.DensityUnits;
+  const Real LengthUnits = ctx.units.LengthUnits;
+  const Real TimeUnits = ctx.units.TimeUnits;
 
   // Absorb the unit conversions into the cross-section
   H2ISigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);

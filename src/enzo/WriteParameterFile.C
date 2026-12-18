@@ -31,13 +31,8 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime);
 Eint WriteUnits(FILE *fptr);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MAssUnits, FLOAT Time);
 void get_uuid(char *buffer);
 #ifdef TRANSFER
 Eint RadiativeTransferWriteParameters(FILE *fptr);
@@ -109,972 +104,927 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   /* write MetaData parameters */
 
-  enzo::print(fptr, "InitialCycleNumber  = {}\n", MetaData.CycleNumber);
-  enzo::print(fptr, "InitialTime         = {}\n", enzo::full_prec(MetaData.Time));
-  enzo::print(fptr, "InitialCPUTime      = {:g}\n\n", MetaData.CPUTime);
+  enzo::write_param(fptr, "InitialCycleNumber", MetaData.CycleNumber);
+  enzo::write_param_full(fptr, "InitialTime", MetaData.Time);
+  enzo::write_param(fptr, "InitialCPUTime", MetaData.CPUTime);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "CheckpointRestart   = {}\n", CheckpointRestart);
-  enzo::print(fptr, "StopTime            = {}\n", enzo::full_prec(MetaData.StopTime));
-  enzo::print(fptr, "StopCycle           = {}\n", MetaData.StopCycle);
-  enzo::print(fptr, "StopSteps           = {}\n", MetaData.StopSteps);
-  enzo::print(fptr, "StopCPUTime         = {:g}\n", MetaData.StopCPUTime);
-  enzo::print(fptr, "ResubmitOn          = {}\n", MetaData.ResubmitOn);
-  enzo::print(fptr, "ResubmitCommand     = {}\n\n", MetaData.ResubmitCommand);
+  enzo::write_param(fptr, "CheckpointRestart", CheckpointRestart);
+  enzo::write_param_full(fptr, "StopTime", MetaData.StopTime);
+  enzo::write_param(fptr, "StopCycle", MetaData.StopCycle);
+  enzo::write_param(fptr, "StopSteps", MetaData.StopSteps);
+  enzo::write_param(fptr, "StopCPUTime", MetaData.StopCPUTime);
+  enzo::write_param(fptr, "ResubmitOn", MetaData.ResubmitOn);
+  enzo::write_param(fptr, "ResubmitCommand", MetaData.ResubmitCommand);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "MaximumTopGridTimeStep = {:g}\n", MetaData.MaximumTopGridTimeStep);
+  enzo::write_param(fptr, "MaximumTopGridTimeStep", MetaData.MaximumTopGridTimeStep);
 
-  enzo::print(fptr, "TimeLastRestartDump = {:g}\n", MetaData.TimeLastRestartDump);
-  enzo::print(fptr, "dtRestartDump       = {:g}\n", MetaData.dtRestartDump);
-  enzo::print(fptr, "TimeLastDataDump    = {}\n", enzo::full_prec(MetaData.TimeLastDataDump));
-  enzo::print(fptr, "dtDataDump          = {}\n", enzo::full_prec(MetaData.dtDataDump));
-  enzo::print(fptr, "TimeLastHistoryDump = {}\n", enzo::full_prec(MetaData.TimeLastHistoryDump));
-  enzo::print(fptr, "dtHistoryDump       = {}\n\n", enzo::full_prec(MetaData.dtHistoryDump));
+  enzo::write_param(fptr, "TimeLastRestartDump", MetaData.TimeLastRestartDump);
+  enzo::write_param(fptr, "dtRestartDump", MetaData.dtRestartDump);
+  enzo::write_param_full(fptr, "TimeLastDataDump", MetaData.TimeLastDataDump);
+  enzo::write_param_full(fptr, "dtDataDump", MetaData.dtDataDump);
+  enzo::write_param_full(fptr, "TimeLastHistoryDump", MetaData.TimeLastHistoryDump);
+  enzo::write_param_full(fptr, "dtHistoryDump", MetaData.dtHistoryDump);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "TracerParticleOn           = {}\n", TracerParticleOn);
-  enzo::print(fptr, "TracerParticleOutputVelocity           = {}\n", TracerParticleOutputVelocity);
+  enzo::write_param(fptr, "TracerParticleOn", TracerParticleOn);
+  enzo::write_param(fptr, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
 
-  enzo::print(fptr, "TimeLastTracerParticleDump = {}\n",
-              enzo::full_prec(MetaData.TimeLastTracerParticleDump));
-  enzo::print(fptr, "dtTracerParticleDump       = {}\n",
-              enzo::full_prec(MetaData.dtTracerParticleDump));
-  enzo::print(fptr, "TimeLastInterpolatedDataDump    = {}\n",
-              enzo::full_prec(MetaData.TimeLastInterpolatedDataDump));
-  enzo::print(fptr, "dtInterpolatedDataDump          = {}\n",
-              enzo::full_prec(MetaData.dtInterpolatedDataDump));
+  enzo::write_param_full(fptr, "TimeLastTracerParticleDump", MetaData.TimeLastTracerParticleDump);
+  enzo::write_param_full(fptr, "dtTracerParticleDump", MetaData.dtTracerParticleDump);
+  enzo::write_param_full(fptr, "TimeLastInterpolatedDataDump",
+                         MetaData.TimeLastInterpolatedDataDump);
+  enzo::write_param_full(fptr, "dtInterpolatedDataDump", MetaData.dtInterpolatedDataDump);
 
-  enzo::print(fptr, "NewMovieLeftEdge     = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MetaData.NewMovieLeftEdge);
-  enzo::print(fptr, "NewMovieRightEdge    = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MetaData.NewMovieRightEdge);
-  enzo::print(fptr, "MovieSkipTimestep    = {}\n", MovieSkipTimestep);
-  enzo::print(fptr, "Movie3DVolumes       = {}\n", Movie3DVolumes);
-  enzo::print(fptr, "MovieVertexCentered  = {}\n", MovieVertexCentered);
-  enzo::print(fptr, "NewMovieParticleOn   = {}\n", NewMovieParticleOn);
-  enzo::print(fptr, "MovieDataField       = ");
-  WriteListOfInts(fptr, MAX_MOVIE_FIELDS, MovieDataField);
-  enzo::print(fptr, "NewMovieDumpNumber   = {}\n", NewMovieDumpNumber);
-  enzo::print(fptr, "NewMovieName         = {}\n", NewMovieName);
-  enzo::print(fptr, "MovieTimestepCounter = {}\n", MetaData.MovieTimestepCounter);
-  enzo::print(fptr, "\n");
+  enzo::write_param_array(fptr, "NewMovieLeftEdge", MetaData.NewMovieLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "NewMovieRightEdge", MetaData.NewMovieRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "MovieSkipTimestep", MovieSkipTimestep);
+  enzo::write_param(fptr, "Movie3DVolumes", Movie3DVolumes);
+  enzo::write_param(fptr, "MovieVertexCentered", MovieVertexCentered);
+  enzo::write_param(fptr, "NewMovieParticleOn", NewMovieParticleOn);
+  enzo::write_param_array(fptr, "MovieDataField", MovieDataField,
+                          static_cast<std::size_t>(MAX_MOVIE_FIELDS));
+  enzo::write_param(fptr, "NewMovieDumpNumber", NewMovieDumpNumber);
+  enzo::write_param(fptr, "NewMovieName", NewMovieName);
+  enzo::write_param(fptr, "MovieTimestepCounter", MetaData.MovieTimestepCounter);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "CycleLastRestartDump = {}\n", MetaData.CycleLastRestartDump);
-  enzo::print(fptr, "CycleSkipRestartDump = {}\n", MetaData.CycleSkipRestartDump);
-  enzo::print(fptr, "CycleLastDataDump    = {}\n", MetaData.CycleLastDataDump);
-  enzo::print(fptr, "CycleSkipDataDump    = {}\n", MetaData.CycleSkipDataDump);
-  enzo::print(fptr, "CycleLastHistoryDump = {}\n", MetaData.CycleLastHistoryDump);
-  enzo::print(fptr, "CycleSkipHistoryDump = {}\n\n", MetaData.CycleSkipHistoryDump);
+  enzo::write_param(fptr, "CycleLastRestartDump", MetaData.CycleLastRestartDump);
+  enzo::write_param(fptr, "CycleSkipRestartDump", MetaData.CycleSkipRestartDump);
+  enzo::write_param(fptr, "CycleLastDataDump", MetaData.CycleLastDataDump);
+  enzo::write_param(fptr, "CycleSkipDataDump", MetaData.CycleSkipDataDump);
+  enzo::write_param(fptr, "CycleLastHistoryDump", MetaData.CycleLastHistoryDump);
+  enzo::write_param(fptr, "CycleSkipHistoryDump", MetaData.CycleSkipHistoryDump);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "PythonTopGridSkip       = {}\n", PythonTopGridSkip);
-  enzo::print(fptr, "PythonSubcycleSkip      = {}\n", PythonSubcycleSkip);
-  enzo::print(fptr, "PythonReloadScript      = {}\n", PythonReloadScript);
+  enzo::write_param(fptr, "PythonTopGridSkip", PythonTopGridSkip);
+  enzo::write_param(fptr, "PythonSubcycleSkip", PythonSubcycleSkip);
+  enzo::write_param(fptr, "PythonReloadScript", PythonReloadScript);
 #ifdef USE_PYTHON
-  enzo::print(fptr, "NumberOfPythonCalls         = {}\n", NumberOfPythonCalls);
-  enzo::print(fptr, "NumberOfPythonTopGridCalls  = {}\n", NumberOfPythonTopGridCalls);
-  enzo::print(fptr, "NumberOfPythonSubcycleCalls = {}\n", NumberOfPythonSubcycleCalls);
+  enzo::write_param(fptr, "NumberOfPythonCalls", NumberOfPythonCalls);
+  enzo::write_param(fptr, "NumberOfPythonTopGridCalls", NumberOfPythonTopGridCalls);
+  enzo::write_param(fptr, "NumberOfPythonSubcycleCalls", NumberOfPythonSubcycleCalls);
 #endif
 #ifdef USE_LIBYT
-  enzo::print(fptr, "NumberOfLibytCalls         = {}\n", NumberOfLibytCalls);
-  enzo::print(fptr, "NumberOfLibytTopGridCalls  = {}\n", NumberOfLibytTopGridCalls);
-  enzo::print(fptr, "NumberOfLibytSubcycleCalls = {}\n", NumberOfLibytSubcycleCalls);
-  enzo::print(fptr, "libyt_script_name = {}\n", libyt_script_name);
-  enzo::print(fptr, "libyt_fig_basename = {}\n", libyt_fig_basename);
-  enzo::print(fptr, "CycleSkipLibytCall  = {}\n", CycleSkipLibytCall);
-  enzo::print(fptr, "CycleLastLibytCall  = {}\n", CycleLastLibytCall);
-  enzo::print(fptr, "TimeLastLibytCall    = {:g}\n", TimeLastLibytCall);
-  enzo::print(fptr, "dtLibytCall          = {:g}\n", dtLibytCall);
+  enzo::write_param(fptr, "NumberOfLibytCalls", NumberOfLibytCalls);
+  enzo::write_param(fptr, "NumberOfLibytTopGridCalls", NumberOfLibytTopGridCalls);
+  enzo::write_param(fptr, "NumberOfLibytSubcycleCalls", NumberOfLibytSubcycleCalls);
+  enzo::write_param(fptr, "libyt_script_name", libyt_script_name);
+  enzo::write_param(fptr, "libyt_fig_basename", libyt_fig_basename);
+  enzo::write_param(fptr, "CycleSkipLibytCall", CycleSkipLibytCall);
+  enzo::write_param(fptr, "CycleLastLibytCall", CycleLastLibytCall);
+  enzo::write_param(fptr, "TimeLastLibytCall", TimeLastLibytCall);
+  enzo::write_param(fptr, "dtLibytCall", dtLibytCall);
 #endif
 
-  enzo::print(fptr, "TimingCycleSkip             = {}\n", TimingCycleSkip);
+  enzo::write_param(fptr, "TimingCycleSkip", TimingCycleSkip);
 
-  enzo::print(fptr, "CycleSkipGlobalDataDump = {}\n\n", MetaData.CycleSkipGlobalDataDump);
+  enzo::write_param(fptr, "CycleSkipGlobalDataDump", MetaData.CycleSkipGlobalDataDump);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "SubcycleNumber          = {}\n", MetaData.SubcycleNumber);
-  enzo::print(fptr, "SubcycleSkipDataDump    = {}\n", MetaData.SubcycleSkipDataDump);
-  enzo::print(fptr, "SubcycleLastDataDump    = {}\n", MetaData.SubcycleLastDataDump);
-  enzo::print(fptr, "OutputFirstTimeAtLevel = {}\n", MetaData.OutputFirstTimeAtLevel);
-  enzo::print(fptr, "StopFirstTimeAtLevel    = {}\n", MetaData.StopFirstTimeAtLevel);
-  enzo::print(fptr, "NumberOfOutputsBeforeExit = {}\n\n", MetaData.NumberOfOutputsBeforeExit);
+  enzo::write_param(fptr, "SubcycleNumber", MetaData.SubcycleNumber);
+  enzo::write_param(fptr, "SubcycleSkipDataDump", MetaData.SubcycleSkipDataDump);
+  enzo::write_param(fptr, "SubcycleLastDataDump", MetaData.SubcycleLastDataDump);
+  enzo::write_param(fptr, "OutputFirstTimeAtLevel", MetaData.OutputFirstTimeAtLevel);
+  enzo::write_param(fptr, "StopFirstTimeAtLevel", MetaData.StopFirstTimeAtLevel);
+  enzo::write_param(fptr, "NumberOfOutputsBeforeExit", MetaData.NumberOfOutputsBeforeExit);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "OutputOnDensity = {}\n", OutputOnDensity);
-  enzo::print(fptr, "StartDensityOutputs = {:g}\n", StartDensityOutputs);
-  enzo::print(fptr, "CurrentDensityOutput = {:g}\n", CurrentDensityOutput);
-  enzo::print(fptr, "IncrementDensityOutput = {:g}\n", IncrementDensityOutput);
-  enzo::print(fptr, "StopFirstTimeAtDensity = {:g}\n", StopFirstTimeAtDensity);
-  enzo::print(fptr, "StopFirstTimeAtMetalEnrichedDensity = {:g}\n",
-              StopFirstTimeAtMetalEnrichedDensity);
-  enzo::print(fptr, "EnrichedMetalFraction = {:g}\n\n", EnrichedMetalFraction);
+  enzo::write_param(fptr, "OutputOnDensity", OutputOnDensity);
+  enzo::write_param(fptr, "StartDensityOutputs", StartDensityOutputs);
+  enzo::write_param(fptr, "CurrentDensityOutput", CurrentDensityOutput);
+  enzo::write_param(fptr, "IncrementDensityOutput", IncrementDensityOutput);
+  enzo::write_param(fptr, "StopFirstTimeAtDensity", StopFirstTimeAtDensity);
+  enzo::write_param(fptr, "StopFirstTimeAtMetalEnrichedDensity",
+                    StopFirstTimeAtMetalEnrichedDensity);
+  enzo::write_param(fptr, "EnrichedMetalFraction", EnrichedMetalFraction);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "FileDirectedOutput = {}\n", FileDirectedOutput);
+  enzo::write_param(fptr, "FileDirectedOutput", FileDirectedOutput);
 
-  enzo::print(fptr, "HierarchyFileInputFormat = {}\n", HierarchyFileInputFormat);
-  enzo::print(fptr, "HierarchyFileOutputFormat = {}\n", HierarchyFileOutputFormat);
+  enzo::write_param(fptr, "HierarchyFileInputFormat", HierarchyFileInputFormat);
+  enzo::write_param(fptr, "HierarchyFileOutputFormat", HierarchyFileOutputFormat);
 
-  enzo::print(fptr, "RestartDumpNumber   = {}\n", MetaData.RestartDumpNumber);
-  enzo::print(fptr, "DataDumpNumber      = {}\n", MetaData.DataDumpNumber);
-  enzo::print(fptr, "HistoryDumpNumber   = {}\n", MetaData.HistoryDumpNumber);
-  enzo::print(fptr, "TracerParticleDumpNumber = {}\n", MetaData.TracerParticleDumpNumber);
+  enzo::write_param(fptr, "RestartDumpNumber", MetaData.RestartDumpNumber);
+  enzo::write_param(fptr, "DataDumpNumber", MetaData.DataDumpNumber);
+  enzo::write_param(fptr, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
+  enzo::write_param(fptr, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
-  enzo::print(fptr, "RestartDumpName     = {}\n", MetaData.RestartDumpName);
-  enzo::print(fptr, "DataDumpName        = {}\n", MetaData.DataDumpName);
-  enzo::print(fptr, "HistoryDumpName     = {}\n", MetaData.HistoryDumpName);
-  enzo::print(fptr, "TracerParticleDumpName = {}\n", MetaData.TracerParticleDumpName);
-  enzo::print(fptr, "RedshiftDumpName    = {}\n\n", MetaData.RedshiftDumpName);
+  enzo::write_param(fptr, "RestartDumpName", MetaData.RestartDumpName);
+  enzo::write_param(fptr, "DataDumpName", MetaData.DataDumpName);
+  enzo::write_param(fptr, "HistoryDumpName", MetaData.HistoryDumpName);
+  enzo::write_param(fptr, "TracerParticleDumpName", MetaData.TracerParticleDumpName);
+  enzo::write_param(fptr, "RedshiftDumpName", MetaData.RedshiftDumpName);
+  std::fputc('\n', fptr);
 
-  if (MetaData.RestartDumpDir != NULL)
-    enzo::print(fptr, "RestartDumpDir        = {}\n", MetaData.RestartDumpDir);
-  if (MetaData.DataDumpDir != NULL)
-    enzo::print(fptr, "DataDumpDir           = {}\n", MetaData.DataDumpDir);
-  if (MetaData.HistoryDumpDir != NULL)
-    enzo::print(fptr, "HistoryDumpDir        = {}\n", MetaData.HistoryDumpDir);
-  if (MetaData.TracerParticleDumpDir != NULL)
-    enzo::print(fptr, "TracerParticleDumpDir = {}\n", MetaData.TracerParticleDumpDir);
-  if (MetaData.RedshiftDumpDir != NULL)
-    enzo::print(fptr, "RedshiftDumpDir       = {}\n\n", MetaData.RedshiftDumpDir);
+  enzo::write_param_if_set(fptr, "RestartDumpDir", MetaData.RestartDumpDir);
+  enzo::write_param_if_set(fptr, "DataDumpDir", MetaData.DataDumpDir);
+  enzo::write_param_if_set(fptr, "HistoryDumpDir", MetaData.HistoryDumpDir);
+  enzo::write_param_if_set(fptr, "TracerParticleDumpDir", MetaData.TracerParticleDumpDir);
+  if (MetaData.RedshiftDumpDir != NULL) {
+    enzo::write_param(fptr, "RedshiftDumpDir", MetaData.RedshiftDumpDir);
+    std::fputc('\n', fptr);
+  }
 
-  if (MetaData.LocalDir != NULL)
-    enzo::print(fptr, "LocalDir            = {}\n", MetaData.LocalDir);
-  if (MetaData.GlobalDir != NULL)
-    enzo::print(fptr, "GlobalDir           = {}\n", MetaData.GlobalDir);
+  enzo::write_param_if_set(fptr, "LocalDir", MetaData.LocalDir);
+  enzo::write_param_if_set(fptr, "GlobalDir", MetaData.GlobalDir);
 
   for (dim = 0; dim < MAX_CUBE_DUMPS; dim++)
     if (CubeDumps[dim] != NULL)
-      enzo::print(fptr, "CubeDump[{}]            = {}\n", dim, CubeDumps[dim]);
+      enzo::write_param_indexed(fptr, "CubeDump", dim, CubeDumps[dim]);
 
-  enzo::print(fptr, "NumberOfGhostZones    = {}\n", NumberOfGhostZones);
-  enzo::print(fptr, "LoadBalancing          = {}\n", LoadBalancing);
-  enzo::print(fptr, "ResetLoadBalancing     = {}\n", ResetLoadBalancing);
-  enzo::print(fptr, "LoadBalancingCycleSkip = {}\n", LoadBalancingCycleSkip);
-  enzo::print(fptr, "LoadBalancingMinLevel  = {}\n", LoadBalancingMinLevel);
-  enzo::print(fptr, "LoadBalancingMaxLevel  = {}\n", LoadBalancingMaxLevel);
+  enzo::write_param(fptr, "NumberOfGhostZones", NumberOfGhostZones);
+  enzo::write_param(fptr, "LoadBalancing", LoadBalancing);
+  enzo::write_param(fptr, "ResetLoadBalancing", ResetLoadBalancing);
+  enzo::write_param(fptr, "LoadBalancingCycleSkip", LoadBalancingCycleSkip);
+  enzo::write_param(fptr, "LoadBalancingMinLevel", LoadBalancingMinLevel);
+  enzo::write_param(fptr, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
 
-  enzo::print(fptr, "ConductionDynamicRebuildHierarchy = {}\n", ConductionDynamicRebuildHierarchy);
-  enzo::print(fptr, "ConductionDynamicRebuildMinLevel  = {}\n", ConductionDynamicRebuildMinLevel);
+  enzo::write_param(fptr, "ConductionDynamicRebuildHierarchy", ConductionDynamicRebuildHierarchy);
+  enzo::write_param(fptr, "ConductionDynamicRebuildMinLevel", ConductionDynamicRebuildMinLevel);
   for (dim = 0; dim < MAX_DEPTH_OF_HIERARCHY; dim++) {
     if (RebuildHierarchyCycleSkip[dim] != 1) {
-      enzo::print(fptr, "RebuildHierarchyCycleSkip[{}] = {}\n", dim,
-                  RebuildHierarchyCycleSkip[dim]);
+      enzo::write_param_indexed(fptr, "RebuildHierarchyCycleSkip", dim,
+                                RebuildHierarchyCycleSkip[dim]);
     }
   }
 
   for (dim = 0; dim < MAX_TIME_ACTIONS; dim++)
     if (TimeActionType[dim] > 0) {
-      enzo::print(fptr, "TimeActionType[{}]      = {}\n", dim, TimeActionType[dim]);
+      enzo::write_param_indexed(fptr, "TimeActionType", dim, TimeActionType[dim]);
       if (ComovingCoordinates)
-        enzo::print(fptr, "TimeActionRedshift[{}]  = {}\n", dim,
-                    enzo::full_prec(TimeActionRedshift[dim]));
+        enzo::write_param_indexed_full(fptr, "TimeActionRedshift", dim, TimeActionRedshift[dim]);
       else
-        enzo::print(fptr, "TimeActionTime[{}]      = {}\n", dim,
-                    enzo::full_prec(TimeActionTime[dim]));
-      enzo::print(fptr, "TimeActionParameter[{}] = {:g}\n", dim, TimeActionParameter[dim]);
+        enzo::write_param_indexed_full(fptr, "TimeActionTime", dim, TimeActionTime[dim]);
+      enzo::write_param_indexed(fptr, "TimeActionParameter", dim, TimeActionParameter[dim]);
     }
 
-  enzo::print(fptr, "StaticHierarchy     = {}\n", MetaData.StaticHierarchy);
+  enzo::write_param(fptr, "StaticHierarchy", MetaData.StaticHierarchy);
 
-  enzo::print(fptr, "TopGridRank         = {}\n", MetaData.TopGridRank);
-  enzo::print(fptr, "TopGridDimensions   = ");
-  WriteListOfInts(fptr, MetaData.TopGridRank, MetaData.TopGridDims);
-  enzo::print(fptr, "\n");
+  enzo::write_param(fptr, "TopGridRank", MetaData.TopGridRank);
+  enzo::write_param_array(fptr, "TopGridDimensions", MetaData.TopGridDims,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "TopGridGravityBoundary = {}\n", MetaData.GravityBoundary);
+  enzo::write_param(fptr, "TopGridGravityBoundary", MetaData.GravityBoundary);
 
 #ifdef TRANSFER
-  if (MetaData.RadHydroParameterFname != NULL)
-    enzo::print(fptr, "RadHydroParamfile = {}\n", MetaData.RadHydroParameterFname);
+  enzo::write_param_if_set(fptr, "RadHydroParamfile", MetaData.RadHydroParameterFname);
 #endif
-  enzo::print(fptr, "ImplicitProblem = {}\n", ImplicitProblem);
+  enzo::write_param(fptr, "ImplicitProblem", ImplicitProblem);
 #ifdef EMISSIVITY
-  enzo::print(fptr, "StarMakerEmissivityField = {}\n", StarMakerEmissivityField);
-  enzo::print(fptr, "uv_param = {:g}\n", uv_param);
+  enzo::write_param(fptr, "StarMakerEmissivityField", StarMakerEmissivityField);
+  enzo::write_param(fptr, "uv_param", uv_param);
 #endif
-  enzo::print(fptr, "RadiativeTransferFLD   = {}\n", RadiativeTransferFLD);
+  enzo::write_param(fptr, "RadiativeTransferFLD", RadiativeTransferFLD);
 
-  enzo::print(fptr, "ParticleBoundaryType   = {}\n", MetaData.ParticleBoundaryType);
-  enzo::print(fptr, "NumberOfParticles      = {} (do not modify)\n", MetaData.NumberOfParticles);
+  enzo::write_param(fptr, "ParticleBoundaryType", MetaData.ParticleBoundaryType);
+  enzo::print(fptr, "NumberOfParticles = {} (do not modify)\n", MetaData.NumberOfParticles);
 
-  enzo::print(fptr, "CourantSafetyNumber    = {:f}\n", MetaData.CourantSafetyNumber);
-  enzo::print(fptr, "PPMFlatteningParameter = {}\n", MetaData.PPMFlatteningParameter);
-  enzo::print(fptr, "PPMDiffusionParameter  = {}\n", MetaData.PPMDiffusionParameter);
-  enzo::print(fptr, "PPMSteepeningParameter = {}\n\n", MetaData.PPMSteepeningParameter);
+  enzo::write_param(fptr, "CourantSafetyNumber", MetaData.CourantSafetyNumber);
+  enzo::write_param(fptr, "PPMFlatteningParameter", MetaData.PPMFlatteningParameter);
+  enzo::write_param(fptr, "PPMDiffusionParameter", MetaData.PPMDiffusionParameter);
+  enzo::write_param(fptr, "PPMSteepeningParameter", MetaData.PPMSteepeningParameter);
+  std::fputc('\n', fptr);
 
   /* write global Parameters */
 
-  enzo::print(fptr, "ProblemType                    = {}\n", ProblemType);
+  enzo::write_param(fptr, "ProblemType", ProblemType);
 #ifdef NEW_PROBLEM_TYPES
-  enzo::print(fptr, "ProblemTypeName                = {}\n", ProblemTypeName);
+  enzo::write_param(fptr, "ProblemTypeName", ProblemTypeName);
 #endif
-  enzo::print(fptr, "HydroMethod                    = {}\n", HydroMethod);
-  enzo::print(fptr, "huge_number                    = {:e}\n", huge_number);
-  enzo::print(fptr, "tiny_number                    = {:e}\n", tiny_number);
-  enzo::print(fptr, "Gamma                          = {:g}\n", Gamma);
-  enzo::print(fptr, "PressureFree                   = {}\n", PressureFree);
+  enzo::write_param(fptr, "HydroMethod", HydroMethod);
+  enzo::write_param(fptr, "huge_number", huge_number);
+  enzo::write_param(fptr, "tiny_number", tiny_number);
+  enzo::write_param(fptr, "Gamma", Gamma);
+  enzo::write_param(fptr, "PressureFree", PressureFree);
   /* FDM: write FDM parameters */
-  enzo::print(fptr, "QuantumPressure                = {}\n", QuantumPressure);
-  enzo::print(fptr, "FDMCollapseAbsorbingBoundary   = {}\n", FDMCollapseAbsorbingBoundary);
-  enzo::print(fptr, "FDMMass                        = {:f}\n", FDMMass);
+  enzo::write_param(fptr, "QuantumPressure", QuantumPressure);
+  enzo::write_param(fptr, "FDMCollapseAbsorbingBoundary", FDMCollapseAbsorbingBoundary);
+  enzo::write_param(fptr, "FDMMass", FDMMass);
 
-  enzo::print(fptr, "RefineBy                       = {}\n", RefineBy);
-  enzo::print(fptr, "MaximumRefinementLevel         = {}\n", MaximumRefinementLevel);
-  enzo::print(fptr, "MaximumGravityRefinementLevel  = {}\n", MaximumGravityRefinementLevel);
-  enzo::print(fptr, "MaximumParticleRefinementLevel = {}\n", MaximumParticleRefinementLevel);
-  enzo::print(fptr, "CellFlaggingMethod             = ");
-  WriteListOfInts(fptr, MAX_FLAGGING_METHODS, CellFlaggingMethod);
+  enzo::write_param(fptr, "RefineBy", RefineBy);
+  enzo::write_param(fptr, "MaximumRefinementLevel", MaximumRefinementLevel);
+  enzo::write_param(fptr, "MaximumGravityRefinementLevel", MaximumGravityRefinementLevel);
+  enzo::write_param(fptr, "MaximumParticleRefinementLevel", MaximumParticleRefinementLevel);
+  enzo::write_param_array(fptr, "CellFlaggingMethod", CellFlaggingMethod,
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
   for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
-    enzo::print(fptr, "AppendActiveParticleType = {}\n",
-                EnabledActiveParticles[i]->particle_name.c_str());
+    enzo::write_param(fptr, "AppendActiveParticleType",
+                      EnabledActiveParticles[i]->particle_name.c_str());
   }  // This needs to be after CellFlaggingMethod to make sure must
   // refine active particles are configured correctly on restart.
   // There's probably a better way to do this.
-  enzo::print(fptr, "ActiveParticleDensityThreshold = {:g}\n", ActiveParticleDensityThreshold);
-  enzo::print(fptr, "SmartStarAccretion             = {}\n", SmartStarAccretion);
-  enzo::print(fptr, "SmartStarFeedback              = {}\n", SmartStarFeedback);
-  enzo::print(fptr, "SmartStarEddingtonCap          = {}\n", SmartStarEddingtonCap);
-  enzo::print(fptr, "SmartStarBHFeedback              = {}\n", SmartStarBHFeedback);
-  enzo::print(fptr, "SmartStarBHRadiativeFeedback        = {}\n", SmartStarBHRadiativeFeedback);
-  enzo::print(fptr, "SmartStarBHJetFeedback              = {}\n", SmartStarBHJetFeedback);
-  enzo::print(fptr, "SmartStarBHThermalFeedback              = {}\n", SmartStarBHThermalFeedback);
-  enzo::print(fptr, "SmartStarStellarRadiativeFeedback        = {}\n",
-              SmartStarStellarRadiativeFeedback);
-  enzo::print(fptr, "SmartStarFeedbackEnergyCoupling       = {:g}\n",
-              SmartStarFeedbackEnergyCoupling);
-  enzo::print(fptr, "SmartStarFeedbackJetsThresholdMass    = {:g}\n",
-              SmartStarFeedbackJetsThresholdMass);
-  enzo::print(fptr, "SmartStarJetVelocity                  = {:g}\n", SmartStarJetVelocity);
-  enzo::print(fptr, "SmartStarSuperEddingtonAdjustment     = {}\n",
-              SmartStarSuperEddingtonAdjustment);
-  enzo::print(fptr, "SmartStarSMSLifetime                  = {:g}\n", SmartStarSMSLifetime);
-  enzo::print(fptr, "FluxCorrection                 = {}\n", FluxCorrection);
-  enzo::print(fptr, "UseCoolingTimestep             = {}\n", UseCoolingTimestep);
-  enzo::print(fptr, "CoolingTimestepSafetyFactor    = {:g}\n", CoolingTimestepSafetyFactor);
-  enzo::print(fptr, "InterpolationMethod            = {}\n", InterpolationMethod);
-  enzo::print(fptr, "ConservativeInterpolation      = {}\n", ConservativeInterpolation);
-  enzo::print(fptr, "MinimumEfficiency              = {:g}\n", MinimumEfficiency);
-  enzo::print(fptr, "SubgridSizeAutoAdjust          = {}\n", SubgridSizeAutoAdjust);
-  enzo::print(fptr, "OptimalSubgridsPerProcessor    = {}\n", OptimalSubgridsPerProcessor);
-  enzo::print(fptr, "MinimumSubgridEdge             = {}\n", MinimumSubgridEdge);
-  enzo::print(fptr, "MaximumSubgridSize             = {}\n", MaximumSubgridSize);
-  enzo::print(fptr, "CriticalGridRatio              = {:g}\n", CriticalGridRatio);
+  enzo::write_param(fptr, "ActiveParticleDensityThreshold", ActiveParticleDensityThreshold);
+  enzo::write_param(fptr, "SmartStarAccretion", SmartStarAccretion);
+  enzo::write_param(fptr, "SmartStarFeedback", SmartStarFeedback);
+  enzo::write_param(fptr, "SmartStarEddingtonCap", SmartStarEddingtonCap);
+  enzo::write_param(fptr, "SmartStarBHFeedback", SmartStarBHFeedback);
+  enzo::write_param(fptr, "SmartStarBHRadiativeFeedback", SmartStarBHRadiativeFeedback);
+  enzo::write_param(fptr, "SmartStarBHJetFeedback", SmartStarBHJetFeedback);
+  enzo::write_param(fptr, "SmartStarBHThermalFeedback", SmartStarBHThermalFeedback);
+  enzo::write_param(fptr, "SmartStarStellarRadiativeFeedback", SmartStarStellarRadiativeFeedback);
+  enzo::write_param(fptr, "SmartStarFeedbackEnergyCoupling", SmartStarFeedbackEnergyCoupling);
+  enzo::write_param(fptr, "SmartStarFeedbackJetsThresholdMass", SmartStarFeedbackJetsThresholdMass);
+  enzo::write_param(fptr, "SmartStarJetVelocity", SmartStarJetVelocity);
+  enzo::write_param(fptr, "SmartStarSuperEddingtonAdjustment", SmartStarSuperEddingtonAdjustment);
+  enzo::write_param(fptr, "SmartStarSMSLifetime", SmartStarSMSLifetime);
+  enzo::write_param(fptr, "FluxCorrection", FluxCorrection);
+  enzo::write_param(fptr, "UseCoolingTimestep", UseCoolingTimestep);
+  enzo::write_param(fptr, "CoolingTimestepSafetyFactor", CoolingTimestepSafetyFactor);
+  enzo::write_param(fptr, "InterpolationMethod", InterpolationMethod);
+  enzo::write_param(fptr, "ConservativeInterpolation", ConservativeInterpolation);
+  enzo::write_param(fptr, "MinimumEfficiency", MinimumEfficiency);
+  enzo::write_param(fptr, "SubgridSizeAutoAdjust", SubgridSizeAutoAdjust);
+  enzo::write_param(fptr, "OptimalSubgridsPerProcessor", OptimalSubgridsPerProcessor);
+  enzo::write_param(fptr, "MinimumSubgridEdge", MinimumSubgridEdge);
+  enzo::write_param(fptr, "MaximumSubgridSize", MaximumSubgridSize);
+  enzo::write_param(fptr, "CriticalGridRatio", CriticalGridRatio);
 
-  enzo::print(fptr, "NumberOfBufferZones            = {}\n\n", NumberOfBufferZones);
+  enzo::write_param(fptr, "NumberOfBufferZones", NumberOfBufferZones);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "FastSiblingLocatorEntireDomain      = {}\n", FastSiblingLocatorEntireDomain);
-  enzo::print(fptr, "MustRefineRegionMinRefinementLevel  = {}\n",
-              MustRefineRegionMinRefinementLevel);
-  enzo::print(fptr, "MetallicityRefinementMinLevel       = {}\n", MetallicityRefinementMinLevel);
-  enzo::print(fptr, "MetallicityRefinementMinMetallicity = {:g}\n",
-              MetallicityRefinementMinMetallicity);
-  enzo::print(fptr, "MetallicityRefinementMinDensity     = {:g}\n",
-              MetallicityRefinementMinDensity);
+  enzo::write_param(fptr, "FastSiblingLocatorEntireDomain", FastSiblingLocatorEntireDomain);
+  enzo::write_param(fptr, "MustRefineRegionMinRefinementLevel", MustRefineRegionMinRefinementLevel);
+  enzo::write_param(fptr, "MetallicityRefinementMinLevel", MetallicityRefinementMinLevel);
+  enzo::write_param(fptr, "MetallicityRefinementMinMetallicity",
+                    MetallicityRefinementMinMetallicity);
+  enzo::write_param(fptr, "MetallicityRefinementMinDensity", MetallicityRefinementMinDensity);
 
-  enzo::print(fptr, "DomainLeftEdge         = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, DomainLeftEdge);
-  enzo::print(fptr, "DomainRightEdge        = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, DomainRightEdge);
-  enzo::print(fptr, "GridVelocity           = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, GridVelocity);
-  enzo::print(fptr, "RefineRegionAutoAdjust = {}\n", RefineRegionAutoAdjust);
-  enzo::print(fptr, "RefineRegionLeftEdge   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, RefineRegionLeftEdge);
-  enzo::print(fptr, "RefineRegionRightEdge  = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, RefineRegionRightEdge);
-  enzo::print(fptr, "MustRefineRegionLeftEdge   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MustRefineRegionLeftEdge);
-  enzo::print(fptr, "MustRefineRegionRightEdge  = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MustRefineRegionRightEdge);
-  enzo::print(fptr, "RefineRegionTimeType   = {}\n", RefineRegionTimeType);
-  enzo::print(fptr, "MustRefineRegionTimeType   = {}\n", MustRefineRegionTimeType);
-  enzo::print(fptr, "MustRefineParticlesLeftEdge   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MustRefineParticlesLeftEdge);
-  enzo::print(fptr, "MustRefineParticlesRightEdge  = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, MustRefineParticlesRightEdge);
-  enzo::print(fptr, "\n");
-  if (RefineRegionFile != NULL)
-    enzo::print(fptr, "RefineRegionFile       = {}\n", RefineRegionFile);
-  if (MustRefineRegionFile != NULL)
-    enzo::print(fptr, "MustRefineRegionFile       = {}\n", MustRefineRegionFile);
+  enzo::write_param_array(fptr, "DomainLeftEdge", DomainLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "DomainRightEdge", DomainRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "GridVelocity", GridVelocity,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "RefineRegionAutoAdjust", RefineRegionAutoAdjust);
+  enzo::write_param_array(fptr, "RefineRegionLeftEdge", RefineRegionLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "RefineRegionRightEdge", RefineRegionRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "MustRefineRegionLeftEdge", MustRefineRegionLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "MustRefineRegionRightEdge", MustRefineRegionRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "RefineRegionTimeType", RefineRegionTimeType);
+  enzo::write_param(fptr, "MustRefineRegionTimeType", MustRefineRegionTimeType);
+  enzo::write_param_array(fptr, "MustRefineParticlesLeftEdge", MustRefineParticlesLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "MustRefineParticlesRightEdge", MustRefineParticlesRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  std::fputc('\n', fptr);
+  enzo::write_param_if_set(fptr, "RefineRegionFile", RefineRegionFile);
+  enzo::write_param_if_set(fptr, "MustRefineRegionFile", MustRefineRegionFile);
 
-  enzo::print(fptr, "UseCoolingRefineRegion    = {}\n", UseCoolingRefineRegion);
-  enzo::print(fptr, "EvolveCoolingRefineRegion = {}\n", EvolveCoolingRefineRegion);
-  enzo::print(fptr, "CoolingRefineRegionLeftEdge   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, CoolingRefineRegionLeftEdge);
-  enzo::print(fptr, "CoolingRefineRegionRightEdge  = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, CoolingRefineRegionRightEdge);
-  enzo::print(fptr, "CoolingRefineRegionTimeType   = {}\n", CoolingRefineRegionTimeType);
-  if (CoolingRefineRegionFile != NULL)
-    enzo::print(fptr, "CoolingRefineRegionFile     = {}\n", CoolingRefineRegionFile);
+  enzo::write_param(fptr, "UseCoolingRefineRegion", UseCoolingRefineRegion);
+  enzo::write_param(fptr, "EvolveCoolingRefineRegion", EvolveCoolingRefineRegion);
+  enzo::write_param_array(fptr, "CoolingRefineRegionLeftEdge", CoolingRefineRegionLeftEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "CoolingRefineRegionRightEdge", CoolingRefineRegionRightEdge,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "CoolingRefineRegionTimeType", CoolingRefineRegionTimeType);
+  enzo::write_param_if_set(fptr, "CoolingRefineRegionFile", CoolingRefineRegionFile);
 
-  enzo::print(fptr, "\n");
-  enzo::print(fptr, "\n");
+  std::fputc('\n', fptr);
+  std::fputc('\n', fptr);
 
-  if (DatabaseLocation != NULL)
-    enzo::print(fptr, "DatabaseLocation       = {}\n", DatabaseLocation);
-  enzo::print(fptr, "\n");
-  enzo::print(fptr, "\n");
+  enzo::write_param_if_set(fptr, "DatabaseLocation", DatabaseLocation);
+  std::fputc('\n', fptr);
+  std::fputc('\n', fptr);
 
   for (dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (DataLabel[dim])
-      enzo::print(fptr, "DataLabel[{}]              = {}\n", dim, DataLabel[dim]);
+      enzo::write_param_indexed(fptr, "DataLabel", dim, DataLabel[dim]);
     if (DataUnits[dim])
-      enzo::print(fptr, "DataUnits[{}]              = {}\n", dim, DataUnits[dim]);
+      enzo::write_param_indexed(fptr, "DataUnits", dim, DataUnits[dim]);
     if (DataLabel[dim]) {
       if ((strstr(DataLabel[dim], "Density") != NULL) ||
           (strstr(DataLabel[dim], "Colour") != NULL)) {
         if (strstr(DataLabel[dim], "CR") != NULL) {
-          enzo::print(fptr, "#DataCGSConversionFactor[{}] = {:g}\n", dim,
-                      VelocityUnits * VelocityUnits * DensityUnits);
+          enzo::write_param_indexed(fptr, "#DataCGSConversionFactor", dim,
+                                    VelocityUnits * VelocityUnits * DensityUnits);
         } else {
-          enzo::print(fptr, "#DataCGSConversionFactor[{}] = {:g}\n", dim, DensityUnits);
+          enzo::write_param_indexed(fptr, "#DataCGSConversionFactor", dim, DensityUnits);
         }
       }
       if (strstr(DataLabel[dim], "velocity") != NULL) {
-        enzo::print(fptr, "#DataCGSConversionFactor[{}] = {}\n", dim,
-                    enzo::full_prec(VelocityUnits));
+        enzo::write_param_indexed_full(fptr, "#DataCGSConversionFactor", dim, VelocityUnits);
       }
     }
   }
-  enzo::print(fptr, "#TimeUnits                 = {}\n", enzo::full_prec(TimeUnits));
-  enzo::print(fptr, "#TemperatureUnits          = {}\n", enzo::full_prec(TemperatureUnits));
-  enzo::print(fptr, "\n");
+  enzo::write_param_full(fptr, "#TimeUnits", TimeUnits);
+  enzo::write_param_full(fptr, "#TemperatureUnits", TemperatureUnits);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "UniformGravity             = {}\n", UniformGravity);
-  enzo::print(fptr, "UniformGravityDirection    = {}\n", UniformGravityDirection);
-  enzo::print(fptr, "UniformGravityConstant     = {:g}\n", UniformGravityConstant);
+  enzo::write_param(fptr, "UniformGravity", UniformGravity);
+  enzo::write_param(fptr, "UniformGravityDirection", UniformGravityDirection);
+  enzo::write_param(fptr, "UniformGravityConstant", UniformGravityConstant);
 
-  enzo::print(fptr, "PointSourceGravity           = {}\n", PointSourceGravity);
-  enzo::print(fptr, "PointSourceGravityPosition   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, PointSourceGravityPosition);
-  enzo::print(fptr, "PointSourceGravityConstant   = {:g}\n", PointSourceGravityConstant);
-  enzo::print(fptr, "PointSourceGravityCoreRadius = {:g}\n\n", PointSourceGravityCoreRadius);
+  enzo::write_param(fptr, "PointSourceGravity", PointSourceGravity);
+  enzo::write_param_array(fptr, "PointSourceGravityPosition", PointSourceGravityPosition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "PointSourceGravityConstant", PointSourceGravityConstant);
+  enzo::write_param(fptr, "PointSourceGravityCoreRadius", PointSourceGravityCoreRadius);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "DiskGravity                        = {}\n", DiskGravity);
-  enzo::print(fptr, "DiskGravityPosition                = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, DiskGravityPosition);
-  enzo::print(fptr, "DiskGravityAngularMomentum         = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, DiskGravityAngularMomentum);
-  enzo::print(fptr, "DiskGravityStellarDiskMass         = {:g}\n", DiskGravityStellarDiskMass);
-  enzo::print(fptr, "DiskGravityStellarDiskScaleHeightR = {:g}\n",
-              DiskGravityStellarDiskScaleHeightR);
-  enzo::print(fptr, "DiskGravityStellarDiskScaleHeightz = {:g}\n",
-              DiskGravityStellarDiskScaleHeightz);
-  enzo::print(fptr, "DiskGravityStellarBulgeMass        = {:g}\n", DiskGravityStellarBulgeMass);
-  enzo::print(fptr, "DiskGravityStellarBulgeR           = {:g}\n", DiskGravityStellarBulgeR);
-  enzo::print(fptr, "DiskGravityDarkMatterUseNFW        = {}\n", DiskGravityDarkMatterUseNFW);
-  enzo::print(fptr, "DiskGravityDarkMatterMass          = {:g}\n", DiskGravityDarkMatterMass);
-  enzo::print(fptr, "DiskGravityDarkMatterConcentration = {:g}\n",
-              DiskGravityDarkMatterConcentration);
-  enzo::print(fptr, "DiskGravityDarkMatterUseB95        = {}\n", DiskGravityDarkMatterUseB95);
-  enzo::print(fptr, "DiskGravityDarkMatterR             = {:g}\n", DiskGravityDarkMatterR);
-  enzo::print(fptr, "DiskGravityDarkMatterDensity       = {:g}\n", DiskGravityDarkMatterDensity);
+  enzo::write_param(fptr, "DiskGravity", DiskGravity);
+  enzo::write_param_array(fptr, "DiskGravityPosition", DiskGravityPosition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "DiskGravityAngularMomentum", DiskGravityAngularMomentum,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "DiskGravityStellarDiskMass", DiskGravityStellarDiskMass);
+  enzo::write_param(fptr, "DiskGravityStellarDiskScaleHeightR", DiskGravityStellarDiskScaleHeightR);
+  enzo::write_param(fptr, "DiskGravityStellarDiskScaleHeightz", DiskGravityStellarDiskScaleHeightz);
+  enzo::write_param(fptr, "DiskGravityStellarBulgeMass", DiskGravityStellarBulgeMass);
+  enzo::write_param(fptr, "DiskGravityStellarBulgeR", DiskGravityStellarBulgeR);
+  enzo::write_param(fptr, "DiskGravityDarkMatterUseNFW", DiskGravityDarkMatterUseNFW);
+  enzo::write_param(fptr, "DiskGravityDarkMatterMass", DiskGravityDarkMatterMass);
+  enzo::write_param(fptr, "DiskGravityDarkMatterConcentration", DiskGravityDarkMatterConcentration);
+  enzo::write_param(fptr, "DiskGravityDarkMatterUseB95", DiskGravityDarkMatterUseB95);
+  enzo::write_param(fptr, "DiskGravityDarkMatterR", DiskGravityDarkMatterR);
+  enzo::write_param(fptr, "DiskGravityDarkMatterDensity", DiskGravityDarkMatterDensity);
 
-  enzo::print(fptr, "ExternalGravity           = {}\n", ExternalGravity);
-  enzo::print(fptr, "ExternalGravityConstant     = {:f}\n", ExternalGravityConstant);
-  enzo::print(fptr, "ExternalGravityRadius     = {:f}\n", ExternalGravityRadius);
-  enzo::print(fptr, "ExternalGravityDensity     = {:f}\n", ExternalGravityDensity);
-  enzo::print(fptr, "ExternalGravityPosition   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, ExternalGravityPosition);
-  enzo::print(fptr, "ExternalGravityOrientation   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, ExternalGravityOrientation);
+  enzo::write_param(fptr, "ExternalGravity", ExternalGravity);
+  enzo::write_param(fptr, "ExternalGravityConstant", ExternalGravityConstant);
+  enzo::write_param(fptr, "ExternalGravityRadius", ExternalGravityRadius);
+  enzo::write_param(fptr, "ExternalGravityDensity", ExternalGravityDensity);
+  enzo::write_param_array(fptr, "ExternalGravityPosition", ExternalGravityPosition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "ExternalGravityOrientation", ExternalGravityOrientation,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
 
-  enzo::print(fptr, "SelfGravity                    = {}\n", SelfGravity);
-  enzo::print(fptr, "SelfGravityGasOff              = {}\n", SelfGravityGasOff);
-  enzo::print(fptr, "AccretionKernal                = {}\n", AccretionKernal);
-  enzo::print(fptr, "GravitationalConstant          = {:e}\n", GravitationalConstant);
-  enzo::print(fptr, "ComputePotential               = {}\n", ComputePotential);
-  enzo::print(fptr, "PotentialIterations            = {}\n", PotentialIterations);
-  enzo::print(fptr, "WritePotential                 = {}\n", WritePotential);
-  enzo::print(fptr, "ParticleSubgridDepositMode     = {}\n", ParticleSubgridDepositMode);
+  enzo::write_param(fptr, "SelfGravity", SelfGravity);
+  enzo::write_param(fptr, "SelfGravityGasOff", SelfGravityGasOff);
+  enzo::write_param(fptr, "AccretionKernal", AccretionKernal);
+  enzo::write_param(fptr, "GravitationalConstant", GravitationalConstant);
+  enzo::write_param(fptr, "ComputePotential", ComputePotential);
+  enzo::write_param(fptr, "PotentialIterations", PotentialIterations);
+  enzo::write_param(fptr, "WritePotential", WritePotential);
+  enzo::write_param(fptr, "ParticleSubgridDepositMode", ParticleSubgridDepositMode);
 
-  enzo::print(fptr, "InlineHaloFinder               = {}\n", InlineHaloFinder);
-  enzo::print(fptr, "HaloFinderSubfind              = {}\n", HaloFinderSubfind);
-  enzo::print(fptr, "HaloFinderCycleSkip            = {}\n", HaloFinderCycleSkip);
-  enzo::print(fptr, "HaloFinderRunAfterOutput       = {}\n", HaloFinderRunAfterOutput);
-  enzo::print(fptr, "HaloFinderOutputParticleList   = {}\n", HaloFinderOutputParticleList);
-  enzo::print(fptr, "HaloFinderMinimumSize          = {}\n", HaloFinderMinimumSize);
-  enzo::print(fptr, "HaloFinderLinkingLength        = {:f}\n", HaloFinderLinkingLength);
-  enzo::print(fptr, "HaloFinderTimestep             = {:f}\n", HaloFinderTimestep);
-  enzo::print(fptr, "HaloFinderLastTime             = {:f}\n\n", HaloFinderLastTime);
+  enzo::write_param(fptr, "InlineHaloFinder", InlineHaloFinder);
+  enzo::write_param(fptr, "HaloFinderSubfind", HaloFinderSubfind);
+  enzo::write_param(fptr, "HaloFinderCycleSkip", HaloFinderCycleSkip);
+  enzo::write_param(fptr, "HaloFinderRunAfterOutput", HaloFinderRunAfterOutput);
+  enzo::write_param(fptr, "HaloFinderOutputParticleList", HaloFinderOutputParticleList);
+  enzo::write_param(fptr, "HaloFinderMinimumSize", HaloFinderMinimumSize);
+  enzo::write_param(fptr, "HaloFinderLinkingLength", HaloFinderLinkingLength);
+  enzo::write_param(fptr, "HaloFinderTimestep", HaloFinderTimestep);
+  enzo::write_param(fptr, "HaloFinderLastTime", HaloFinderLastTime);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "GalaxySimulationRPSWind            = {}\n", GalaxySimulationRPSWind);
-  enzo::print(fptr, "GalaxySimulationRPSWindShockSpeed  = {:g}\n",
-              GalaxySimulationRPSWindShockSpeed);
-  enzo::print(fptr, "GalaxySimulationRPSWindDelay       = {:g}\n", GalaxySimulationRPSWindDelay);
-  enzo::print(fptr, "GalaxySimulationRPSWindDensity     = {:g}\n", GalaxySimulationRPSWindDensity);
-  enzo::print(fptr, "GalaxySimulationRPSWindTotalEnergy = {:g}\n",
-              GalaxySimulationRPSWindTotalEnergy);
-  enzo::print(fptr, "GalaxySimulationRPSWindPressure    = {:g}\n", GalaxySimulationRPSWindPressure);
-  enzo::print(fptr, "GalaxySimulationRPSWindVelocity    = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, GalaxySimulationRPSWindVelocity);
-  enzo::print(fptr, "GalaxySimulationPreWindDensity     = {:g}\n", GalaxySimulationPreWindDensity);
-  enzo::print(fptr, "GalaxySimulationPreWindTotalEnergy = {:g}\n",
-              GalaxySimulationPreWindTotalEnergy);
-  enzo::print(fptr, "GalaxySimulationPreWindVelocity    = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, GalaxySimulationPreWindVelocity);
+  enzo::write_param(fptr, "GalaxySimulationRPSWind", GalaxySimulationRPSWind);
+  enzo::write_param(fptr, "GalaxySimulationRPSWindShockSpeed", GalaxySimulationRPSWindShockSpeed);
+  enzo::write_param(fptr, "GalaxySimulationRPSWindDelay", GalaxySimulationRPSWindDelay);
+  enzo::write_param(fptr, "GalaxySimulationRPSWindDensity", GalaxySimulationRPSWindDensity);
+  enzo::write_param(fptr, "GalaxySimulationRPSWindTotalEnergy", GalaxySimulationRPSWindTotalEnergy);
+  enzo::write_param(fptr, "GalaxySimulationRPSWindPressure", GalaxySimulationRPSWindPressure);
+  enzo::write_param_array(fptr, "GalaxySimulationRPSWindVelocity", GalaxySimulationRPSWindVelocity,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param(fptr, "GalaxySimulationPreWindDensity", GalaxySimulationPreWindDensity);
+  enzo::write_param(fptr, "GalaxySimulationPreWindTotalEnergy", GalaxySimulationPreWindTotalEnergy);
+  enzo::write_param_array(fptr, "GalaxySimulationPreWindVelocity", GalaxySimulationPreWindVelocity,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
 
-  enzo::print(fptr, "DualEnergyFormalism         = {}\n", DualEnergyFormalism);
-  enzo::print(fptr, "DualEnergyFormalismEta1     = {:e}\n", DualEnergyFormalismEta1);
-  enzo::print(fptr, "DualEnergyFormalismEta2     = {:e}\n", DualEnergyFormalismEta2);
-  enzo::print(fptr, "ParticleCourantSafetyNumber = {:f}\n\n", ParticleCourantSafetyNumber);
-  enzo::print(fptr, "RootGridCourantSafetyNumber = {:f}\n\n", RootGridCourantSafetyNumber);
-  enzo::print(fptr, "RandomForcing                  = {}\n", RandomForcing);
-  enzo::print(fptr, "RandomForcingEdot              = {}\n", enzo::full_prec(RandomForcingEdot));
-  enzo::print(fptr, "DrivenFlowProfile              = {}\n", DrivenFlowProfile);
+  enzo::write_param(fptr, "DualEnergyFormalism", DualEnergyFormalism);
+  enzo::write_param(fptr, "DualEnergyFormalismEta1", DualEnergyFormalismEta1);
+  enzo::write_param(fptr, "DualEnergyFormalismEta2", DualEnergyFormalismEta2);
+  enzo::write_param(fptr, "ParticleCourantSafetyNumber", ParticleCourantSafetyNumber);
+  std::fputc('\n', fptr);
+  enzo::write_param(fptr, "RootGridCourantSafetyNumber", RootGridCourantSafetyNumber);
+  std::fputc('\n', fptr);
+  enzo::write_param(fptr, "RandomForcing", RandomForcing);
+  enzo::write_param_full(fptr, "RandomForcingEdot", RandomForcingEdot);
+  enzo::write_param(fptr, "DrivenFlowProfile", DrivenFlowProfile);
   if (DrivenFlowProfile)
     Forcing.WriteParameters(fptr);
-  enzo::print(fptr, "UseSGSModel                    = {}\n", UseSGSModel);
-  enzo::print(fptr, "SGSFilterWidth                 = {:f}\n", SGSFilterWidth);
-  enzo::print(fptr, "SGSFilterStencil               = {}\n", SGSFilterStencil);
-  enzo::print(fptr, "SGSFilterWeights               = {:f} {:f} {:f} {:f}\n", SGSFilterWeights[0],
-              SGSFilterWeights[1], SGSFilterWeights[2], SGSFilterWeights[3]);
-  enzo::print(fptr, "SGScoeffERS2M2Star             = {:f}\n", SGScoeffERS2M2Star);
-  enzo::print(fptr, "SGScoeffEVStarEnS2Star         = {:f}\n", SGScoeffEVStarEnS2Star);
-  enzo::print(fptr, "SGScoeffEnS2StarTrace          = {:f}\n", SGScoeffEnS2StarTrace);
-  enzo::print(fptr, "SGScoeffNLemfCompr             = {:f}\n", SGScoeffNLemfCompr);
-  enzo::print(fptr, "SGScoeffNLu                    = {:f}\n", SGScoeffNLu);
-  enzo::print(fptr, "SGScoeffNLuNormedEnS2Star      = {:f}\n", SGScoeffNLuNormedEnS2Star);
-  enzo::print(fptr, "SGScoeffNLb                    = {:f}\n", SGScoeffNLb);
-  enzo::print(fptr, "use_grackle                 = {}\n", use_grackle);
-  enzo::print(fptr, "RadiativeCooling               = {}\n", RadiativeCooling);
-  enzo::print(fptr, "RadiativeCoolingModel          = {}\n", RadiativeCoolingModel);
-  enzo::print(fptr, "GadgetEquilibriumCooling       = {}\n", GadgetEquilibriumCooling);
-  enzo::print(fptr, "MultiSpecies                   = {}\n", MultiSpecies);
-  enzo::print(fptr, "CIECooling                     = {}\n", CIECooling);
-  enzo::print(fptr, "H2OpticalDepthApproximation    = {}\n", H2OpticalDepthApproximation);
-  enzo::print(fptr, "ThreeBodyRate                  = {}\n", ThreeBodyRate);
-  enzo::print(fptr, "H2FormationOnDust              = {}\n", H2FormationOnDust);
-  enzo::print(fptr, "CloudyCoolingGridFile          = {}\n",
-              CloudyCoolingData.CloudyCoolingGridFile);
-  enzo::print(fptr, "IncludeCloudyHeating           = {}\n",
-              CloudyCoolingData.IncludeCloudyHeating);
-  enzo::print(fptr, "CMBTemperatureFloor            = {}\n", CloudyCoolingData.CMBTemperatureFloor);
-  enzo::print(fptr, "CloudyElectronFractionFactor   = {:f}\n",
-              CloudyCoolingData.CloudyElectronFractionFactor);
-  enzo::print(fptr, "MetalCooling                   = {}\n", MetalCooling);
-  enzo::print(fptr, "MetalCoolingTable              = {}\n", MetalCoolingTable);
-  enzo::print(fptr, "RadiativeTransfer              = {}\n", RadiativeTransfer);
-  enzo::print(fptr, "RadiationXRaySecondaryIon      = {}\n", RadiationXRaySecondaryIon);
-  enzo::print(fptr, "RadiationXRayComptonHeating    = {}\n", RadiationXRayComptonHeating);
-  enzo::print(fptr, "CRModel                        = {}\n", CRModel);
-  enzo::print(fptr, "CRDiffusion                    = {}\n", CRDiffusion);
-  enzo::print(fptr, "CRHeating                      = {}\n", CRHeating);
-  enzo::print(fptr, "CRStreaming                    = {}\n", CRStreaming);
-  enzo::print(fptr, "CRStreamVelocityFactor         = {:f}\n", CRStreamVelocityFactor);
-  enzo::print(fptr, "CRStreamStabilityFactor        = {:f}\n", CRStreamStabilityFactor);
-  enzo::print(fptr, "CRkappa                        = {:f}\n", CRkappa);
-  enzo::print(fptr, "CRCourantSafetyNumber          = {:f}\n", CRCourantSafetyNumber);
-  enzo::print(fptr, "CRFeedback                     = {:f}\n", CRFeedback);
-  enzo::print(fptr, "CRdensFloor                    = {:f}\n", CRdensFloor);
-  enzo::print(fptr, "CRmaxSoundSpeed                = {:f}\n", CRmaxSoundSpeed);
-  enzo::print(fptr, "CRgamma                        = {:f}\n", CRgamma);
-  enzo::print(fptr, "CosmologySimulationUniformCR   = {:f}\n",
-              CosmologySimulationUniformCR);  // FIXME
-  enzo::print(fptr, "ShockMethod                    = {}\n", ShockMethod);
-  enzo::print(fptr, "ShockTemperatureFloor          = {:f}\n", ShockTemperatureFloor);
-  enzo::print(fptr, "StorePreShockFields            = {}\n", StorePreShockFields);
-  enzo::print(fptr, "FindShocksOnlyOnOutput         = {}\n", FindShocksOnlyOnOutput);
-  enzo::print(fptr, "RadiationFieldType             = {}\n", RadiationFieldType);
-  enzo::print(fptr, "TabulatedLWBackground          = {}\n", TabulatedLWBackground);
-  enzo::print(fptr, "AdjustUVBackground             = {}\n", AdjustUVBackground);
-  enzo::print(fptr, "AdjustUVBackgroundHighRedshift = {}\n", AdjustUVBackgroundHighRedshift);
-  enzo::print(fptr, "SetUVBAmplitude                = {:g}\n", SetUVBAmplitude);
-  enzo::print(fptr, "SetHeIIHeatingScale            = {:g}\n", SetHeIIHeatingScale);
-  enzo::print(fptr, "RadiationFieldLevelRecompute   = {}\n", RadiationFieldLevelRecompute);
-  enzo::print(fptr, "RadiationFieldRedshift         = {:f}\n", RadiationFieldRedshift);
-  enzo::print(fptr, "RadiationShield                = {}\n", RadiationData.RadiationShield);
-  enzo::print(fptr, "RadiationSpectrumNormalization = {:g}\n", CoolData.f3);
-  enzo::print(fptr, "RadiationSpectrumSlope         = {:g}\n", CoolData.alpha0);
-  enzo::print(fptr, "CoolDataf0to3                  = {:f}\n", CoolData.f0to3);
-  enzo::print(fptr, "RadiationRedshiftOn            = {:f}\n", CoolData.RadiationRedshiftOn);
-  enzo::print(fptr, "RadiationRedshiftOff           = {:f}\n", CoolData.RadiationRedshiftOff);
-  enzo::print(fptr, "RadiationRedshiftFullOn        = {:f}\n", CoolData.RadiationRedshiftFullOn);
-  enzo::print(fptr, "RadiationRedshiftDropOff       = {:f}\n", CoolData.RadiationRedshiftDropOff);
-  enzo::print(fptr, "HydrogenFractionByMass         = {:f}\n", CoolData.HydrogenFractionByMass);
-  enzo::print(fptr, "DeuteriumToHydrogenRatio       = {:f}\n", CoolData.DeuteriumToHydrogenRatio);
-  enzo::print(fptr, "SolarMetalFractionByMass       = {:f}\n", CoolData.SolarMetalFractionByMass);
-  enzo::print(fptr, "NumberOfTemperatureBins        = {}\n", CoolData.NumberOfTemperatureBins);
-  enzo::print(fptr, "CoolDataIh2co                  = {}\n", CoolData.ih2co);
-  enzo::print(fptr, "CoolDataIpiht                  = {}\n", CoolData.ipiht);
-  enzo::print(fptr, "TemperatureStart               = {:f}\n", CoolData.TemperatureStart);
-  enzo::print(fptr, "TemperatureEnd                 = {:f}\n", CoolData.TemperatureEnd);
-  enzo::print(fptr, "CoolDataCompXray               = {:f}\n", CoolData.comp_xray);
-  enzo::print(fptr, "CoolDataTempXray               = {:f}\n", CoolData.temp_xray);
-  enzo::print(fptr, "NumberOfDustTemperatureBins    = {}\n", RateData.NumberOfDustTemperatureBins);
-  enzo::print(fptr, "DustTemperatureStart           = {:f}\n", RateData.DustTemperatureStart);
-  enzo::print(fptr, "DustTemperatureEnd             = {:f}\n", RateData.DustTemperatureEnd);
-  enzo::print(fptr, "PhotoelectricHeating           = {}\n", PhotoelectricHeating);
-  enzo::print(fptr, "PhotoelectricHeatingRate       = {:g}\n", PhotoelectricHeatingRate);
+  enzo::write_param(fptr, "UseSGSModel", UseSGSModel);
+  enzo::write_param(fptr, "SGSFilterWidth", SGSFilterWidth);
+  enzo::write_param(fptr, "SGSFilterStencil", SGSFilterStencil);
+  enzo::write_param_array(fptr, "SGSFilterWeights", SGSFilterWeights, 4);
+  enzo::write_param(fptr, "SGScoeffERS2M2Star", SGScoeffERS2M2Star);
+  enzo::write_param(fptr, "SGScoeffEVStarEnS2Star", SGScoeffEVStarEnS2Star);
+  enzo::write_param(fptr, "SGScoeffEnS2StarTrace", SGScoeffEnS2StarTrace);
+  enzo::write_param(fptr, "SGScoeffNLemfCompr", SGScoeffNLemfCompr);
+  enzo::write_param(fptr, "SGScoeffNLu", SGScoeffNLu);
+  enzo::write_param(fptr, "SGScoeffNLuNormedEnS2Star", SGScoeffNLuNormedEnS2Star);
+  enzo::write_param(fptr, "SGScoeffNLb", SGScoeffNLb);
+  enzo::write_param(fptr, "use_grackle", use_grackle);
+  enzo::write_param(fptr, "RadiativeCooling", RadiativeCooling);
+  enzo::write_param(fptr, "RadiativeCoolingModel", RadiativeCoolingModel);
+  enzo::write_param(fptr, "GadgetEquilibriumCooling", GadgetEquilibriumCooling);
+  enzo::write_param(fptr, "MultiSpecies", MultiSpecies);
+  enzo::write_param(fptr, "CIECooling", CIECooling);
+  enzo::write_param(fptr, "H2OpticalDepthApproximation", H2OpticalDepthApproximation);
+  enzo::write_param(fptr, "ThreeBodyRate", ThreeBodyRate);
+  enzo::write_param(fptr, "H2FormationOnDust", H2FormationOnDust);
+  enzo::write_param(fptr, "CloudyCoolingGridFile", CloudyCoolingData.CloudyCoolingGridFile);
+  enzo::write_param(fptr, "IncludeCloudyHeating", CloudyCoolingData.IncludeCloudyHeating);
+  enzo::write_param(fptr, "CMBTemperatureFloor", CloudyCoolingData.CMBTemperatureFloor);
+  enzo::write_param(fptr, "CloudyElectronFractionFactor",
+                    CloudyCoolingData.CloudyElectronFractionFactor);
+  enzo::write_param(fptr, "MetalCooling", MetalCooling);
+  enzo::write_param(fptr, "MetalCoolingTable", MetalCoolingTable);
+  enzo::write_param(fptr, "RadiativeTransfer", RadiativeTransfer);
+  enzo::write_param(fptr, "RadiationXRaySecondaryIon", RadiationXRaySecondaryIon);
+  enzo::write_param(fptr, "RadiationXRayComptonHeating", RadiationXRayComptonHeating);
+  enzo::write_param(fptr, "CRModel", CRModel);
+  enzo::write_param(fptr, "CRDiffusion", CRDiffusion);
+  enzo::write_param(fptr, "CRHeating", CRHeating);
+  enzo::write_param(fptr, "CRStreaming", CRStreaming);
+  enzo::write_param(fptr, "CRStreamVelocityFactor", CRStreamVelocityFactor);
+  enzo::write_param(fptr, "CRStreamStabilityFactor", CRStreamStabilityFactor);
+  enzo::write_param(fptr, "CRkappa", CRkappa);
+  enzo::write_param(fptr, "CRCourantSafetyNumber", CRCourantSafetyNumber);
+  enzo::write_param(fptr, "CRFeedback", CRFeedback);
+  enzo::write_param(fptr, "CRdensFloor", CRdensFloor);
+  enzo::write_param(fptr, "CRmaxSoundSpeed", CRmaxSoundSpeed);
+  enzo::write_param(fptr, "CRgamma", CRgamma);
+  enzo::write_param(fptr, "CosmologySimulationUniformCR", CosmologySimulationUniformCR);  // FIXME
+  enzo::write_param(fptr, "ShockMethod", ShockMethod);
+  enzo::write_param(fptr, "ShockTemperatureFloor", ShockTemperatureFloor);
+  enzo::write_param(fptr, "StorePreShockFields", StorePreShockFields);
+  enzo::write_param(fptr, "FindShocksOnlyOnOutput", FindShocksOnlyOnOutput);
+  enzo::write_param(fptr, "RadiationFieldType", RadiationFieldType);
+  enzo::write_param(fptr, "TabulatedLWBackground", TabulatedLWBackground);
+  enzo::write_param(fptr, "AdjustUVBackground", AdjustUVBackground);
+  enzo::write_param(fptr, "AdjustUVBackgroundHighRedshift", AdjustUVBackgroundHighRedshift);
+  enzo::write_param(fptr, "SetUVBAmplitude", SetUVBAmplitude);
+  enzo::write_param(fptr, "SetHeIIHeatingScale", SetHeIIHeatingScale);
+  enzo::write_param(fptr, "RadiationFieldLevelRecompute", RadiationFieldLevelRecompute);
+  enzo::write_param(fptr, "RadiationFieldRedshift", RadiationFieldRedshift);
+  enzo::write_param(fptr, "RadiationShield", RadiationData.RadiationShield);
+  enzo::write_param(fptr, "RadiationSpectrumNormalization", CoolData.f3);
+  enzo::write_param(fptr, "RadiationSpectrumSlope", CoolData.alpha0);
+  enzo::write_param(fptr, "CoolDataf0to3", CoolData.f0to3);
+  enzo::write_param(fptr, "RadiationRedshiftOn", CoolData.RadiationRedshiftOn);
+  enzo::write_param(fptr, "RadiationRedshiftOff", CoolData.RadiationRedshiftOff);
+  enzo::write_param(fptr, "RadiationRedshiftFullOn", CoolData.RadiationRedshiftFullOn);
+  enzo::write_param(fptr, "RadiationRedshiftDropOff", CoolData.RadiationRedshiftDropOff);
+  enzo::write_param(fptr, "HydrogenFractionByMass", CoolData.HydrogenFractionByMass);
+  enzo::write_param(fptr, "DeuteriumToHydrogenRatio", CoolData.DeuteriumToHydrogenRatio);
+  enzo::write_param(fptr, "SolarMetalFractionByMass", CoolData.SolarMetalFractionByMass);
+  enzo::write_param(fptr, "NumberOfTemperatureBins", CoolData.NumberOfTemperatureBins);
+  enzo::write_param(fptr, "CoolDataIh2co", CoolData.ih2co);
+  enzo::write_param(fptr, "CoolDataIpiht", CoolData.ipiht);
+  enzo::write_param(fptr, "TemperatureStart", CoolData.TemperatureStart);
+  enzo::write_param(fptr, "TemperatureEnd", CoolData.TemperatureEnd);
+  enzo::write_param(fptr, "CoolDataCompXray", CoolData.comp_xray);
+  enzo::write_param(fptr, "CoolDataTempXray", CoolData.temp_xray);
+  enzo::write_param(fptr, "NumberOfDustTemperatureBins", RateData.NumberOfDustTemperatureBins);
+  enzo::write_param(fptr, "DustTemperatureStart", RateData.DustTemperatureStart);
+  enzo::write_param(fptr, "DustTemperatureEnd", RateData.DustTemperatureEnd);
+  enzo::write_param(fptr, "PhotoelectricHeating", PhotoelectricHeating);
+  enzo::write_param(fptr, "PhotoelectricHeatingRate", PhotoelectricHeatingRate);
 
-  enzo::print(fptr, "VelAnyl                        = {}\n", VelAnyl);
-  enzo::print(fptr, "BAnyl                          = {}\n", BAnyl);
-  enzo::print(fptr, "WriteExternalAccel             = {}\n", WriteExternalAccel);
+  enzo::write_param(fptr, "VelAnyl", VelAnyl);
+  enzo::write_param(fptr, "BAnyl", BAnyl);
+  enzo::write_param(fptr, "WriteExternalAccel", WriteExternalAccel);
 
   // Negative number means that it was flagged from the command line.  Don't propagate.
   if (OutputCoolingTime < 0)
-    enzo::print(fptr, "OutputCoolingTime              = {}\n", 0);
+    enzo::write_param(fptr, "OutputCoolingTime", 0);
   else
-    enzo::print(fptr, "OutputCoolingTime              = {}\n", OutputCoolingTime);
-  enzo::print(fptr, "OutputTemperature              = {}\n", OutputTemperature);
+    enzo::write_param(fptr, "OutputCoolingTime", OutputCoolingTime);
+  enzo::write_param(fptr, "OutputTemperature", OutputTemperature);
   if (OutputDustTemperature < 0)
-    enzo::print(fptr, "OutputDustTemperature          = {}\n", 0);
+    enzo::write_param(fptr, "OutputDustTemperature", 0);
   else
-    enzo::print(fptr, "OutputDustTemperature          = {}\n", OutputDustTemperature);
+    enzo::write_param(fptr, "OutputDustTemperature", OutputDustTemperature);
 
   // Negative number means that it was flagged from the command line.  Don't propagate.
   if (OutputSmoothedDarkMatter < 0)
-    enzo::print(fptr, "OutputSmoothedDarkMatter       = {}\n", 0);
+    enzo::write_param(fptr, "OutputSmoothedDarkMatter", 0);
   else
-    enzo::print(fptr, "OutputSmoothedDarkMatter       = {}\n", OutputSmoothedDarkMatter);
-  enzo::print(fptr, "SmoothedDarkMatterNeighbors    = {}\n", SmoothedDarkMatterNeighbors);
-  enzo::print(fptr, "OutputGriddedStarParticle      = {}\n", OutputGriddedStarParticle);
+    enzo::write_param(fptr, "OutputSmoothedDarkMatter", OutputSmoothedDarkMatter);
+  enzo::write_param(fptr, "SmoothedDarkMatterNeighbors", SmoothedDarkMatterNeighbors);
+  enzo::write_param(fptr, "OutputGriddedStarParticle", OutputGriddedStarParticle);
 
-  enzo::print(fptr, "ZEUSLinearArtificialViscosity    = {:g}\n", ZEUSLinearArtificialViscosity);
-  enzo::print(fptr, "ZEUSQuadraticArtificialViscosity = {:g}\n", ZEUSQuadraticArtificialViscosity);
-  enzo::print(fptr, "UseMinimumPressureSupport        = {}\n", UseMinimumPressureSupport);
-  enzo::print(fptr, "MinimumPressureSupportParameter  = {:f}\n", MinimumPressureSupportParameter);
-  enzo::print(fptr, "RefineByJeansLengthSafetyFactor  = {:f}\n", RefineByJeansLengthSafetyFactor);
-  enzo::print(fptr, "JeansRefinementColdTemperature  = {:f}\n", JeansRefinementColdTemperature);
-  enzo::print(fptr, "RefineByResistiveLengthSafetyFactor  = {:f}\n",
-              RefineByResistiveLengthSafetyFactor);
-  enzo::print(fptr, "MustRefineParticlesRefineToLevel = {}\n", MustRefineParticlesRefineToLevel);
-  enzo::print(fptr, "MustRefineParticlesCreateParticles = {}\n",
-              MustRefineParticlesCreateParticles);
-  enzo::print(fptr, "MustRefineParticlesRefineToLevelAutoAdjust = {}\n",
-              MustRefineParticlesRefineToLevelAutoAdjust);
-  enzo::print(fptr, "MustRefineParticlesMinimumMass = {:f}\n", MustRefineParticlesMinimumMass);
-  enzo::print(fptr, "ParticleTypeInFile               = {}\n", ParticleTypeInFile);
-  enzo::print(fptr, "WriteGhostZones                  = {}\n", WriteGhostZones);
-  enzo::print(fptr, "ReadGhostZones                   = {}\n", ReadGhostZones);
-  enzo::print(fptr, "OutputParticleTypeGrouping       = {}\n", OutputParticleTypeGrouping);
-  enzo::print(fptr, "MoveParticlesBetweenSiblings     = {}\n", MoveParticlesBetweenSiblings);
-  enzo::print(fptr, "ParticleSplitterIterations       = {}\n", ParticleSplitterIterations);
-  enzo::print(fptr, "ParticleSplitterRandomSeed       = {}\n", ParticleSplitterRandomSeed);
-  enzo::print(fptr, "ParticleSplitterChildrenParticleSeparation     = {:f}\n",
-              ParticleSplitterChildrenParticleSeparation);
-  enzo::print(fptr, "ParticleSplitterFraction         =  ");
-  WriteListOfFloats(fptr, MAX_SPLIT_ITERATIONS, ParticleSplitterFraction);
-  enzo::print(fptr, "ParticleSplitterCenter         =  ");
-  WriteListOfFloats(fptr, 3, ParticleSplitterCenter);
-  enzo::print(fptr, "ParticleSplitterCenterRegion         =  ");
-  WriteListOfFloats(fptr, MAX_SPLIT_ITERATIONS, ParticleSplitterCenterRegion);
-  enzo::print(fptr, "ParticleSplitterMustRefine       = {}\n", ParticleSplitterMustRefine);
-  enzo::print(fptr, "ParticleSplitterMustRefineIDFile = {}\n", ParticleSplitterMustRefineIDFile);
-  enzo::print(fptr, "ResetMagneticField               = {}\n", ResetMagneticField);
-  enzo::print(fptr, "ResetMagneticFieldAmplitude      = {:g} {:g} {:g}\n",
-              ResetMagneticFieldAmplitude[0], ResetMagneticFieldAmplitude[1],
-              ResetMagneticFieldAmplitude[2]);
+  enzo::write_param(fptr, "ZEUSLinearArtificialViscosity", ZEUSLinearArtificialViscosity);
+  enzo::write_param(fptr, "ZEUSQuadraticArtificialViscosity", ZEUSQuadraticArtificialViscosity);
+  enzo::write_param(fptr, "UseMinimumPressureSupport", UseMinimumPressureSupport);
+  enzo::write_param(fptr, "MinimumPressureSupportParameter", MinimumPressureSupportParameter);
+  enzo::write_param(fptr, "RefineByJeansLengthSafetyFactor", RefineByJeansLengthSafetyFactor);
+  enzo::write_param(fptr, "JeansRefinementColdTemperature", JeansRefinementColdTemperature);
+  enzo::write_param(fptr, "RefineByResistiveLengthSafetyFactor",
+                    RefineByResistiveLengthSafetyFactor);
+  enzo::write_param(fptr, "MustRefineParticlesRefineToLevel", MustRefineParticlesRefineToLevel);
+  enzo::write_param(fptr, "MustRefineParticlesCreateParticles", MustRefineParticlesCreateParticles);
+  enzo::write_param(fptr, "MustRefineParticlesRefineToLevelAutoAdjust",
+                    MustRefineParticlesRefineToLevelAutoAdjust);
+  enzo::write_param(fptr, "MustRefineParticlesMinimumMass", MustRefineParticlesMinimumMass);
+  enzo::write_param(fptr, "ParticleTypeInFile", ParticleTypeInFile);
+  enzo::write_param(fptr, "WriteGhostZones", WriteGhostZones);
+  enzo::write_param(fptr, "ReadGhostZones", ReadGhostZones);
+  enzo::write_param(fptr, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
+  enzo::write_param(fptr, "MoveParticlesBetweenSiblings", MoveParticlesBetweenSiblings);
+  enzo::write_param(fptr, "ParticleSplitterIterations", ParticleSplitterIterations);
+  enzo::write_param(fptr, "ParticleSplitterRandomSeed", ParticleSplitterRandomSeed);
+  enzo::write_param(fptr, "ParticleSplitterChildrenParticleSeparation",
+                    ParticleSplitterChildrenParticleSeparation);
+  enzo::write_param_array(fptr, "ParticleSplitterFraction", ParticleSplitterFraction,
+                          static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+  enzo::write_param_array(fptr, "ParticleSplitterCenter", ParticleSplitterCenter,
+                          static_cast<std::size_t>(3));
+  enzo::write_param_array(fptr, "ParticleSplitterCenterRegion", ParticleSplitterCenterRegion,
+                          static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+  enzo::write_param(fptr, "ParticleSplitterMustRefine", ParticleSplitterMustRefine);
+  enzo::write_param(fptr, "ParticleSplitterMustRefineIDFile", ParticleSplitterMustRefineIDFile);
+  enzo::write_param(fptr, "ResetMagneticField", ResetMagneticField);
+  enzo::write_param_array(fptr, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
 
   for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++) {
     if (AvoidRefineRegionLevel[ireg] != INT_UNDEFINED) {
-      enzo::print(fptr, "AvoidRefineRegionLevel[{}] = {}\n", ireg, AvoidRefineRegionLevel[ireg]);
-      enzo::print(fptr, "AvoidRefineRegionLeftEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, AvoidRefineRegionLeftEdge[ireg]);
-      enzo::print(fptr, "AvoidRefineRegionRightEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, AvoidRefineRegionRightEdge[ireg]);
+      enzo::write_param_indexed(fptr, "AvoidRefineRegionLevel", ireg, AvoidRefineRegionLevel[ireg]);
+      enzo::write_param_indexed_array(fptr, "AvoidRefineRegionLeftEdge", ireg,
+                                      AvoidRefineRegionLeftEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
+      enzo::write_param_indexed_array(fptr, "AvoidRefineRegionRightEdge", ireg,
+                                      AvoidRefineRegionRightEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
     }
   }
 
-  enzo::print(fptr, "MultiRefineRegionMaximumOuterLevel  = {}\n",
-              MultiRefineRegionMaximumOuterLevel);
-  enzo::print(fptr, "MultiRefineRegionMinimumOuterLevel  = {}\n",
-              MultiRefineRegionMinimumOuterLevel);
+  enzo::write_param(fptr, "MultiRefineRegionMaximumOuterLevel", MultiRefineRegionMaximumOuterLevel);
+  enzo::write_param(fptr, "MultiRefineRegionMinimumOuterLevel", MultiRefineRegionMinimumOuterLevel);
 
   for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++) {
     if (MultiRefineRegionGeometry[ireg] >= 0) {
-      enzo::print(fptr, "MultiRefineRegionMaximumLevel[{}] = {}\n", ireg,
-                  MultiRefineRegionMaximumLevel[ireg]);
+      enzo::write_param_indexed(fptr, "MultiRefineRegionMaximumLevel", ireg,
+                                MultiRefineRegionMaximumLevel[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionMinimumLevel[{}] = {}\n", ireg,
-                  MultiRefineRegionMinimumLevel[ireg]);
+      enzo::write_param_indexed(fptr, "MultiRefineRegionMinimumLevel", ireg,
+                                MultiRefineRegionMinimumLevel[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionGeometry[{}] = {}\n", ireg,
-                  MultiRefineRegionGeometry[ireg]);
+      enzo::write_param_indexed(fptr, "MultiRefineRegionGeometry", ireg,
+                                MultiRefineRegionGeometry[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionRadius[{}] = {}\n", ireg,
-                  enzo::full_prec(MultiRefineRegionRadius[ireg]));
+      enzo::write_param_indexed_full(fptr, "MultiRefineRegionRadius", ireg,
+                                     MultiRefineRegionRadius[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionWidth[{}] = {}\n", ireg,
-                  enzo::full_prec(MultiRefineRegionWidth[ireg]));
+      enzo::write_param_indexed_full(fptr, "MultiRefineRegionWidth", ireg,
+                                     MultiRefineRegionWidth[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionStaggeredRefinement[{}] ={}\n", ireg,
-                  enzo::full_prec(MultiRefineRegionStaggeredRefinement[ireg]));
+      enzo::write_param_indexed_full(fptr, "MultiRefineRegionStaggeredRefinement", ireg,
+                                     MultiRefineRegionStaggeredRefinement[ireg]);
 
-      enzo::print(fptr, "MultiRefineRegionLeftEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, MultiRefineRegionLeftEdge[ireg]);
+      enzo::write_param_indexed_array(fptr, "MultiRefineRegionLeftEdge", ireg,
+                                      MultiRefineRegionLeftEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
 
-      enzo::print(fptr, "MultiRefineRegionRightEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, MultiRefineRegionRightEdge[ireg]);
+      enzo::write_param_indexed_array(fptr, "MultiRefineRegionRightEdge", ireg,
+                                      MultiRefineRegionRightEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
 
-      enzo::print(fptr, "MultiRefineRegionCenter[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, MultiRefineRegionCenter[ireg]);
+      enzo::write_param_indexed_array(fptr, "MultiRefineRegionCenter", ireg,
+                                      MultiRefineRegionCenter[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
 
-      enzo::print(fptr, "MultiRefineRegionOrientation[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, MultiRefineRegionOrientation[ireg]);
+      enzo::write_param_indexed_array(fptr, "MultiRefineRegionOrientation", ireg,
+                                      MultiRefineRegionOrientation[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
 
-      enzo::print(fptr, "\n");
+      std::fputc('\n', fptr);
     }
   }
 
   for (Eint ireg = 0; ireg < MAX_STATIC_REGIONS; ireg++) {
     if (StaticRefineRegionLevel[ireg] != INT_UNDEFINED) {
-      enzo::print(fptr, "StaticRefineRegionLevel[{}] = {}\n", ireg, StaticRefineRegionLevel[ireg]);
-      enzo::print(fptr, "StaticRefineRegionLeftEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, StaticRefineRegionLeftEdge[ireg]);
-      enzo::print(fptr, "StaticRefineRegionRightEdge[{}] = ", ireg);
-      WriteListOfFloats(fptr, MAX_DIMENSION, StaticRefineRegionRightEdge[ireg]);
-      enzo::print(fptr, "\n");
+      enzo::write_param_indexed(fptr, "StaticRefineRegionLevel", ireg,
+                                StaticRefineRegionLevel[ireg]);
+      enzo::write_param_indexed_array(fptr, "StaticRefineRegionLeftEdge", ireg,
+                                      StaticRefineRegionLeftEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
+      enzo::write_param_indexed_array(fptr, "StaticRefineRegionRightEdge", ireg,
+                                      StaticRefineRegionRightEdge[ireg],
+                                      static_cast<std::size_t>(MAX_DIMENSION));
+      std::fputc('\n', fptr);
     }
   }
 
-  enzo::print(fptr, "ParallelRootGridIO              = {}\n", ParallelRootGridIO);
-  enzo::print(fptr, "ParallelParticleIO              = {}\n", ParallelParticleIO);
-  enzo::print(fptr, "Unigrid                         = {}\n", Unigrid);
-  enzo::print(fptr, "UnigridTranspose                = {}\n", UnigridTranspose);
-  enzo::print(fptr, "NumberOfRootGridTilesPerDimensionPerProcessor = {}\n",
-              NumberOfRootGridTilesPerDimensionPerProcessor);
-  enzo::print(fptr, "HybridParallelRootGridSplit     = {}\n", HybridParallelRootGridSplit);
-  enzo::print(fptr, "PartitionNestedGrids            = {}\n", PartitionNestedGrids);
-  enzo::print(fptr, "ExtractFieldsOnly               = {}\n", ExtractFieldsOnly);
-  enzo::print(fptr, "CubeDumpEnabled                 = {}\n", CubeDumpEnabled);
-  enzo::print(fptr, "UserDefinedRootGridLayout       = {} {} {}\n", UserDefinedRootGridLayout[0],
-              UserDefinedRootGridLayout[1], UserDefinedRootGridLayout[2]);
+  enzo::write_param(fptr, "ParallelRootGridIO", ParallelRootGridIO);
+  enzo::write_param(fptr, "ParallelParticleIO", ParallelParticleIO);
+  enzo::write_param(fptr, "Unigrid", Unigrid);
+  enzo::write_param(fptr, "UnigridTranspose", UnigridTranspose);
+  enzo::write_param(fptr, "NumberOfRootGridTilesPerDimensionPerProcessor",
+                    NumberOfRootGridTilesPerDimensionPerProcessor);
+  enzo::write_param(fptr, "HybridParallelRootGridSplit", HybridParallelRootGridSplit);
+  enzo::write_param(fptr, "PartitionNestedGrids", PartitionNestedGrids);
+  enzo::write_param(fptr, "ExtractFieldsOnly", ExtractFieldsOnly);
+  enzo::write_param(fptr, "CubeDumpEnabled", CubeDumpEnabled);
+  enzo::write_param_array(fptr, "UserDefinedRootGridLayout", UserDefinedRootGridLayout, 3);
 
-  enzo::print(fptr, "Debug1                          = {}\n", debug1);
-  enzo::print(fptr, "Debug2                          = {}\n", debug2);
+  enzo::write_param(fptr, "Debug1", debug1);
+  enzo::write_param(fptr, "Debug2", debug2);
 
-  enzo::print(fptr, "MemoryLimit                     = {}\n", MemoryLimit);
+  enzo::write_param(fptr, "MemoryLimit", MemoryLimit);
 
 #ifdef STAGE_INPUT
-  enzo::print(fptr, "StageInput                      = {}\n", StageInput);
-  enzo::print(fptr, "LocalPath                       = {}\n", LocalPath);
-  enzo::print(fptr, "GlobalPath                      = {}\n", GlobalPath);
+  enzo::write_param(fptr, "StageInput", StageInput);
+  enzo::write_param(fptr, "LocalPath", LocalPath);
+  enzo::write_param(fptr, "GlobalPath", GlobalPath);
 #endif
 
 #ifdef OOC_BOUNDARY
 
-  enzo::print(fptr, "ExternalBoundaryIO              = {}\n", ExternalBoundaryIO);
-  enzo::print(fptr, "ExternalBoundaryTypeIO          = {}\n", ExternalBoundaryTypeIO);
-  enzo::print(fptr, "ExternalBoundaryValueIO         = {}\n", ExternalBoundaryValueIO);
-  enzo::print(fptr, "SimpleConstantBoundary          = {}\n", SimpleConstantBoundary);
+  enzo::write_param(fptr, "ExternalBoundaryIO", ExternalBoundaryIO);
+  enzo::write_param(fptr, "ExternalBoundaryTypeIO", ExternalBoundaryTypeIO);
+  enzo::write_param(fptr, "ExternalBoundaryValueIO", ExternalBoundaryValueIO);
+  enzo::write_param(fptr, "SimpleConstantBoundary", SimpleConstantBoundary);
 
 #endif
 
-  enzo::print(fptr, "SlopeFlaggingFields = {} {} {} {} {} {} {}\n", SlopeFlaggingFields[0],
-              SlopeFlaggingFields[1], SlopeFlaggingFields[2], SlopeFlaggingFields[3],
-              SlopeFlaggingFields[4], SlopeFlaggingFields[5], SlopeFlaggingFields[6]);
+  enzo::write_param_array(fptr, "SlopeFlaggingFields", SlopeFlaggingFields, 7);
 
-  enzo::print(fptr, "MinimumSlopeForRefinement = {:g} {:g} {:g} {:g} {:g} {:g} {:g}\n",
-              MinimumSlopeForRefinement[0], MinimumSlopeForRefinement[1],
-              MinimumSlopeForRefinement[2], MinimumSlopeForRefinement[3],
-              MinimumSlopeForRefinement[4], MinimumSlopeForRefinement[5],
-              MinimumSlopeForRefinement[6]);
+  enzo::write_param_array(fptr, "MinimumSlopeForRefinement", MinimumSlopeForRefinement, 7);
 
-  enzo::print(fptr, "SecondDerivativeFlaggingFields = {} {} {} {} {} {} {}\n",
-              SecondDerivativeFlaggingFields[0], SecondDerivativeFlaggingFields[1],
-              SecondDerivativeFlaggingFields[2], SecondDerivativeFlaggingFields[3],
-              SecondDerivativeFlaggingFields[4], SecondDerivativeFlaggingFields[5],
-              SecondDerivativeFlaggingFields[6]);
+  enzo::write_param_array(fptr, "SecondDerivativeFlaggingFields", SecondDerivativeFlaggingFields,
+                          7);
 
-  enzo::print(fptr, "MinimumSecondDerivativeForRefinement = {:g} {:g} {:g} {:g} {:g} {:g} {:g}\n",
-              MinimumSecondDerivativeForRefinement[0], MinimumSecondDerivativeForRefinement[1],
-              MinimumSecondDerivativeForRefinement[2], MinimumSecondDerivativeForRefinement[3],
-              MinimumSecondDerivativeForRefinement[4], MinimumSecondDerivativeForRefinement[5],
-              MinimumSecondDerivativeForRefinement[6]);
+  enzo::write_param_array(fptr, "MinimumSecondDerivativeForRefinement",
+                          MinimumSecondDerivativeForRefinement, 7);
 
-  enzo::print(fptr, "SecondDerivativeEpsilon = {:g}\n", SecondDerivativeEpsilon);
+  enzo::write_param(fptr, "SecondDerivativeEpsilon", SecondDerivativeEpsilon);
 
-  enzo::print(fptr, "MinimumOverDensityForRefinement = {:g} {:g} {:g} {:g} {:g} {:g} {:g}\n",
-              MinimumOverDensityForRefinement[0], MinimumOverDensityForRefinement[1],
-              MinimumOverDensityForRefinement[2], MinimumOverDensityForRefinement[3],
-              MinimumOverDensityForRefinement[4], MinimumOverDensityForRefinement[5],
-              MinimumOverDensityForRefinement[6]);
+  enzo::write_param_array(fptr, "MinimumOverDensityForRefinement", MinimumOverDensityForRefinement,
+                          7);
 
-  enzo::print(fptr, "MinimumMassForRefinement = {:.9g} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g}\n",
-              MinimumMassForRefinement[0] * massu, MinimumMassForRefinement[1] * massu,
-              MinimumMassForRefinement[2] * massu, MinimumMassForRefinement[3] * massu,
-              MinimumMassForRefinement[4] * massu, MinimumMassForRefinement[5] * massu,
-              MinimumMassForRefinement[6] * massu);
+  {
+    double scaled_min_mass[MAX_FLAGGING_METHODS];
+    for (Eint k = 0; k < MAX_FLAGGING_METHODS; k++)
+      scaled_min_mass[k] = MinimumMassForRefinement[k] * massu;
+    enzo::write_param_array(fptr, "MinimumMassForRefinement", scaled_min_mass);
+  }
 
-  enzo::print(fptr, "MinimumMassForRefinementLevelExponent = {:f} {:f} {:f} {:f} {:f} {:f} {:f}\n",
-              MinimumMassForRefinementLevelExponent[0], MinimumMassForRefinementLevelExponent[1],
-              MinimumMassForRefinementLevelExponent[2], MinimumMassForRefinementLevelExponent[3],
-              MinimumMassForRefinementLevelExponent[4], MinimumMassForRefinementLevelExponent[5],
-              MinimumMassForRefinementLevelExponent[6]);
+  enzo::write_param_array(fptr, "MinimumMassForRefinementLevelExponent",
+                          MinimumMassForRefinementLevelExponent, 7);
 
-  enzo::print(fptr, "MinimumShearForRefinement             = {:e}\n", MinimumShearForRefinement);
-  enzo::print(fptr, "OldShearMethod                        = {}\n", OldShearMethod);
-  enzo::print(fptr, "MinimumPressureJumpForRefinement      = {:e}\n",
-              MinimumPressureJumpForRefinement);
-  enzo::print(fptr, "MinimumEnergyRatioForRefinement       = {:e}\n",
-              MinimumEnergyRatioForRefinement);
-  enzo::print(fptr, "ShockwaveRefinementMinMach            = {:f}\n", ShockwaveRefinementMinMach);
-  enzo::print(fptr, "ShockwaveRefinementMinVelocity        = {:f}\n",
-              ShockwaveRefinementMinVelocity);
-  enzo::print(fptr, "ShockwaveRefinementMaxLevel           = {}\n", ShockwaveRefinementMaxLevel);
-  enzo::print(fptr, "ComovingCoordinates                   = {}\n", ComovingCoordinates);
-  enzo::print(fptr, "StarParticleCreation                  = {}\n", StarParticleCreation);
-  enzo::print(fptr, "BigStarFormation                      = {}\n", BigStarFormation);
-  enzo::print(fptr, "BigStarFormationDone                  = {}\n", BigStarFormationDone);
-  enzo::print(fptr, "BigStarSeparation                     = {:f}\n", BigStarSeparation);
-  enzo::print(fptr, "SimpleQ                               = {:g}\n", SimpleQ);
-  enzo::print(fptr, "SimpleRampTime                        = {:f}\n", SimpleRampTime);
-  enzo::print(fptr, "StarFormationOncePerRootGridTimeStep  = {}\n",
-              StarFormationOncePerRootGridTimeStep);
-  enzo::print(fptr, "StarParticleFeedback                  = {}\n", StarParticleFeedback);
-  enzo::print(fptr, "StarParticleRadiativeFeedback         = {}\n", StarParticleRadiativeFeedback);
-  enzo::print(fptr, "NumberOfParticleAttributes            = {}\n", NumberOfParticleAttributes);
+  enzo::write_param(fptr, "MinimumShearForRefinement", MinimumShearForRefinement);
+  enzo::write_param(fptr, "OldShearMethod", OldShearMethod);
+  enzo::write_param(fptr, "MinimumPressureJumpForRefinement", MinimumPressureJumpForRefinement);
+  enzo::write_param(fptr, "MinimumEnergyRatioForRefinement", MinimumEnergyRatioForRefinement);
+  enzo::write_param(fptr, "ShockwaveRefinementMinMach", ShockwaveRefinementMinMach);
+  enzo::write_param(fptr, "ShockwaveRefinementMinVelocity", ShockwaveRefinementMinVelocity);
+  enzo::write_param(fptr, "ShockwaveRefinementMaxLevel", ShockwaveRefinementMaxLevel);
+  enzo::write_param(fptr, "ComovingCoordinates", ComovingCoordinates);
+  enzo::write_param(fptr, "StarParticleCreation", StarParticleCreation);
+  enzo::write_param(fptr, "BigStarFormation", BigStarFormation);
+  enzo::write_param(fptr, "BigStarFormationDone", BigStarFormationDone);
+  enzo::write_param(fptr, "BigStarSeparation", BigStarSeparation);
+  enzo::write_param(fptr, "SimpleQ", SimpleQ);
+  enzo::write_param(fptr, "SimpleRampTime", SimpleRampTime);
+  enzo::write_param(fptr, "StarFormationOncePerRootGridTimeStep",
+                    StarFormationOncePerRootGridTimeStep);
+  enzo::write_param(fptr, "StarParticleFeedback", StarParticleFeedback);
+  enzo::write_param(fptr, "StarParticleRadiativeFeedback", StarParticleRadiativeFeedback);
+  enzo::write_param(fptr, "NumberOfParticleAttributes", NumberOfParticleAttributes);
 
   /* Sink particles (for present day star formation) & winds */
-  enzo::print(fptr, "SinkMergeDistance                     = {:f}\n", SinkMergeDistance);
-  enzo::print(fptr, "SinkMergeMass                         = {:f}\n", SinkMergeMass);
-  enzo::print(fptr, "StellarWindFeedback                   = {}\n", StellarWindFeedback);
-  enzo::print(fptr, "StellarWindTurnOnMass                 = {:f}\n", StellarWindTurnOnMass);
-  enzo::print(fptr, "MSStellarWindTurnOnMass                 = {:f}\n", MSStellarWindTurnOnMass);
+  enzo::write_param(fptr, "SinkMergeDistance", SinkMergeDistance);
+  enzo::write_param(fptr, "SinkMergeMass", SinkMergeMass);
+  enzo::write_param(fptr, "StellarWindFeedback", StellarWindFeedback);
+  enzo::write_param(fptr, "StellarWindTurnOnMass", StellarWindTurnOnMass);
+  enzo::write_param(fptr, "MSStellarWindTurnOnMass", MSStellarWindTurnOnMass);
 
-  enzo::print(fptr, "StarMakerOverDensityThreshold         = {:g}\n",
-              StarMakerOverDensityThreshold);
-  enzo::print(fptr, "StarMakerUseOverDensityThreshold      = {}\n",
-              StarMakerUseOverDensityThreshold);
-  enzo::print(fptr, "StarMakerMaximumFractionCell          = {:g}\n", StarMakerMaximumFractionCell);
-  enzo::print(fptr, "StarMakerSHDensityThreshold           = {:g}\n", StarMakerSHDensityThreshold);
-  enzo::print(fptr, "StarMakerTimeIndependentFormation     = {}\n",
-              StarMakerTimeIndependentFormation);
-  enzo::print(fptr, "StarMakerMassEfficiency               = {:g}\n", StarMakerMassEfficiency);
-  enzo::print(fptr, "StarMakerMinimumMass                  = {:g}\n", StarMakerMinimumMass);
-  enzo::print(fptr, "StarMakerMinimumDynamicalTime         = {:g}\n",
-              StarMakerMinimumDynamicalTime);
-  enzo::print(fptr, "StarMassEjectionFraction              = {:g}\n", StarMassEjectionFraction);
-  enzo::print(fptr, "StarMetalYield                        = {:g}\n", StarMetalYield);
-  enzo::print(fptr, "StarEnergyToThermalFeedback           = {:g}\n", StarEnergyToThermalFeedback);
-  enzo::print(fptr, "StarEnergyToStellarUV                 = {:g}\n", StarEnergyToStellarUV);
-  enzo::print(fptr, "StarEnergyToQuasarUV                  = {:g}\n", StarEnergyToQuasarUV);
-  enzo::print(fptr, "StarFeedbackKineticFraction           = {:g}\n", StarFeedbackKineticFraction);
-  enzo::print(fptr, "StarMakerExplosionDelayTime           = {:g}\n", StarMakerExplosionDelayTime);
-  enzo::print(fptr, "StarFeedbackDistRadius                = {}\n", StarFeedbackDistRadius);
-  enzo::print(fptr, "StarFeedbackDistCellStep              = {}\n", StarFeedbackDistCellStep);
-  enzo::print(fptr, "StarMakerUseJeansMass                 = {}\n", StarMakerUseJeansMass);
-  enzo::print(fptr, "StarMakerVelDivCrit                   = {}\n", StarMakerVelDivCrit);
-  enzo::print(fptr, "StarMakerSelfBoundCrit                = {}\n", StarMakerSelfBoundCrit);
-  enzo::print(fptr, "StarMakerThermalCrit                  = {}\n", StarMakerThermalCrit);
-  enzo::print(fptr, "StarMakerH2Crit                       = {}\n", StarMakerH2Crit);
-  enzo::print(fptr, "StarMakerTemperatureThreshold         = {:g}\n",
-              StarMakerTemperatureThreshold);
-  enzo::print(fptr, "StarMakerTypeIaSNe                    = {}\n", StarMakerTypeIaSNe);
-  enzo::print(fptr, "StarMakerTypeIISNeMetalField          = {}\n", StarMakerTypeIISNeMetalField);
-  enzo::print(fptr, "StarMakerPlanetaryNebulae             = {}\n", StarMakerPlanetaryNebulae);
-  enzo::print(fptr, "MultiMetals                           = {}\n\n", MultiMetals);
-  enzo::print(fptr, "IsotropicConduction                   = {}\n", IsotropicConduction);
-  enzo::print(fptr, "AnisotropicConduction                 = {}\n", AnisotropicConduction);
-  enzo::print(fptr, "IsotropicConductionSpitzerFraction    = {:f}\n",
-              IsotropicConductionSpitzerFraction);
-  enzo::print(fptr, "AnisotropicConductionSpitzerFraction  = {:f}\n",
-              AnisotropicConductionSpitzerFraction);
-  enzo::print(fptr, "ConductionCourantSafetyNumber   = {:f}\n", ConductionCourantSafetyNumber);
-  enzo::print(fptr, "SpeedOfLightTimeStepLimit             = {}\n", SpeedOfLightTimeStepLimit);
+  enzo::write_param(fptr, "StarMakerOverDensityThreshold", StarMakerOverDensityThreshold);
+  enzo::write_param(fptr, "StarMakerUseOverDensityThreshold", StarMakerUseOverDensityThreshold);
+  enzo::write_param(fptr, "StarMakerMaximumFractionCell", StarMakerMaximumFractionCell);
+  enzo::write_param(fptr, "StarMakerSHDensityThreshold", StarMakerSHDensityThreshold);
+  enzo::write_param(fptr, "StarMakerTimeIndependentFormation", StarMakerTimeIndependentFormation);
+  enzo::write_param(fptr, "StarMakerMassEfficiency", StarMakerMassEfficiency);
+  enzo::write_param(fptr, "StarMakerMinimumMass", StarMakerMinimumMass);
+  enzo::write_param(fptr, "StarMakerMinimumDynamicalTime", StarMakerMinimumDynamicalTime);
+  enzo::write_param(fptr, "StarMassEjectionFraction", StarMassEjectionFraction);
+  enzo::write_param(fptr, "StarMetalYield", StarMetalYield);
+  enzo::write_param(fptr, "StarEnergyToThermalFeedback", StarEnergyToThermalFeedback);
+  enzo::write_param(fptr, "StarEnergyToStellarUV", StarEnergyToStellarUV);
+  enzo::write_param(fptr, "StarEnergyToQuasarUV", StarEnergyToQuasarUV);
+  enzo::write_param(fptr, "StarFeedbackKineticFraction", StarFeedbackKineticFraction);
+  enzo::write_param(fptr, "StarMakerExplosionDelayTime", StarMakerExplosionDelayTime);
+  enzo::write_param(fptr, "StarFeedbackDistRadius", StarFeedbackDistRadius);
+  enzo::write_param(fptr, "StarFeedbackDistCellStep", StarFeedbackDistCellStep);
+  enzo::write_param(fptr, "StarMakerUseJeansMass", StarMakerUseJeansMass);
+  enzo::write_param(fptr, "StarMakerVelDivCrit", StarMakerVelDivCrit);
+  enzo::write_param(fptr, "StarMakerSelfBoundCrit", StarMakerSelfBoundCrit);
+  enzo::write_param(fptr, "StarMakerThermalCrit", StarMakerThermalCrit);
+  enzo::write_param(fptr, "StarMakerH2Crit", StarMakerH2Crit);
+  enzo::write_param(fptr, "StarMakerTemperatureThreshold", StarMakerTemperatureThreshold);
+  enzo::write_param(fptr, "StarMakerTypeIaSNe", StarMakerTypeIaSNe);
+  enzo::write_param(fptr, "StarMakerTypeIISNeMetalField", StarMakerTypeIISNeMetalField);
+  enzo::write_param(fptr, "StarMakerPlanetaryNebulae", StarMakerPlanetaryNebulae);
+  enzo::write_param(fptr, "MultiMetals", MultiMetals);
+  std::fputc('\n', fptr);
+  enzo::write_param(fptr, "IsotropicConduction", IsotropicConduction);
+  enzo::write_param(fptr, "AnisotropicConduction", AnisotropicConduction);
+  enzo::write_param(fptr, "IsotropicConductionSpitzerFraction", IsotropicConductionSpitzerFraction);
+  enzo::write_param(fptr, "AnisotropicConductionSpitzerFraction",
+                    AnisotropicConductionSpitzerFraction);
+  enzo::write_param(fptr, "ConductionCourantSafetyNumber", ConductionCourantSafetyNumber);
+  enzo::write_param(fptr, "SpeedOfLightTimeStepLimit", SpeedOfLightTimeStepLimit);
 
-  enzo::print(fptr, "IsothermalSoundSpeed                  = {:g}\n", IsothermalSoundSpeed);
+  enzo::write_param(fptr, "IsothermalSoundSpeed", IsothermalSoundSpeed);
 
-  enzo::print(fptr, "StarClusterUseMetalField              = {}\n", StarClusterUseMetalField);
-  enzo::print(fptr, "StarClusterUnresolvedModel            = {}\n", StarClusterUnresolvedModel);
-  enzo::print(fptr, "StarClusterMinDynamicalTime           = {:g}\n", StarClusterMinDynamicalTime);
-  enzo::print(fptr, "StarClusterIonizingLuminosity         = {:g}\n",
-              StarClusterIonizingLuminosity);
-  enzo::print(fptr, "StarClusterHeliumIonization           = {}\n", StarClusterHeliumIonization);
-  enzo::print(fptr, "StarClusterSNEnergy                   = {:g}\n", StarClusterSNEnergy);
-  enzo::print(fptr, "StarClusterSNRadius                   = {:g}\n", StarClusterSNRadius);
-  enzo::print(fptr, "StarClusterFormEfficiency             = {:g}\n", StarClusterFormEfficiency);
-  enzo::print(fptr, "StarClusterMinimumMass                = {:g}\n", StarClusterMinimumMass);
-  enzo::print(fptr, "StarClusterCombineRadius              = {:g}\n", StarClusterCombineRadius);
-  enzo::print(fptr, "StarClusterRegionLeftEdge             = {:f} {:f} {:f}\n",
-              StarClusterRegionLeftEdge[0], StarClusterRegionLeftEdge[1],
-              StarClusterRegionLeftEdge[2]);
-  enzo::print(fptr, "StarClusterRegionRightEdge            = {:f} {:f} {:f}\n",
-              StarClusterRegionRightEdge[0], StarClusterRegionRightEdge[1],
-              StarClusterRegionRightEdge[2]);
-  enzo::print(fptr, "PopIIIStarMass                        = {:g}\n", PopIIIStarMass);
-  enzo::print(fptr, "PopIIIInitialMassFunction             = {}\n", PopIIIInitialMassFunction);
-  enzo::print(fptr, "PopIIIInitialMassFunctionSeed         = {}\n", PopIIIInitialMassFunctionSeed);
-  enzo::print(fptr, "PopIIIInitialMassFunctionCalls        = {}\n", PopIIIInitialMassFunctionCalls);
-  enzo::print(fptr, "PopIIIMassRange                       = {:f} {:f}\n", PopIIILowerMassCutoff,
-              PopIIIUpperMassCutoff);
-  enzo::print(fptr, "PopIIIInitialMassFunctionSlope        = {:f}\n",
-              PopIIIInitialMassFunctionSlope);
-  enzo::print(fptr, "PopIIIHeliumIonization                = {}\n", PopIIIHeliumIonization);
-  enzo::print(fptr, "PopIIIBlackHoles                      = {}\n", PopIIIBlackHoles);
-  enzo::print(fptr, "PopIIIBHLuminosityEfficiency          = {:f}\n", PopIIIBHLuminosityEfficiency);
-  enzo::print(fptr, "PopIIIOverDensityThreshold            = {:g}\n", PopIIIOverDensityThreshold);
-  enzo::print(fptr, "PopIIIH2CriticalFraction              = {:g}\n", PopIIIH2CriticalFraction);
-  enzo::print(fptr, "PopIIIMetalCriticalFraction           = {:g}\n", PopIIIMetalCriticalFraction);
-  enzo::print(fptr, "PopIIISupernovaExplosions             = {}\n", PopIIISupernovaExplosions);
-  enzo::print(fptr, "PopIIISupernovaRadius                 = {:g}\n", PopIIISupernovaRadius);
-  enzo::print(fptr, "PopIIISupernovaUseColour              = {}\n", PopIIISupernovaUseColour);
-  enzo::print(fptr, "PopIIISupernovaMustRefine             = {}\n", PopIIISupernovaMustRefine);
-  enzo::print(fptr, "PopIIISupernovaMustRefineResolution   = {}\n",
-              PopIIISupernovaMustRefineResolution);
+  enzo::write_param(fptr, "StarClusterUseMetalField", StarClusterUseMetalField);
+  enzo::write_param(fptr, "StarClusterUnresolvedModel", StarClusterUnresolvedModel);
+  enzo::write_param(fptr, "StarClusterMinDynamicalTime", StarClusterMinDynamicalTime);
+  enzo::write_param(fptr, "StarClusterIonizingLuminosity", StarClusterIonizingLuminosity);
+  enzo::write_param(fptr, "StarClusterHeliumIonization", StarClusterHeliumIonization);
+  enzo::write_param(fptr, "StarClusterSNEnergy", StarClusterSNEnergy);
+  enzo::write_param(fptr, "StarClusterSNRadius", StarClusterSNRadius);
+  enzo::write_param(fptr, "StarClusterFormEfficiency", StarClusterFormEfficiency);
+  enzo::write_param(fptr, "StarClusterMinimumMass", StarClusterMinimumMass);
+  enzo::write_param(fptr, "StarClusterCombineRadius", StarClusterCombineRadius);
+  enzo::write_param_array(fptr, "StarClusterRegionLeftEdge", StarClusterRegionLeftEdge, 3);
+  enzo::write_param_array(fptr, "StarClusterRegionRightEdge", StarClusterRegionRightEdge, 3);
+  enzo::write_param(fptr, "PopIIIStarMass", PopIIIStarMass);
+  enzo::write_param(fptr, "PopIIIInitialMassFunction", PopIIIInitialMassFunction);
+  enzo::write_param(fptr, "PopIIIInitialMassFunctionSeed", PopIIIInitialMassFunctionSeed);
+  enzo::write_param(fptr, "PopIIIInitialMassFunctionCalls", PopIIIInitialMassFunctionCalls);
+  enzo::write_param_multi(fptr, "PopIIIMassRange", PopIIILowerMassCutoff, PopIIIUpperMassCutoff);
+  enzo::write_param(fptr, "PopIIIInitialMassFunctionSlope", PopIIIInitialMassFunctionSlope);
+  enzo::write_param(fptr, "PopIIIHeliumIonization", PopIIIHeliumIonization);
+  enzo::write_param(fptr, "PopIIIBlackHoles", PopIIIBlackHoles);
+  enzo::write_param(fptr, "PopIIIBHLuminosityEfficiency", PopIIIBHLuminosityEfficiency);
+  enzo::write_param(fptr, "PopIIIOverDensityThreshold", PopIIIOverDensityThreshold);
+  enzo::write_param(fptr, "PopIIIH2CriticalFraction", PopIIIH2CriticalFraction);
+  enzo::write_param(fptr, "PopIIIMetalCriticalFraction", PopIIIMetalCriticalFraction);
+  enzo::write_param(fptr, "PopIIISupernovaExplosions", PopIIISupernovaExplosions);
+  enzo::write_param(fptr, "PopIIISupernovaRadius", PopIIISupernovaRadius);
+  enzo::write_param(fptr, "PopIIISupernovaUseColour", PopIIISupernovaUseColour);
+  enzo::write_param(fptr, "PopIIISupernovaMustRefine", PopIIISupernovaMustRefine);
+  enzo::write_param(fptr, "PopIIISupernovaMustRefineResolution",
+                    PopIIISupernovaMustRefineResolution);
 
-  enzo::print(fptr, "PopIIIColorDensityThreshold           = {:g}\n", PopIIIColorDensityThreshold);
-  enzo::print(fptr, "PopIIIColorMass                       = {:g}\n", PopIIIColorMass);
-  enzo::print(fptr, "PopIIIUseHypernova                    = {}\n", PopIIIUseHypernova);
-  enzo::print(fptr, "PopIIIOutputOnFeedback                = {}\n\n", PopIIIOutputOnFeedback);
+  enzo::write_param(fptr, "PopIIIColorDensityThreshold", PopIIIColorDensityThreshold);
+  enzo::write_param(fptr, "PopIIIColorMass", PopIIIColorMass);
+  enzo::write_param(fptr, "PopIIIUseHypernova", PopIIIUseHypernova);
+  enzo::write_param(fptr, "PopIIIOutputOnFeedback", PopIIIOutputOnFeedback);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "MBHAccretion                          = {}\n", MBHAccretion);
-  enzo::print(fptr, "MBHAccretionRadius                    = {:g}\n", MBHAccretionRadius);
-  enzo::print(fptr, "MBHAccretingMassRatio                 = {:g}\n", MBHAccretingMassRatio);
-  enzo::print(fptr, "MBHAccretionFixedTemperature          = {:g}\n", MBHAccretionFixedTemperature);
-  enzo::print(fptr, "MBHAccretionFixedRate                 = {:g}\n", MBHAccretionFixedRate);
-  enzo::print(fptr, "MBHTurnOffStarFormation               = {}\n", MBHTurnOffStarFormation);
-  enzo::print(fptr, "MBHCombineRadius                      = {:g}\n", MBHCombineRadius);
-  enzo::print(fptr, "MBHMinDynamicalTime                   = {:g}\n", MBHMinDynamicalTime);
-  enzo::print(fptr, "MBHMinimumMass                        = {:g}\n\n", MBHMinimumMass);
+  enzo::write_param(fptr, "MBHAccretion", MBHAccretion);
+  enzo::write_param(fptr, "MBHAccretionRadius", MBHAccretionRadius);
+  enzo::write_param(fptr, "MBHAccretingMassRatio", MBHAccretingMassRatio);
+  enzo::write_param(fptr, "MBHAccretionFixedTemperature", MBHAccretionFixedTemperature);
+  enzo::write_param(fptr, "MBHAccretionFixedRate", MBHAccretionFixedRate);
+  enzo::write_param(fptr, "MBHTurnOffStarFormation", MBHTurnOffStarFormation);
+  enzo::write_param(fptr, "MBHCombineRadius", MBHCombineRadius);
+  enzo::write_param(fptr, "MBHMinDynamicalTime", MBHMinDynamicalTime);
+  enzo::write_param(fptr, "MBHMinimumMass", MBHMinimumMass);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "MBHFeedback                           = {}\n", MBHFeedback);
-  enzo::print(fptr, "MBHFeedbackRadiativeEfficiency        = {:g}\n",
-              MBHFeedbackRadiativeEfficiency);
-  enzo::print(fptr, "MBHFeedbackEnergyCoupling             = {:g}\n", MBHFeedbackEnergyCoupling);
-  enzo::print(fptr, "MBHFeedbackMassEjectionFraction       = {:g}\n",
-              MBHFeedbackMassEjectionFraction);
-  enzo::print(fptr, "MBHFeedbackMetalYield                 = {:g}\n", MBHFeedbackMetalYield);
-  enzo::print(fptr, "MBHFeedbackThermalRadius              = {:g}\n", MBHFeedbackThermalRadius);
-  enzo::print(fptr, "MBHFeedbackJetsThresholdMass          = {:g}\n\n",
-              MBHFeedbackJetsThresholdMass);
+  enzo::write_param(fptr, "MBHFeedback", MBHFeedback);
+  enzo::write_param(fptr, "MBHFeedbackRadiativeEfficiency", MBHFeedbackRadiativeEfficiency);
+  enzo::write_param(fptr, "MBHFeedbackEnergyCoupling", MBHFeedbackEnergyCoupling);
+  enzo::write_param(fptr, "MBHFeedbackMassEjectionFraction", MBHFeedbackMassEjectionFraction);
+  enzo::write_param(fptr, "MBHFeedbackMetalYield", MBHFeedbackMetalYield);
+  enzo::write_param(fptr, "MBHFeedbackThermalRadius", MBHFeedbackThermalRadius);
+  enzo::write_param(fptr, "MBHFeedbackJetsThresholdMass", MBHFeedbackJetsThresholdMass);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "MBHParticleIO                         = {}\n", MBHParticleIO);
-  if (MBHParticleIOFilename != NULL)
-    enzo::print(fptr, "MBHParticleIOFilename               = {}\n", MBHParticleIOFilename);
-  if (MBHInsertLocationFilename != NULL)
-    enzo::print(fptr, "MBHInsertLocationFilename           = {}\n\n", MBHInsertLocationFilename);
+  enzo::write_param(fptr, "MBHParticleIO", MBHParticleIO);
+  enzo::write_param_if_set(fptr, "MBHParticleIOFilename", MBHParticleIOFilename);
+  if (MBHInsertLocationFilename != NULL) {
+    enzo::write_param(fptr, "MBHInsertLocationFilename", MBHInsertLocationFilename);
+    std::fputc('\n', fptr);
+  }
 
-  enzo::print(fptr, "ClusterSMBHFeedback           = {}\n", ClusterSMBHFeedback);
-  enzo::print(fptr, "ClusterSMBHJetMdot            = {:f}\n", ClusterSMBHJetMdot);
-  enzo::print(fptr, "ClusterSMBHJetVelocity        = {:f}\n", ClusterSMBHJetVelocity);
-  enzo::print(fptr, "ClusterSMBHJetRadius          = {:f}\n", ClusterSMBHJetRadius);
-  enzo::print(fptr, "ClusterSMBHJetLaunchOffset    = {:f}\n", ClusterSMBHJetLaunchOffset);
-  enzo::print(fptr, "ClusterSMBHStartTime          = {:f}\n", ClusterSMBHStartTime);
-  enzo::print(fptr, "ClusterSMBHTramp              = {:f}\n", ClusterSMBHTramp);
-  enzo::print(fptr, "ClusterSMBHJetOpenAngleRadius = {:f}\n", ClusterSMBHJetOpenAngleRadius);
-  enzo::print(fptr, "ClusterSMBHFastJetRadius      = {:f}\n", ClusterSMBHFastJetRadius);
-  enzo::print(fptr, "ClusterSMBHFastJetVelocity    = {:f}\n", ClusterSMBHFastJetVelocity);
-  enzo::print(fptr, "ClusterSMBHJetEdot            = {:f}\n", ClusterSMBHJetEdot);
-  enzo::print(fptr, "ClusterSMBHKineticFraction    = {:f}\n", ClusterSMBHKineticFraction);
-  enzo::print(fptr, "ClusterSMBHJetAngleTheta      = {:f}\n", ClusterSMBHJetAngleTheta);
-  enzo::print(fptr, "ClusterSMBHJetAnglePhi        = {:f}\n", ClusterSMBHJetAnglePhi);
-  enzo::print(fptr, "ClusterSMBHJetPrecessionPeriod= {:f}\n", ClusterSMBHJetPrecessionPeriod);
-  enzo::print(fptr, "ClusterSMBHCalculateGasMass   = {}\n", ClusterSMBHCalculateGasMass);
-  enzo::print(fptr, "ClusterSMBHFeedbackSwitch     = {}\n", ClusterSMBHFeedbackSwitch);
-  enzo::print(fptr, "ClusterSMBHEnoughColdGas      = {:f}\n", ClusterSMBHEnoughColdGas);
-  enzo::print(fptr, "ClusterSMBHAccretionTime      = {:f}\n", ClusterSMBHAccretionTime);
-  enzo::print(fptr, "ClusterSMBHJetDim             = {}\n", ClusterSMBHJetDim);
-  enzo::print(fptr, "ClusterSMBHAccretionEpsilon   = {:f}\n", ClusterSMBHAccretionEpsilon);
-  enzo::print(fptr, "ClusterSMBHDiskRadius         = {:f}\n", ClusterSMBHDiskRadius);
-  enzo::print(fptr, "ClusterSMBHBCG                = {:f}\n", ClusterSMBHBCG);
-  enzo::print(fptr, "ClusterSMBHMass               = {:f}\n", ClusterSMBHMass);
-  enzo::print(fptr, "EllipticalGalaxyRe            = {:f}\n", EllipticalGalaxyRe);
-  enzo::print(fptr, "OldStarFeedbackAlpha          = {:f}\n", OldStarFeedbackAlpha);
-  enzo::print(fptr, "SNIaFeedbackEnergy            = {:f}\n", SNIaFeedbackEnergy);
-  enzo::print(fptr, "StellarWindSpeed              = {:f}\n", StellarWindSpeed);
-  enzo::print(fptr, "StellarWindDensity              = {:f}\n", StellarWindDensity);
-  enzo::print(fptr, "StellarWindRadius              = {:f}\n", StellarWindRadius);
-  enzo::print(fptr, "StellarWindTemperature         = {:f}\n", StellarWindTemperature);
-  enzo::print(fptr, "StellarWindCenterPosition   = ");
-  WriteListOfFloats(fptr, MetaData.TopGridRank, StellarWindCenterPosition);
+  enzo::write_param(fptr, "ClusterSMBHFeedback", ClusterSMBHFeedback);
+  enzo::write_param(fptr, "ClusterSMBHJetMdot", ClusterSMBHJetMdot);
+  enzo::write_param(fptr, "ClusterSMBHJetVelocity", ClusterSMBHJetVelocity);
+  enzo::write_param(fptr, "ClusterSMBHJetRadius", ClusterSMBHJetRadius);
+  enzo::write_param(fptr, "ClusterSMBHJetLaunchOffset", ClusterSMBHJetLaunchOffset);
+  enzo::write_param(fptr, "ClusterSMBHStartTime", ClusterSMBHStartTime);
+  enzo::write_param(fptr, "ClusterSMBHTramp", ClusterSMBHTramp);
+  enzo::write_param(fptr, "ClusterSMBHJetOpenAngleRadius", ClusterSMBHJetOpenAngleRadius);
+  enzo::write_param(fptr, "ClusterSMBHFastJetRadius", ClusterSMBHFastJetRadius);
+  enzo::write_param(fptr, "ClusterSMBHFastJetVelocity", ClusterSMBHFastJetVelocity);
+  enzo::write_param(fptr, "ClusterSMBHJetEdot", ClusterSMBHJetEdot);
+  enzo::write_param(fptr, "ClusterSMBHKineticFraction", ClusterSMBHKineticFraction);
+  enzo::write_param(fptr, "ClusterSMBHJetAngleTheta", ClusterSMBHJetAngleTheta);
+  enzo::write_param(fptr, "ClusterSMBHJetAnglePhi", ClusterSMBHJetAnglePhi);
+  enzo::write_param(fptr, "ClusterSMBHJetPrecessionPeriod", ClusterSMBHJetPrecessionPeriod);
+  enzo::write_param(fptr, "ClusterSMBHCalculateGasMass", ClusterSMBHCalculateGasMass);
+  enzo::write_param(fptr, "ClusterSMBHFeedbackSwitch", ClusterSMBHFeedbackSwitch);
+  enzo::write_param(fptr, "ClusterSMBHEnoughColdGas", ClusterSMBHEnoughColdGas);
+  enzo::write_param(fptr, "ClusterSMBHAccretionTime", ClusterSMBHAccretionTime);
+  enzo::write_param(fptr, "ClusterSMBHJetDim", ClusterSMBHJetDim);
+  enzo::write_param(fptr, "ClusterSMBHAccretionEpsilon", ClusterSMBHAccretionEpsilon);
+  enzo::write_param(fptr, "ClusterSMBHDiskRadius", ClusterSMBHDiskRadius);
+  enzo::write_param(fptr, "ClusterSMBHBCG", ClusterSMBHBCG);
+  enzo::write_param(fptr, "ClusterSMBHMass", ClusterSMBHMass);
+  enzo::write_param(fptr, "EllipticalGalaxyRe", EllipticalGalaxyRe);
+  enzo::write_param(fptr, "OldStarFeedbackAlpha", OldStarFeedbackAlpha);
+  enzo::write_param(fptr, "SNIaFeedbackEnergy", SNIaFeedbackEnergy);
+  enzo::write_param(fptr, "StellarWindSpeed", StellarWindSpeed);
+  enzo::write_param(fptr, "StellarWindDensity", StellarWindDensity);
+  enzo::write_param(fptr, "StellarWindRadius", StellarWindRadius);
+  enzo::write_param(fptr, "StellarWindTemperature", StellarWindTemperature);
+  enzo::write_param_array(fptr, "StellarWindCenterPosition", StellarWindCenterPosition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
 
-  enzo::print(fptr, "H2StarMakerEfficiency              = {:g}\n", H2StarMakerEfficiency);
-  enzo::print(fptr, "H2StarMakerNumberDensityThreshold  = {:g}\n",
-              H2StarMakerNumberDensityThreshold);
-  enzo::print(fptr, "H2StarMakerMinimumMass             = {:g}\n", H2StarMakerMinimumMass);
-  enzo::print(fptr, "H2StarMakerMinimumH2FractionForStarFormation = {:g}\n",
-              H2StarMakerMinimumH2FractionForStarFormation);
-  enzo::print(fptr, "H2StarMakerStochastic              = {}\n", H2StarMakerStochastic);
-  enzo::print(fptr, "H2StarMakerUseSobolevColumn        = {}\n", H2StarMakerUseSobolevColumn);
-  enzo::print(fptr, "H2StarMakerSigmaOverR              = {:g}\n", H2StarMakerSigmaOverR);
-  enzo::print(fptr, "H2StarMakerAssumeColdWarmPressureBalance = {}\n",
-              H2StarMakerAssumeColdWarmPressureBalance);
-  enzo::print(fptr, "H2StarMakerH2DissociationFlux_MW   = {:g}\n",
-              H2StarMakerH2DissociationFlux_MW);
-  enzo::print(fptr, "H2StarMakerH2FloorInColdGas        = {:g}\n\n", H2StarMakerH2FloorInColdGas);
-  enzo::print(fptr, "H2StarMakerColdGasTemperature      = {:g}\n\n", H2StarMakerColdGasTemperature);
+  enzo::write_param(fptr, "H2StarMakerEfficiency", H2StarMakerEfficiency);
+  enzo::write_param(fptr, "H2StarMakerNumberDensityThreshold", H2StarMakerNumberDensityThreshold);
+  enzo::write_param(fptr, "H2StarMakerMinimumMass", H2StarMakerMinimumMass);
+  enzo::write_param(fptr, "H2StarMakerMinimumH2FractionForStarFormation",
+                    H2StarMakerMinimumH2FractionForStarFormation);
+  enzo::write_param(fptr, "H2StarMakerStochastic", H2StarMakerStochastic);
+  enzo::write_param(fptr, "H2StarMakerUseSobolevColumn", H2StarMakerUseSobolevColumn);
+  enzo::write_param(fptr, "H2StarMakerSigmaOverR", H2StarMakerSigmaOverR);
+  enzo::write_param(fptr, "H2StarMakerAssumeColdWarmPressureBalance",
+                    H2StarMakerAssumeColdWarmPressureBalance);
+  enzo::write_param(fptr, "H2StarMakerH2DissociationFlux_MW", H2StarMakerH2DissociationFlux_MW);
+  enzo::write_param(fptr, "H2StarMakerH2FloorInColdGas", H2StarMakerH2FloorInColdGas);
+  std::fputc('\n', fptr);
+  enzo::write_param(fptr, "H2StarMakerColdGasTemperature", H2StarMakerColdGasTemperature);
+  std::fputc('\n', fptr);
 
-  enzo::print(fptr, "StarMakerMinimumMassRamp           = {}\n", StarMakerMinimumMassRamp);
-  enzo::print(fptr, "StarMakerMinimumMassRampStartTime  = {:g}\n",
-              StarMakerMinimumMassRampStartTime);
-  enzo::print(fptr, "StarMakerMinimumMassRampStartMass  = {:g}\n",
-              StarMakerMinimumMassRampStartMass);
-  enzo::print(fptr, "StarMakerMinimumMassRampEndTime    = {:g}\n", StarMakerMinimumMassRampEndTime);
-  enzo::print(fptr, "StarMakerMinimumMassRampEndMass    = {:g}\n", StarMakerMinimumMassRampEndMass);
+  enzo::write_param(fptr, "StarMakerMinimumMassRamp", StarMakerMinimumMassRamp);
+  enzo::write_param(fptr, "StarMakerMinimumMassRampStartTime", StarMakerMinimumMassRampStartTime);
+  enzo::write_param(fptr, "StarMakerMinimumMassRampStartMass", StarMakerMinimumMassRampStartMass);
+  enzo::write_param(fptr, "StarMakerMinimumMassRampEndTime", StarMakerMinimumMassRampEndTime);
+  enzo::write_param(fptr, "StarMakerMinimumMassRampEndMass", StarMakerMinimumMassRampEndMass);
 
-  enzo::print(fptr, "StarFeedbackThermalEfficiencyRamp           = {}\n",
-              StarFeedbackThermalEfficiencyRamp);
-  enzo::print(fptr, "StarFeedbackThermalEfficiencyRampStartTime  = {:g}\n",
-              StarFeedbackThermalEfficiencyRampStartTime);
-  enzo::print(fptr, "StarFeedbackThermalEfficiencyRampStartValue  = {:g}\n",
-              StarFeedbackThermalEfficiencyRampStartValue);
-  enzo::print(fptr, "StarFeedbackThermalEfficiencyRampEndTime    = {:g}\n",
-              StarFeedbackThermalEfficiencyRampEndTime);
-  enzo::print(fptr, "StarFeedbackThermalEfficiencyRampEndValue   = {:g}\n",
-              StarFeedbackThermalEfficiencyRampEndValue);
+  enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRamp", StarFeedbackThermalEfficiencyRamp);
+  enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRampStartTime",
+                    StarFeedbackThermalEfficiencyRampStartTime);
+  enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRampStartValue",
+                    StarFeedbackThermalEfficiencyRampStartValue);
+  enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRampEndTime",
+                    StarFeedbackThermalEfficiencyRampEndTime);
+  enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRampEndValue",
+                    StarFeedbackThermalEfficiencyRampEndValue);
 
   /* Most Stanford additions: */
 
-  enzo::print(fptr, "UseHydro                   = {}\n", UseHydro);
-  enzo::print(fptr, "Theta_Limiter              = {:f}\n", Theta_Limiter);
-  enzo::print(fptr, "RiemannSolver              = {}\n", RiemannSolver);
-  enzo::print(fptr, "RiemannSolverFallback      = {}\n", RiemannSolverFallback);
-  enzo::print(fptr, "ConservativeReconstruction = {}\n", ConservativeReconstruction);
-  enzo::print(fptr, "PositiveReconstruction     = {}\n", PositiveReconstruction);
-  enzo::print(fptr, "ReconstructionMethod       = {}\n", ReconstructionMethod);
-  enzo::print(fptr, "UsePhysicalUnit            = {}\n", UsePhysicalUnit);
-  enzo::print(fptr, "UseFloor                   = {}\n", UseFloor);
-  enzo::print(fptr, "UseViscosity               = {}\n", UseViscosity);
-  enzo::print(fptr, "ViscosityCoefficient       = {:g}\n", ViscosityCoefficient);
-  enzo::print(fptr, "UseAmbipolarDiffusion      = {}\n", UseAmbipolarDiffusion);
-  enzo::print(fptr, "UseResistivity             = {}\n", UseResistivity);
-  enzo::print(fptr, "SmallRho                   = {:g}\n", SmallRho);
-  enzo::print(fptr, "SmallP                     = {:g}\n", SmallP);
-  enzo::print(fptr, "SmallT                     = {:g}\n", SmallT);
-  enzo::print(fptr, "MaximumAlvenSpeed          = {:g}\n", MaximumAlvenSpeed);
-  enzo::print(fptr, "Coordinate                 = {}\n", Coordinate);
-  enzo::print(fptr, "EOSType                    = {}\n", EOSType);
-  enzo::print(fptr, "EOSSoundSpeed              = {:g}\n", EOSSoundSpeed);
-  enzo::print(fptr, "EOSCriticalDensity         = {:g}\n", EOSCriticalDensity);
-  enzo::print(fptr, "EOSGamma                   = {:g}\n", EOSGamma);
-  enzo::print(fptr, "Mu                         = {:g}\n", Mu);
-  enzo::print(fptr, "DivBDampingLength          = {:g}\n", DivBDampingLength);
-  enzo::print(fptr, "UseConstantAcceleration    = {}\n", UseConstantAcceleration);
-  enzo::print(fptr, "ConstantAcceleration       = {:g} {:g} {:g}\n", ConstantAcceleration[0],
-              ConstantAcceleration[1], ConstantAcceleration[2]);
+  enzo::write_param(fptr, "UseHydro", UseHydro);
+  enzo::write_param(fptr, "Theta_Limiter", Theta_Limiter);
+  enzo::write_param(fptr, "RiemannSolver", RiemannSolver);
+  enzo::write_param(fptr, "RiemannSolverFallback", RiemannSolverFallback);
+  enzo::write_param(fptr, "ConservativeReconstruction", ConservativeReconstruction);
+  enzo::write_param(fptr, "PositiveReconstruction", PositiveReconstruction);
+  enzo::write_param(fptr, "ReconstructionMethod", ReconstructionMethod);
+  enzo::write_param(fptr, "UsePhysicalUnit", UsePhysicalUnit);
+  enzo::write_param(fptr, "UseFloor", UseFloor);
+  enzo::write_param(fptr, "UseViscosity", UseViscosity);
+  enzo::write_param(fptr, "ViscosityCoefficient", ViscosityCoefficient);
+  enzo::write_param(fptr, "UseAmbipolarDiffusion", UseAmbipolarDiffusion);
+  enzo::write_param(fptr, "UseResistivity", UseResistivity);
+  enzo::write_param(fptr, "SmallRho", SmallRho);
+  enzo::write_param(fptr, "SmallP", SmallP);
+  enzo::write_param(fptr, "SmallT", SmallT);
+  enzo::write_param(fptr, "MaximumAlvenSpeed", MaximumAlvenSpeed);
+  enzo::write_param(fptr, "Coordinate", Coordinate);
+  enzo::write_param(fptr, "EOSType", EOSType);
+  enzo::write_param(fptr, "EOSSoundSpeed", EOSSoundSpeed);
+  enzo::write_param(fptr, "EOSCriticalDensity", EOSCriticalDensity);
+  enzo::write_param(fptr, "EOSGamma", EOSGamma);
+  enzo::write_param(fptr, "Mu", Mu);
+  enzo::write_param(fptr, "DivBDampingLength", DivBDampingLength);
+  enzo::write_param(fptr, "UseConstantAcceleration", UseConstantAcceleration);
+  enzo::write_param_array(fptr, "ConstantAcceleration", ConstantAcceleration, 3);
 
-  enzo::print(fptr, "UseDrivingField            = {}\n", UseDrivingField);
-  enzo::print(fptr, "DrivingEfficiency          = {:f}\n", DrivingEfficiency);
-  enzo::print(fptr, "MixSpeciesAndColors     = {}\n", MixSpeciesAndColors);
+  enzo::write_param(fptr, "UseDrivingField", UseDrivingField);
+  enzo::write_param(fptr, "DrivingEfficiency", DrivingEfficiency);
+  enzo::write_param(fptr, "MixSpeciesAndColors", MixSpeciesAndColors);
 #ifdef ECUDA
-  enzo::print(fptr, "UseCUDA = {}\n", UseCUDA);
+  enzo::write_param(fptr, "UseCUDA", UseCUDA);
 #endif
 
   /* Poisson Solver */
 
-  enzo::print(fptr, "PoissonDivergenceCleaningBoundaryBuffer = {}\n",
-              PoissonDivergenceCleaningBoundaryBuffer);
-  enzo::print(fptr, "UsePoissonDivergenceCleaning            = {}\n", UsePoissonDivergenceCleaning);
-  enzo::print(fptr, "PoissonDivergenceCleaningThreshold      = {:g}\n",
-              PoissonDivergenceCleaningThreshold);
-  enzo::print(fptr, "PoissonApproximationThreshold    = {:g}\n", PoissonApproximationThreshold);
-  enzo::print(fptr, "PoissonBoundaryType    = {}\n", PoissonBoundaryType);
+  enzo::write_param(fptr, "PoissonDivergenceCleaningBoundaryBuffer",
+                    PoissonDivergenceCleaningBoundaryBuffer);
+  enzo::write_param(fptr, "UsePoissonDivergenceCleaning", UsePoissonDivergenceCleaning);
+  enzo::write_param(fptr, "PoissonDivergenceCleaningThreshold", PoissonDivergenceCleaningThreshold);
+  enzo::write_param(fptr, "PoissonApproximationThreshold", PoissonApproximationThreshold);
+  enzo::write_param(fptr, "PoissonBoundaryType", PoissonBoundaryType);
 
   /* Gas Drag */
-  enzo::print(fptr, "UseGasDrag                       = {}\n", UseGasDrag);
-  enzo::print(fptr, "GasDragCoefficient               = {:f}\n", GasDragCoefficient);
+  enzo::write_param(fptr, "UseGasDrag", UseGasDrag);
+  enzo::write_param(fptr, "GasDragCoefficient", GasDragCoefficient);
 
   /* Shearing Box Boundary parameters */
-  enzo::print(fptr, "AngularVelocity              = {:f}\n", AngularVelocity);
-  enzo::print(fptr, "VelocityGradient             = {:f}\n", VelocityGradient);
-  enzo::print(fptr, "ShearingVelocityDirection    = {}\n", ShearingVelocityDirection);
-  enzo::print(fptr, "ShearingBoxProblemType    = {}\n\n", ShearingBoxProblemType);
+  enzo::write_param(fptr, "AngularVelocity", AngularVelocity);
+  enzo::write_param(fptr, "VelocityGradient", VelocityGradient);
+  enzo::write_param(fptr, "ShearingVelocityDirection", ShearingVelocityDirection);
+  enzo::write_param(fptr, "ShearingBoxProblemType", ShearingBoxProblemType);
+  std::fputc('\n', fptr);
 
   /* write data which defines the boundary conditions */
 
-  enzo::print(fptr, "LeftFaceBoundaryCondition  = ");
-  WriteListOfInts(fptr, MetaData.TopGridRank, (Eint *)MetaData.LeftFaceBoundaryCondition);
-  enzo::print(fptr, "RightFaceBoundaryCondition = ");
-  WriteListOfInts(fptr, MetaData.TopGridRank, (Eint *)MetaData.RightFaceBoundaryCondition);
-  if (MetaData.BoundaryConditionName)
-    enzo::print(fptr, "BoundaryConditionName      = {}\n\n", MetaData.BoundaryConditionName);
+  enzo::write_param_array(fptr, "LeftFaceBoundaryCondition",
+                          (Eint *)MetaData.LeftFaceBoundaryCondition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  enzo::write_param_array(fptr, "RightFaceBoundaryCondition",
+                          (Eint *)MetaData.RightFaceBoundaryCondition,
+                          static_cast<std::size_t>(MetaData.TopGridRank));
+  if (MetaData.BoundaryConditionName) {
+    enzo::write_param(fptr, "BoundaryConditionName", MetaData.BoundaryConditionName);
+    std::fputc('\n', fptr);
+  }
 
   /* If appropriate, write Cosmology data. */
 
@@ -1144,70 +1094,65 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
                      enzo::pow(Real(RefineBy), Real(MustRefineParticlesRefineToLevel))),
                 3);
   //MHDCT variables
-  enzo::print(fptr, "MHDCTSlopeLimiter          = {}\n", MHDCTSlopeLimiter);
-  enzo::print(fptr, "MHDCTDualEnergyMethod          = {}\n", MHDCTDualEnergyMethod);
-  enzo::print(fptr, "MHDCTPowellSource          = {}\n", MHDCTPowellSource);
-  enzo::print(fptr, "WriteBoundary          = {}\n", WriteBoundary);
-  enzo::print(fptr, "CT_AthenaDissipation          ={:g}\n", CT_AthenaDissipation);
-  enzo::print(fptr, "MHD_WriteElectric             ={}\n", MHD_WriteElectric);
-  enzo::print(fptr, "tiny_pressure                 ={:g}\n", tiny_pressure);
-  enzo::print(fptr, "MHD_CT_Method                 ={}\n", MHD_CT_Method);
-  enzo::print(fptr, "NumberOfGhostZones           ={}\n", NumberOfGhostZones);
-  enzo::print(fptr, "IsothermalSoundSpeed          ={:g}\n", IsothermalSoundSpeed);
-  enzo::print(fptr, "MHD_ProjectB                  ={}\n", MHD_ProjectB);
-  enzo::print(fptr, "MHD_ProjectE                  ={}\n", MHD_ProjectE);
-  enzo::print(fptr, "EquationOfState               ={}\n", EquationOfState);
+  enzo::write_param(fptr, "MHDCTSlopeLimiter", MHDCTSlopeLimiter);
+  enzo::write_param(fptr, "MHDCTDualEnergyMethod", MHDCTDualEnergyMethod);
+  enzo::write_param(fptr, "MHDCTPowellSource", MHDCTPowellSource);
+  enzo::write_param(fptr, "WriteBoundary", WriteBoundary);
+  enzo::write_param(fptr, "CT_AthenaDissipation", CT_AthenaDissipation);
+  enzo::write_param(fptr, "MHD_WriteElectric", MHD_WriteElectric);
+  enzo::write_param(fptr, "tiny_pressure", tiny_pressure);
+  enzo::write_param(fptr, "MHD_CT_Method", MHD_CT_Method);
+  enzo::write_param(fptr, "NumberOfGhostZones", NumberOfGhostZones);
+  enzo::write_param(fptr, "IsothermalSoundSpeed", IsothermalSoundSpeed);
+  enzo::write_param(fptr, "MHD_ProjectB", MHD_ProjectB);
+  enzo::write_param(fptr, "MHD_ProjectE", MHD_ProjectE);
+  enzo::write_param(fptr, "EquationOfState", EquationOfState);
 
-  enzo::print(fptr, "CorrectParentBoundaryFlux          = {}\n", CorrectParentBoundaryFlux);
+  enzo::write_param(fptr, "CorrectParentBoundaryFlux", CorrectParentBoundaryFlux);
 
-  enzo::print(fptr, "StoreDomainBoundaryMassFlux = {}\n", StoreDomainBoundaryMassFlux);
-  enzo::print(fptr, "BoundaryMassFluxFilename = {}\n", BoundaryMassFluxFilename);
+  enzo::write_param(fptr, "StoreDomainBoundaryMassFlux", StoreDomainBoundaryMassFlux);
+  enzo::write_param(fptr, "BoundaryMassFluxFilename", BoundaryMassFluxFilename);
   for (dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (BoundaryMassFluxFieldNumbers[dim] >= 0) {
-      enzo::print(fptr, "BoundaryMassFluxFieldNumbers[{}]     = {}\n", dim,
-                  BoundaryMassFluxFieldNumbers[dim]);
-      enzo::print(fptr, "BoundaryMassFluxContainer[{}]        = {:e}\n", dim,
-                  BoundaryMassFluxContainer[dim]);
+      enzo::write_param_indexed(fptr, "BoundaryMassFluxFieldNumbers", dim,
+                                BoundaryMassFluxFieldNumbers[dim]);
+      enzo::write_param_indexed(fptr, "BoundaryMassFluxContainer", dim,
+                                BoundaryMassFluxContainer[dim]);
     }
   }
 
   /* Supernova magnetic seed field */
-  enzo::print(fptr, "UseMagneticSupernovaFeedback = {}\n", UseMagneticSupernovaFeedback);
-  enzo::print(fptr, "MagneticSupernovaRadius = {:g}\n", MagneticSupernovaRadius);
-  enzo::print(fptr, "MagneticSupernovaEnergy = {:g}\n", MagneticSupernovaEnergy);
-  enzo::print(fptr, "MagneticSupernovaDuration = {:g}\n", MagneticSupernovaDuration);
+  enzo::write_param(fptr, "UseMagneticSupernovaFeedback", UseMagneticSupernovaFeedback);
+  enzo::write_param(fptr, "MagneticSupernovaRadius", MagneticSupernovaRadius);
+  enzo::write_param(fptr, "MagneticSupernovaEnergy", MagneticSupernovaEnergy);
+  enzo::write_param(fptr, "MagneticSupernovaDuration", MagneticSupernovaDuration);
 
   /* Rotating PopIII Stars Model */
-  enzo::print(fptr, "PopIIIRotating = {}\n", PopIIIRotating);
+  enzo::write_param(fptr, "PopIIIRotating", PopIIIRotating);
 
   /* Output current time */
   time_t ID;
   ID = time(NULL);
-  enzo::print(fptr, "CurrentTimeIdentifier = {}\n", Eint(ID));
+  enzo::write_param(fptr, "CurrentTimeIdentifier", Eint(ID));
 
   /* If the simulation was given a name, write that. */
-  if (MetaData.MetaDataIdentifier != NULL) {
-    enzo::print(fptr, "MetaDataIdentifier              = {}\n", MetaData.MetaDataIdentifier);
-  }
+  enzo::write_param_if_set(fptr, "MetaDataIdentifier", MetaData.MetaDataIdentifier);
   /* Write unique simulation identifier. */
-  enzo::print(fptr, "MetaDataSimulationUUID          = {}\n", MetaData.SimulationUUID);
+  enzo::write_param(fptr, "MetaDataSimulationUUID", MetaData.SimulationUUID);
 #ifdef USE_UUID
   /* Give this dataset a unique identifier. */
   char dset_uuid[MAX_LINE_LENGTH];
   get_uuid(dset_uuid);
-  enzo::print(fptr, "MetaDataDatasetUUID             = {}\n", dset_uuid);
+  enzo::write_param(fptr, "MetaDataDatasetUUID", dset_uuid);
 #endif
   /* If the restart data had a UUID, write that. */
-  if (MetaData.RestartDatasetUUID != NULL) {
-    enzo::print(fptr, "MetaDataRestartDatasetUUID      = {}\n", MetaData.RestartDatasetUUID);
-  }
-  if (MetaData.InitialConditionsUUID != NULL) {
-    enzo::print(fptr, "MetaDataInitialConditionsUUID   = {}\n", MetaData.InitialConditionsUUID);
-  }
+  enzo::write_param_if_set(fptr, "MetaDataRestartDatasetUUID", MetaData.RestartDatasetUUID);
+  enzo::write_param_if_set(fptr, "MetaDataInitialConditionsUUID", MetaData.InitialConditionsUUID);
 
   /* write version info */
 
-  enzo::print(fptr, "VersionNumber              = {:f}\n\n", VERSION);
+  enzo::write_param(fptr, "VersionNumber", VERSION);
+  std::fputc('\n', fptr);
 
 #ifdef USE_UUID
   if (name != NULL)

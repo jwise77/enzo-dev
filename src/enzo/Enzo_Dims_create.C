@@ -5,10 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-
-void my_exit(Eint status);
 
 // External C prototype for MPICH v1.0 routine
 extern "C" std::int32_t XXMPI_Dims_create(std::int32_t nnodes, std::int32_t ndims,
@@ -49,7 +46,14 @@ Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims) {
     mpi_layout[i] = 0;
   }
 
+#ifdef USE_MPI
+  if (XXMPI_Dims_create(mcpu, rank, mpi_layout) != MPI_SUCCESS) {
+    enzo::print(stderr, "Error in MPI_Dims_create.\n");
+    return FAIL;
+  }
+#else
   XXMPI_Dims_create(mcpu, rank, mpi_layout);
+#endif
 
   for (i = 0; i < ndims; i++) {
     dims[i] = mpi_layout[i];

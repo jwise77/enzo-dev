@@ -4,13 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#define REQUIRE(cond)                                                           \
-  do {                                                                          \
-    if (!(cond)) {                                                              \
-      std::fprintf(stderr, "FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-      std::abort();                                                             \
-    }                                                                           \
-  } while (0)
+#include "EnzoTestHelpers.h"
 
 #if defined(CONFIG_PFLOAT_16)
 using FortranCoord = double;
@@ -34,14 +28,14 @@ int main() {
   FORTRAN_NAME(enzo_abi_probe)(&i_in, &i_out, &r_in, &r_out, &p_in, &p_out, &pid_in, &pid_out,
                                &i_bytes, &r_bytes, &p_bytes, &pid_bytes);
 
-  REQUIRE(i_out == 42);
-  REQUIRE(r_out == static_cast<Real>(2.5));
-  REQUIRE(p_out == static_cast<FortranCoord>(5.75));
-  REQUIRE(pid_out == 1003);
-  REQUIRE(i_bytes == static_cast<Eint>(sizeof(Eint)));
-  REQUIRE(r_bytes == static_cast<Eint>(sizeof(Real)));
-  REQUIRE(p_bytes == static_cast<Eint>(sizeof(FortranCoord)));
-  REQUIRE(pid_bytes == static_cast<Eint>(sizeof(PINT)));
+  ENZO_TEST_REQUIRE(i_out == 42);
+  ENZO_TEST_REQUIRE(r_out == static_cast<Real>(2.5));
+  ENZO_TEST_REQUIRE(p_out == static_cast<FortranCoord>(5.75));
+  ENZO_TEST_REQUIRE(pid_out == 1003);
+  ENZO_TEST_REQUIRE(i_bytes == static_cast<Eint>(sizeof(Eint)));
+  ENZO_TEST_REQUIRE(r_bytes == static_cast<Eint>(sizeof(Real)));
+  ENZO_TEST_REQUIRE(p_bytes == static_cast<Eint>(sizeof(FortranCoord)));
+  ENZO_TEST_REQUIRE(pid_bytes == static_cast<Eint>(sizeof(PINT)));
 
   std::puts("test_fortran_abi PASSED");
   return 0;

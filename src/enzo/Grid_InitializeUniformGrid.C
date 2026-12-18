@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
                                  Real UniformInternalEnergy, Real UniformVelocity[],
@@ -32,7 +33,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0,
-       B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+       MetalIINum = 0, B1Num = 0, PhiNum = 0, CRNum = 0;
 
   Eint CINum = 0, CIINum = 0, OINum = 0, OIINum = 0, SiINum = 0, SiIINum = 0, SiIIINum = 0,
        CHINum = 0, CH2INum = 0, CH3IINum = 0, C2INum = 0, COINum = 0, HCOIINum = 0, OHINum = 0,
@@ -42,130 +43,46 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  Eint vel = NumberOfBaryonFields;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1 || HydroMethod > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2 || HydroMethod > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-  if (UseMHD) {
-    FieldType[B1Num = NumberOfBaryonFields++] = Bfield1;
-    FieldType[B2Num = NumberOfBaryonFields++] = Bfield2;
-    FieldType[B3Num = NumberOfBaryonFields++] = Bfield3;
-    if (HydroMethod == MHD_RK) {
-      FieldType[PhiNum = NumberOfBaryonFields++] = PhiField;
-    }
-    if (UsePoissonDivergenceCleaning) {
-      FieldType[NumberOfBaryonFields++] = Phi_pField;
-    }
-  }
+  const enzo::init::FieldSchema schema = enzo::init::BuildUniformGridFieldSchema(GridRank);
+  this->ApplyFieldSchema(schema);
 
-  if (CRModel) {
-    CRNum = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = CRDensity;
-  }
-
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-
-  // Enzo's standard multispecies (primordial chemistry - H, D, He)
-  if (TestProblemData.MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (TestProblemData.MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (TestProblemData.MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
-
-  //  Metal fields, including the standard 'metallicity' as well
-  // as two extra fields
-  if (TestProblemData.UseMetallicityField) {
-    FieldType[MetalNum = NumberOfBaryonFields++] = Metallicity;
-
-    if (StarMakerTypeIaSNe)
-      FieldType[MetalIaNum = NumberOfBaryonFields++] = MetalSNIaDensity;
-
-    if (TestProblemData.MultiMetals) {
-      FieldType[ExtraField[0] = NumberOfBaryonFields++] = ExtraType0;
-      FieldType[ExtraField[1] = NumberOfBaryonFields++] = ExtraType1;
-    }
-  }
-
-  // Simon glover's chemistry models (there are several)
-  //
-  // model #1:  primordial (H, D, He)
-  // model #2:  low Z (H, D, He, C, O, Si)
-  // model #3:  molecular (H, D, He, C, O, Si, plus molecules)
-  // model #4:  simple (just hydrogen)
-  // model #5: slightly less simple ( hydrogen plus CO)
-  // model #7:  GMC (H, D,He, C, O, plus molecules)
-  if (TestProblemData.GloverChemistryModel) {
-    GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
-
-    // a few species are in all of the models
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-
-    // more primordial species
-    if ((GCM == 1) || (GCM == 2) || (GCM == 3) || (GCM == 7)) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-      FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-      FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-      FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    }
-
-    // CO molecule
-    if ((GCM == 3) || (GCM == 5) || (GCM == 7)) {
-      FieldType[COINum = NumberOfBaryonFields++] = COIDensity;
-    }
-
-    // atomic carbon, oxygen
-    if ((GCM == 2) || (GCM == 3) || (GCM == 7)) {
-      FieldType[CINum = NumberOfBaryonFields++] = CIDensity;
-      FieldType[CIINum = NumberOfBaryonFields++] = CIIDensity;
-      FieldType[OINum = NumberOfBaryonFields++] = OIDensity;
-      FieldType[OIINum = NumberOfBaryonFields++] = OIIDensity;
-    }
-
-    // atomic silicon
-    if ((GCM == 2) || (GCM == 3)) {
-      FieldType[SiINum = NumberOfBaryonFields++] = SiIDensity;
-      FieldType[SiIINum = NumberOfBaryonFields++] = SiIIDensity;
-      FieldType[SiIIINum = NumberOfBaryonFields++] = SiIIIDensity;
-    }
-
-    // a ton of molecules
-    if ((GCM == 3) || (GCM == 7)) {
-      FieldType[CHINum = NumberOfBaryonFields++] = CHIDensity;
-      FieldType[CH2INum = NumberOfBaryonFields++] = CH2IDensity;
-      FieldType[CH3IINum = NumberOfBaryonFields++] = CH3IIDensity;
-      FieldType[C2INum = NumberOfBaryonFields++] = C2IDensity;
-      FieldType[HCOIINum = NumberOfBaryonFields++] = HCOIIDensity;
-      FieldType[OHINum = NumberOfBaryonFields++] = OHIDensity;
-      FieldType[H2OINum = NumberOfBaryonFields++] = H2OIDensity;
-      FieldType[O2INum = NumberOfBaryonFields++] = O2IDensity;
-    }
-
-  }  //   if(TestProblemData.GloverChemistryModel)
+  const Eint vel = schema.find_or_zero(Velocity1);
+  B1Num = schema.find_or_zero(Bfield1);
+  PhiNum = schema.find_or_zero(PhiField);
+  CRNum = schema.find_or_zero(CRDensity);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
+  MetalNum = schema.find_or_zero(Metallicity);
+  MetalIaNum = schema.find_or_zero(MetalSNIaDensity);
+  MetalIINum = schema.find_or_zero(MetalSNIIDensity);
+  ExtraField[0] = schema.find_or_zero(ExtraType0);
+  ExtraField[1] = schema.find_or_zero(ExtraType1);
+  COINum = schema.find_or_zero(COIDensity);
+  CINum = schema.find_or_zero(CIDensity);
+  CIINum = schema.find_or_zero(CIIDensity);
+  OINum = schema.find_or_zero(OIDensity);
+  OIINum = schema.find_or_zero(OIIDensity);
+  SiINum = schema.find_or_zero(SiIDensity);
+  SiIINum = schema.find_or_zero(SiIIDensity);
+  SiIIINum = schema.find_or_zero(SiIIIDensity);
+  CHINum = schema.find_or_zero(CHIDensity);
+  CH2INum = schema.find_or_zero(CH2IDensity);
+  CH3IINum = schema.find_or_zero(CH3IIDensity);
+  C2INum = schema.find_or_zero(C2IDensity);
+  HCOIINum = schema.find_or_zero(HCOIIDensity);
+  OHINum = schema.find_or_zero(OHIDensity);
+  H2OINum = schema.find_or_zero(H2OIDensity);
+  O2INum = schema.find_or_zero(O2IDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -246,7 +163,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
       // from the total
       BaryonField[HINum][i] =
           TestProblemData.HydrogenFractionByMass * BaryonField[0][i] - BaryonField[HIINum][i];
-      if (MultiSpecies > 1)
+      if (TestProblemData.MultiSpecies > 1)
         BaryonField[HINum][i] -=
             (BaryonField[HMNum][i] + BaryonField[H2IINum][i] + BaryonField[H2INum][i]);
 
@@ -257,7 +174,7 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
       // heavy for helium for a single electron)
       BaryonField[DeNum][i] =
           BaryonField[HIINum][i] + 0.25 * BaryonField[HeIINum][i] + 0.5 * BaryonField[HeIIINum][i];
-      if (MultiSpecies > 1)
+      if (TestProblemData.MultiSpecies > 1)
         BaryonField[DeNum][i] += 0.5 * BaryonField[H2IINum][i] - BaryonField[HMNum][i];
 
       // Set deuterium species (assumed to be a negligible fraction of the total, so not
@@ -277,6 +194,9 @@ Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
       if (StarMakerTypeIaSNe)
         BaryonField[MetalIaNum][i] = TestProblemData.MetallicitySNIaField_Fraction * UniformDensity;
+
+      if (StarMakerTypeIISNeMetalField)
+        BaryonField[MetalIINum][i] = 0.0;
 
       if (TestProblemData.MultiMetals) {
         BaryonField[ExtraField[0]][i] = TestProblemData.MultiMetalsField1_Fraction * UniformDensity;

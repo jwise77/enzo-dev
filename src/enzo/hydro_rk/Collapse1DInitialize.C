@@ -12,27 +12,17 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoPhysConstants.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, i;
 
   /* set default parameters */
 
@@ -85,7 +75,7 @@ Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   // Bonnor-Ebert sphere: only the sound velocity and sphere radius are free parameters
   if (SphereType == 3) {
-    double G = 6.67e-8;
+    double G = enzo::phys::GravConst;
     double pi = 4.0 * atan(1.0);
 
     double f = 1.3;  // BE sphere overdensity parameter
@@ -98,7 +88,7 @@ Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     MediumDensity = rhoc / 14.0 / 100.0;
     MediumPressure = rhoc * cs * cs / 14.0;
     double m_be = 1.18 * pow(cs, 4) / pow(G, 1.5) / sqrt(MediumPressure);
-    double msun = 1.989e33;
+    double msun = enzo::phys::SolarMass;
     m_be /= msun;
 
     enzo::print("rhoc={:g}, cs={:g}, re={:g}, m={:g}\n", rhoc, cs, re, m_be);
@@ -124,77 +114,28 @@ Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-  if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-    MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-    for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-      MinimumMassForRefinement[0] *=
-          (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-  }
+  enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      enzo::print("In level {}\n", level);
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        enzo::print(stderr, "Error in RebuildHierarchy.\n");
-        return FAIL;
-      }
-      if (LevelArray[level + 1] == NULL)
-        break;
-
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-      while (Temp != NULL) {
-        if (Temp->GridData->Collapse1DInitializeGrid(
-                SphereRadius, SphereCoreRadius, SphereDensity, SpherePressure, SphereSoundVelocity,
-                SphereAngVel, SphereType, MediumDensity, MediumPressure) == FAIL) {
-          enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end: loop over levels
-
-    /* Loop back from the bottom, restoring the consistency among levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) == FAIL) {
-          enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-          return FAIL;
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+          if (g->Collapse1DInitializeGrid(SphereRadius, SphereCoreRadius, SphereDensity,
+                                          SpherePressure, SphereSoundVelocity, SphereAngVel,
+                                          SphereType, MediumDensity, MediumPressure) == FAIL) {
+            enzo::print(stderr, "Error in Collapse3DInitializeGrid.\n");
+            return FAIL;
+          }
+          return SUCCESS;
+        }) == FAIL) {
+      return FAIL;
     }
-
   }  // end: if (RefineAtStart)
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism) {
-    DataLabel[count++] = GEName;
-  }
-
-  for (i = 0; i < count; i++) {
-    DataUnits[i] = NULL;
-  }
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildHydroRKFieldSchema(enzo::init::HydroRKSchemaOptions{}), false);
 
   /* Write parameters to parameter output file */
 

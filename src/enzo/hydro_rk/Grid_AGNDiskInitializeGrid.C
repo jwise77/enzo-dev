@@ -10,10 +10,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Real gasdev();
 
 Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint DiskType,
@@ -22,51 +21,25 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   /* declarations */
 
   Eint dim, i, j, k;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  Eint ivel = 0;
-  if (UseGas) {
-    FieldType[NumberOfBaryonFields++] = Density;
-    ivel = NumberOfBaryonFields;
-    FieldType[NumberOfBaryonFields++] = Velocity1;
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-    FieldType[NumberOfBaryonFields++] = TotalEnergy;
-    if (DualEnergyFormalism)
-      FieldType[NumberOfBaryonFields++] = InternalEnergy;
-    if (HydroMethod == MHD_RK) {
-      FieldType[NumberOfBaryonFields++] = Bfield1;
-      FieldType[NumberOfBaryonFields++] = Bfield2;
-      FieldType[NumberOfBaryonFields++] = Bfield3;
-      FieldType[NumberOfBaryonFields++] = PhiField;
-    }
-    if (MultiSpecies) {
-      FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-      FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-      FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-      FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-      FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-      FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-      if (MultiSpecies > 1) {
-        FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-        FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-        FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-      }
-      if (MultiSpecies > 2) {
-        FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-        FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-        FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-      }
-    }
-  }
-
-  if (WritePotential) {
-    FieldType[NumberOfBaryonFields++] = GravPotential;
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.use_gas = (UseGas != 0);
+  schema_opts.include_mhd = true;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  schema_opts.include_grav_potential = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  const Eint ivel = schema.find_or_zero(Velocity1);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -244,7 +217,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   }  // if (UseGas)
 
   if (BlackHoleType == 3 && level == MaximumRefinementLevel) {
-    double mass_p = BlackHoleMass * 1.989e33;
+    double mass_p = BlackHoleMass * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
@@ -269,7 +242,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   }
 
   if (BlackHoleType == 1) {
-    double mass_p = BlackHoleMass * 1.989e33;
+    double mass_p = BlackHoleMass * enzo::phys::SolarMass;
     mass_p /= MassUnits;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);

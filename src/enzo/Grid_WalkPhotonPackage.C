@@ -64,8 +64,6 @@
 
 FLOAT FindCrossSection(Eint type, Real energy);
 Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint CommunicationTransferPhotonsSoA(HierarchyEntry **Grids[], const Eint *nGrids,
                                      const std::vector<RemotePhotonPacket> &outgoing,
                                      PhotonPackageSoA &recv_active_out,

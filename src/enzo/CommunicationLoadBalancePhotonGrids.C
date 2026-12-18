@@ -43,7 +43,6 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                  Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
                                  TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 void fpcol(float *x, Eint n, Eint m, FILE *log_fptr);
 void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
 

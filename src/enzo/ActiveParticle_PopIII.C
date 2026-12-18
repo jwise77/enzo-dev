@@ -148,7 +148,7 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
 	  otherwise PPM
 	*/
 
-        Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
+        const auto tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
         np->vel[0] = tvel[0];
         np->vel[1] = tvel[1];
         np->vel[2] = tvel[2];
@@ -167,12 +167,6 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
   return NumberOfNewParticles;
 }
 
-// Pop III feedback (done through rad. transfer and feedback spheres)
-Eint ActiveParticleType_PopIII::EvaluateFeedback(grid *thisgrid_orig,
-                                                 ActiveParticleFormationData &supp_data) {
-  return SUCCESS;
-}
-
 void ActiveParticleType_PopIII::DescribeSupplementalData(ActiveParticleFormationDataFlags &flags) {
   flags.DarkMatterDensity = true;
   flags.H2Fraction = true;
@@ -181,55 +175,25 @@ void ActiveParticleType_PopIII::DescribeSupplementalData(ActiveParticleFormation
   flags.MetalField = true;
 }
 
-Eint ActiveParticleType_PopIII::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                                 Eint TopGridDims[], Eint PopIIIParticleID) {
-  return SUCCESS;
-}
-
 bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time) {
   return true;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_PopIII::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
 }
 
 Eint ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
                                                ActiveParticleFormationData &data,
                                                Eint particle_index) {
-  //printf("Brute force particle creation of PopIII");
-
   ActiveParticleType_PopIII *np = new ActiveParticleType_PopIII();
   data.NumberOfNewParticles++;
   data.NewParticles.insert(*np);
-
-  np->level = data.level;
-  np->GridID = data.GridID;
-  np->CurrentGrid = thisgrid_orig;
-
-  np->Mass = thisgrid_orig->ParticleMass[particle_index];
-  np->type = np->GetEnabledParticleID();
-  np->BirthTime = thisgrid_orig->ParticleAttribute[0][particle_index];
-  np->DynamicalTime = thisgrid_orig->ParticleAttribute[1][particle_index];
-  np->Metallicity = thisgrid_orig->ParticleAttribute[2][particle_index];
-  np->pos[0] = thisgrid_orig->ParticlePosition[0][particle_index];
-  np->pos[1] = thisgrid_orig->ParticlePosition[1][particle_index];
-  np->pos[2] = thisgrid_orig->ParticlePosition[2][particle_index];
-  np->vel[0] = thisgrid_orig->ParticleVelocity[0][particle_index];
-  np->vel[1] = thisgrid_orig->ParticleVelocity[1][particle_index];
-  np->vel[2] = thisgrid_orig->ParticleVelocity[2][particle_index];
+  np->PopulateFromGridParticle(thisgrid_orig, data, particle_index);
   if (debug && data.NumberOfNewParticles > 0)
     enzo::print(stderr, "AP_PopIII: Have created {} new particles\n", data.NumberOfNewParticles);
 
   return SUCCESS;
 }
-namespace {
-ActiveParticleType_info *PopIIIInfo = register_ptype<ActiveParticleType_PopIII>("PopIII");
+ActiveParticleType_info *RegisterActiveParticle_PopIII() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_PopIII>("PopIII");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_PopIII::AttributeHandlers;

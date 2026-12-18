@@ -30,11 +30,9 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 // Function prototypes
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 /* Limiter functions */
 static Real minmod(Real var1, Real var2); /* minmod limiter */
@@ -51,40 +49,33 @@ Eint grid::ComputeHeat(Real dedt[]) {
   this->DebugCheck("ComputeHeat");
 
   // Some locals
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  Real VelocityUnits = 1.0, TimeUnits = 1.0, aUnits = 1.0;
-  FLOAT a = 1.0, dadt;
-  double MassUnits = 1.0;
   Real *rho = NULL, *Bx = NULL, *By = NULL, *Bz = NULL;
   double kappa_star = 6.0e-7;
   Real Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
   Real dTx, dTy, dTz;
   Eint x_offset = 0, y_offset = 0, z_offset = 0;
 
-  Eint size = 1, grid_index, right_side_index;
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    size *= GridDimension[dim];
-  }
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = (AnisotropicConduction != 0);
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+  Eint grid_index, right_side_index;
 
-  Real *Temp = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *Temp = scratch.alloc<Real>(static_cast<std::size_t>(size));
   FLOAT dx = CellWidth[0][0];
 
   if (AnisotropicConduction) {
-    // find magnetic fields: no dimensionality check because they all seem to
-    // be initialized, always.
-    iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-    iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-    iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
-    // make masks (for convenience)
-    Bx = BaryonField[iBx];
-    By = BaryonField[iBy];
-    Bz = BaryonField[iBz];
+    Bx = BaryonField[ctx.mhd.B1];
+    By = BaryonField[ctx.mhd.B2];
+    Bz = BaryonField[ctx.mhd.B3];
 
     /* offsets are because of the size of the finite-difference stencil for calculating
        cross derivatives in heat flux: you need i,j,k +-1, since it's a 3x3(x3) stencil.
        This means that we're ignoring the outermost cell.  Offset is zero for isotropic
-       conduction, because it's only local (well, just the i,j,k and +1 cell on each 
+       conduction, because it's only local (well, just the i,j,k and +1 cell on each
        axis. */
     x_offset = 1;
     if (GridRank > 1)
@@ -98,35 +89,17 @@ Eint grid::ComputeHeat(Real dedt[]) {
   for (Eint i = 0; i < size; i++)
     dedt[i] = 0.0;
 
-  // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
-    }
-
-    aUnits = 1.0 / (1.0 + InitialRedshift);
-  }
-
   // conversion from CGS to Enzo internal units for de/dt
-  double units = a * enzo::pow(TimeUnits, 3.0) * enzo::pow(aUnits, 2.0) /
-                 enzo::pow(LengthUnits, 4.0) / DensityUnits;
+  double units = ctx.units.a * enzo::pow(ctx.units.TimeUnits, 3.0) *
+                 enzo::pow(ctx.units.aUnits, 2.0) / enzo::pow(ctx.units.LengthUnits, 4.0) /
+                 ctx.units.DensityUnits;
 
   // for conduction saturation
-  double saturation_factor = 4.874e-20 / (DensityUnits * LengthUnits * dx);
+  double saturation_factor = 4.874e-20 / (ctx.units.DensityUnits * ctx.units.LengthUnits * dx);
   // 4.2 * lambda_e * mH
   // lambda_e from Jubelgas ea 2004
   // mH for converting rho into n_e
   // dx for dT/dx
-
-  // Get field identifiers
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
 
   // Get temperature, density, and energy fields
   if (this->ComputeTemperatureField(Temp) == FAIL) {
@@ -134,7 +107,7 @@ Eint grid::ComputeHeat(Real dedt[]) {
   }
 
   // mask for baryon density
-  rho = BaryonField[DensNum];
+  rho = BaryonField[ctx.hydro.Dens];
 
   // Set up a struct to hold properties defined on cell faces
   struct cellface {
@@ -393,9 +366,6 @@ Eint grid::ComputeHeat(Real dedt[]) {
   // (units and factor of 1/dx^2)
   for (Eint i = 0; i < size; i++)
     dedt[i] *= units / (dx * dx);
-
-  // cleanup and return
-  delete[] Temp;
 
   return SUCCESS;
 }

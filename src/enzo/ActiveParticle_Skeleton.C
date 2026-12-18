@@ -173,65 +173,16 @@ Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
   return SUCCESS;
 }
 
-void ActiveParticleType_Skeleton::DescribeSupplementalData(
-    ActiveParticleFormationDataFlags &flags) {
-  /*
-   * For every entry in the ActiveparticleFormationData struct, we have a bool
-   * here. If a flag is set to true, some derived data is calculated and attached
-   * to the ActiveParticleFormationData struct.
-   *
-   * DarkMatterDensity, CoolingTime, Temperature, MetalField, H2Fraction, and
-   * CoolingRate return an array containing the quantity. Since it is sometimes expensive
-   * to cache these fields, they should only be turned on if your formation or feedback
-   * algorithm require it.
-   */
-
-  flags.DarkMatterDensity = false;
-  flags.CoolingTime = false;
-  flags.Temperature = false;
-  flags.MetalField = false;
-  flags.H2Fraction = false;
-  flags.CoolingRate = false;
-}
-
-Eint ActiveParticleType_Skeleton::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                                   Eint TopGridDims[], Eint ActiveParticleID) {
-  // See AccretingParticle for a nontrivial implementation.
-
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_Skeleton::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
 /*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
+ * This creates the ActiveParticleType_info singleton for the "Skeleton"
+ * particle type.  This object will be used elsewhere to interface with the
+ * active particle API in a manner that is agnostic to the underlying particle
+ * type.
  */
-Eint ActiveParticleType_Skeleton::CreateParticle(grid *thisgrid_orig,
-                                                 ActiveParticleFormationData &supp_data,
-                                                 Eint particle_index) {
-  return SUCCESS;
+ActiveParticleType_info *RegisterActiveParticle_Skeleton() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_Skeleton>("Skeleton");
+  return info;
 }
-
-namespace {
-
-/*
-   * This creates the ActiveParticleType_info singleton for the "Skeleton"
-   * particle type.  This object will be used elsewhere to interface with the
-   * active particle API in a manner that is agnostic to the underlying particle
-   * type. Without this line, the particle name will not be recognized when used
-   * in a parameter file.
-   */
-
-ActiveParticleType_info *SkeletonInfo = register_ptype<ActiveParticleType_Skeleton>("Skeleton");
-}  // namespace
 
 // Instantiate the AttributeHandler singleton for this particle type.
 

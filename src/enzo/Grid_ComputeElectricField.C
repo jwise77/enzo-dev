@@ -136,7 +136,6 @@ inline void SSSe(Real *BsL, Real *BsR, Real WindDirection) {
   }
 }
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint grid::ComputeElectricField(Real dT, Real **Fluxes) {
   //loop variables.
   Eint i, j, k, dimX, dimY, dimZ, flag;

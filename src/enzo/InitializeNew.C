@@ -216,9 +216,6 @@ Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData
 
 void PrintMemoryUsage(const char *str);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 // Character strings
 
 char outfilename[] = "amr.out";
@@ -775,7 +772,7 @@ Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaDat
         }
       }
 
-      Real Dummy[TopGrid.GridData->ReturnNumberOfBaryonFields()];
+      Real Dummy[MAX_NUMBER_OF_BARYON_FIELDS];
       for (Eint fieldIndex = 0; fieldIndex < TopGrid.GridData->ReturnNumberOfBaryonFields();
            fieldIndex++) {
         Dummy[fieldIndex] = 0.0;

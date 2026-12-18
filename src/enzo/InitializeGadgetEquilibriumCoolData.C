@@ -34,7 +34,6 @@
 #include "CosmologyParameters.h"
 #include "Gadget.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void GadgetInitCoolMemory(void);
 void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);

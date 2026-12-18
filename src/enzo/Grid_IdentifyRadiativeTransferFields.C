@@ -25,8 +25,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::IdentifyRadiativeTransferFields(Eint &kphHINum, Eint &gammaNum, Eint &kphHeINum,
                                            Eint &kphHeIINum, Eint &kdissH2INum, Eint &kphHMNum,
                                            Eint &kdissH2IINum) {

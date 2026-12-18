@@ -28,15 +28,12 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 #define MAX_TAU 1
 
 Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
   /* declarations */
 
-  Eint i, j, k, dim;
+  Eint i, j, k;
 
   /* error check */
 
@@ -44,41 +41,21 @@ Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
     ENZO_FAIL("Flagging Field is undefined.\n");
   }
 
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  /* Find Multi-species fields. */
-
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                            DINum, DIINum, HDINum) == FAIL) {
-    ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
-  }
-
-  /* Find radiative transfer fields. */
-
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
-
-  /* Get density units. */
-
-  Real DensityUnits, LengthUnits, VelocityUnits, TimeUnits, TemperatureUnits;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.\n");
-  }
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = false;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+  const Eint HINum = ctx.species.HI;
+  const Eint kphHINum = ctx.rt.kphHI;
 
   /* Calculate conversion factor to optical depth */
 
-  Real ConvertToProperNumberDensity = (Real)(double(DensityUnits) / double(mh));
+  Real ConvertToProperNumberDensity = (Real)(double(ctx.units.DensityUnits) / double(mh));
   Real OpticalDepthConversion =
-      ConvertToProperNumberDensity * CellWidth[0][0] * sigmaHI * LengthUnits;
+      ConvertToProperNumberDensity * CellWidth[0][0] * sigmaHI * ctx.units.LengthUnits;
 
   Real tau1;
 

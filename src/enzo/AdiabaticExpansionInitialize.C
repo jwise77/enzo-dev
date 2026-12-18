@@ -29,6 +29,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 /* Set the mean molecular mass as in Grid_ComputeTemperatureField.C */
@@ -39,26 +40,9 @@
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
 Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-  const char *CRName = "CREnergyDensity";
-  const char *GPotName = "Grav_Potential";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -163,52 +147,7 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
 
   /* set up field names and units */
 
-  Eint i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-  DataLabel[i++] = Vel2Name;
-  DataLabel[i++] = Vel3Name;
-  if (UseMHD) {
-    DataLabel[i++] = BxName;
-    DataLabel[i++] = ByName;
-    DataLabel[i++] = BzName;
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = PhiName;
-  }
-  if (UsePoissonDivergenceCleaning) {
-    DataLabel[i++] = Phi_pName;
-  }
-  if (CRModel)
-    DataLabel[i++] = CRName;
-  if (WritePotential)
-    DataLabel[i++] = GPotName;
-
-  DataUnits[0] = NULL;
-  DataUnits[1] = NULL;
-  DataUnits[2] = NULL;
-  DataUnits[3] = NULL;
-  DataUnits[4] = NULL;
-  if (UseMHDCT) {
-    MHDLabel[0] = "BxF";
-    MHDLabel[1] = "ByF";
-    MHDLabel[2] = "BzF";
-
-    MHDeLabel[0] = "Ex";
-    MHDeLabel[1] = "Ey";
-    MHDeLabel[2] = "Ez";
-
-    MHDUnits[0] = "None";
-    MHDUnits[1] = "None";
-    MHDUnits[2] = "None";
-
-    MHDeUnits[0] = "None";
-    MHDeUnits[1] = "None";
-    MHDeUnits[2] = "None";
-  }
+  enzo::init::RegisterUniformGridDataLabels(TopGrid.GridData->GetGridRank());
 
   /* Write parameters to parameter output file */
 

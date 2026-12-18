@@ -10,33 +10,16 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
                                       Real vyr, Real vzl, Real vzr, Real pl, Real pr, Real crl,
                                       Real crr, Real bxl, Real bxr, Real byl, Real byr, Real bzl,
                                       Real bzr) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  FieldType[NumberOfBaryonFields++] = CRDensity;
-
-  Eint iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+  const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
+  this->ApplyFieldSchema(schema);
+  const Eint iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -116,24 +99,9 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Re
                                       Real vzr, Real vzc, Real pl, Real pr, Real pc, Real crl,
                                       Real crr, Real crc, Real bxl, Real bxr, Real bxc, Real byl,
                                       Real byr, Real byc, Real bzl, Real bzr, Real bzc) {
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (HydroMethod == MHD_RK) {
-    FieldType[NumberOfBaryonFields++] = Bfield1;
-    FieldType[NumberOfBaryonFields++] = Bfield2;
-    FieldType[NumberOfBaryonFields++] = Bfield3;
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-  FieldType[NumberOfBaryonFields++] = CRDensity;
-
-  Eint iCRD = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+  const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
+  this->ApplyFieldSchema(schema);
+  const Eint iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;

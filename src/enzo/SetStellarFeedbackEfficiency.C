@@ -31,8 +31,6 @@
 
 void my_exit(Eint status);
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint SetStellarFeedbackEfficiency(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   FLOAT fb_avg, tdiff;  // for option 5 to make the code more legible

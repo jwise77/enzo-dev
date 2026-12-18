@@ -23,7 +23,6 @@ std::map<HierarchyEntry *, Eint> OriginalTaskID;
 #endif
 
 void my_exit(Eint exit_status);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 void FlagLevel(HierarchyEntry *Grid, HierarchyEntry ***GridArray, Eint *dx, Real cell_width);
 

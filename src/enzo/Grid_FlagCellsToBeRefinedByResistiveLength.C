@@ -28,33 +28,21 @@ Eint grid::FlagCellsToBeRefinedByResistiveLength() {
     return -1;
   }
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    size *= GridDimension[dim];
-  }
-
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
-    return FAIL;
-  }
-
   if (!UseMHD)
     return 0;
+
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, false));
+  const Eint size = ctx.size;
 
   Eint igrid;
 
   Real l_res, curlBx, curlBy, curlBz, absB2, curlB2;
   Eint xmo, xpo, ymo, ypo, zmo, zpo;
 
-  Eint iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-  Eint iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-  Eint iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
-  Real *Bx = BaryonField[iBx];
-  Real *By = BaryonField[iBy];
-  Real *Bz = BaryonField[iBz];
+  Real *Bx = BaryonField[ctx.mhd.B1];
+  Real *By = BaryonField[ctx.mhd.B2];
+  Real *Bz = BaryonField[ctx.mhd.B3];
 
   for (Eint k = GridStartIndex[2]; k < GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {

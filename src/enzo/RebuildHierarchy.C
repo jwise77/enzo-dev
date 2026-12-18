@@ -22,8 +22,10 @@
 #include <string.h>
 #include <time.h>
 #include <algorithm>
+#include <unordered_map>
 #include <vector>
 
+#include "EnzoScratchPool.h"
 #include "EnzoTiming.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
@@ -131,19 +133,6 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   Eint i, j, k, grids, subgrids, MoveParticles;
   Eint TotalFlaggedCells, FlaggedGrids;
   LevelHierarchyEntry *Temp;
-  Eint max_level_grids = 1;
-  for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
-    Eint cnt = 0;
-    for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel)
-      cnt++;
-    if (cnt > max_level_grids)
-      max_level_grids = cnt;
-  }
-  std::vector<HierarchyEntry *> GridHierarchyPointer_vec(max_level_grids);
-  HierarchyEntry **GridHierarchyPointer = GridHierarchyPointer_vec.data();
-
-  for (i = 0; i < MAX_DIMENSION; i++)
-    ;
 
   if (_first) {
     for (i = 0; i < 16; i++)
@@ -161,14 +150,6 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   /* --------------------------------------------------------------------- */
   /* For each grid on this level collect all the particles below it.
      Notice that this must be done even for static hierarchy's.  */
-
-  std::vector<HierarchyEntry *> GridParent_vec(max_level_grids);
-  std::vector<grid *> GridPointer_vec(max_level_grids);
-  std::vector<grid *> ToGrids_vec(max_level_grids);
-
-  HierarchyEntry **GridParent = GridParent_vec.data();
-  grid **GridPointer = GridPointer_vec.data();
-  grid **ToGrids = ToGrids_vec.data();
 
   /* Because we're storing particles in "empty" grids that are local
      to the subgrid, keep track of the number of particles stored
@@ -197,7 +178,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
   /* Calculate number of cells on each level */
 
-  std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY];
+  std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY] = {0};
   if (SubgridSizeAutoAdjust == TRUE) {
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
       NumberOfCells[i] = 0;
@@ -212,73 +193,84 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   {
     enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_MOVEUP, level);
     for (i = MAX_DEPTH_OF_HIERARCHY - 1; i > level; i--) {
-      Temp = LevelArray[i];
-
-      /* Find the parents (at level=level) of all the grids (at level=i). */
-
       grids = 0;
-      while (Temp != NULL) {
-        GridPointer[grids] = Temp->GridData;
-        GridParent[grids] = Temp->GridHierarchyEntry->ParentGrid;
-        for (j = i - 1; j > level; j--)
-          GridParent[grids] = GridParent[grids]->ParentGrid;
-        Temp = Temp->NextGridThisLevel;
+      for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         grids++;
       }
+      if (grids == 0) {
+        continue;
+      }
 
-      /* Collect all the grids with the same parent and pass them all to
-       MoveAllParticles (marking which ones have already been passed). */
+      enzo::ScratchScope level_scratch;
+      const std::size_t ngrids = static_cast<std::size_t>(grids);
+      grid **GridPointer = level_scratch.alloc<grid *>(ngrids);
+      HierarchyEntry **group_parents = level_scratch.alloc<HierarchyEntry *>(ngrids);
+      Eint *group_head = level_scratch.alloc<Eint>(ngrids);
+      Eint *group_tail = level_scratch.alloc<Eint>(ngrids);
+      Eint *next_in_group = level_scratch.alloc<Eint>(ngrids);
 
-      struct MoveGroup {
-        HierarchyEntry *parent;
-        std::vector<grid *> children;
-      };
-      std::vector<MoveGroup> move_groups;
-      for (j = 0; j < grids; j++)
-        if (GridPointer[j] != NULL) {
-          MoveGroup grp;
-          grp.parent = GridParent[j];
-          for (k = j; k < grids; k++)
-            if (GridParent[k] == GridParent[j]) {
-              grp.children.push_back(GridPointer[k]);
-              GridPointer[k] = NULL;
-            }
-          move_groups.push_back(std::move(grp));
+      std::unordered_map<HierarchyEntry *, Eint> parent_to_group;
+      parent_to_group.reserve(ngrids);
+      Eint ngroups = 0;
+
+      /* Find the ancestor at `level` for every grid at level `i` and group them
+         in O(N) while preserving exact first-appearance parent and child order. */
+
+      Eint g = 0;
+      for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel, g++) {
+        GridPointer[g] = Temp->GridData;
+        next_in_group[g] = -1;
+        HierarchyEntry *parent = Temp->GridHierarchyEntry->ParentGrid;
+        for (j = i - 1; j > level; j--) {
+          parent = parent->ParentGrid;
         }
 
-      const Eint ngroups = static_cast<Eint>(move_groups.size());
+        auto [it, inserted] = parent_to_group.emplace(parent, ngroups);
+        if (inserted) {
+          const Eint grp = ngroups++;
+          group_parents[grp] = parent;
+          group_head[grp] = g;
+          group_tail[grp] = g;
+        } else {
+          const Eint grp = it->second;
+          next_in_group[group_tail[grp]] = g;
+          group_tail[grp] = g;
+        }
+      }
+
+      const std::size_t ng_sz = static_cast<std::size_t>(ngroups);
+      grid **mg_parents = level_scratch.alloc<grid *>(ng_sz);
+      Eint *mg_offsets = level_scratch.alloc<Eint>(ng_sz);
+      Eint *mg_counts = level_scratch.alloc<Eint>(ng_sz);
+      grid **mg_children = level_scratch.alloc<grid *>(ngrids);
+      Eint child_pos = 0;
+      for (Eint grp = 0; grp < ngroups; ++grp) {
+        mg_parents[grp] = group_parents[grp]->GridData;
+        mg_offsets[grp] = child_pos;
+        Eint cnt = 0;
+        for (k = group_head[grp]; k >= 0; k = next_in_group[k]) {
+          mg_children[child_pos++] = GridPointer[k];
+          ++cnt;
+        }
+        mg_counts[grp] = cnt;
+      }
+
       bool gpu_moved_particles = false;
       if (ngroups > 0 && enzo::target::gpu_active()) {
-        std::vector<grid *> mg_parents;
-        std::vector<Eint> mg_offsets;
-        std::vector<Eint> mg_counts;
-        std::vector<grid *> mg_children;
-        mg_parents.reserve(static_cast<std::size_t>(ngroups));
-        mg_offsets.reserve(static_cast<std::size_t>(ngroups));
-        mg_counts.reserve(static_cast<std::size_t>(ngroups));
-        mg_children.reserve(static_cast<std::size_t>(grids));
-        for (Eint gi = 0; gi < ngroups; ++gi) {
-          mg_parents.push_back(move_groups[gi].parent->GridData);
-          mg_offsets.push_back(static_cast<Eint>(mg_children.size()));
-          mg_counts.push_back(static_cast<Eint>(move_groups[gi].children.size()));
-          for (grid *ch : move_groups[gi].children) {
-            mg_children.push_back(ch);
-          }
-        }
         gpu_moved_particles = EnzoGpuBatch::MoveAllParticlesLevelDevice(
-            mg_parents.data(), mg_offsets.data(), mg_counts.data(), mg_children.data(), ngroups);
+            mg_parents, mg_offsets, mg_counts, mg_children, ngroups);
       }
       const Eint move_max_t = static_cast<Eint>(enzo_omp::max_threads());
       if (ngroups == 1) {
         enzo_omp::ScopedNestedGuard move_guard(1, move_max_t);
-        Eint nc = static_cast<Eint>(move_groups[0].children.size());
-        grid **clist = move_groups[0].children.data();
-        move_groups[0].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+        const Eint nc = mg_counts[0];
+        grid **clist = mg_children + mg_offsets[0];
+        mg_parents[0]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
         if (!gpu_moved_particles) {
-          move_groups[0].parent->GridData->MoveAllParticles(nc, clist);
+          mg_parents[0]->MoveAllParticles(nc, clist);
         }
 #ifdef TRANSFER
-        move_groups[0].parent->GridData->MoveAllPhotonPackages(nc, clist);
+        mg_parents[0]->MoveAllPhotonPackages(nc, clist);
 #endif
       } else if (ngroups > 1) {
         const Eint move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
@@ -287,14 +279,14 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 #pragma omp parallel for if (move_outer > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1)
 #endif
         for (Eint gi = 0; gi < ngroups; gi++) {
-          Eint nc = static_cast<Eint>(move_groups[gi].children.size());
-          grid **clist = move_groups[gi].children.data();
-          move_groups[gi].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+          const Eint nc = mg_counts[gi];
+          grid **clist = mg_children + mg_offsets[gi];
+          mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
           if (!gpu_moved_particles) {
-            move_groups[gi].parent->GridData->MoveAllParticles(nc, clist);
+            mg_parents[gi]->MoveAllParticles(nc, clist);
           }
 #ifdef TRANSFER
-          move_groups[gi].parent->GridData->MoveAllPhotonPackages(nc, clist);
+          mg_parents[gi]->MoveAllPhotonPackages(nc, clist);
 #endif
         }
       }
@@ -333,10 +325,16 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   ReportMemoryUsage("Rebuild pos 2");
   if (level == 0) {
     grids = 0;
+    for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+      grids++;
+    }
+    enzo::ScratchScope l0_scratch;
+    grid **GridPointer = l0_scratch.alloc<grid *>(static_cast<std::size_t>(grids));
+    Eint g = 0;
     Temp = LevelArray[0];
     while (Temp != NULL) {
       Temp->GridData->DebugCheck("Before TransferParticles");
-      GridPointer[grids++] = Temp->GridData;
+      GridPointer[g++] = Temp->GridData;
       Temp = Temp->NextGridThisLevel;
     }
 
@@ -443,22 +441,17 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3a) Generate an array of grids on this level. */
 
-      //??      HierarchyEntry *GridHierarchyPointer[MAX_NUMBER_OF_SUBGRIDS];
-
       grids = 0;
-      Temp = LevelArray[i];
-      while (Temp != NULL) {
+      for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         grids++;
-        Temp = Temp->NextGridThisLevel;
       }
-      if (static_cast<Eint>(GridHierarchyPointer_vec.size()) < grids) {
-        GridHierarchyPointer_vec.resize(grids);
-        GridHierarchyPointer = GridHierarchyPointer_vec.data();
-      }
-      grids = 0;
+      enzo::ScratchScope build_scratch;
+      HierarchyEntry **GridHierarchyPointer =
+          build_scratch.alloc<HierarchyEntry *>(static_cast<std::size_t>(grids));
+      j = 0;
       Temp = LevelArray[i];
       while (Temp != NULL) {
-        GridHierarchyPointer[grids++] = Temp->GridHierarchyEntry;
+        GridHierarchyPointer[j++] = Temp->GridHierarchyEntry;
         Temp = Temp->NextGridThisLevel;
       }
 
@@ -539,22 +532,6 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       tt1 = ReturnWallTime();
       RHperf[4] += tt1 - tt0;
 
-      /* Create a temporary array of the new subgrids (which are on this 
-	 processor) for the next step. */
-
-      HierarchyEntry *Temp2;
-      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec;
-      SubgridHierarchyPointer_vec.reserve(64);
-      subgrids = 0;
-      for (j = 0; j < grids; j++) {
-        Temp2 = GridHierarchyPointer[j]->NextGridNextLevel;
-        while (Temp2 != NULL) {
-          SubgridHierarchyPointer_vec.push_back(Temp2);
-          subgrids++;
-          Temp2 = Temp2->NextGridThisLevel;
-        }
-      }
-
       /* Share the new grids among processors. */
 
       tt0 = ReturnWallTime();
@@ -593,15 +570,18 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
       /* 3d) Create an array of the new subgrids. */
 
-      SubgridHierarchyPointer_vec.clear();
       subgrids = 0;
+      for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        subgrids++;
+      }
+      HierarchyEntry **SubgridHierarchyPointer =
+          build_scratch.alloc<HierarchyEntry *>(static_cast<std::size_t>(subgrids));
+      j = 0;
       Temp = LevelArray[i + 1];
       while (Temp != NULL) {
-        SubgridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
-        subgrids++;
+        SubgridHierarchyPointer[j++] = Temp->GridHierarchyEntry;
         Temp = Temp->NextGridThisLevel;
       }
-      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
 
       //Old fine grids are necessary during the interpolation for ensuring DivB = 0 with MHDCT
       //Note that this is a loop the size of N_{new sub grids} * N_{old sub grids}.  Fast Sib locator
@@ -859,69 +839,84 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       if (LevelArray[i] == NULL)
         break;
 
-      /* 3a) Generate an array of grids on this level. */
+      /* 3a) Generate an array of grids on this level and group subgrids by parent in O(N). */
 
       grids = 0;
-      Temp = LevelArray[i];
-      while (Temp != NULL) {
+      for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         grids++;
-        Temp = Temp->NextGridThisLevel;
       }
-      if (static_cast<Eint>(GridHierarchyPointer_vec.size()) < grids) {
-        GridHierarchyPointer_vec.resize(grids);
-        GridHierarchyPointer = GridHierarchyPointer_vec.data();
-      }
-      grids = 0;
-      Temp = LevelArray[i];
-      while (Temp != NULL) {
-        GridHierarchyPointer[grids++] = Temp->GridHierarchyEntry;
-        Temp = Temp->NextGridThisLevel;
-      }
-
-      /* 3d) Create an array of the subgrids. */
-
-      std::vector<HierarchyEntry *> SubgridHierarchyPointer_vec;
       subgrids = 0;
-      Temp = LevelArray[i + 1];
-      while (Temp != NULL) {
-        SubgridHierarchyPointer_vec.push_back(Temp->GridHierarchyEntry);
+      for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         subgrids++;
-        Temp = Temp->NextGridThisLevel;
-      }
-      HierarchyEntry **SubgridHierarchyPointer = SubgridHierarchyPointer_vec.data();
-      if (static_cast<Eint>(ToGrids_vec.size()) < subgrids) {
-        ToGrids_vec.resize(subgrids);
-        ToGrids = ToGrids_vec.data();
       }
 
-      /* 3g) loop over parent, and copy particles to new grids. */
+      enzo::ScratchScope static_scratch;
+      const std::size_t ngrids = static_cast<std::size_t>(grids);
+      const std::size_t nsubgrids = static_cast<std::size_t>(subgrids);
+      HierarchyEntry **GridHierarchyPointer = static_scratch.alloc<HierarchyEntry *>(ngrids);
+      Eint *parent_head = static_scratch.alloc<Eint>(ngrids);
+      Eint *parent_tail = static_scratch.alloc<Eint>(ngrids);
+      Eint *parent_count = static_scratch.alloc<Eint>(ngrids);
 
-      for (j = 0; j < grids; j++)
+      j = 0;
+      for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel, j++) {
+        GridHierarchyPointer[j] = Temp->GridHierarchyEntry;
+        Temp->GridData->SetGridID(j);
+        parent_head[j] = -1;
+        parent_tail[j] = -1;
+        parent_count[j] = 0;
+      }
 
-        if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
-          GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(NULL,
-                                                                      ZERO_UNDER_SUBGRID_FIELD);
+      if (subgrids > 0) {
+        grid **SubgridData = static_scratch.alloc<grid *>(nsubgrids);
+        Eint *next_child = static_scratch.alloc<Eint>(nsubgrids);
+        grid **ToGrids = static_scratch.alloc<grid *>(nsubgrids);
 
-          for (k = 0; k < subgrids; k++) {
-            if (GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(
-                    SubgridHierarchyPointer[k]->GridData, ZERO_UNDER_SUBGRID_FIELD, Real(k + 1)) ==
-                FAIL)
-              ENZO_FAIL("Error in grid->ZeroSolutionUnderSubgrid.");
-
-            ToGrids[k] = SubgridHierarchyPointer[k]->GridData;
+        k = 0;
+        for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel, k++) {
+          Temp->GridData->SetGridID(k);
+          SubgridData[k] = Temp->GridData;
+          next_child[k] = -1;
+          const Eint p = Temp->GridHierarchyEntry->ParentGrid->GridData->GetGridID();
+          if (parent_head[p] < 0) {
+            parent_head[p] = k;
+            parent_tail[p] = k;
+          } else {
+            next_child[parent_tail[p]] = k;
+            parent_tail[p] = k;
           }
-
-          if (GridHierarchyPointer[j]->GridData->MoveSubgridActiveParticles(subgrids, ToGrids,
-                                                                            FALSE) == FAIL)
-            ENZO_FAIL("Error in grid->MoveSubgridActiveParticles.");
-
-          if (GridHierarchyPointer[j]->GridData->MoveSubgridStars(subgrids, ToGrids, FALSE) == FAIL)
-            ENZO_FAIL("Error in grid->MoveSubgridStars.");
-
-          if (GridHierarchyPointer[j]->GridData->MoveSubgridParticlesFast(subgrids, ToGrids,
-                                                                          FALSE) == FAIL)
-            ENZO_FAIL("Error in grid->MoveSubgridParticlesFast.");
+          parent_count[p]++;
         }
+
+        /* 3g) loop over parent, and copy particles only to its own subgrids. */
+
+        for (j = 0; j < grids; j++) {
+          if (parent_count[j] > 0) {
+            GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(NULL,
+                                                                        ZERO_UNDER_SUBGRID_FIELD);
+
+            Eint child_count = 0;
+            for (k = parent_head[j]; k >= 0; k = next_child[k]) {
+              if (GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(
+                      SubgridData[k], ZERO_UNDER_SUBGRID_FIELD, Real(child_count + 1)) == FAIL)
+                ENZO_FAIL("Error in grid->ZeroSolutionUnderSubgrid.");
+              ToGrids[child_count++] = SubgridData[k];
+            }
+
+            if (GridHierarchyPointer[j]->GridData->MoveSubgridActiveParticles(child_count, ToGrids,
+                                                                              FALSE) == FAIL)
+              ENZO_FAIL("Error in grid->MoveSubgridActiveParticles.");
+
+            if (GridHierarchyPointer[j]->GridData->MoveSubgridStars(child_count, ToGrids, FALSE) ==
+                FAIL)
+              ENZO_FAIL("Error in grid->MoveSubgridStars.");
+
+            if (GridHierarchyPointer[j]->GridData->MoveSubgridParticlesFast(child_count, ToGrids,
+                                                                            FALSE) == FAIL)
+              ENZO_FAIL("Error in grid->MoveSubgridParticlesFast.");
+          }
+        }
+      }
 
       /* Set boundary conditions. */
 

@@ -11,6 +11,7 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -29,9 +30,12 @@ void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *Dra
                       Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
                       std::int32_t *DragList3[]) {
   Eint a, nn, i, j, m;
-  std::int32_t temp1, t11, t12[NumberToDrag3];
-  Real temp2, t2[NumberToDrag1];
-  FLOAT temp3, t3[NumberToDrag2];
+  std::int32_t temp1, t11;
+  std::vector<std::int32_t> t12(NumberToDrag3);
+  Real temp2;
+  std::vector<Real> t2(NumberToDrag1);
+  FLOAT temp3;
+  std::vector<FLOAT> t3(NumberToDrag2);
 
   m = N;
   for (nn = 1; nn <= N; nn <<= 1) {
@@ -83,10 +87,13 @@ void ShellSortAndDrag(std::int64_t List[], Eint N, Eint NumberToDrag1, Real *Dra
                       Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
                       std::int32_t *DragList3[]) {
   Eint a, nn, i, j, m;
-  std::int32_t temp1_32, t12[NumberToDrag3];
+  std::int32_t temp1_32;
+  std::vector<std::int32_t> t12(NumberToDrag3);
   std::int64_t temp1_64, t11;
-  Real temp2, t2[NumberToDrag1];
-  FLOAT temp3, t3[NumberToDrag2];
+  Real temp2;
+  std::vector<Real> t2(NumberToDrag1);
+  FLOAT temp3;
+  std::vector<FLOAT> t3(NumberToDrag2);
 
   m = N;
   for (nn = 1; nn <= N; nn <<= 1) {
@@ -137,9 +144,12 @@ void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *Dra
                       std::int64_t *DragList3[]) {
   Eint a, nn, i, j, m;
   std::int32_t temp1_32, t11;
-  std::int64_t temp1_64, t12[NumberToDrag3];
-  Real temp2, t2[NumberToDrag1];
-  FLOAT temp3, t3[NumberToDrag2];
+  std::int64_t temp1_64;
+  std::vector<std::int64_t> t12(NumberToDrag3);
+  Real temp2;
+  std::vector<Real> t2(NumberToDrag1);
+  FLOAT temp3;
+  std::vector<FLOAT> t3(NumberToDrag2);
 
   m = N;
   for (nn = 1; nn <= N; nn <<= 1) {
@@ -189,9 +199,12 @@ void ShellSortAndDrag(std::int64_t List[], Eint N, Eint NumberToDrag1, Real *Dra
                       Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
                       std::int64_t *DragList3[]) {
   Eint a, nn, i, j, m;
-  std::int64_t temp1, t11, t12[NumberToDrag3];
-  Real temp2, t2[NumberToDrag1];
-  FLOAT temp3, t3[NumberToDrag2];
+  std::int64_t temp1, t11;
+  std::vector<std::int64_t> t12(NumberToDrag3);
+  Real temp2;
+  std::vector<Real> t2(NumberToDrag1);
+  FLOAT temp3;
+  std::vector<FLOAT> t3(NumberToDrag2);
 
   m = N;
   for (nn = 1; nn <= N; nn <<= 1) {

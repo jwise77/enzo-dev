@@ -35,8 +35,6 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 // Function prototypes
 Real get_gas_density(Real r, Real core_radius, Real core_density, Real core_exponent,
                      Real outer_exponent, Real redshift);
@@ -71,9 +69,6 @@ void mass_energy_rk4(Real r,
 
 Real *mass_energy_derivs(Real r, Real *mass_energy, Real core_radius, Real core_density,
                          Real core_exponent, Real outer_exponent, Real redshift);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Physical Constants
 const Real VIRIAL_COEFFICIENT = 200.0;  // Use r_200

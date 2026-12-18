@@ -29,8 +29,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::AddExternalAcceleration() {
   /* -----------------------------------------------------------------
      Problem: SphericalInfall

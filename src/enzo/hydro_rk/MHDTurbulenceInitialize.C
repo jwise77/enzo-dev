@@ -27,32 +27,14 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "EnzoProblemInitHelpers.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData, Eint SetBaryonFields) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *BxName = "Bx";
-  const char *ByName = "By";
-  const char *BzName = "Bz";
-  const char *PhiName = "Phi";
-  const char *Drive1Name = "DrivingField1";
-  const char *Drive2Name = "DrivingField2";
-  const char *Drive3Name = "DrivingField3";
-
   char line[MAX_LINE_LENGTH];
-  Eint level, i;
 
   /* set default parameters */
 
@@ -152,102 +134,47 @@ Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
 
-    if (MinimumMassForRefinement[0] == FLOAT_UNDEFINED) {
-      MinimumMassForRefinement[0] = MinimumOverDensityForRefinement[0];
-      for (Eint dim = 0; dim < MetaData.TopGridRank; dim++)
-        MinimumMassForRefinement[0] *=
-            (DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]);
-    }
+    enzo::init::SetDefaultMinMassForRefinement(MetaData);
 
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      /* Declare, initialize and fill out the LevelArray. */
-
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        enzo::print("In level {}\n", level);
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          enzo::print(stderr, "Error in RebuildHierarchy.\n");
-          return FAIL;
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (Temp->GridData->MHDTurbulenceInitializeGrid(rho_medium, cs, fac, Bnaught, RandomSeed,
-                                                          level, SetBaryonFields) == FAIL) {
-            enzo::print(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }  // end: loop over levels
-
-      // Normalize Velocities now
-      v_rms = sqrt(v_rms / Volume);  // actuall v_rms
-      fac = cs * mach / v_rms;
-
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          if (Temp->GridData->NormalizeVelocities(fac) == FAIL) {
-            enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
+      if (enzo::init::RefineHierarchyAtStart(
+              MetaData, TopGrid,
+              [&](grid *g, Eint child_level) {
+                if (g->MHDTurbulenceInitializeGrid(rho_medium, cs, fac, Bnaught, RandomSeed,
+                                                   child_level - 1, SetBaryonFields) == FAIL) {
+                  enzo::print(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
+                  return FAIL;
+                }
+                return SUCCESS;
+              },
+              enzo::init::RefineAtStartOptions{},
+              [&](LevelHierarchyEntry *level_array[]) {
+                v_rms = sqrt(v_rms / Volume);  // actual v_rms
+                fac = cs * mach / v_rms;
+                for (Eint lev = MaximumRefinementLevel; lev > 0; --lev) {
+                  LevelHierarchyEntry *Temp = level_array[lev];
+                  while (Temp != NULL) {
+                    if (Temp->GridData->NormalizeVelocities(fac) == FAIL) {
+                      enzo::print(stderr, "Error in grid::NormalizeVelocities.\n");
+                      return FAIL;
+                    }
+                    Temp = Temp->NextGridThisLevel;
+                  }
+                }
+                return SUCCESS;
+              }) == FAIL) {
+        return FAIL;
       }
-
-      /* Loop back from the bottom, restoring the consistency among levels. */
-
-      for (level = MaximumRefinementLevel; level > 0; level--) {
-        LevelHierarchyEntry *Temp = LevelArray[level];
-        while (Temp != NULL) {
-          if (Temp->GridData->ProjectSolutionToParentGrid(*LevelArray[level - 1]->GridData) ==
-              FAIL) {
-            enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
-            return FAIL;
-          }
-          Temp = Temp->NextGridThisLevel;
-        }
-      }
-
     }  // end: if (RefineAtStart)
 
     /* set up field names and units */
-    Eint count = 0;
-    DataLabel[count++] = DensName;
-    DataLabel[count++] = Vel1Name;
-    DataLabel[count++] = Vel2Name;
-    DataLabel[count++] = Vel3Name;
-    DataLabel[count++] = TEName;
-    if (DualEnergyFormalism) {
-      DataLabel[count++] = GEName;
-    }
-    if (HydroMethod == MHD_RK) {
-      DataLabel[count++] = BxName;
-      DataLabel[count++] = ByName;
-      DataLabel[count++] = BzName;
-      DataLabel[count++] = PhiName;
-    }
-    if (UseDrivingField) {
-      DataLabel[count++] = Drive1Name;
-      DataLabel[count++] = Drive2Name;
-      DataLabel[count++] = Drive3Name;
-    }
-
-    for (i = 0; i < count; i++) {
-      DataUnits[i] = NULL;
-    }
+    enzo::init::HydroRKSchemaOptions schema_opts;
+    schema_opts.include_mhd = true;
+    schema_opts.include_driving = true;
+    schema_opts.driving_requires_rk = true;
+    enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts), false);
 
   }  // endif SetBaryonFields
 

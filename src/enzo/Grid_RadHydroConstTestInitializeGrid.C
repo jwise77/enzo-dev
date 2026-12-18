@@ -24,10 +24,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 // function prototypes
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 Eint grid::RadHydroConstTestInitializeGrid(Eint NumChemicals, Real DensityConstant, Real VxConstant,
                                            Real VyConstant, Real VzConstant, Real IEConstant,
@@ -47,27 +46,22 @@ Eint grid::RadHydroConstTestInitializeGrid(Eint NumChemicals, Real DensityConsta
     return SUCCESS;
 
   // create necessary baryon fields
-  Eint RhoNum, TENum, IENum, V0Num, V1Num, V2Num, EgNum, DeNum, HINum, HIINum, HeINum, HeIINum,
-      HeIIINum;
-  NumberOfBaryonFields = 0;
-  FieldType[RhoNum = NumberOfBaryonFields++] = Density;
-  FieldType[TENum = NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism)
-    FieldType[IENum = NumberOfBaryonFields++] = InternalEnergy;
-  FieldType[V0Num = NumberOfBaryonFields++] = Velocity1;
-  FieldType[V1Num = NumberOfBaryonFields++] = Velocity2;
-  FieldType[V2Num = NumberOfBaryonFields++] = Velocity3;
-  FieldType[EgNum = NumberOfBaryonFields++] = RadiationFreq0;
-  if (NumChemicals > 0) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-  }
-  if (NumChemicals == 3) {
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-  }
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildRadHydroFLDFieldSchema(NumChemicals > 0, NumChemicals == 3, false, false);
+  this->ApplyFieldSchema(schema);
+  const Eint RhoNum = schema.find_or_zero(Density);
+  const Eint TENum = schema.find_or_zero(TotalEnergy);
+  const Eint IENum = schema.find_or_zero(InternalEnergy);
+  const Eint V0Num = schema.find_or_zero(Velocity1);
+  const Eint V1Num = schema.find_or_zero(Velocity2);
+  const Eint V2Num = schema.find_or_zero(Velocity3);
+  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
+  const Eint DeNum = schema.find_or_zero(ElectronDensity);
+  const Eint HINum = schema.find_or_zero(HIDensity);
+  const Eint HIINum = schema.find_or_zero(HIIDensity);
+  const Eint HeINum = schema.find_or_zero(HeIDensity);
+  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
+  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids

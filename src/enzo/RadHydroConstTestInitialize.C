@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 /* default constants */
@@ -40,20 +41,6 @@ Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RadHydroConstTestInitialize routine\n");
-
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *IEName = "Internal_Energy";
-  const char *Vel0Name = "x-velocity";
-  const char *Vel1Name = "y-velocity";
-  const char *Vel2Name = "z-velocity";
-  const char *RadName = "Grey_Radiation_Energy";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-  const char *DeName = "Electron_Density";
 
   // local declarations
   char line[MAX_LINE_LENGTH];
@@ -182,27 +169,10 @@ Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   }
 
   // set up field names and units
-  Eint BaryonField = 0;
-  DataLabel[BaryonField++] = DensName;
-  DataLabel[BaryonField++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[BaryonField++] = IEName;
-  DataLabel[BaryonField++] = Vel0Name;
-  DataLabel[BaryonField++] = Vel1Name;
-  DataLabel[BaryonField++] = Vel2Name;
-  DataLabel[BaryonField++] = RadName;
-  if (RadHydroChemistry > 0) {
-    DataLabel[BaryonField++] = DeName;
-    DataLabel[BaryonField++] = HIName;
-    DataLabel[BaryonField++] = HIIName;
-  }
-  if (RadHydroChemistry == 3) {
-    DataLabel[BaryonField++] = HeIName;
-    DataLabel[BaryonField++] = HeIIName;
-    DataLabel[BaryonField++] = HeIIIName;
-  }
-  for (Eint i = 0; i < BaryonField; i++)
-    DataUnits[i] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildRadHydroFLDFieldSchema(RadHydroChemistry > 0, RadHydroChemistry == 3, false,
+                                              false),
+      false);
 
   return SUCCESS;
 

@@ -28,18 +28,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData, ExternalBoundary &Exterior) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
-  const char *MachName = "Mach";
-  const char *PSTempName = "PreShock_Temperature";
-  const char *PSDenName = "PreShock_Density";
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -152,47 +144,19 @@ Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   /* set up field names and units */
-  Eint labelCounter = 0;
-
-  // Density
-  Eint DensNum = labelCounter;
-  DataUnits[labelCounter] = NULL;
-  DataLabel[labelCounter++] = DensName;
-  // Velocity 1
-  Eint Vel1Num = labelCounter;
-  DataUnits[labelCounter] = NULL;
-  DataLabel[labelCounter++] = Vel1Name;
-  // Velocity 2
-  if (TopGrid.GridData->GetGridRank() > 1 || HydroMethod > 2) {
-    DataUnits[labelCounter] = NULL;
-    DataLabel[labelCounter++] = Vel2Name;
-    // Velocity 3
-    if (TopGrid.GridData->GetGridRank() > 2 || HydroMethod > 2) {
-      DataUnits[labelCounter] = NULL;
-      DataLabel[labelCounter++] = Vel3Name;
-    }
-  }
-  // Total Energy
-  Eint TENum = labelCounter;
-  DataUnits[labelCounter] = NULL;
-  DataLabel[labelCounter++] = TEName;
-
-  if (ShockMethod) {
-    DataUnits[labelCounter] = NULL;
-    DataLabel[labelCounter++] = MachName;
-    if (StorePreShockFields) {
-      DataUnits[labelCounter] = NULL;
-      DataLabel[labelCounter++] = PSTempName;
-      DataUnits[labelCounter] = NULL;
-      DataLabel[labelCounter++] = PSDenName;
-    }
-  }
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildHydroShockTubesFieldSchema(TopGrid.GridData->GetGridRank());
+  enzo::init::RegisterGlobalFieldSchema(schema, false);
+  const Eint labelCounter = schema.count();
+  const Eint DensNum = schema.find_or_zero(Density);
+  const Eint Vel1Num = schema.find_or_zero(Velocity1);
+  const Eint TENum = schema.find_or_zero(TotalEnergy);
 
   /* Initialize the exterior. */
 
   Exterior.Prepare(TopGrid.GridData);
 
-  Real InflowValue[labelCounter], Dummy[labelCounter];
+  Real InflowValue[MAX_NUMBER_OF_BARYON_FIELDS], Dummy[MAX_NUMBER_OF_BARYON_FIELDS];
   for (Eint j = 0; j < labelCounter; j++) {
     InflowValue[j] = 0.0;
     Dummy[j] = 0.0;

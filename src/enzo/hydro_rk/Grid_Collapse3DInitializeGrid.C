@@ -11,10 +11,9 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 double BE(double r);
 
@@ -33,38 +32,31 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   Eint dim, i, j, k, sphere;
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+
 #ifdef TRANSFER
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, RPresNum1 = 0,
-       RPresNum2 = 0, RPresNum3 = 0;
+  if (RadiativeTransfer && (MultiSpecies < 1)) {
+    enzo::print(stderr, "Grid_Collapse3DInitialize: Radiative Transfer but not MultiSpecies set");
+    return FAIL;
+  }
 #endif
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  FieldType[NumberOfBaryonFields++] = Velocity2;
-  FieldType[NumberOfBaryonFields++] = Velocity3;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-  if (DualEnergyFormalism) {
-    FieldType[NumberOfBaryonFields++] = InternalEnergy;
-  }
-  if (MultiSpecies) {
-    FieldType[DeNum = NumberOfBaryonFields++] = ElectronDensity;
-    FieldType[HINum = NumberOfBaryonFields++] = HIDensity;
-    FieldType[HIINum = NumberOfBaryonFields++] = HIIDensity;
-    FieldType[HeINum = NumberOfBaryonFields++] = HeIDensity;
-    FieldType[HeIINum = NumberOfBaryonFields++] = HeIIDensity;
-    FieldType[HeIIINum = NumberOfBaryonFields++] = HeIIIDensity;
-    if (MultiSpecies > 1) {
-      FieldType[HMNum = NumberOfBaryonFields++] = HMDensity;
-      FieldType[H2INum = NumberOfBaryonFields++] = H2IDensity;
-      FieldType[H2IINum = NumberOfBaryonFields++] = H2IIDensity;
-    }
-    if (MultiSpecies > 2) {
-      FieldType[DINum = NumberOfBaryonFields++] = DIDensity;
-      FieldType[DIINum = NumberOfBaryonFields++] = DIIDensity;
-      FieldType[HDINum = NumberOfBaryonFields++] = HDIDensity;
-    }
-  }
+  enzo::init::HydroRKSchemaOptions schema_opts;
+  schema_opts.include_species = true;
+  schema_opts.include_rt = true;
+  const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  DeNum = schema.find_or_zero(ElectronDensity);
+  HINum = schema.find_or_zero(HIDensity);
+  HIINum = schema.find_or_zero(HIIDensity);
+  HeINum = schema.find_or_zero(HeIDensity);
+  HeIINum = schema.find_or_zero(HeIIDensity);
+  HeIIINum = schema.find_or_zero(HeIIIDensity);
+  HMNum = schema.find_or_zero(HMDensity);
+  H2INum = schema.find_or_zero(H2IDensity);
+  H2IINum = schema.find_or_zero(H2IIDensity);
+  DINum = schema.find_or_zero(DIDensity);
+  DIINum = schema.find_or_zero(DIIDensity);
+  HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -72,27 +64,6 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
     return SUCCESS;
   }
 #ifdef TRANSFER
-  if (RadiativeTransfer && (MultiSpecies < 1)) {
-    enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
-    return FAIL;
-  }
-  //   Allocate fields for photo ionization and heating rates
-  if (RadiativeTransfer)
-    if (MultiSpecies) {
-      FieldType[kphHINum = NumberOfBaryonFields++] = kphHI;
-      FieldType[gammaNum = NumberOfBaryonFields++] = PhotoGamma;
-      FieldType[kphHeINum = NumberOfBaryonFields++] = kphHeI;
-      FieldType[kphHeIINum = NumberOfBaryonFields++] = kphHeII;
-      if (MultiSpecies > 1) {
-        FieldType[kdissH2INum = NumberOfBaryonFields++] = kdissH2I;
-      }
-    }
-
-  if (RadiationPressure && RadiativeTransfer) {
-    FieldType[RPresNum1 = NumberOfBaryonFields++] = RadPressure0;
-    FieldType[RPresNum2 = NumberOfBaryonFields++] = RadPressure1;
-    FieldType[RPresNum3 = NumberOfBaryonFields++] = RadPressure2;
-  }
   NumberOfPhotonPackages = 0;
   PhotonPackages.clear();
 #endif
@@ -117,7 +88,7 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  Eint n_bin = 6401;
+  constexpr Eint n_bin = 6401;
   Real radius[n_bin];
   Real rho_be[n_bin];
 
@@ -333,11 +304,11 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   Eint SetStarParticle = 0;
 
   if (SetStarParticle && level == 0) {
-    double mass_p = 10.0 * 1.989e33;
+    double mass_p = 10.0 * enzo::phys::SolarMass;
     mass_p /= massu;
     double dx = CellWidth[0][0];
     double den_p = mass_p / pow(dx, 3);
-    double t_dyn = sqrt(3 * M_PI / (6.672e-8 * den_p * rhou));
+    double t_dyn = sqrt(3 * enzo::phys::pi / (enzo::phys::GravConst * den_p * rhou));
     t_dyn /= tu;
 
     NumberOfParticles = 1;

@@ -29,6 +29,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoTableBroadcast.h"
 void my_exit(Eint status);
 
 // HDF5 function prototypes
@@ -185,23 +186,37 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   /* Check to see if the file ProjectParameters exists.  If it does, read
      the parameters within it. */
 
-  FILE *fptr;
-
   char line[MAX_LINE_LENGTH], XrayTableFileName[MAX_LINE_LENGTH] = "lookup_metal0.3.data";
   Real XrayLowerCutoffkeV = 0.5, XrayUpperCutoffkeV = 2.5;
   Eint XrayUseLookupTable = FALSE;
 
-  if ((fptr = fopen("ProjectionParameters", "r")) != NULL) {
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-      enzo::read_param(line, "XrayLowerCutoffkeV", XrayLowerCutoffkeV);
-      enzo::read_param(line, "XrayUpperCutoffkeV", XrayUpperCutoffkeV);
-      enzo::read_param(line, "XrayTableFileName", XrayTableFileName);
+  if (enzo::file_exists_rank0_bcast("ProjectionParameters")) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast("ProjectionParameters", param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
+        enzo::read_param(line, "XrayLowerCutoffkeV", XrayLowerCutoffkeV);
+        enzo::read_param(line, "XrayUpperCutoffkeV", XrayUpperCutoffkeV);
+        enzo::read_param(line, "XrayTableFileName", XrayTableFileName);
+      }
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print("XrayLowerCutoffkeV = {:g}\n", XrayLowerCutoffkeV);
+        enzo::print("XrayUpperCutoffkeV = {:g}\n", XrayUpperCutoffkeV);
+        enzo::print("XrayTableFileName = {}\n", XrayTableFileName);
+      }
+      XrayUseLookupTable = TRUE;
     }
-    fclose(fptr);
-    enzo::print("XrayLowerCutoffkeV = {:g}\n", XrayLowerCutoffkeV);
-    enzo::print("XrayUpperCutoffkeV = {:g}\n", XrayUpperCutoffkeV);
-    enzo::print("XrayTableFileName = {}\n", XrayTableFileName);
-    XrayUseLookupTable = TRUE;
+  }
+
+  if (XrayUseLookupTable == TRUE) {
+    if (InitializeXrayEmissivityTable(XrayTableFileName) == FAIL) {
+      ENZO_VFAIL("Error preloading X-ray emissivity table {}\n", XrayTableFileName);
+    }
+  }
+  if (enzo::file_exists_rank0_bcast("fraction_data.out")) {
+    if (InitializeElementalDensityTable() == FAIL) {
+      ENZO_FAIL("Error preloading elemental density table fraction_data.out\n");
+    }
   }
 
   /* Allocate plane. */

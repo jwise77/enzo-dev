@@ -54,6 +54,7 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
 
 Eint Zeus_xTransport(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in, Eint jn, Eint kn,
                      Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real dt,
@@ -87,11 +88,6 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint
              Real *gamma, Real dt, Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc,
              Real *gr_yacc, Real *gr_zacc, Real minsupecoef, Real lapcoef);
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[], Real dz[],
                       Eint gravity, Eint NumberOfSubgrids, std::int64_t GridGlobalStart[],
                       fluxes *SubgridFluxes[], Eint NumberOfColours, Eint colnum[], Eint bottom,
@@ -112,8 +108,9 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[
 
   /* Allocate temporary space for Zeus_Hydro. */
 
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Real *p = new Real[size];
+  const Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  enzo::ScratchScope scratch;
+  Real *p = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
   /* Find fields: density, total energy, velocity1-3 and set pointers to them
      Create zero fields for velocity2-3 for low-dimension runs because solver
@@ -132,14 +129,10 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[
   v = BaryonField[Vel2Num];
   w = BaryonField[Vel3Num];
   if (GridRank < 2) {
-    v = new Real[size];
-    for (i = 0; i < size; i++)
-      v[i] = 0;
+    v = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   }
   if (GridRank < 3) {
-    w = new Real[size];
-    for (i = 0; i < size; i++)
-      w[i] = 0;
+    w = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   }
 
   /*  Set grid start and end indicies */
@@ -312,14 +305,6 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[
     }
 
   }  // end loop over n
-
-  /* Clean up */
-
-  delete[] p;
-  if (GridRank < 2)
-    delete[] v;
-  if (GridRank < 3)
-    delete[] w;
 
   return SUCCESS;
 }

@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"

@@ -29,23 +29,10 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, Real *Initialdt) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *MetalName = "Metal_Density";
-  const char *ElectronName = "Electron_Density";
-  const char *HIName = "HI_Density";
-  const char *HIIName = "HII_Density";
-  const char *HeIName = "HeI_Density";
-  const char *HeIIName = "HeII_Density";
-  const char *HeIIIName = "HeIII_Density";
-
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
@@ -83,20 +70,7 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
                                   TestStarParticleStarVelocity, 3);
     ret += enzo::read_param_array(line, "TestStarParticleStarPosition",
                                   TestStarParticleStarPosition, 3);
-
-    ret += enzo::read_param(line, "TestProblemUseMetallicityField",
-                            TestProblemData.UseMetallicityField);
-    ret += enzo::read_param(line, "TestProblemInitialMetallicityFraction",
-                            TestProblemData.MetallicityField_Fraction);
-
-    ret += enzo::read_param(line, "TestProblemInitialHIFraction", TestProblemData.HI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHIIFraction", TestProblemData.HII_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIFraction", TestProblemData.HeI_Fraction);
-    ret += enzo::read_param(line, "TestProblemInitialHeIIFraction", TestProblemData.HeII_Fraction);
-    ret +=
-        enzo::read_param(line, "TestProblemInitialHeIIIIFraction", TestProblemData.HeIII_Fraction);
-    ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
-                            TestProblemData.HydrogenFractionByMass);
+    ret += enzo::init::ReadTestProblemChemistryParam(line);
 
     /* if the line is suspicious, issue a warning */
 
@@ -119,28 +93,7 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* set up field names and units */
 
-  Eint count = 0;
-  DataLabel[count++] = DensName;
-  DataLabel[count++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[count++] = GEName;
-  DataLabel[count++] = Vel1Name;
-  DataLabel[count++] = Vel2Name;
-  DataLabel[count++] = Vel3Name;
-  if (TestProblemData.MultiSpecies) {
-    DataLabel[count++] = ElectronName;
-    DataLabel[count++] = HIName;
-    DataLabel[count++] = HIIName;
-    DataLabel[count++] = HeIName;
-    DataLabel[count++] = HeIIName;
-    DataLabel[count++] = HeIIIName;
-  }
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[count++] = MetalName;
-
-  Eint j;
-  for (j = 0; j < count; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

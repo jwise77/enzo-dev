@@ -36,10 +36,7 @@ struct InitData {  //LL used to store Radiation Particle Data
   InitData *next;
 };
 /* Function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 bool CheckForParticleAction(InitData *Root);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 class ActiveParticleType_RadiationParticle : public ActiveParticleType {
  public:
@@ -68,23 +65,6 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    *   turn called just after the grids take a hydro timestep in EvolveLevel.
    */
   static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
-
-  /*
-   * Run an algorithm to do feedback local to the grid the particle lives in.
-   *
-   * This is called inside the grid::ActiveParticleHandler function, which is in
-   * turn called just after the grids take a hydro timestep in EvolveLevel.
-   */
-  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
-
-  /*
-   * Set boolean flags to determine which supplemental data is passed to
-   * EvaluateFormation.
-   *
-   * This is called inside the grid::ActiveParticleHandler function, which is in
-   * turn called just after the grids take a hydro timestep in EvolveLevel.
-   */
-  static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
 
   /*
    * Perform distributed operations on active particles.  This function can
@@ -142,36 +122,6 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
   };
 
   /*
-   * This function allows fine-grained control over how an active particle is
-   * deposited onto the GravitatingMassField.  If your particle represents an
-   * extended object, this might be a better way to handle its self-gravity
-   * instead of treating the particle as a point mass.
-   *
-   * Note that the particle mass will still be deposited in
-   * grid::DepositParticlePositionsLocal.
-   *
-   * This is called inside the DepositActiveParticleMassFlaggingField function,
-   * which is itself called inside the RebuildHierarchy function.
-   */
-  template <class active_particle_class>
-  static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                          LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                          Eint GalaxyParticleID) {
-    return SUCCESS;
-  };
-
-  /*
-   * This function allows fine-grained control over grid refinement.  If for
-   * some reason your particle type needs to refine to a certain level in its
-   * vicinity, this is the place to control that.
-   *
-   * This is called inside the DepositActiveParticleMassFlaggingField function
-   * which is itself called inside RebuildHierarchy.
-   */
-  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[],
-                               Eint ActiveParticleID);
-
-  /*
    * Register class-level metadata about your particle type.  This includes
    * reading in parameter values, any class-level activities that only happen
    * once at the beginning of the simulation, and registering instance members
@@ -187,8 +137,6 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
   static Eint ReadRadiationParameterFile();
 
   static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
-  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-                             Eint particle_index);
   /*
    * This must appear unchanged in all particle types.  It is a macro that
    * returns a unique ID for the particle type.  The ID may be different from

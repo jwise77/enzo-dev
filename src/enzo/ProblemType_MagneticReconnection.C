@@ -27,6 +27,7 @@
 #include "TopGridData.h"
 #include "ProblemType.h"
 #include "EventHooks.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 class ProblemType_MagneticReconnection;
@@ -34,13 +35,6 @@ class ProblemType_MagneticReconnection;
 class MagneticReconnectionGrid : private grid {
   friend class ProblemType_MagneticReconnection;
 };
-
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 class ProblemType_MagneticReconnection : public EnzoProblemType {
  private:
@@ -72,39 +66,10 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
 
   virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                     TopGridData &MetaData) {
-    char *DensName = "Density";
-    char *TEName = "TotalEnergy";
-    char *GEName = "GasEnergy";
-    char *Vel1Name = "x-velocity";
-    char *Vel2Name = "y-velocity";
-    char *Vel3Name = "z-velocity";
-    char *MetalName = "Metal_Density";
-    char *BxName = "Bx";
-    char *ByName = "By";
-    char *BzName = "Bz";
-    char *PhiName = "Phi";
-    if (UseMHDCT) {
-      MHDLabel[0] = "BxF";
-      MHDLabel[1] = "ByF";
-      MHDLabel[2] = "BzF";
-
-      MHDeLabel[0] = "Ex";
-      MHDeLabel[1] = "Ey";
-      MHDeLabel[2] = "Ez";
-
-      MHDUnits[0] = "None";
-      MHDUnits[1] = "None";
-      MHDUnits[2] = "None";
-
-      MHDeUnits[0] = "None";
-      MHDeUnits[1] = "None";
-      MHDeUnits[2] = "None";
-    }
-
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint i, j, dim, ret, level, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+    Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
     for (i = 0; i < MAX_DIMENSION; i++)
       MagneticReconnectionCenterPosition[i] = 0.5;  // right in the middle of the box
@@ -181,63 +146,24 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
                                 MagneticReconnectionVelocity, MagneticReconnectionBField);
     this->InitializeGrid(TopGrid.GridData, TopGrid, MetaData);
     if (MagneticReconnectionRefineAtStart) {
-      /* Declare, initialize, and fill out the LevelArray. */
-      LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        LevelArray[level] = NULL;
-      AddLevel(LevelArray, &TopGrid, 0);
-
-      /* Add levels to the maximum depth or until no new levels are created,
-               and re-initialize the level after it is created. */
-      for (level = 0; level < MaximumRefinementLevel; level++) {
-        if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-          enzo::print(stderr, "Error in RebuildHierarchy.\n");
-          return FAIL;
-        }
-        if (LevelArray[level + 1] == NULL)
-          break;
-        LevelHierarchyEntry *Temp = LevelArray[level + 1];
-        while (Temp != NULL) {
-          if (this->InitializeGrid(Temp->GridData, TopGrid, MetaData) == FAIL) {
-            ENZO_FAIL("Error in MagneticReconnection->InitializeGrid");
-          }
-          Temp = Temp->NextGridThisLevel;
-        }  // end: loop over grids on this level
-      }  // end: loop over levels
+      enzo::init::RefineAtStartOptions opts;
+      opts.project_to_parent = false;
+      if (enzo::init::RefineHierarchyAtStart(
+              MetaData, TopGrid,
+              [&](grid *subgrid, Eint /*child_level*/) {
+                if (this->InitializeGrid(subgrid, TopGrid, MetaData) == FAIL) {
+                  ENZO_FAIL("Error in MagneticReconnection->InitializeGrid");
+                }
+                return SUCCESS;
+              },
+              opts) == FAIL) {
+        return FAIL;
+      }
     }
 
-    /* set up field names and units -- NOTE: these absolutely MUST be in 
-         the same order that they are in Grid_InitializeUniformGrids.C, or 
-         else you'll find out that data gets written into incorrectly-named
-         fields.  Just FYI. */
+    /* set up field names and units */
 
-    i = 0;
-    DataLabel[i++] = DensName;
-    DataLabel[i++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[i++] = GEName;
-    DataLabel[i++] = Vel1Name;
-
-    if (MetaData.TopGridRank > 1 || UseMHD)
-      DataLabel[i++] = Vel2Name;
-
-    if (MetaData.TopGridRank > 2 || UseMHD)
-      DataLabel[i++] = Vel3Name;
-
-    if (UseMHD) {
-      DataLabel[i++] = BxName;
-      DataLabel[i++] = ByName;
-      DataLabel[i++] = BzName;
-    }
-    if (HydroMethod == MHD_RK) {
-      DataLabel[i++] = PhiName;
-    }
-
-    if (TestProblemData.UseMetallicityField)
-      DataLabel[i++] = MetalName;
-
-    for (j = 0; j < i; j++)
-      DataUnits[j] = NULL;
+    enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
     /* Write parameters to parameter output file */
 

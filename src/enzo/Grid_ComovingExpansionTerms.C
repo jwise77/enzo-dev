@@ -17,7 +17,7 @@
 #include <vector>
 #include "performance.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
@@ -32,12 +32,10 @@
 #include "Hierarchy.h"
 
 #define USE_FORTRAN
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 extern "C" void FORTRAN_NAME(expand_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
                                            Eint *imethod, Real *gamma, Real *p, Real *d, Real *e,
                                            Real *ge, Real *u, Real *v, Real *w, Real *dold,
@@ -62,26 +60,26 @@ Eint grid::ComovingExpansionTerms() {
   if (NumberOfBaryonFields > 0) {
     /* Compute adot/a at time = t-1/2dt (time-centered). */
 
-    FLOAT a, dadt;
-    if (CosmologyComputeExpansionFactor(0.5 * (Time + OldTime), &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
-    }
-    Real Coefficient = dtFixed * dadt / a;
+    enzo::ctx::PhysicsContextOptions opts;
+    opts.include_hydro = true;
+    opts.include_mhd = true;
+    opts.require_phi_for_mhd_rk = true;
+    opts.include_cr = true;
+    opts.include_units = true;
+    opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+    opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+    opts.custom_time = 0.5 * (Time + OldTime);
+    const auto ctx = this->BuildPhysicsContext(opts);
 
-    /* Determine the size of the grids. */
-
-    Eint dim, size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
-
-    /* Find the density, gas energy, velocities & total energy
-       (where appropriate). */
-
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                         B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-    }
+    Real Coefficient = dtFixed * ctx.units.dadt / ctx.units.a;
+    Eint size = ctx.size;
+    const Eint DensNum = ctx.hydro.Dens;
+    const Eint GENum = ctx.hydro.GE;
+    const Eint Vel1Num = ctx.hydro.Vel1;
+    const Eint Vel2Num = ctx.hydro.Vel2;
+    const Eint Vel3Num = ctx.hydro.Vel3;
+    const Eint TENum = ctx.hydro.TE;
+    const Eint CRNum = ctx.hydro.CR;
 
     if (enzo::target::gpu_active() && EOSType == 0) {
       const bool has_old = (OldBaryonField[0] != NULL && OldBaryonSlab_ != NULL);
@@ -105,27 +103,7 @@ Eint grid::ComovingExpansionTerms() {
         TempUnits = TU;
       }
 
-      enzo::eos::EOSParams ep{};
-      ep.rank = GridRank;
-      ep.max_vel_index = (GridRank > 1) ? GridRank : 1;
-      if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
-        ep.max_vel_index = 3;
-      }
-      ep.hydro_method = static_cast<Eint>(HydroMethod);
-      ep.equation_of_state = EquationOfState;
-      ep.eos_type = EOSType;
-      ep.dual_energy = DualEnergyFormalism;
-      ep.use_mhd = UseMHD;
-      ep.use_mhd_ct = UseMHDCT;
-      ep.pressure_free = PressureFree;
-      ep.multi_species = MultiSpecies;
-      ep.cr_model = CRModel;
-      ep.include_crs = CRModel;
-      ep.gamma = Gamma;
-      ep.cr_gamma = CRgamma;
-      ep.iso_cs = IsothermalSoundSpeed;
-      ep.temp_units = TempUnits;
-      ep.tiny_val = tiny_number;
+      const enzo::eos::EOSParams ep = enzo::eos::make_cell_eos_params(GridRank, TempUnits);
 
       Real *d_b = this->GetDeviceBaryonSlab();
       const Real *d_ob = has_old ? this->GetDeviceOldBaryonSlab() : nullptr;
@@ -279,11 +257,8 @@ Eint grid::ComovingExpansionTerms() {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
                         enzo::target::AccessMode::kReadWrite);
 
-    thread_local std::vector<Real> expand_pressure_buf;
-    if (expand_pressure_buf.size() < static_cast<std::size_t>(size)) {
-      expand_pressure_buf.resize(static_cast<std::size_t>(size));
-    }
-    Real *Pressure = expand_pressure_buf.data();
+    enzo::ScratchScope scratch;
+    Real *Pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
     /* If we can, compute the pressure at the mid-point. */
 
@@ -494,8 +469,6 @@ Eint grid::ComovingExpansionTerms() {
     //     // ADD PHI field expansion terms here!
 
 #endif /* USE_FORTRAN */
-
-    /* Pressure uses reusable thread_local buffer. */
   }
 
   LCAPERF_STOP("ComovingExpansionTerms");

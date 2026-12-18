@@ -29,10 +29,6 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint Star::AccreteAngularMomentum(void) {
   if (CurrentGrid == NULL || type != MBH || (MBHFeedback < 2 || MBHFeedback > 5))
     return SUCCESS;

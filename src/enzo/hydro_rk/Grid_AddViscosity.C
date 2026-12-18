@@ -177,9 +177,6 @@ Eint grid::AddViscosity() {
   return SUCCESS;
 }
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -194,8 +191,8 @@ Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
     //printf("VISC: %" FSYM"\n", ViscosityCoefficient);
   } else if (UseViscosity == 2) {
     double alpha = 0.1;
-    double Msun = 1.989e33;
-    double GravConst = 6.672e-8;
+    double Msun = enzo::phys::SolarMass;
+    double GravConst = enzo::phys::GravConst;
     double M = 0.0;
     if (ExternalGravity == 4)
       M = 2.0 * ExternalGravityDensity * Msun;

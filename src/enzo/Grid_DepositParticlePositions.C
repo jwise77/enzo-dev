@@ -1432,9 +1432,7 @@ bool EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEnt
 
 namespace {
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp declare target
-#endif
+ENZO_BEGIN_DECLARE_TARGET
 
 inline std::size_t pslab_align_bytes(std::size_t bytes) noexcept {
   constexpr std::size_t kA = enzo::target::kSlabAlignBytes;
@@ -1490,9 +1488,7 @@ inline void copy_one_particle_3d(const std::uint8_t *src_slab, Eint src_cap, Ein
   }
 }
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp end declare target
-#endif
+ENZO_END_DECLARE_TARGET
 
 struct MoveCopyDesc {
   const std::uint8_t *src_slab;

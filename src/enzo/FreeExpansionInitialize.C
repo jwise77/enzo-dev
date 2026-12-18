@@ -33,25 +33,11 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-  const char *B1Name = "Bx";
-  const char *B2Name = "By";
-  const char *B3Name = "Bz";
-  const char *PhiName = "Phi";
-  const char *Phi_pName = "Phip";
-
   /* parameter declarations */
 
   Real FreeExpansionTotalEnergy, FreeExpansionGasEnergy, B2, V2;
@@ -241,26 +227,7 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
         TimeUnits);
 
   /* set up field names and units */
-  Eint i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-  DataLabel[i++] = Vel2Name;
-  DataLabel[i++] = Vel3Name;
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = B1Name;
-    DataLabel[i++] = B2Name;
-    DataLabel[i++] = B3Name;
-    DataLabel[i++] = PhiName;
-    if (UsePoissonDivergenceCleaning) {
-      DataLabel[i++] = Phi_pName;
-    }
-  }
-
-  for (Eint j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

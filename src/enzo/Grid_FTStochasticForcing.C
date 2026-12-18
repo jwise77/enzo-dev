@@ -34,8 +34,6 @@
 /* normalisation factor for FT */
 #define FT_NORM 1.4142135623730951
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 Eint grid::FTStochasticForcing(Eint FieldDim) {
   Eint dim, m, mi, mj, mk;
   Eint size = Forcing.get_NumNonZeroModes();
@@ -60,11 +58,11 @@ Eint grid::FTStochasticForcing(Eint FieldDim) {
 
   if (MyProcessorNumber == ProcessorNumber) {
     Real sum;
-    Real buf[size];
-    Real ModeEven[size];
-    Real ModeOdd[size];
-    Real *PhaseFctEven[GridRank];
-    Real *PhaseFctOdd[GridRank];
+    Real buf[MAX_FORCING_MODES];
+    Real ModeEven[MAX_FORCING_MODES];
+    Real ModeOdd[MAX_FORCING_MODES];
+    Real *PhaseFctEven[MAX_DIMENSION];
+    Real *PhaseFctOdd[MAX_DIMENSION];
 
     /* copy modes from Forcing object */
 

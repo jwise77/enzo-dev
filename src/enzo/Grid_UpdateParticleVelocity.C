@@ -30,8 +30,6 @@
 
 #define VELOCITY_METHOD3
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::UpdateParticleVelocity(Real TimeStep) {
   /* Return if this doesn't concern us. */
 

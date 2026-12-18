@@ -1,0 +1,184 @@
+/***********************************************************************
+/
+/  GRID CLASS (BUILD PRE-LOOP PHYSICS CONTEXTS & SHARED COOLING HELPERS)
+/
+/  PURPOSE:
+/    Centralizes repeated grid size, field-index identification, unit &
+/    expansion-factor evaluation, combined metal-field resolution, and
+/    MHD magnetic-energy strip/restore around radiative cooling calls.
+/
+************************************************************************/
+
+#include "preincludes.h"
+#include "ErrorExceptions.h"
+#include "macros_and_parameters.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "CosmologyParameters.h"
+#include "EnzoEOS.h"
+#include "EnzoGridContext.h"
+#include "EnzoScratchPool.h"
+
+Eint grid::GetGridSize() const {
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    size *= GridDimension[dim];
+  }
+  return size;
+}
+
+enzo::ctx::CosmoUnitContext grid::BuildUnitContext(enzo::ctx::TimeEvalPolicy unit_policy,
+                                                   enzo::ctx::TimeEvalPolicy expansion_policy,
+                                                   Real dt_override, FLOAT custom_time) const {
+  enzo::ctx::CosmoUnitContext ctx;
+  const Real dt_eval = (dt_override >= static_cast<Real>(0)) ? dt_override : dtFixed;
+  ctx.unit_time = enzo::ctx::compute_eval_time(unit_policy, Time, dt_eval, custom_time);
+  ctx.expansion_time = enzo::ctx::compute_eval_time(expansion_policy, Time, dt_eval, custom_time);
+
+  if (GetUnits(&ctx.DensityUnits, &ctx.LengthUnits, &ctx.TemperatureUnits, &ctx.TimeUnits,
+               &ctx.VelocityUnits, &ctx.MassUnits, ctx.unit_time) == FAIL) {
+    ENZO_FAIL("Error in GetUnits.\n");
+  }
+
+  if (ComovingCoordinates) {
+    if (CosmologyComputeExpansionFactor(ctx.expansion_time, &ctx.a, &ctx.dadt) == FAIL) {
+      ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+    }
+    ctx.aUnits = static_cast<Real>(1.0) / (static_cast<Real>(1.0) + InitialRedshift);
+  }
+
+  return ctx;
+}
+
+enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
+    const enzo::ctx::PhysicsContextOptions &opts) {
+  enzo::ctx::GridPhysicsContext ctx;
+  ctx.size = this->GetGridSize();
+
+  if (opts.include_hydro) {
+    if (this->IdentifyPhysicalQuantities(ctx.hydro.Dens, ctx.hydro.GE, ctx.hydro.Vel1,
+                                         ctx.hydro.Vel2, ctx.hydro.Vel3, ctx.hydro.TE) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+    }
+    if (opts.include_cr && CRModel) {
+      ctx.hydro.CR = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+      if (ctx.hydro.CR < 0) {
+        ENZO_FAIL("Cannot Find Cosmic Rays.\n");
+      }
+    }
+  }
+
+  if (opts.include_mhd) {
+    if (opts.require_phi_for_mhd_rk) {
+      if (this->IdentifyMHDQuantities(ctx.mhd.B1, ctx.mhd.B2, ctx.mhd.B3, ctx.mhd.Phi) == FAIL) {
+        ENZO_FAIL("Error in IdentifyMHDQuantities.\n");
+      }
+    } else {
+      if (this->IdentifyMHDQuantities(ctx.mhd.B1, ctx.mhd.B2, ctx.mhd.B3) == FAIL) {
+        ENZO_FAIL("Error in IdentifyMHDQuantities.\n");
+      }
+    }
+    ctx.mhd.active = enzo::eos::is_mhd_active();
+  }
+
+  if (opts.require_species || (opts.include_species && MultiSpecies)) {
+    if (this->IdentifySpeciesFields(ctx.species.De, ctx.species.HI, ctx.species.HII,
+                                    ctx.species.HeI, ctx.species.HeII, ctx.species.HeIII,
+                                    ctx.species.HM, ctx.species.H2I, ctx.species.H2II,
+                                    ctx.species.DI, ctx.species.DII, ctx.species.HDI) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    }
+  }
+
+  if (opts.include_colours) {
+    if (this->IdentifyColourFields(ctx.colours.SNColour, ctx.colours.Metal, ctx.colours.MetalIa,
+                                   ctx.colours.MetalII, ctx.colours.MBHColour,
+                                   ctx.colours.Galaxy1Colour, ctx.colours.Galaxy2Colour) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
+    }
+  }
+
+  if (opts.include_rt) {
+    this->IdentifyRadiativeTransferFields(ctx.rt.kphHI, ctx.rt.gamma, ctx.rt.kphHeI, ctx.rt.kphHeII,
+                                          ctx.rt.kdissH2I, ctx.rt.kphHM, ctx.rt.kdissH2II);
+  }
+
+  if (opts.include_units) {
+    ctx.units = this->BuildUnitContext(opts.unit_time_policy, opts.expansion_time_policy,
+                                       opts.dt_override, opts.custom_time);
+  }
+
+  return ctx;
+}
+
+Real *grid::ResolveTotalMetalField(Eint size, const enzo::ctx::ColourFieldIndices &colours,
+                                   enzo::ScratchScope &scratch, Eint &MetalFieldPresent) const {
+  MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
+
+  if (colours.Metal != -1 && colours.SNColour != -1) {
+    Real *total_metals = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    const Real *metal = BaryonField[colours.Metal];
+    const Real *sn_colour = BaryonField[colours.SNColour];
+    for (Eint i = 0; i < size; i++) {
+      total_metals[i] = metal[i] + sn_colour[i];
+    }
+    return total_metals;
+  }
+  if (colours.Metal != -1) {
+    return BaryonField[colours.Metal];
+  }
+  if (colours.SNColour != -1) {
+    return BaryonField[colours.SNColour];
+  }
+  return NULL;
+}
+
+Real *grid::PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                          const enzo::ctx::MHDFieldIndices &m,
+                                          enzo::ScratchScope &scratch) const {
+  if (!m.active || enzo::eos::is_zeus_hydro()) {
+    return BaryonField[h.TE];
+  }
+  Real *stripped_te = scratch.alloc<Real>(static_cast<std::size_t>(size));
+  const Real *rho = BaryonField[h.Dens];
+  const Real *te = BaryonField[h.TE];
+  const Real *bx = BaryonField[m.B1];
+  const Real *by = BaryonField[m.B2];
+  const Real *bz = BaryonField[m.B3];
+  for (Eint n = 0; n < size; n++) {
+    stripped_te[n] = te[n] - enzo::eos::magnetic_specific(rho[n], bx[n], by[n], bz[n], true);
+  }
+  return stripped_te;
+}
+
+void grid::RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                             const enzo::ctx::MHDFieldIndices &m,
+                                             const Real *stripped_te) {
+  if (!m.active || enzo::eos::is_zeus_hydro()) {
+    return;
+  }
+  const Real *rho = BaryonField[h.Dens];
+  const Real *bx = BaryonField[m.B1];
+  const Real *by = BaryonField[m.B2];
+  const Real *bz = BaryonField[m.B3];
+  Real *te = BaryonField[h.TE];
+
+  if (DualEnergyFormalism) {
+    const Real *ge = BaryonField[h.GE];
+    const Real *vx = BaryonField[h.Vel1];
+    const Real *vy = BaryonField[h.Vel2];
+    const Real *vz = BaryonField[h.Vel3];
+    for (Eint n = 0; n < size; n++) {
+      te[n] = enzo::eos::compose_total_energy(ge[n], vx[n], vy[n], vz[n], rho[n], bx[n], by[n],
+                                              bz[n], true);
+    }
+  } else {
+    for (Eint n = 0; n < size; n++) {
+      te[n] = stripped_te[n] + enzo::eos::magnetic_specific(rho[n], bx[n], by[n], bz[n], true);
+    }
+  }
+}

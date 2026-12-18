@@ -1,17 +1,16 @@
 /***********************************************************************
 /
-/  GRID CLASS (RETURNS AN ARRAY OF POINTERS THAT ARE COMPATIBLE WITH 
+/  GRID CLASS (RETURNS AN ARRAY OF POINTERS THAT ARE COMPATIBLE WITH
 /              THE HYDRO_RK SOLVERS)
 /
 /  written by: John Wise
 /  date:       July, 2009
 /  modified1:
 /
-/
 ************************************************************************/
 
-#include <stdio.h>
 #include <math.h>
+#include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -22,132 +21,116 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
+namespace {
 
-Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
-  if (ProcessorNumber != MyProcessorNumber)
-    return SUCCESS;
+Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
+                               bool ReturnMassFractions) {
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = (HydroMethod == MHD_RK);
+  opts.require_phi_for_mhd_rk = (HydroMethod == MHD_RK);
+  opts.include_cr = true;
+  opts.include_species = true;
+  opts.include_colours = true;
+  opts.include_units = false;
 
-  if (NumberOfBaryonFields == 0)
-    return SUCCESS;
+  const auto ctx = g.BuildPhysicsContext(opts);
 
-  Eint i, n, dim, size, nfield = 0, n0 = 0;
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-
-  /* Add the physical quantities */
-
+  Eint n0 = 0;
   if (HydroMethod == HD_RK) {
-    this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-    nfield = n0 = NEQ_HYDRO;
+    n0 = NEQ_HYDRO;
+  } else if (HydroMethod == MHD_RK) {
+    n0 = NEQ_MHD;
+  }
+  Eint nfield = n0;
+
+  Prim[iden] = Fields[ctx.hydro.Dens];
+  Prim[ivx] = Fields[ctx.hydro.Vel1];
+  Prim[ivy] = Fields[ctx.hydro.Vel2];
+  Prim[ivz] = Fields[ctx.hydro.Vel3];
+  Prim[ietot] = Fields[ctx.hydro.TE];
+  if (DualEnergyFormalism) {
+    Prim[ieint] = Fields[ctx.hydro.GE];
   }
 
-  else if (HydroMethod == MHD_RK) {
-    if (CRModel)
-      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num, PhiNum, CRNum);
-    else
-      this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num, PhiNum);
-    nfield = n0 = NEQ_MHD;
-  };
-
-  Prim[iden] = BaryonField[DensNum];
-  Prim[ivx] = BaryonField[Vel1Num];
-  Prim[ivy] = BaryonField[Vel2Num];
-  Prim[ivz] = BaryonField[Vel3Num];
-  Prim[ietot] = BaryonField[TENum];
-  if (DualEnergyFormalism)
-    Prim[ieint] = BaryonField[GENum];
-
   if (HydroMethod == MHD_RK) {
-    Prim[iBx] = BaryonField[B1Num];
-    Prim[iBy] = BaryonField[B2Num];
-    Prim[iBz] = BaryonField[B3Num];
-    Prim[iPhi] = BaryonField[PhiNum];
+    Prim[iBx] = Fields[ctx.mhd.B1];
+    Prim[iBy] = Fields[ctx.mhd.B2];
+    Prim[iBz] = Fields[ctx.mhd.B3];
+    Prim[iPhi] = Fields[ctx.mhd.Phi];
   }
 
   if (CRModel) {
-    Prim[iCR] = BaryonField[CRNum];
+    Prim[iCR] = Fields[ctx.hydro.CR];
   }
 
-  /*
-  printf("Physical Quantities: %" ISYM" %" ISYM"  %" ISYM" %" ISYM" %" ISYM"  %" ISYM"  %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", 
-	 DensNum, GENum, Vel1Num, Vel2Num, 
-	 Vel3Num, TENum, B1Num, B2Num, B3Num, 
-	 PhiNum);
-  */
   /* Add the species */
 
   if (MultiSpecies) {
-    this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                H2IINum, DINum, DIINum, HDINum);
-
-    //Prim[nfield++] = BaryonField[DeNum];
-    Prim[nfield++] = BaryonField[HINum];
-    Prim[nfield++] = BaryonField[HIINum];
-    Prim[nfield++] = BaryonField[HeINum];
-    Prim[nfield++] = BaryonField[HeIINum];
-    Prim[nfield++] = BaryonField[HeIIINum];
+    Prim[nfield++] = Fields[ctx.species.HI];
+    Prim[nfield++] = Fields[ctx.species.HII];
+    Prim[nfield++] = Fields[ctx.species.HeI];
+    Prim[nfield++] = Fields[ctx.species.HeII];
+    Prim[nfield++] = Fields[ctx.species.HeIII];
 
     if (MultiSpecies > 1) {
-      Prim[nfield++] = BaryonField[HMNum];
-      Prim[nfield++] = BaryonField[H2INum];
-      Prim[nfield++] = BaryonField[H2IINum];
+      Prim[nfield++] = Fields[ctx.species.HM];
+      Prim[nfield++] = Fields[ctx.species.H2I];
+      Prim[nfield++] = Fields[ctx.species.H2II];
     }
 
     if (MultiSpecies > 2) {
-      Prim[nfield++] = BaryonField[DINum];
-      Prim[nfield++] = BaryonField[DIINum];
-      Prim[nfield++] = BaryonField[HDINum];
+      Prim[nfield++] = Fields[ctx.species.DI];
+      Prim[nfield++] = Fields[ctx.species.DII];
+      Prim[nfield++] = Fields[ctx.species.HDI];
     }
-
-  }  // ENDIF MultiSpecies
+  }
 
   /* Add the colours (NColor is determined in EvolveLevel) */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
-      Galaxy2ColourNum;
-
-  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
-    enzo::print(stderr, "Error in grid->IdentifyColourFields.\n");
-    return FAIL;
-  }
-
-  if (MetalNum != -1) {
-    Prim[nfield++] = BaryonField[MetalNum];
-    if (StarMakerTypeIaSNe)
-      Prim[nfield++] = BaryonField[MetalIaNum];
-    if (StarMakerTypeIISNeMetalField)
-      Prim[nfield++] = BaryonField[MetalIINum];
+  if (ctx.colours.Metal != -1) {
+    Prim[nfield++] = Fields[ctx.colours.Metal];
+    if (StarMakerTypeIaSNe) {
+      Prim[nfield++] = Fields[ctx.colours.MetalIa];
+    }
+    if (StarMakerTypeIISNeMetalField) {
+      Prim[nfield++] = Fields[ctx.colours.MetalII];
+    }
     if (MultiMetals || TestProblemData.MultiMetals) {
-      Prim[nfield++] = BaryonField[MetalNum + 1];
-      Prim[nfield++] = BaryonField[MetalNum + 2];
+      Prim[nfield++] = Fields[ctx.colours.Metal + 1];
+      Prim[nfield++] = Fields[ctx.colours.Metal + 2];
     }
   }
 
-  if (SNColourNum != -1)
-    Prim[nfield++] = BaryonField[SNColourNum];
-  /*   //##### These fields are currently not being used and only causing interpolation problems
-  if (MBHColourNum     != -1) Prim[nfield++] = BaryonField[MBHColourNum];
-  if (Galaxy1ColourNum != -1) Prim[nfield++] = BaryonField[Galaxy1ColourNum];
-  if (Galaxy2ColourNum != -1) Prim[nfield++] = BaryonField[Galaxy2ColourNum];
-  */
+  if (ctx.colours.SNColour != -1) {
+    Prim[nfield++] = Fields[ctx.colours.SNColour];
+  }
 
   /* Convert the species and color fields into mass fractions */
 
-  for (dim = 0, size = 1; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  if (ReturnMassFractions)
-    for (n = n0; n < nfield; n++)
-      for (i = 0; i < size; i++)
+  if (ReturnMassFractions) {
+    for (Eint n = n0; n < nfield; n++) {
+      for (Eint i = 0; i < ctx.size; i++) {
         Prim[n][i] /= Prim[iden][i];
-
-  //  fprintf(stdout, "grid::ReturnHydroRKPointers: nfield = %" ISYM"\n", nfield);
+      }
+    }
+  }
 
   return SUCCESS;
+}
+
+}  // namespace
+
+Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+  if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
+    return SUCCESS;
+  }
+  return ReturnHydroRKPointersImpl(*this, BaryonField, Prim, ReturnMassFractions);
+}
+
+Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+  if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
+    return SUCCESS;
+  }
+  return ReturnHydroRKPointersImpl(*this, OldBaryonField, Prim, ReturnMassFractions);
 }

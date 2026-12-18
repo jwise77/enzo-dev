@@ -23,10 +23,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 /* function prototypes */
-
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Eint grid::FlagCellsToBeRefinedByCoolingTime() {
   /* declarations */
@@ -59,32 +58,21 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime() {
 
   }  // if(UseCoolingRefineRegion)
 
-  /* If using comoving coordinates, compute the expansion factor a.  Otherwise,
-     set it to one. */
-
-  FLOAT a = 1, dadt;
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time, &a, &dadt);
-
-  /* compute size */
-
-  Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
+  const FLOAT a = ctx.units.a;
+  const Eint size = ctx.size;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
 
   /* Compute the cooling time. */
 
-  Real *cooling_time = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *cooling_time = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeCoolingTime(cooling_time) == FAIL) {
     enzo::print(stderr, "Error in grid->ComputeCoolingTime.\n");
     return -1;
-  }
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
   /* Loop over grid, looking for cells for which tcool/tsound < 1
@@ -111,8 +99,6 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime() {
   }
 
   /* clean up */
-
-  delete[] cooling_time;
 
   /* Count number of flagged Cells. */
 

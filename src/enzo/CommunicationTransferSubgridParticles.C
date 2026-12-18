@@ -270,7 +270,8 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
             GridPointers, NumberOfGrids, NumberToMove, ParticleCounter2, Zero, Zero, SendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
       } else {
-        Grids[grid1]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+        Grids[grid1]->GridData->FreeBaryonFieldSlot(
+            Grids[grid1]->GridData->ReturnNumberOfBaryonFields());
       }
 
     }  // ENDFOR grid1

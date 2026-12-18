@@ -1,24 +1,27 @@
 /***********************************************************************
 /
-/  GRID CLASS (INITIALIZE THE PARTICLES, GIVEN A VELOCITY FIELD)
+/  GRID CLASS (INITIALIZE 3D-GRID PARTICLES FROM VELOCITY/DISPLACEMENT OR POSITION FILES)
 /
 /  written by: John H. Wise
 /  date:       January, 2009
-/  modified1:  
+/  modified1:  Unified shared implementation for CosmologyInitializeParticles
+/              and CosmologyReadParticles3D.
 /
 /  PURPOSE:
+/    Reads 3D grid-shaped particle IC fields (velocities, positions or
+/    displacements, optional masses and types), masks out cells covered by
+/    static subgrids, and populates the grid's particle arrays.
 /
 /  RETURNS: FAIL or SUCCESS
 /
 ************************************************************************/
 
 #include <hdf5.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
-#include <assert.h>
-#include "h5utilities.h"
 
+#include "h5utilities.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,29 +31,19 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
-Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
-
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
+#include "InitsReadFile.h"
 
 //#define ICPART_SHIFT8
 
-Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocityName,
-                                        char *CosmologySimulationParticleDisplacementName,
-                                        char *CosmologySimulationParticleMassName,
-                                        char *CosmologySimulationParticleTypeName,
-                                        char *CosmologySimulationParticleVelocityNames[],
-                                        char *CosmologySimulationParticleDisplacementNames[],
-                                        Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
-                                        Eint level) {
+Eint grid::CosmologyReadGridParticlesImpl(
+    bool calculate_positions, char *CosmologySimulationParticleVelocityName,
+    char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+    char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+    char *CosmologySimulationParticleVelocityNames[],
+    char *CosmologySimulationParticleDisplacementNames[], Real CosmologySimulationOmegaBaryonNow,
+    Eint *Offset, Eint level) {
   Eint dim, i, j, k, index;
-  bool OneComponentPerFile;
+  bool OneComponentPerFile = true;
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 
@@ -59,22 +52,19 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  /* Check if we have one component per file */
+  /* Check if we have one component per file. */
 
-  if (CosmologySimulationParticleVelocityName != NULL &&
-      CosmologySimulationParticleVelocityNames[0] != NULL) {
-    ENZO_FAIL(
-        "grid::CosmologyInitializeParticles: Both 3-component and 1-component "
-        "particle velocity files are defined.  Choose one or the other!\n");
+  if (calculate_positions) {
+    if (CosmologySimulationParticleVelocityName != NULL &&
+        CosmologySimulationParticleVelocityNames[0] != NULL) {
+      ENZO_FAIL(
+          "grid::CosmologyInitializeParticles: Both 3-component and 1-component "
+          "particle velocity files are defined.  Choose one or the other!\n");
+    }
+    OneComponentPerFile = (CosmologySimulationParticleVelocityNames[0] != NULL);
   }
 
-  if (CosmologySimulationParticleVelocityNames[0] != NULL)
-    OneComponentPerFile = true;
-  else
-    OneComponentPerFile = false;
-
-  /* First create a mask in which we will omit particles because of
-     static subgrids. */
+  /* Create a mask omitting particles covered by static subgrids. */
 
   Eint count, region, size = 1;
   Eint StartRegion[MAX_DIMENSION], EndRegion[MAX_DIMENSION];
@@ -115,51 +105,63 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
           for (i = StartRegion[0]; i < EndRegion[0]; i++, index++) {
             mask[index] = false;
             NumberOfParticles--;
-          }  // ENDFOR i
-        }  // ENDFOR j
-    }  // ENDIF level
-  }  // ENDFOR region
-
-  hid_t file_id;
-  herr_t err = 0, h5_error = -1;
-
-  if (OneComponentPerFile)
-    file_id = openH5File(CosmologySimulationParticleVelocityNames[0]);
-  else
-    file_id = openH5File(CosmologySimulationParticleVelocityName);
-  if (file_id == h5_error) {
-    ENZO_FAIL("Error opening particle velocity file.\n");
+          }
+        }
+    }
   }
 
-  /* Calculate conversion factor for displacement factor (partly
-     stored in the file from mpgrafic)
+  /* When calculating positions from velocities, read the vfact attribute
+     stored in the root group of the particle velocity file (from mpgrafic/MUSIC). */
 
-     * 1/vfact/(ComovingBoxSize/h0) converts velocity in km/s
-     to a particle displacement.
+  Real disp_factor = 0;
+  if (calculate_positions) {
+    hid_t file_id;
+    herr_t err = 0, h5_error = -1;
 
-  */
+    if (OneComponentPerFile)
+      file_id = openH5File(CosmologySimulationParticleVelocityNames[0]);
+    else
+      file_id = openH5File(CosmologySimulationParticleVelocityName);
+    if (file_id == h5_error) {
+      ENZO_FAIL("Error opening particle velocity file.\n");
+    }
 
-  float vfact;
-  Real disp_factor;
-  hid_t grp_id = H5Gopen(file_id, "/");
-  err |= readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact);
-  H5Gclose(grp_id);
-  H5Fclose(file_id);
-  if (err != 0) {
-    ENZO_FAIL("Error reading vfact attribute from particle velocity file.\n");
+    float vfact;
+    hid_t grp_id = H5Gopen(file_id, "/");
+    if (readAttribute(grp_id, H5T_NATIVE_FLOAT, "vfact", &vfact) != 0) {
+      err = -1;
+    }
+    H5Gclose(grp_id);
+    H5Fclose(file_id);
+    if (err != 0) {
+      ENZO_FAIL("Error reading vfact attribute from particle velocity file.\n");
+    }
+
+    disp_factor = 1e-5 * VelocityUnits / vfact / (ComovingBoxSize / HubbleConstantNow);
   }
 
-  disp_factor = 1e-5 * VelocityUnits / vfact / (ComovingBoxSize / HubbleConstantNow);
+  /* Read 3D particle position (if explicit), velocity, optional mass, and optional type fields. */
 
-  /* Read in velocities, compute particle positions (with
-     displacements), store velocities, and then clean up. */
-
-  Real *temp_vel[MAX_DIMENSION];
+  Real *temp_vel[MAX_DIMENSION] = {NULL, NULL, NULL};
+  FLOAT *temp_pos[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *mass = NULL;
   Eint *types = NULL;
   enzo::InitsReal *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
+
   for (dim = 0; dim < GridRank; dim++) {
+    if (!calculate_positions) {
+      if (ReadFile(CosmologySimulationParticlePositionNames[dim], GridRank, GridDimension,
+                   GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL) {
+        ENZO_VFAIL("Error reading particle position field {}.\n", dim)
+      }
+      temp_pos[dim] = new FLOAT[size];
+      for (i = 0; i < size; i++)
+        temp_pos[dim][i] = (FLOAT)tempbuffer[i];
+      delete[] tempbuffer;
+      tempbuffer = NULL;
+    }
+
     if (OneComponentPerFile) {
       if (ReadFile(CosmologySimulationParticleVelocityNames[dim], GridRank, GridDimension,
                    GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, 0, 1) == FAIL) {
@@ -170,10 +172,12 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
                    GridEndIndex, Offset, NULL, &tempbuffer, dim, 3) == FAIL) {
         ENZO_VFAIL("Error reading particle velocity field {}.\n", dim)
       }
-    }  // ENDELSE OneComponentPerFile
+    }
     temp_vel[dim] = new Real[size];
     for (i = 0; i < size; i++)
       temp_vel[dim][i] = (Real)tempbuffer[i];
+    delete[] tempbuffer;
+    tempbuffer = NULL;
   }
 
   if (CosmologySimulationParticleMassName != NULL) {
@@ -184,33 +188,28 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
     mass = new Real[size];
     for (i = 0; i < size; i++)
       mass[i] = (Real)tempbuffer[i];
-  }  // ENDIF read masses
+    delete[] tempbuffer;
+    tempbuffer = NULL;
+  }
 
   if (CosmologySimulationParticleTypeName != NULL) {
-    int_tempbuffer = new Eint[size];
     if (ReadIntFile(CosmologySimulationParticleTypeName, GridRank, GridDimension, GridStartIndex,
                     GridEndIndex, Offset, NULL, &int_tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle types.\n");
     }
-
     types = new Eint[size];
     for (i = 0; i < size; i++)
       types[i] = (Eint)int_tempbuffer[i];
-  }  // ENDIF read masses
-
-  // Cleanup
-  delete[] tempbuffer;
-  if (int_tempbuffer != NULL)
     delete[] int_tempbuffer;
+    int_tempbuffer = NULL;
+  }
 
-  /* Note that this block of code uses the Zel'Dovich approximation to
-     extrapolate particle displacements (and thus particle positions) from
-     the particle velocity file(s).  This is doable only because it's a linear
-     perturbation.  The piece of code right after this will over-write these 
-     particle positions if the user has specified a file or files for particle
-     displacements.  --BWO, 12 April 2011 */
+  /* Populate masked ParticleVelocity and ParticlePosition arrays. */
 
-  // Store positions and velocities
+  const bool has_displacements =
+      calculate_positions && (CosmologySimulationParticleDisplacementName != NULL ||
+                              CosmologySimulationParticleDisplacementNames[0] != NULL);
+
   FLOAT this_pos[3];
   count = 0;
   this->AllocateNewParticles(NumberOfParticles);
@@ -224,30 +223,28 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
           this_pos[0] = GridLeftEdge[0] + (i + 0.5) * CellWidth[0][0];
           for (dim = 0; dim < MAX_DIMENSION; dim++) {
             ParticleVelocity[dim][count] = temp_vel[dim][index];
-            ParticlePosition[dim][count] =
-                this_pos[dim] + disp_factor * ParticleVelocity[dim][count];
+            if (!calculate_positions) {
+              ParticlePosition[dim][count] = temp_pos[dim][index];
+            } else if (!has_displacements) {
+              ParticlePosition[dim][count] =
+                  this_pos[dim] + disp_factor * ParticleVelocity[dim][count];
+            }
           }
           count++;
-        }  // ENDIF mask
-      }  // ENDFOR i
-    }  // ENDFOR j
-  }  // ENDFOR k
+        }
+      }
+    }
+  }
 
-  /* If the user has specified a particle displacement file (or files), 
-     then calculate the particle positions directly from this.  Note that if
-     this is done, it writes over the positions calculated previously (in the 
-     code directly above this comment).  --BWO, 12 April 2011 */
+  /* If explicit particle displacement file(s) were supplied, compute positions from them. */
 
-  if (CosmologySimulationParticleDisplacementName != NULL ||
-      CosmologySimulationParticleDisplacementNames[0] != NULL) {
+  if (has_displacements) {
     if (CosmologySimulationParticleDisplacementName != NULL &&
         CosmologySimulationParticleDisplacementNames[0] != NULL) {
       ENZO_FAIL(
           "grid::CosmologyInitializeParticles: Both 3-component and 1-component "
           "particle displacement files are defined.  Choose one or the other!\n");
     }
-
-    enzo::InitsReal *tempbuffer = new enzo::InitsReal[size];
 
     for (dim = 0; dim < GridRank; dim++) {
       if (CosmologySimulationParticleDisplacementNames[dim] != NULL) {
@@ -260,9 +257,8 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
                      GridStartIndex, GridEndIndex, Offset, NULL, &tempbuffer, dim, 3) == FAIL) {
           ENZO_VFAIL("Error reading particle displacement field {}.\n", dim)
         }
-      }  // ENDELSE OneComponentPerFile
+      }
 
-      // Write over the particle positions that were calculated previously!
       count = 0;
       for (k = 0; k < ActiveDim[2]; k++) {
         this_pos[2] = GridLeftEdge[2] + (k + 0.5) * CellWidth[2][0];
@@ -274,19 +270,20 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
               this_pos[0] = GridLeftEdge[0] + (i + 0.5) * CellWidth[0][0];
               ParticlePosition[dim][count] = this_pos[dim] + tempbuffer[index];
               count++;
-            }  // ENDIF mask
-          }  // ENDFOR i
-        }  // ENDFOR j
-      }  // ENDFOR k
+            }
+          }
+        }
+      }
 
-    }  //ENDFOR dim
-
-    delete[] tempbuffer;
+      delete[] tempbuffer;
+      tempbuffer = NULL;
+    }
   }
 
-  // If provided, store masses
-  count = 0;
+  /* If provided, store masses. */
+
   if (mass != NULL) {
+    count = 0;
     for (k = 0; k < ActiveDim[2]; k++)
       for (j = 0; j < ActiveDim[1]; j++) {
         index = (k * ActiveDim[1] + j) * ActiveDim[0];
@@ -294,51 +291,44 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
           if (mask[index]) {
             ParticleMass[count] = mass[index];
             count++;
-          }  // ENDIF mask
-      }  // ENDFOR j
-  }  // ENDIF mass
+          }
+      }
+  }
 
-  // If provided, store types
-  count = 0;
+  /* If provided, store particle types (with optional MRP promotion when calculating positions). */
+
   Eint num_flip = 0;
   if (types != NULL) {
+    count = 0;
     for (k = 0; k < ActiveDim[2]; k++)
       for (j = 0; j < ActiveDim[1]; j++) {
         index = (k * ActiveDim[1] + j) * ActiveDim[0];
         for (i = 0; i < ActiveDim[0]; i++, index++)
           if (mask[index]) {
-            if (MustRefineParticlesCreateParticles >= 2) {
+            if (calculate_positions && MustRefineParticlesCreateParticles >= 2) {
               if (types[index] == 0 && CosmologySimulationNumberOfInitialGrids - 1 == level) {
                 ParticleType[count] = PARTICLE_TYPE_MUST_REFINE;
                 num_flip++;
               } else {
                 ParticleType[count] = PARTICLE_TYPE_DARK_MATTER;
               }
-              count++;
             } else {
               ParticleType[count] = types[index];
-              count++;
-            }  // ENDIF Must Refine particles created
-          }  // ENDIF mask
-      }  // ENDFOR j
-  }  // ENDIF types
-  enzo::print("Number of MRPs created on level {} is {}.\n", level, num_flip);
+            }
+            count++;
+          }
+      }
+  }
+  if (calculate_positions) {
+    enzo::print("Number of MRPs created on level {} is {}.\n", level, num_flip);
+  }
 
 #ifdef ICPART_SHIFT8
-  /* Check to see if the particle is adjacent to static grid boundary
-     (level 1 only).  If so, shift it by 1/8th of a cell inwards
-     (additional shift accounts for baryons).  This shift fixes an
-     error in Enzo's technique to solve the potential with a CIC.  See
-     Grid_SolveForPotential.C and GenerateRealization.C (inits) for
-     more details. */
+  /* Shift particles adjacent to static grid boundaries by 1/8th of a cell inwards. */
 
   FLOAT shift;
-  Eint dim2, dim3;
+  Eint dim2, dim3, index1, index2;
   bool inside1[MAX_DIMENSION], inside2[MAX_DIMENSION];
-
-  /* Since we've already converted the 3D particle array to 1D,
-     construct a lookup table from (i,j,k) to the particle array
-     index */
 
   count = 0;
   Eint *index_arr = new Eint[size];
@@ -349,9 +339,10 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
         if (mask[index]) {
           index_arr[index] = count;
           count++;
-        } else
+        } else {
           index_arr[index] = INT_UNDEFINED;
-    }  // ENDFOR j
+        }
+    }
 
   shift = CellWidth[0][0] / (8.0 * (1.0 - CosmologySimulationOmegaBaryonNow / OmegaMatterNow));
 
@@ -364,13 +355,11 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
           EndRegion[dim] = (Eint)enzo::nint(
               (StaticRefineRegionRightEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
 
-          // Check if the faces (dim=StartRegion-1 and dim=EndRegion)
-          // are on this processor.
           inside1[dim] = StartRegion[dim] - 1 >= 0 && StartRegion[dim] - 1 < ActiveDim[dim];
           inside2[dim] = EndRegion[dim] + 1 > 0 && EndRegion[dim] + 1 < ActiveDim[dim];
           StartRegion[dim] = enzo::max(StartRegion[dim], 0);
           EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
-        }  // ENDFOR dim
+        }
 
         for (dim = 0; dim < MAX_DIMENSION; dim++) {
           dim2 = (dim + 1) % MAX_DIMENSION;
@@ -391,31 +380,43 @@ Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocit
                   index1 = ((StartRegion[2] - 1) * ActiveDim[1] + j) * ActiveDim[0] + i;
                   index2 = ((EndRegion[2] + 1) * ActiveDim[1] + j) * ActiveDim[0] + i;
                   break;
-              }  // ENDSWITCH dim
+              }
 
               if (inside1[dim])
                 ParticlePosition[dim][index_arr[index1]] += shift;
               if (inside2[dim])
                 ParticlePosition[dim][index_arr[index2]] -= shift;
-
-            }  // ENDFOR i
-          }  // ENDFOR j
-        }  // ENDFOR dims
-      }  // ENDIF right level
-    }  // ENDFOR region
-  }  // ENDIF level 0
+            }
+          }
+        }
+      }
+    }
+  }
   delete[] index_arr;
 #endif /* ICPART_SHIFT8 */
 
-  // Clean up
-  for (dim = 0; dim < GridRank; dim++)
+  for (dim = 0; dim < GridRank; dim++) {
     delete[] temp_vel[dim];
+    delete[] temp_pos[dim];
+  }
   delete[] mask;
-  if (mass != NULL)
-    delete[] mass;
-  if (types != NULL)
-
-    delete[] types;
+  delete[] mass;
+  delete[] types;
 
   return SUCCESS;
+}
+
+Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocityName,
+                                        char *CosmologySimulationParticleDisplacementName,
+                                        char *CosmologySimulationParticleMassName,
+                                        char *CosmologySimulationParticleTypeName,
+                                        char *CosmologySimulationParticleVelocityNames[],
+                                        char *CosmologySimulationParticleDisplacementNames[],
+                                        Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
+                                        Eint level) {
+  return this->CosmologyReadGridParticlesImpl(
+      true, CosmologySimulationParticleVelocityName, CosmologySimulationParticleDisplacementName,
+      CosmologySimulationParticleMassName, CosmologySimulationParticleTypeName, NULL,
+      CosmologySimulationParticleVelocityNames, CosmologySimulationParticleDisplacementNames,
+      CosmologySimulationOmegaBaryonNow, Offset, level);
 }

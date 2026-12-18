@@ -14,6 +14,11 @@ import time
 import tarfile
 import logging
 import multiprocessing
+
+_ENZO_RUN_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ENZO_RUN_DIR not in sys.path:
+    sys.path.insert(0, _ENZO_RUN_DIR)
+os.environ.setdefault("ENZO_RUN_DIR", _ENZO_RUN_DIR)
 try:
     multiprocessing.set_start_method('fork')
 except RuntimeError:

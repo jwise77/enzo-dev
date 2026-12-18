@@ -23,87 +23,30 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
+#include "EnzoDirectionalAxis.h"
+#include "EnzoScratchPool.h"
 
 template <typename T>
 Eint grid::multA(T *input, T *output, Eint *MatrixStartIndex, Eint *MatrixEndIndex) {
-  Eint diff[3];
-  diff[0] = 1;
-  diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
-  diff[2] = (GridRank > 2) ? GridDimension[0] * GridDimension[1] : 0;
-
-  FLOAT dx_inv[3];
-  dx_inv[0] = 1.0 / CellWidth[0][0];
-  dx_inv[1] = (GridRank > 1) ? 1.0 / CellWidth[1][0] : 0.0;
-  dx_inv[2] = (GridRank > 2) ? 1.0 / CellWidth[2][0] : 0.0;
-
-  FLOAT dx_inv2[3] = {dx_inv[0] * dx_inv[0], dx_inv[1] * dx_inv[1], dx_inv[2] * dx_inv[2]};
-
-  Eint igrid;
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
-        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-
-        output[igrid] = 0;
-        output[igrid] += input[igrid + diff[0]] * dx_inv2[0];
-        output[igrid] += input[igrid - diff[0]] * dx_inv2[0];
-        output[igrid] += input[igrid + diff[1]] * dx_inv2[1];
-        output[igrid] += input[igrid - diff[1]] * dx_inv2[1];
-
-        output[igrid] -= 2.0 * input[igrid] * dx_inv2[0];
-        output[igrid] -= 2.0 * input[igrid] * dx_inv2[1];
-
-        if (GridRank > 2) {
-          output[igrid] += input[igrid + diff[2]] * dx_inv2[2];
-          output[igrid] += input[igrid - diff[2]] * dx_inv2[2];
-          output[igrid] -= 2.0 * input[igrid] * dx_inv2[2];
-        }
-      }
-    }
-  }
-
+  const FLOAT cell_width[3] = {
+      CellWidth[0][0],
+      (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0),
+      (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0),
+  };
+  enzo::axis::apply_strided_laplacian(input, output, GridDimension, GridRank, cell_width,
+                                      MatrixStartIndex, MatrixEndIndex, /*step=*/1);
   return SUCCESS;
 }
 
 template <typename T>
 Eint grid::multA2(T *input, T *output, Eint *MatrixStartIndex, Eint *MatrixEndIndex) {
-  Eint diff[3];
-  diff[0] = 1;
-  diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
-  diff[2] = (GridRank > 2) ? GridDimension[0] * GridDimension[1] : 0;
-
-  FLOAT dx_inv[3];
-  dx_inv[0] = 1.0 / CellWidth[0][0];
-  dx_inv[1] = (GridRank > 1) ? 1.0 / CellWidth[1][0] : 0.0;
-  dx_inv[2] = (GridRank > 2) ? 1.0 / CellWidth[2][0] : 0.0;
-  FLOAT dx_inv2[3] = {(FLOAT)(dx_inv[0] * dx_inv[0] / 4.0), (FLOAT)(dx_inv[1] * dx_inv[1] / 4.0),
-                      (FLOAT)(dx_inv[2] * dx_inv[2] / 4.0)};
-
-  Eint igrid;
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
-        igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-
-        output[igrid] = 0;
-        output[igrid] += input[igrid + 2 * diff[0]] * dx_inv2[0];
-        output[igrid] += input[igrid - 2 * diff[0]] * dx_inv2[0];
-        output[igrid] += input[igrid + 2 * diff[1]] * dx_inv2[1];
-        output[igrid] += input[igrid - 2 * diff[1]] * dx_inv2[1];
-        output[igrid] -= 2.0 * input[igrid] * dx_inv2[0];
-        output[igrid] -= 2.0 * input[igrid] * dx_inv2[1];
-
-        if (GridRank > 2) {
-          output[igrid] += input[igrid + 2 * diff[2]] * dx_inv2[2];
-          output[igrid] += input[igrid - 2 * diff[2]] * dx_inv2[2];
-          output[igrid] -= 2.0 * input[igrid] * dx_inv2[2];
-        }
-      }
-    }
-  }
-
+  const FLOAT cell_width[3] = {
+      CellWidth[0][0],
+      (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0),
+      (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0),
+  };
+  enzo::axis::apply_strided_laplacian(input, output, GridDimension, GridRank, cell_width,
+                                      MatrixStartIndex, MatrixEndIndex, /*step=*/2);
   return SUCCESS;
 }
 
@@ -252,19 +195,13 @@ Eint grid::PoissonSolverCGA(Eint difftype, double *divB_p) {
   Eint igrid;
   double threshold = PoissonApproximationThreshold;
 
-  double *x = new double[size];
-  double *Ax = new double[size];
-  double *r_old = new double[size];
-  double *r_new = new double[size];
-  double *p = new double[size];
-
-  for (Eint i = 0; i < size; i++) {
-    x[i] = 0.0;
-    Ax[i] = 0.0;
-    r_old[i] = 0.0;
-    r_new[i] = 0.0;
-    p[i] = 0.0;
-  }
+  enzo::ScratchScope scratch;
+  const std::size_t grid_n = static_cast<std::size_t>(size);
+  double *x = scratch.alloc_zeroed<double>(grid_n);
+  double *Ax = scratch.alloc_zeroed<double>(grid_n);
+  double *r_old = scratch.alloc_zeroed<double>(grid_n);
+  double *r_new = scratch.alloc_zeroed<double>(grid_n);
+  double *p = scratch.alloc_zeroed<double>(grid_n);
 
   //Solve on the complete grid, only change the cleaning step so different boundaries
 
@@ -323,12 +260,6 @@ Eint grid::PoissonSolverCGA(Eint difftype, double *divB_p) {
   double r_norm = sqrt(dot(r_old, r_old, size));
 
   if (r_norm < threshold) {
-    //    printf("r_norm1  %g < threshold %g\n", r_norm, threshold);
-    delete[] x;
-    delete[] Ax;
-    delete[] r_old;
-    delete[] r_new;
-    delete[] p;
     return SUCCESS;
   }
 
@@ -425,12 +356,6 @@ Eint grid::PoissonSolverCGA(Eint difftype, double *divB_p) {
 
   for (Eint igrid = 0; igrid < size; igrid++)
     BaryonField[Phi_pNum][igrid] = x[igrid];
-
-  delete[] x;
-  delete[] Ax;
-  delete[] r_old;
-  delete[] r_new;
-  delete[] p;
 
   return SUCCESS;
 }

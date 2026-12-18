@@ -1,60 +1,25 @@
-/*****************************************************************************
- *                                                                           *
- * Copyright 2006 Daniel R. Reynolds                                         *
- * Copyright 2006 Laboratory for Computational Astrophysics                  *
- * Copyright 2006 Regents of the University of California                    *
- *                                                                           *
- * This software is released under the terms of the "Enzo Public License"    *
- * in the accompanying LICENSE file.                                         *
- *                                                                           *
- *****************************************************************************/
 /***********************************************************************
 /
-/  Gray Flux-Limited Diffusion Implicit Problem Class 
-/  Radiation Spectrum Evaluation routine 
+/  Gray Flux-Limited Diffusion Implicit Problem Class
+/  Radiation Spectrum Evaluation routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2007
-/  modified1:  
-/
-/  PURPOSE: Takes in a frequency and returns the assumed radiation 
-/  energy spectrum at that frequency.
+/  modified1:  Unified via EnzoFLDCommon.h
 /
 ************************************************************************/
 #ifdef TRANSFER
 #include "gFLDProblem.h"
-#include "phys_constants.h"
+#include "EnzoFLDCommon.h"
 
 Real gFLDProblem::RadiationSpectrum(Real nu) {
-  // set necessary constants
-  Real nu0 = hnu0_HI * erg_eV / h_planck;  // ionization threshold of Hydrogen (hz)
-  Real sigma;
-
-  // check that frequency is within the allowed range
-  if (nu < nu0) {
+  const enzo::fld::IonizationThresholds thr{hnu0_HI, hnu0_HeI, hnu0_HeII};
+  const Real sigma = enzo::fld::EvalRadiationSpectrum(nu, ESpectrum,
+                                                      /*support_truncated_ricotti=*/false, thr);
+  if (sigma < Real(0.0)) {
     enzo::print(stderr, "gFLDProblem::RadiationSpectrum Error: (nu = {:g}) < (nu0 = {:g})\n", nu,
-                nu0);
-    return -1.0;
+                enzo::fld::IonizationThresholdHz(0, thr));
   }
-
-  // evaluate the radiation spectrum based on the internal ESpectrum parameter
-  switch (ESpectrum) {
-    case 1:
-      // T = 1e5 K blackbody spectrum
-      sigma = 8.0 * pi * h_planck * enzo::pow(nu / clight, 3) /
-              (exp(h_planck * nu / kboltz / 1e5) - 1.0);
-      break;
-
-      // Add new spectrum choices here
-      // case 2:
-      //   ...
-      //   break;
-
-    default:
-      // simple power law spectrum with power -1.5
-      sigma = enzo::pow((nu / nu0), -1.5);
-  }
-
   return sigma;
 }
 

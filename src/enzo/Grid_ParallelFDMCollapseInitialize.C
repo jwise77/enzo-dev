@@ -36,6 +36,8 @@
 #include "flowdefs.h"
 #include "error.h"
 #include "CosmologyParameters.h"
+#include "EnzoProblemInitHelpers.h"
+#include "InitsReadFile.h"
 
 void my_exit(Eint status);
 
@@ -43,23 +45,6 @@ void my_exit(Eint status);
 #undef PROTO
 #endif
 
-/********************* PROTOTYPES *********************/
-Eint ReadFile(const char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
-
-Eint ReadIntFile(char *name, Eint Rank, Eint Dims[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
-
-void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,
-                   Eint io_log);
-Eint ReadAttr(char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
-/*******************************************************/
 #define READFILE ReadFile
 
 Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FDMCollapseImPsiName,
@@ -116,23 +101,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
 
   /* create fields */
 
-  NumberOfBaryonFields = 0;
-  FieldType[NumberOfBaryonFields++] = Density;
-  FieldType[NumberOfBaryonFields++] = TotalEnergy;
-
-  FieldType[NumberOfBaryonFields++] = Velocity1;
-  if (GridRank > 1)
-    FieldType[NumberOfBaryonFields++] = Velocity2;
-  if (GridRank > 2)
-    FieldType[NumberOfBaryonFields++] = Velocity3;
-
-  FieldType[NumberOfBaryonFields++] = RePsi;
-  FieldType[NumberOfBaryonFields++] = ImPsi;
-  FieldType[NumberOfBaryonFields++] = FDMDensity;
-
-  //printf("%" ISYM " \n", NumberOfBaryonFields);
-  if (WritePotential)
-    FieldType[NumberOfBaryonFields++] = GravPotential;
+  this->ApplyFieldSchema(enzo::init::BuildFDMCollapseFieldSchema(GridRank));
 
   /* Set the subgrid static flag. */
 

@@ -38,26 +38,23 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 #include "Gadget.h"
 
 void GadgetReadIonizeParams(const char *fname) {
   Eint i;
-  FILE *fdcool;
-
-  if (!(fdcool = fopen(fname, "r"))) {
-    enzo::print(stderr, " Cannot read ionization table in file `{}'\n", fname);
-    /*  endrun(456); */ /* need to add appropriate exit/error checking stuff */
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(fname, table_text)) {
+    ENZO_VFAIL("Cannot read ionization table in file `{}'\n", fname);
   }
 
   for (i = 0; i < TABLESIZE; i++)
     gH0[i] = 0;
 
+  enzo::MemoryLineReader reader(table_text);
   for (i = 0; i < TABLESIZE; i++)
-    if (enzo::fscan_values(fdcool, inlogz[i], gH0[i], gHe[i], gHep[i], eH0[i], eHe[i], eHep[i]) !=
-        7)
+    if (reader.scan_tokens(inlogz[i], gH0[i], gHe[i], gHep[i], eH0[i], eHe[i], eHep[i]) != 7)
       break;
-
-  fclose(fdcool);
 
   /*  nheattab is the number of entries in the table */
 

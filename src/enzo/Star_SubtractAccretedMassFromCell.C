@@ -32,11 +32,6 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
 

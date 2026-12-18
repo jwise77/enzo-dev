@@ -62,6 +62,7 @@ set(ENZO_CORE_SOURCES
     CheckOverlap.C
     CheckShearingBoundaryConsistency.C
     chtable.F
+    spline.F
     cic_deposit.F
     cic_deposit_c.c
     cic_flag.F
@@ -133,6 +134,7 @@ set(ENZO_CORE_SOURCES
     CosmologyComputeTimeFromRedshift.C
     CosmologyGetUnits.C
     CosmologyReadParameters.C
+    CosmologySimulationHelpers.C
     CosmologySimulationInitialize.C
     CosmologyTable.C
     CosmologyWriteParameters.C
@@ -214,7 +216,6 @@ set(ENZO_CORE_SOURCES
     FindSubgrids.C
     flow.C
     flux_hll.F
-    flux_hllc.F
     flux_twoshock.F
     FofLib.C
     FOF.C
@@ -353,6 +354,7 @@ set(ENZO_CORE_SOURCES
     Grid_ApplySmartStarParticleFeedback.C
     Grid_ApplyTimeAction.C
     Grid_AveragedVelocityAtCell.C
+    Grid_BuildGridContext.C
     Grid_CalculateAngularMomentum.C
     Grid_CalculateJeansMass.C
     Grid_CalculateSmartStarAccretionRate.C
@@ -502,7 +504,6 @@ set(ENZO_CORE_SOURCES
     Grid_FreeExpansionInitializeGrid.C
     Grid_FSMultiSourceInitializeGrid.C
     Grid_GadgetCalculateCooling.C
-    Grid_GadgetComputeTemperatureDEF.C
     Grid_GadgetComputeTemperature.C
     Grid_Gadgetconvertutotemp.C
     Grid_GadgetCoolingRate.C
@@ -675,9 +676,7 @@ set(ENZO_CORE_SOURCES
     Grid_ZeldovichPancakeInitializeGrid.C
     Grid_ZeroSolutionUnderSubgrid.C
     Grid_ZeusSolver.C
-    Grid_xEulerSweep.C
-    Grid_yEulerSweep.C
-    Grid_zEulerSweep.C
+    Grid_EulerSweep.C
     Group_ReadAllData.C
     Group_ReadDataHierarchy.C
     Group_WriteAllData.C
@@ -742,7 +741,6 @@ set(ENZO_CORE_SOURCES
     MemoryPoolRoutines.C
     MersenneTwister.C
     mg_calc_defect.F
-    mg_prolong2.F
     mg_prolong.F
     mg_relax.F
     mg_restrict.F
@@ -922,6 +920,9 @@ set(ENZO_CORE_SOURCES
     Star_SphereContained.C
     Star_SubtractAccretedMassFromCell.C
     star_feedback_pn_snia.F
+    EnzoSubgridKernels.C
+    EnzoProblemInitHelpers.C
+    star_maker_common.F90
     star_maker1.F
     star_maker2.F
     star_maker3mom.F
@@ -930,7 +931,6 @@ set(ENZO_CORE_SOURCES
     star_maker5.F
     star_maker7.F
     star_maker8.C
-    star_maker9.C
     star_maker10.F
     star_maker_h2reg.F
     star_maker_ssn.F
@@ -982,9 +982,7 @@ set(ENZO_CORE_SOURCES
     ZeldovichPancakeInitialize.C
     ZeusUtilities.C
     ZeusSource.C
-    Zeus_xTransport.C
-    Zeus_yTransport.C
-    Zeus_zTransport.C
+    ZeusTransport.C
     Grid_MHD_Diagnose.C
     Grid_MHDCTEnergyToggle.C
     MHDBlastInitialize.C
@@ -999,13 +997,9 @@ set(ENZO_CORE_SOURCES
     MHDOrszagTangInit.C
     MHDCT_ParameterJuggle.C
     MHDCTSetupFieldLabels.C
-    mhd_li.F
-    mhd_li_ms.F
     Grid_CenterMagneticField.C
     Grid_ComputeElectricField.C
     Grid_MHD_Curl.C
-    pde1dsolver_mhd.F
-    pde1dsolver_mhd_ms.F
     pde1dsolver_mhd_NewMS.F
     riemann_mhd.F
     mhd_hlld_isothermal.F
@@ -1034,9 +1028,6 @@ set(ENZO_CORE_SOURCES
     LightBosonInitialize.C
     Grid_LightBosonInitialize.C
     ZeusFDM.C
-    Zeus_xTransport_FDM.C
-    Zeus_yTransport_FDM.C
-    Zeus_zTransport_FDM.C
     Grid_SchrodingerSolver.C
     rk4.C
     SchrodingerAddPotential.C
@@ -1053,7 +1044,6 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Collapse1DInitialize.C
     hydro_rk/Collapse3DInitialize.C
     hydro_rk/ComputeDednerWaveSpeeds.C
-    hydro_rk/EvolveLevel_RK2.C
     hydro_rk/GalaxyDiskInitialize.C
     hydro_rk/Grid_AddSelfGravity.C
     hydro_rk/Grid_AddViscosity.C
@@ -1064,7 +1054,6 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_GalaxyDiskInitializeGrid.C
     hydro_rk/Grid_Hydro3D.C
     hydro_rk/Grid_ReturnHydroRKPointers.C
-    hydro_rk/Grid_ReturnOldHydroRKPointers.C
     hydro_rk/Grid_RungeKutta2_1stStep.C
     hydro_rk/Grid_RungeKutta2_2ndStep.C
     hydro_rk/Grid_SaveSubgridFluxes.C
@@ -1079,16 +1068,7 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_NormalizeVelocities.C
     hydro_rk/Grid_NormalizeMagneticFields.C
     hydro_rk/Turbulence_Generator.C
-    hydro_rk/HLL_PLM.C
-    hydro_rk/HLL_PPM.C
-    hydro_rk/HLLC_PLM.C
     hydro_rk/HydroLine.C
-    hydro_rk/HydroSweepX.C
-    hydro_rk/HydroSweepY.C
-    hydro_rk/HydroSweepZ.C
-    hydro_rk/LLF_PLM.C
-    hydro_rk/LLF_Zero.C
-    hydro_rk/LLF_Zero_MHD.C
     hydro_rk/Rec_PLM.C
     hydro_rk/Rec_ConsPLM.C
     hydro_rk/Rec_PPM.C
@@ -1104,29 +1084,18 @@ set(ENZO_CORE_SOURCES
     hydro_rk/Grid_MHD1DTestWavesInitializeGrid.C
     hydro_rk/Grid_MHD2DTestInitializeGrid.C
     hydro_rk/Grid_MHD3DTestInitializeGrid.C
-    hydro_rk/Grid_MHD3D.C
     hydro_rk/Grid_MHDRK2_1stStep.C
     hydro_rk/Grid_MHDRK2_2ndStep.C
     hydro_rk/Grid_MHDSourceTerms.C
     hydro_rk/Grid_MHDTurbulenceInitializeGrid.C
     hydro_rk/Grid_MHDDecayingRandomFieldInitializeGrid.C
     hydro_rk/Grid_ReduceWindBoundary.C
-    hydro_rk/Grid_SaveMHDSubgridFluxes.C
     hydro_rk/Grid_UpdateMHDPrim.C
     hydro_rk/Grid_UpdateElectronDensity.C
-    hydro_rk/HLL_PLM_MHD.C
-    hydro_rk/LLF_PLM_MHD.C
-    hydro_rk/HLL_PPM_MHD.C
-    hydro_rk/HLLD_PLM_MHD.C
-    hydro_rk/HLLD_Zero_MHD.C
     hydro_rk/MHD1DTestInitialize.C
     hydro_rk/MHD1DTestWavesInitialize.C
     hydro_rk/MHD2DTestInitialize.C
     hydro_rk/MHD3DTestInitialize.C
-    hydro_rk/MHDLine.C
-    hydro_rk/MHDSweepX.C
-    hydro_rk/MHDSweepY.C
-    hydro_rk/MHDSweepZ.C
     hydro_rk/MHDTurbulenceInitialize.C
     hydro_rk/MHDDecayingRandomFieldInitialize.C
     hydro_rk/Riemann_HLL_MHD.C

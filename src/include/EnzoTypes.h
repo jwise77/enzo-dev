@@ -87,8 +87,28 @@ inline constexpr double tolerance<double> = 1e-12;
 template <>
 inline constexpr long double tolerance<long double> = 1e-16L;
 
-inline constexpr Real real_epsilon = tolerance<Real>;
-inline constexpr Coord coord_epsilon = tolerance<Coord>;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if _OPENMP >= 202011
+#pragma omp begin declare target
+#else
+#pragma omp declare target
+#endif
+#endif
+#ifdef CONFIG_BFLOAT_4
+inline constexpr Real real_epsilon = 1e-6f;
+#else
+inline constexpr Real real_epsilon = 1e-12;
+#endif
+#if defined(CONFIG_PFLOAT_4)
+inline constexpr Coord coord_epsilon = 1e-6f;
+#elif defined(CONFIG_PFLOAT_16)
+inline constexpr Coord coord_epsilon = 1e-16L;
+#else
+inline constexpr Coord coord_epsilon = 1e-12;
+#endif
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp end declare target
+#endif
 
 }  // namespace enzo
 

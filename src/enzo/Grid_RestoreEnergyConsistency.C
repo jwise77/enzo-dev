@@ -23,7 +23,6 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoEOSPrimitives.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -32,15 +31,19 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 Eint grid::RestoreEnergyConsistency(Eint Region) {
   if (Region != ENTIRE_REGION && Region != ONLY_BOUNDARY) {
     ENZO_VFAIL("Region type {} unknown.\n", Region)
   }
 
-  if (NumberOfBaryonFields <= 0 || DualEnergyFormalism == 0)
+  /* If there is no work, we're done. */
+
+  if (NumberOfBaryonFields <= 0 || DualEnergyFormalism == 0 || enzo::eos::is_zeus_hydro())
     return SUCCESS;
 
+  /* Find fields: density, total energy, velocity1-3, magnetic fields. */
   Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   Eint B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
@@ -71,7 +74,7 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
   const Eint e1 = GridEndIndex[1];
   const Eint e2 = GridEndIndex[2];
   const Eint rank = GridRank;
-  const bool use_mhd_rk = (HydroMethod == MHD_RK);
+  const bool is_mhd = enzo::eos::is_mhd_active();
   const Eint total = d0 * d1 * d2;
 
   if (slab != nullptr && field_stride > 0) {
@@ -84,9 +87,9 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
         (rank > 1) ? (slab + static_cast<std::size_t>(Vel2Num) * field_stride) : v1_p;
     const Real *v3_p =
         (rank > 2) ? (slab + static_cast<std::size_t>(Vel3Num) * field_stride) : v1_p;
-    const Real *b1_p = use_mhd_rk ? (slab + static_cast<std::size_t>(B1Num) * field_stride) : v1_p;
-    const Real *b2_p = use_mhd_rk ? (slab + static_cast<std::size_t>(B2Num) * field_stride) : v1_p;
-    const Real *b3_p = use_mhd_rk ? (slab + static_cast<std::size_t>(B3Num) * field_stride) : v1_p;
+    const Real *b1_p = is_mhd ? (slab + static_cast<std::size_t>(B1Num) * field_stride) : v1_p;
+    const Real *b2_p = is_mhd ? (slab + static_cast<std::size_t>(B2Num) * field_stride) : v1_p;
+    const Real *b3_p = is_mhd ? (slab + static_cast<std::size_t>(B3Num) * field_stride) : v1_p;
     Real *te_p = slab + static_cast<std::size_t>(TENum) * field_stride;
 
     const bool boundary_only = (Region == ONLY_BOUNDARY);
@@ -103,44 +106,37 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
       const Real vx = v1_p[n];
       const Real vy = (rank > 1) ? v2_p[n] : Real(0.0);
       const Real vz = (rank > 2) ? v3_p[n] : Real(0.0);
-      const Real bx = use_mhd_rk ? b1_p[n] : Real(0.0);
-      const Real by = use_mhd_rk ? b2_p[n] : Real(0.0);
-      const Real bz = use_mhd_rk ? b3_p[n] : Real(0.0);
-      te_p[n] = enzo::eos::restore_total_energy(ge_p[n], rho_p[n], vx, vy, vz, bx, by, bz, rank,
-                                                use_mhd_rk);
+      const Real bx = is_mhd ? b1_p[n] : Real(0.0);
+      const Real by = is_mhd ? b2_p[n] : Real(0.0);
+      const Real bz = is_mhd ? b3_p[n] : Real(0.0);
+      te_p[n] = enzo::eos::compose_total_energy(ge_p[n], rho_p[n], vx, vy, vz, bx, by, bz, is_mhd);
     });
     return SUCCESS;
   }
 
   /* Fallback for non-slab legacy host grids */
-  const Real *rho_p = BaryonField[DensNum];
-  const Real *ge_p = BaryonField[GENum];
-  const Real *v1_p = BaryonField[Vel1Num];
-  const Real *v2_p = (rank > 1) ? BaryonField[Vel2Num] : v1_p;
-  const Real *v3_p = (rank > 2) ? BaryonField[Vel3Num] : v1_p;
-  const Real *b1_p = use_mhd_rk ? BaryonField[B1Num] : v1_p;
-  const Real *b2_p = use_mhd_rk ? BaryonField[B2Num] : v1_p;
-  const Real *b3_p = use_mhd_rk ? BaryonField[B3Num] : v1_p;
-  Real *te_p = BaryonField[TENum];
-  const bool boundary_only = (Region == ONLY_BOUNDARY);
-  const std::int64_t plane = static_cast<std::int64_t>(d0) * d1;
-  for (std::int64_t n = 0; n < total; ++n) {
-    if (boundary_only) {
-      const Eint k = static_cast<Eint>(n / plane);
-      const std::int64_t rem = n - static_cast<std::int64_t>(k) * plane;
-      const Eint j = static_cast<Eint>(rem / d0);
-      const Eint i = static_cast<Eint>(rem - static_cast<std::int64_t>(j) * d0);
-      if (i >= s0 && i <= e0 && j >= s1 && j <= e1 && k >= s2 && k <= e2)
-        continue;
+  auto restore_cell = [&](Eint idx) {
+    const Real vx = BaryonField[Vel1Num][idx];
+    const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
+    const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
+    const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
+    const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
+    const Real bz = is_mhd ? BaryonField[B3Num][idx] : Real(0);
+    BaryonField[TENum][idx] = enzo::eos::compose_total_energy(
+        BaryonField[GENum][idx], BaryonField[DensNum][idx], vx, vy, vz, bx, by, bz, is_mhd);
+  };
+
+  if (Region == ENTIRE_REGION) {
+    for (Eint idx = 0; idx < total; idx++) {
+      restore_cell(idx);
     }
-    const Real vx = v1_p[n];
-    const Real vy = (rank > 1) ? v2_p[n] : Real(0.0);
-    const Real vz = (rank > 2) ? v3_p[n] : Real(0.0);
-    const Real bx = use_mhd_rk ? b1_p[n] : Real(0.0);
-    const Real by = use_mhd_rk ? b2_p[n] : Real(0.0);
-    const Real bz = use_mhd_rk ? b3_p[n] : Real(0.0);
-    te_p[n] = enzo::eos::restore_total_energy(ge_p[n], rho_p[n], vx, vy, vz, bx, by, bz, rank,
-                                              use_mhd_rk);
+  } else if (Region == ONLY_BOUNDARY) {
+    for (Eint kk = 0; kk < d2; kk++)
+      for (Eint jj = 0; jj < d1; jj++)
+        for (Eint ii = 0; ii < d0; ii++)
+          if (ii < s0 || ii > e0 || jj < s1 || jj > e1 || kk < s2 || kk > e2) {
+            restore_cell(kk * d0 * d1 + jj * d0 + ii);
+          }
   }
 
   return SUCCESS;

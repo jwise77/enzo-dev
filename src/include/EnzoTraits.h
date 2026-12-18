@@ -33,12 +33,16 @@ inline MPI_Datatype mpi_type() noexcept {
     return MPI_INT32_T;
   else if constexpr (std::is_same_v<U, std::int64_t>)
     return MPI_INT64_T;
+  else if constexpr (std::is_same_v<U, long>)
+    return (sizeof(long) == 4) ? MPI_INT32_T : MPI_INT64_T;
   else if constexpr (std::is_same_v<U, long long>)
     return MPI_LONG_LONG_INT;
   else if constexpr (std::is_same_v<U, std::uint32_t>)
     return MPI_UINT32_T;
   else if constexpr (std::is_same_v<U, std::uint64_t>)
     return MPI_UINT64_T;
+  else if constexpr (std::is_same_v<U, unsigned long>)
+    return (sizeof(unsigned long) == 4) ? MPI_UINT32_T : MPI_UINT64_T;
   else if constexpr (std::is_same_v<U, unsigned long long>)
     return MPI_UNSIGNED_LONG_LONG;
   else if constexpr (std::is_same_v<U, float>)
@@ -208,10 +212,22 @@ ENZO_HOST_DEVICE constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, 
   return static_cast<C>(a) < static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
+template <typename A, typename B, typename C, typename... Rest>
+ENZO_HOST_DEVICE constexpr auto min(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
+  return min(min(a, b), c, rest...);
+}
+
 template <typename A, typename B>
 ENZO_HOST_DEVICE constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) > static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
+}
+
+template <typename A, typename B, typename C, typename... Rest>
+ENZO_HOST_DEVICE constexpr auto max(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
+  return max(max(a, b), c, rest...);
 }
 
 template <typename T>

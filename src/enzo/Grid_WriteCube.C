@@ -36,7 +36,6 @@ void my_exit(Eint status);
 // function prototypes
 
 Eint FindCube(const char *cube_name);
-Eint FindField(Eint f, Eint farray[], Eint n);
 Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
 Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {

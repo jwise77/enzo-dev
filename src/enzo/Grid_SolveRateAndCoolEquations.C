@@ -29,6 +29,7 @@
 #include "fortran.def"
 #include "CosmologyParameters.h"
 #include "Gadget.h"
+#include "EnzoScratchPool.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -37,11 +38,7 @@ extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 double ReturnWallTime();
 extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
@@ -86,93 +83,27 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   this->DebugCheck("SolveRadiativeCooling");
 
-  /* Declarations */
+  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
+  enzo::ScratchScope scratch;
+  const Eint size = ctx.size;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  FLOAT a = 1.0, dadt;
-
-  /* Find fields: density, total energy, velocity1-3. */
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                       B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  /* Find Multi-species fields. */
-
-  if (MultiSpecies)
-    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
-    }
-
-  /* Find photo-ionization fields */
-
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
-
-  /* Compute size of the current grid. */
-
-  Eint i, dim, MaxDimension = 0, size = 1;
-  for (dim = 0; dim < GridRank; dim++) {
+  Eint MaxDimension = 0;
+  for (Eint dim = 0; dim < GridRank; dim++) {
     MaxDimension = enzo::max(MaxDimension, GridDimension[dim]);
-    size *= GridDimension[dim];
   }
 
-  /* Get easy to handle pointers for each variable. */
-
-  Real *density = BaryonField[DensNum];
-  Real *totalenergy = BaryonField[TENum];
-  Real *gasenergy = BaryonField[GENum];
-  Real *velocity1 = BaryonField[Vel1Num];
-  Real *velocity2 = BaryonField[Vel2Num];
-  Real *velocity3 = BaryonField[Vel3Num];
-
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-       aUnits = 1;
-
-  if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
-    }
-
-    aUnits = 1.0 / (1.0 + InitialRedshift);
-  }
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  Real afloat = Real(a);
+  Real afloat = ctx.units.afloat();
 
   /* Metal cooling codes. */
 
-  Eint MetalNum = 0, SNColourNum = 0;
-  Eint MetalFieldPresent = FALSE;
-
-  // First see if there's a metal field (so we can conserve species in
-  // the solver)
-  MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
-  SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-  MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1);
+  Eint MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {
     if (debug)
       enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
     MetalCooling = FALSE;
-    MetalNum = 0;
   }
-
-  Real *MetalPointer = NULL;
-  Real *TotalMetals = NULL;
 
   /* Calculate the rates due to the radiation field. */
 
@@ -182,22 +113,22 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
     }
   }
 
-  /* Set up information for rates which depend on the radiation field. 
+  /* Set up information for rates which depend on the radiation field.
      Precompute factors for self shielding (this is the cross section * dx). */
 
-  Real HIShieldFactor =
-      RadiationData.HIAveragePhotoHeatingCrossSection * double(LengthUnits) * CellWidth[0][0];
-  Real HeIShieldFactor =
-      RadiationData.HeIAveragePhotoHeatingCrossSection * double(LengthUnits) * CellWidth[0][0];
-  Real HeIIShieldFactor =
-      RadiationData.HeIIAveragePhotoHeatingCrossSection * double(LengthUnits) * CellWidth[0][0];
+  Real HIShieldFactor = RadiationData.HIAveragePhotoHeatingCrossSection *
+                        double(ctx.units.LengthUnits) * CellWidth[0][0];
+  Real HeIShieldFactor = RadiationData.HeIAveragePhotoHeatingCrossSection *
+                         double(ctx.units.LengthUnits) * CellWidth[0][0];
+  Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection *
+                          double(ctx.units.LengthUnits) * CellWidth[0][0];
 
   Real dtCool = dtFixed;
 #ifdef TRANSFER
   dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
 #endif
 
-  /* Call the fortran routine to solve cooling equations. */
+  /* Call the solver to solve cooling equations. */
 
   Eint ierr = 0;
   Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
@@ -221,41 +152,42 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   const bool use_ss_cool = want_ss_cool && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
   if (use_ss_cool) {
     enzo::cooling::RateCoolFieldIdx fidx{};
-    fidx.dens = DensNum;
-    fidx.te = TENum;
-    fidx.ge = DualEnergyFormalism ? GENum : -1;
-    fidx.vel1 = Vel1Num;
-    fidx.vel2 = (GridRank > 1) ? Vel2Num : -1;
-    fidx.vel3 = (GridRank > 2) ? Vel3Num : -1;
-    fidx.b1 = UseMHD ? B1Num : -1;
-    fidx.b2 = UseMHD ? B2Num : -1;
-    fidx.b3 = UseMHD ? B3Num : -1;
-    fidx.de = DeNum;
-    fidx.hi = HINum;
-    fidx.hii = HIINum;
-    fidx.hei = HeINum;
-    fidx.heii = HeIINum;
-    fidx.heiii = HeIIINum;
-    fidx.hm = (MultiSpecies > 1) ? HMNum : -1;
-    fidx.h2i = (MultiSpecies > 1) ? H2INum : -1;
-    fidx.h2ii = (MultiSpecies > 1) ? H2IINum : -1;
-    fidx.di = (MultiSpecies > 2) ? DINum : -1;
-    fidx.dii = (MultiSpecies > 2) ? DIINum : -1;
-    fidx.hdi = (MultiSpecies > 2) ? HDINum : -1;
-    fidx.metal = (MetalNum != -1) ? MetalNum : -1;
-    fidx.sn_colour = (SNColourNum != -1) ? SNColourNum : -1;
-    fidx.kphHI = addRT ? kphHINum : -1;
-    fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
-    fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
-    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? kdissH2INum : -1;
-    fidx.photogamma = addRT ? gammaNum : -1;
+    fidx.dens = ctx.hydro.Dens;
+    fidx.te = ctx.hydro.TE;
+    fidx.ge = DualEnergyFormalism ? ctx.hydro.GE : -1;
+    fidx.vel1 = ctx.hydro.Vel1;
+    fidx.vel2 = (GridRank > 1) ? ctx.hydro.Vel2 : -1;
+    fidx.vel3 = (GridRank > 2) ? ctx.hydro.Vel3 : -1;
+    fidx.b1 = UseMHD ? ctx.mhd.B1 : -1;
+    fidx.b2 = UseMHD ? ctx.mhd.B2 : -1;
+    fidx.b3 = UseMHD ? ctx.mhd.B3 : -1;
+    fidx.de = ctx.species.De;
+    fidx.hi = ctx.species.HI;
+    fidx.hii = ctx.species.HII;
+    fidx.hei = ctx.species.HeI;
+    fidx.heii = ctx.species.HeII;
+    fidx.heiii = ctx.species.HeIII;
+    fidx.hm = (MultiSpecies > 1) ? ctx.species.HM : -1;
+    fidx.h2i = (MultiSpecies > 1) ? ctx.species.H2I : -1;
+    fidx.h2ii = (MultiSpecies > 1) ? ctx.species.H2II : -1;
+    fidx.di = (MultiSpecies > 2) ? ctx.species.DI : -1;
+    fidx.dii = (MultiSpecies > 2) ? ctx.species.DII : -1;
+    fidx.hdi = (MultiSpecies > 2) ? ctx.species.HDI : -1;
+    fidx.metal = ctx.colours.Metal;
+    fidx.sn_colour = ctx.colours.SNColour;
+    fidx.kphHI = addRT ? ctx.rt.kphHI : -1;
+    fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeI : -1;
+    fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeII : -1;
+    fidx.kdissH2I = (addRT && MultiSpecies > 1) ? ctx.rt.kdissH2I : -1;
+    fidx.photogamma = addRT ? ctx.rt.gamma : -1;
 
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
-        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat, aUnits,
-        DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent,
-        MetalCooling, H2FormationOnDust, DualEnergyFormalism, static_cast<Eint>(HydroMethod),
-        UseMHD, addRT, RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
-        HeIIShieldFactor, RadiativeCoolingModel);
+        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat,
+        ctx.units.aUnits, ctx.units.DensityUnits, ctx.units.LengthUnits, ctx.units.TemperatureUnits,
+        ctx.units.TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling, H2FormationOnDust,
+        DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, addRT, RTcoupled,
+        RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor, HeIIShieldFactor,
+        RadiativeCoolingModel);
 
     Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
     return enzo::cooling::run_solve_rate_cool(slab, static_cast<std::size_t>(BaryonFieldStride_),
@@ -263,36 +195,28 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   }
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  if (UseMHD) {
-    totalenergy = new Real[size];
-    Real B2;
-    for (Eint n = 0; n < size; n++) {
-      B2 = pow(BaryonField[B1Num][n], 2) + pow(BaryonField[B2Num][n], 2) +
-           pow(BaryonField[B3Num][n], 2);
-      totalenergy[n] = BaryonField[TENum][n] - 0.5 * B2 / BaryonField[DensNum][n];
-    }
-  }
-  if (MetalNum != -1 && SNColourNum != -1) {
-    TotalMetals = new Real[size];
-    for (i = 0; i < size; i++)
-      TotalMetals[i] = BaryonField[MetalNum][i] + BaryonField[SNColourNum][i];
-    MetalPointer = TotalMetals;
-  } else if (MetalNum != -1) {
-    MetalPointer = BaryonField[MetalNum];
-  } else if (SNColourNum != -1) {
-    MetalPointer = BaryonField[SNColourNum];
-  }
+
+  /* Get easy to handle pointers for each variable on host. */
+
+  Real *density = BaryonField[ctx.hydro.Dens];
+  Real *totalenergy = this->PrepareMHDStrippedTotalEnergy(size, ctx.hydro, ctx.mhd, scratch);
+  Real *gasenergy = BaryonField[ctx.hydro.GE];
+  Real *velocity1 = BaryonField[ctx.hydro.Vel1];
+  Real *velocity2 = BaryonField[ctx.hydro.Vel2];
+  Real *velocity3 = BaryonField[ctx.hydro.Vel3];
+  Real *MetalPointer = this->ResolveTotalMetalField(size, ctx.colours, scratch, MetalFieldPresent);
 
   FORTRAN_NAME(solve_rate_cool)(
-      density, totalenergy, gasenergy, velocity1, velocity2, velocity3, BaryonField[DeNum],
-      BaryonField[HINum], BaryonField[HIINum], BaryonField[HeINum], BaryonField[HeIINum],
-      BaryonField[HeIIINum], GridDimension, GridDimension + 1, GridDimension + 2,
-      &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism,
-      &MultiSpecies, &MetalFieldPresent, &MetalCooling, &H2FormationOnDust, &GridRank,
-      GridStartIndex, GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1,
-      GridEndIndex + 2, &MaxDimension, &CoolData.ih2co, &CoolData.ipiht, &PhotoelectricHeating,
-      &dx_val, &dtCool, &afloat, &RadiationFieldRedshift, &CoolData.TemperatureStart,
-      &CoolData.TemperatureEnd, &TemperatureUnits, &LengthUnits, &aUnits, &DensityUnits, &TimeUnits,
+      density, totalenergy, gasenergy, velocity1, velocity2, velocity3, BaryonField[ctx.species.De],
+      BaryonField[ctx.species.HI], BaryonField[ctx.species.HII], BaryonField[ctx.species.HeI],
+      BaryonField[ctx.species.HeII], BaryonField[ctx.species.HeIII], GridDimension,
+      GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins, &ComovingCoordinates,
+      &HydroMethod, &DualEnergyFormalism, &MultiSpecies, &MetalFieldPresent, &MetalCooling,
+      &H2FormationOnDust, &GridRank, GridStartIndex, GridStartIndex + 1, GridStartIndex + 2,
+      GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &MaxDimension, &CoolData.ih2co,
+      &CoolData.ipiht, &PhotoelectricHeating, &dx_val, &dtCool, &afloat, &RadiationFieldRedshift,
+      &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &ctx.units.TemperatureUnits,
+      &ctx.units.LengthUnits, &ctx.units.aUnits, &ctx.units.DensityUnits, &ctx.units.TimeUnits,
       &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma, &CoolData.HydrogenFractionByMass,
       &CoolData.DeuteriumToHydrogenRatio, &CoolData.SolarMetalFractionByMass, RateData.k1,
       RateData.k2, RateData.k3, RateData.k4, RateData.k5, RateData.k6, RateData.k7, RateData.k8,
@@ -306,19 +230,19 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
       CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII,
       CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem,
       &CoolData.comp, &CoolData.gammah, &CoolData.comp_xray, &CoolData.temp_xray, &CoolData.piHI,
-      &CoolData.piHeI, &CoolData.piHeII, BaryonField[HMNum], BaryonField[H2INum],
-      BaryonField[H2IINum], BaryonField[DINum], BaryonField[DIINum], BaryonField[HDINum],
-      MetalPointer, CoolData.hyd01k, CoolData.h2k01, CoolData.vibh, CoolData.roth, CoolData.rotl,
-      CoolData.GP99LowDensityLimit, CoolData.GP99HighDensityLimit, CoolData.HDlte, CoolData.HDlow,
-      CoolData.GAHI, CoolData.GAH2, CoolData.GAHe, CoolData.GAHp, CoolData.GAel, CoolData.gas_grain,
-      CoolData.metals, &CoolData.NumberOfElectronFracBins, &CoolData.ElectronFracStart,
-      &CoolData.ElectronFracEnd, RadiationData.Spectrum[0], &RadiationFieldType,
-      &RadiationData.NumberOfFrequencyBins, &RadiationFieldRecomputeMetalRates,
+      &CoolData.piHeI, &CoolData.piHeII, BaryonField[ctx.species.HM], BaryonField[ctx.species.H2I],
+      BaryonField[ctx.species.H2II], BaryonField[ctx.species.DI], BaryonField[ctx.species.DII],
+      BaryonField[ctx.species.HDI], MetalPointer, CoolData.hyd01k, CoolData.h2k01, CoolData.vibh,
+      CoolData.roth, CoolData.rotl, CoolData.GP99LowDensityLimit, CoolData.GP99HighDensityLimit,
+      CoolData.HDlte, CoolData.HDlow, CoolData.GAHI, CoolData.GAH2, CoolData.GAHe, CoolData.GAHp,
+      CoolData.GAel, CoolData.gas_grain, CoolData.metals, &CoolData.NumberOfElectronFracBins,
+      &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd, RadiationData.Spectrum[0],
+      &RadiationFieldType, &RadiationData.NumberOfFrequencyBins, &RadiationFieldRecomputeMetalRates,
       &RadiationData.RadiationShield, &HIShieldFactor, &HeIShieldFactor, &HeIIShieldFactor, &addRT,
       &RTcoupled, &RTCoupledSolverIntermediateStep, &ierr, &RadiativeTransferHydrogenOnly,
-      BaryonField[kphHINum], BaryonField[kphHeINum], BaryonField[kphHeIINum],
-      BaryonField[kdissH2INum], BaryonField[gammaNum], &H2OpticalDepthApproximation, &CIECooling,
-      &ThreeBodyRate, CoolData.cieco, &CloudyCoolingData.CMBTemperatureFloor,
+      BaryonField[ctx.rt.kphHI], BaryonField[ctx.rt.kphHeI], BaryonField[ctx.rt.kphHeII],
+      BaryonField[ctx.rt.kdissH2I], BaryonField[ctx.rt.gamma], &H2OpticalDepthApproximation,
+      &CIECooling, &ThreeBodyRate, CoolData.cieco, &CloudyCoolingData.CMBTemperatureFloor,
       &CloudyCoolingData.IncludeCloudyHeating, &CloudyCoolingData.CloudyElectronFractionFactor,
       &CloudyCoolingData.CloudyCoolingGridRank, CloudyCoolingData.CloudyCoolingGridDimension,
       CloudyCoolingData.CloudyCoolingGridParameters[0],
@@ -338,26 +262,7 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
     ENZO_FAIL("Error in FORTRAN rate/cool solver!\n");
   }
 
-  if (UseMHD) {
-    Real B2, v2;
-    for (Eint n = 0; n < size; n++) {
-      B2 = pow(BaryonField[B1Num][n], 2) + pow(BaryonField[B2Num][n], 2) +
-           pow(BaryonField[B3Num][n], 2);
-
-      /* Always trust gas energy in cooling routine */
-      if (DualEnergyFormalism) {
-        v2 = pow(BaryonField[Vel1Num][n], 2) + pow(BaryonField[Vel2Num][n], 2) +
-             pow(BaryonField[Vel3Num][n], 2);
-        BaryonField[TENum][n] = gasenergy[n] + 0.5 * v2 + 0.5 * B2 / BaryonField[DensNum][n];
-      } else {
-        BaryonField[TENum][n] = totalenergy[n] + 0.5 * B2 / BaryonField[DensNum][n];
-      }
-    }
-
-    delete[] totalenergy;
-  }
-
-  delete[] TotalMetals;
+  this->RestoreMHDTotalEnergyAfterCooling(size, ctx.hydro, ctx.mhd, totalenergy);
 
   return SUCCESS;
 }

@@ -22,14 +22,61 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoTableBroadcast.h"
 #include "Grid.h"
 
+namespace {
+struct ICMRawRow {
+  double time = 0.0;
+  double density = 0.0;
+  Real temperature = 0.0;
+  double vx = 0.0;
+  double vy = 0.0;
+  double vz = 0.0;
+};
+
+bool g_icm_raw_loaded = false;
+Eint g_icm_expected_steps = 0;
+std::vector<ICMRawRow> g_icm_raw_rows;
+
+Eint ParseICMRawTable(std::string_view text) {
+  g_icm_raw_rows.clear();
+  g_icm_expected_steps = 0;
+  enzo::MemoryLineReader reader(text);
+  char line[MAX_LINE_LENGTH];
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
+    if (line[0] == 'N') {
+      enzo::read_param(line, "NumberOfSteps", g_icm_expected_steps);
+      if (g_icm_expected_steps > 0) {
+        g_icm_raw_rows.reserve(static_cast<std::size_t>(g_icm_expected_steps));
+      }
+    } else if (line[0] != '#') {
+      if (g_icm_expected_steps <= 0 ||
+          static_cast<Eint>(g_icm_raw_rows.size()) >= g_icm_expected_steps) {
+        ENZO_FAIL("ICMinflow_data.in missing NumberOfSteps or has extra rows.\n");
+      }
+      ICMRawRow row;
+      enzo::scan_values(line, row.time, row.density, row.temperature, row.vx, row.vy, row.vz);
+      g_icm_raw_rows.push_back(row);
+    }
+  }
+  g_icm_raw_loaded = true;
+  return SUCCESS;
+}
+}  // namespace
+
+Eint InitializeGalaxySimulationRPSWindTable() {
+  if (g_icm_raw_loaded) {
+    return SUCCESS;
+  }
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast("ICMinflow_data.in", table_text)) {
+    ENZO_FAIL("Erroring opening ICMinflow_data.in");
+  }
+  return ParseICMRawTable(table_text);
+}
+
 /* function prototypes */
-
-Eint FindField(Eint f, Eint farray[], Eint n);
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT time);
 
 // Set the Left BoundaryValue of the chosen wave direction (set by
 //  GalaxySimulationRPSWindSpeed) to the appropriate inflow boundary condition.
@@ -192,60 +239,51 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
           } else if (2 == GalaxySimulationRPSWind) {
             /* Update Bounds w/ table of density and wind velocity components */
 
-            static double *ICMDensityTable, *ICMTotalEnergyTable, *ICMVelocityXTable,
-                *ICMVelocityYTable, *ICMVelocityZTable, *ICMTimeTable;
+            static double *ICMDensityTable = NULL, *ICMTotalEnergyTable = NULL,
+                          *ICMVelocityXTable = NULL, *ICMVelocityYTable = NULL,
+                          *ICMVelocityZTable = NULL, *ICMTimeTable = NULL;
             static Eint loadTable = 1, ICMTableSize = 0;  // only when processor revs up
             if (loadTable) {
+              /* Local fallback if not preloaded collectively */
+              if (!g_icm_raw_loaded) {
+                std::string table_text;
+                if (!enzo::read_text_file_local("ICMinflow_data.in", table_text)) {
+                  ENZO_FAIL("Erroring opening ICMinflow_data.in");
+                }
+                ParseICMRawTable(table_text);
+              }
+
               /* Find units */
-              Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
-                  temperature = 0.0;
+              Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
               double MassUnits;
               GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                        &MassUnits, time);
 
-              char filename[] = "ICMinflow_data.in";
-              char line[MAX_LINE_LENGTH];
-              FILE *fptr;
-              if ((fptr = fopen(filename, "r")) == NULL)
-                ENZO_FAIL("Erroring opening ICMinflow_data.in");
+              ICMTableSize = static_cast<Eint>(g_icm_raw_rows.size());
+              ICMTimeTable = new double[ICMTableSize];
+              ICMDensityTable = new double[ICMTableSize];
+              ICMTotalEnergyTable = new double[ICMTableSize];
+              ICMVelocityXTable = new double[ICMTableSize];
+              ICMVelocityYTable = new double[ICMTableSize];
+              ICMVelocityZTable = new double[ICMTableSize];
 
-              Eint f_index = 0;
-              while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-                if (line[0] == 'N') {
-                  (enzo::read_param(line, "NumberOfSteps", ICMTableSize));
-                  ICMTimeTable = new double[ICMTableSize];
-                  ICMDensityTable = new double[ICMTableSize];
-                  ICMTotalEnergyTable = new double[ICMTableSize];
-                  ICMVelocityXTable = new double[ICMTableSize];
-                  ICMVelocityYTable = new double[ICMTableSize];
-                  ICMVelocityZTable = new double[ICMTableSize];
+              for (Eint f_index = 0; f_index < ICMTableSize; f_index++) {
+                const ICMRawRow &row = g_icm_raw_rows[static_cast<std::size_t>(f_index)];
+                ICMTimeTable[f_index] = row.time / TimeUnits;
+                ICMDensityTable[f_index] = row.density / DensityUnits;
+                ICMVelocityXTable[f_index] = row.vx / (LengthUnits / TimeUnits);
+                ICMVelocityYTable[f_index] = row.vy / (LengthUnits / TimeUnits);
+                ICMVelocityZTable[f_index] = row.vz / (LengthUnits / TimeUnits);
+                ICMTotalEnergyTable[f_index] =
+                    row.temperature / TemperatureUnits / ((Gamma - 1.0) * 0.6);
+
+                if (HydroMethod != Zeus_Hydro) {
+                  ICMTotalEnergyTable[f_index] += 0.5 * (pow(ICMVelocityXTable[f_index], 2) +
+                                                         pow(ICMVelocityYTable[f_index], 2) +
+                                                         pow(ICMVelocityZTable[f_index], 2));
                 }
-                if (line[0] != '#' && line[0] != 'N') {
-                  // read values
-                  enzo::scan_values(line, ICMTimeTable[f_index], ICMDensityTable[f_index],
-                                    temperature, ICMVelocityXTable[f_index],
-                                    ICMVelocityYTable[f_index], ICMVelocityZTable[f_index]);
+              }
 
-                  // convert to code units
-                  ICMTimeTable[f_index] /= TimeUnits;
-                  ICMDensityTable[f_index] /= DensityUnits;
-                  ICMVelocityXTable[f_index] /= (LengthUnits / TimeUnits);
-                  ICMVelocityYTable[f_index] /= (LengthUnits / TimeUnits);
-                  ICMVelocityZTable[f_index] /= (LengthUnits / TimeUnits);
-                  ICMTotalEnergyTable[f_index] =
-                      temperature / TemperatureUnits / ((Gamma - 1.0) * 0.6);
-
-                  if (HydroMethod != 2) {
-                    ICMTotalEnergyTable[f_index] +=
-                        0.5 * (pow(ICMVelocityXTable[0], 2) + pow(ICMVelocityYTable[1], 2) +
-                               pow(ICMVelocityZTable[2], 2));
-                  }
-
-                  f_index++;
-                }  // end data-line if
-              }  // end file read while
-
-              fclose(fptr);
               loadTable = 0;
             }  // end load table if
 

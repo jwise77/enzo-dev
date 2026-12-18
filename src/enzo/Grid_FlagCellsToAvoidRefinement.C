@@ -24,8 +24,6 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::FlagCellsToAvoidRefinement() {
   /* Return if this grid is not on this processor. */
 

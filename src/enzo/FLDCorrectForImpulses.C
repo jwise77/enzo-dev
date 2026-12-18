@@ -33,9 +33,6 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[], Eint level,
                            Star *AllStars, FLOAT FLDTime, Real dtFLD) {
   RadiationSourceEntry *RS = NULL;

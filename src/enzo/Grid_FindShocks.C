@@ -26,9 +26,72 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
+namespace {
+
+struct ShockWorkspace {
+  Eint size = 0;
+  Real *density = NULL;
+  Real *velocity1 = NULL;
+  Real *velocity2 = NULL;
+  Real *velocity3 = NULL;
+  Real *mach = NULL;
+  Real *pstemp = NULL;
+  Real *psden = NULL;
+  Real *entropy = NULL;
+  Real *tempgrad_dot_entropygrad = NULL;
+  double *flowdivergence = NULL;
+  Real *temperature = NULL;
+  Real VelocityUnits = 1;
+};
+
+ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
+                                     enzo::ScratchScope &scratch) {
+  ShockWorkspace ws;
+  const auto ctx =
+      g.BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
+  ws.size = ctx.size;
+
+  Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
+  if (g.IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyShockSpeciesFields.");
+  }
+
+  ws.density = BaryonField[ctx.hydro.Dens];
+  ws.velocity1 = BaryonField[ctx.hydro.Vel1];
+  ws.velocity2 = BaryonField[ctx.hydro.Vel2];
+  ws.velocity3 = BaryonField[ctx.hydro.Vel3];
+  ws.mach = BaryonField[MachNum];
+  ws.pstemp = BaryonField[PSTempNum];
+  ws.psden = BaryonField[PSDenNum];
+
+  const std::size_t n = static_cast<std::size_t>(ws.size);
+  ws.entropy = scratch.alloc<Real>(n);
+  ws.tempgrad_dot_entropygrad = scratch.alloc<Real>(n);
+  ws.flowdivergence = scratch.alloc<double>(n);
+  ws.temperature = scratch.alloc<Real>(n);
+
+  if (g.ComputeTemperatureField(ws.temperature) == FAIL) {
+    ENZO_FAIL("Error in grid->ComputeTemperatureField.");
+  }
+
+  ws.VelocityUnits = ctx.units.VelocityUnits;
+
+  for (Eint i = 0; i < ws.size; i++) {
+    ws.tempgrad_dot_entropygrad[i] = 0.0;
+    ws.flowdivergence[i] = 0.0;
+    ws.entropy[i] = ws.temperature[i] / (pow(ws.density[i], (Gamma - 1.0)));
+    ws.mach[i] = 0.0;
+    if (StorePreShockFields) {
+      ws.pstemp[i] = 0.0;
+      ws.psden[i] = 0.0;
+    }
+  }
+  return ws;
+}
+
+}  // namespace
 
 //Use Unsplit Temperature Jump Identification
 Eint grid::FindShocks() {
@@ -57,63 +120,19 @@ Eint grid::FindShocks() {
   Real preT, postT, tempjumpmag, gradtx, gradty, gradtz, maxdiv, temprat, tempmach;
   Real num;
 
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-
-  Eint MachNum, PSTempNum, PSDenNum;
-
-  /* Compute size (in floats) of the current grid. */
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  // Get Shock species fields.
-  if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyShockSpeciesFields.");
-  }
-
-  /* Get easy to handle pointers for each variable. */
-
-  Real *density = BaryonField[DensNum];
-  Real *velocity1 = BaryonField[Vel1Num];
-  Real *velocity2 = BaryonField[Vel2Num];
-  Real *velocity3 = BaryonField[Vel3Num];
-  Real *mach = BaryonField[MachNum];
-  Real *pstemp = BaryonField[PSTempNum];
-  Real *psden = BaryonField[PSDenNum];
-
-  /* Create temperature, entropy fields */
-  Real *entropy = new Real[size];
-  Real *tempgrad_dot_entropygrad = new Real[size];
-  double *flowdivergence = new double[size];
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real *temperature = new Real[size];
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
-    ENZO_FAIL("Error in grid->ComputeTemperatureField.");
-  }
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  // calculate cell temperature, set default values for mach
-  for (i = 0; i < size; i++) {
-    entropy[i] = tempgrad_dot_entropygrad[i] = mach[i] = 0.0;
-    flowdivergence[i] = (double)(0.0);
-    entropy[i] = temperature[i] / (pow(density[i], (Gamma - 1.0)));
-    mach[i] = 0.0;
-    if (StorePreShockFields) {
-      pstemp[i] = 0.0;
-      psden[i] = 0.0;
-    }
-  }
+  enzo::ScratchScope scratch;
+  const ShockWorkspace ws = PrepareShockWorkspace(*this, BaryonField, scratch);
+  Real *density = ws.density;
+  Real *velocity1 = ws.velocity1;
+  Real *velocity2 = ws.velocity2;
+  Real *velocity3 = ws.velocity3;
+  Real *mach = ws.mach;
+  Real *pstemp = ws.pstemp;
+  Real *psden = ws.psden;
+  Real *entropy = ws.entropy;
+  Real *tempgrad_dot_entropygrad = ws.tempgrad_dot_entropygrad;
+  double *flowdivergence = ws.flowdivergence;
+  Real *temperature = ws.temperature;
 
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
@@ -395,11 +414,6 @@ Eint grid::FindShocks() {
 
   /* deallocate temporary space */
 
-  delete[] temperature;
-  delete[] flowdivergence;
-  delete[] tempgrad_dot_entropygrad;
-  delete[] entropy;
-
   return SUCCESS;
 }
 
@@ -429,65 +443,18 @@ Eint grid::FindVelShocks() {
       gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
   Real num;
 
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-
-  Eint MachNum, PSTempNum, PSDenNum;
-
-  /* Compute size (in floats) of the current grid. */
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  // Get CR species fields.
-
-  if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyCRSpeciesFields.");
-  }
-
-  /* Get easy to handle pointers for each variable. */
-
-  Real *density = BaryonField[DensNum];
-  Real *velocity1 = BaryonField[Vel1Num];
-  Real *velocity2 = BaryonField[Vel2Num];
-  Real *velocity3 = BaryonField[Vel3Num];
-  Real *mach = BaryonField[MachNum];
-  Real *pstemp = BaryonField[PSTempNum];
-  Real *psden = BaryonField[PSDenNum];
-
-  /* Create temperature, entropy fields */
-  Real *entropy = new Real[size];
-  Real *tempgrad_dot_entropygrad = new Real[size];
-  double *flowdivergence = new double[size];
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real *temperature = new Real[size];
-
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
-    ENZO_FAIL("Error in grid->ComputeTemperatureField.");
-  }
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  // calculate cell temperature, set default values for mach
-  for (i = 0; i < size; i++) {
-    entropy[i] = tempgrad_dot_entropygrad[i] = mach[i] = 0.0;
-    flowdivergence[i] = (double)(0.0);
-    entropy[i] = temperature[i] / (pow(density[i], (Gamma - 1.0)));
-    mach[i] = 0.0;
-    if (StorePreShockFields) {
-      pstemp[i] = 0.0;
-      psden[i] = 0.0;
-    }
-  }
+  enzo::ScratchScope scratch;
+  const ShockWorkspace ws = PrepareShockWorkspace(*this, BaryonField, scratch);
+  Real *density = ws.density;
+  Real *velocity1 = ws.velocity1;
+  Real *velocity2 = ws.velocity2;
+  Real *velocity3 = ws.velocity3;
+  Real *mach = ws.mach;
+  Real *pstemp = ws.pstemp;
+  Real *psden = ws.psden;
+  double *flowdivergence = ws.flowdivergence;
+  Real *temperature = ws.temperature;
+  const Real VelocityUnits = ws.VelocityUnits;
 
   //  fprintf(stdout, "ShockTemperatureFloor= %e TemperatureUnits= %e\n",ShockTemperatureFloor,
   //  TemperatureUnits);
@@ -816,11 +783,6 @@ Eint grid::FindVelShocks() {
 
   /* deallocate temporary space */
 
-  delete[] temperature;
-  delete[] flowdivergence;
-  delete[] tempgrad_dot_entropygrad;
-  delete[] entropy;
-
   return SUCCESS;
 }
 
@@ -848,65 +810,18 @@ Eint grid::FindVelSplitShocks() {
   Eint i, j, k, index, prei;
   Real v1jump, v2jump, v3jump, Csound;
 
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-
-  Eint MachNum, PSTempNum, PSDenNum;
-
-  /* Compute size (in floats) of the current grid. */
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  // Get CR species fields.
-
-  if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyShockSpeciesFields.");
-  }
-
-  /* Get easy to handle pointers for each variable. */
-
-  Real *density = BaryonField[DensNum];
-  Real *velocity1 = BaryonField[Vel1Num];
-  Real *velocity2 = BaryonField[Vel2Num];
-  Real *velocity3 = BaryonField[Vel3Num];
-  Real *mach = BaryonField[MachNum];
-  Real *pstemp = BaryonField[PSTempNum];
-  Real *psden = BaryonField[PSDenNum];
-
-  /* Create temperature, entropy fields */
-  Real *entropy = new Real[size];
-  Real *tempgrad_dot_entropygrad = new Real[size];
-  double *flowdivergence = new double[size];
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real *temperature = new Real[size];
-
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
-    ENZO_FAIL("Error in grid->ComputeTemperatureField.");
-  }
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  // calculate cell temperature, set default values for mach
-  for (i = 0; i < size; i++) {
-    entropy[i] = tempgrad_dot_entropygrad[i] = mach[i] = 0.0;
-    flowdivergence[i] = (double)(0.0);
-    entropy[i] = temperature[i] / (pow(density[i], (Gamma - 1.0)));
-    mach[i] = 0.0;
-    if (StorePreShockFields) {
-      pstemp[i] = 0.0;
-      psden[i] = 0.0;
-    }
-  }
+  enzo::ScratchScope scratch;
+  const ShockWorkspace ws = PrepareShockWorkspace(*this, BaryonField, scratch);
+  Real *density = ws.density;
+  Real *velocity1 = ws.velocity1;
+  Real *velocity2 = ws.velocity2;
+  Real *velocity3 = ws.velocity3;
+  Real *mach = ws.mach;
+  Real *pstemp = ws.pstemp;
+  Real *psden = ws.psden;
+  double *flowdivergence = ws.flowdivergence;
+  Real *temperature = ws.temperature;
+  const Real VelocityUnits = ws.VelocityUnits;
 
   //  fprintf(stdout, "ShockTemperatureFloor= %e TemperatureUnits= %e\n",ShockTemperatureFloor, TemperatureUnits);
 
@@ -1039,11 +954,6 @@ Eint grid::FindVelSplitShocks() {
 
   /* deallocate temporary space */
 
-  delete[] temperature;
-  delete[] flowdivergence;
-  delete[] tempgrad_dot_entropygrad;
-  delete[] entropy;
-
   return SUCCESS;
 }
 
@@ -1077,65 +987,19 @@ Eint grid::FindTempSplitShocks() {
   Real tempden, temptemp, mach1, postT, preT, temprat;
   Eint centerfound;
 
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-
-  Eint MachNum, PSTempNum, PSDenNum;
-
-  /* Compute size (in floats) of the current grid. */
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
-
-  // Get CR species fields.
-
-  if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyShockSpeciesFields.");
-  }
-
-  /* Get easy to handle pointers for each variable. */
-
-  Real *density = BaryonField[DensNum];
-  Real *velocity1 = BaryonField[Vel1Num];
-  Real *velocity2 = BaryonField[Vel2Num];
-  Real *velocity3 = BaryonField[Vel3Num];
-  Real *mach = BaryonField[MachNum];
-  Real *pstemp = BaryonField[PSTempNum];
-  Real *psden = BaryonField[PSDenNum];
-
-  /* Create temperature, entropy fields */
-  Real *entropy = new Real[size];
-  Real *tempgrad_dot_entropygrad = new Real[size];
-  double *flowdivergence = new double[size];
-  /* If using cosmology, compute the expansion factor and get units. */
-
-  Real *temperature = new Real[size];
-
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
-    ENZO_FAIL("Error in grid->ComputeTemperatureField.");
-  }
-
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
-      FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  // calculate cell temperature, set default values for mach
-  for (i = 0; i < size; i++) {
-    entropy[i] = tempgrad_dot_entropygrad[i] = mach[i] = 0.0;
-    flowdivergence[i] = (double)(0.0);
-    entropy[i] = temperature[i] / (pow(density[i], (Gamma - 1.0)));
-    mach[i] = 0.0;
-    if (StorePreShockFields) {
-      pstemp[i] = 0.0;
-      psden[i] = 0.0;
-    }
-  }
+  enzo::ScratchScope scratch;
+  const ShockWorkspace ws = PrepareShockWorkspace(*this, BaryonField, scratch);
+  Real *density = ws.density;
+  Real *velocity1 = ws.velocity1;
+  Real *velocity2 = ws.velocity2;
+  Real *velocity3 = ws.velocity3;
+  Real *mach = ws.mach;
+  Real *pstemp = ws.pstemp;
+  Real *psden = ws.psden;
+  Real *entropy = ws.entropy;
+  Real *tempgrad_dot_entropygrad = ws.tempgrad_dot_entropygrad;
+  double *flowdivergence = ws.flowdivergence;
+  Real *temperature = ws.temperature;
 
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
@@ -1444,11 +1308,6 @@ Eint grid::FindTempSplitShocks() {
   }  // for k
 
   /* deallocate temporary space */
-
-  delete[] temperature;
-  delete[] flowdivergence;
-  delete[] tempgrad_dot_entropygrad;
-  delete[] entropy;
 
   return SUCCESS;
 }

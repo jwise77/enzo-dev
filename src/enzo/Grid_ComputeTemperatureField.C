@@ -27,6 +27,7 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 /* Set the mean molecular mass. */
 
@@ -38,30 +39,17 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  Eint DensNum, result;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-
   /* If Gadget equilibrium cooling is on, call the appropriate routine,
      then exit - don't use the rest of the routine. */
 
   if (GadgetEquilibriumCooling) {
-    if (DualEnergyFormalism)
-      result = this->GadgetComputeTemperatureDEF(Time, temperature);
-    else
-      result = this->GadgetComputeTemperature(Time, temperature);
-
-    if (result == FAIL) {
+    if (this->GadgetComputeTemperature(Time, temperature) == FAIL) {
       ENZO_FAIL("Error in grid->ComputePressure: Gadget.");
     }
     return SUCCESS;
@@ -71,29 +59,24 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   this->ComputePressure(Time, temperature, 0, IncludeCRs);
 
-  /* Compute the size of the fields. */
-
-  Eint i, size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
+  const Eint size = this->GetGridSize();
 
   /* Find Density, if possible. */
 
-  if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0)
+  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  if (DensNum < 0)
     ENZO_FAIL("Cannot find density.");
 
   /* Find metal field */
 
-  Eint MetalNum = 0;
-  bool MetalFieldPresent = false;
-  Real inv_metal_mol = 1.0 / MU_METAL;
-
-  if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
+  Eint MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+  if (MetalNum == -1)
     MetalNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
-  MetalFieldPresent = (MetalNum != -1);
+  const bool MetalFieldPresent = (MetalNum != -1);
+  const Real inv_metal_mol = Real(1.0) / Real(MU_METAL);
 
   if (ProblemType == 60 || ProblemType == 61) {  //AK
-    for (i = 0; i < size; i++) {
+    for (Eint i = 0; i < size; i++) {
       if (BaryonField[DensNum][i] <= 0.0)
         temperature[i] = 1.0;
       else
@@ -102,12 +85,8 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
     return SUCCESS;
   }
 
-  Real TemperatureUnits = 1, number_density;
-  Real DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
-
-  /* Find the temperature units. */
-
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
+  const auto units = this->BuildUnitContext();
+  const Real TemperatureUnits = units.TemperatureUnits;
 
   /* For Sedov Explosion compute temperature without floor */
 
@@ -121,9 +100,10 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   if (ProblemType == 31 &&
       this->_GalaxySimulationInitialization == 1) {  // hardcode mu=0.6 for ICs only
-    for (i = 0; i < size; i++)
-      temperature[i] = enzo::max((TemperatureUnits * temperature[i] * 0.6 /
-                                  enzo::max(BaryonField[DensNum][i], tiny_number)),
+    for (Eint i = 0; i < size; i++)
+      temperature[i] =
+          enzo::eos::apply_floor(TemperatureUnits * temperature[i] * Real(0.6) /
+                                     enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
                                  min_temperature);
     if (debug)
       enzo::print("GalaxySimulation: Overriding mean molecular weight to be 0.6\n");
@@ -135,36 +115,44 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
     /* If the multi-species flag is not set,
        Compute temperature T = p/d and assume mu = Mu (global data). */
 
-    for (i = 0; i < size; i++)
-      temperature[i] = enzo::max((TemperatureUnits * temperature[i] * mol_weight /
-                                  enzo::max(BaryonField[DensNum][i], tiny_number)),
+    for (Eint i = 0; i < size; i++)
+      temperature[i] =
+          enzo::eos::apply_floor(TemperatureUnits * temperature[i] * mol_weight /
+                                     enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
                                  min_temperature);
   else {
     /* Find Multi-species fields. */
 
-    IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                          DINum, DIINum, HDINum);
+    enzo::ctx::PhysicsContextOptions sp_opts;
+    sp_opts.include_hydro = false;
+    sp_opts.require_species = true;
+    sp_opts.include_units = false;
+    const auto sp_ctx = this->BuildPhysicsContext(sp_opts);
 
     /* Compute temperature with mu calculated directly. */
 
-    for (i = 0; i < size; i++) {
-      number_density =
-          0.25 * (BaryonField[HeINum][i] + BaryonField[HeIINum][i] + BaryonField[HeIIINum][i]) +
-          BaryonField[HINum][i] + BaryonField[HIINum][i] + BaryonField[DeNum][i];
+    for (Eint i = 0; i < size; i++) {
+      Real number_density =
+          0.25 * (BaryonField[sp_ctx.species.HeI][i] + BaryonField[sp_ctx.species.HeII][i] +
+                  BaryonField[sp_ctx.species.HeIII][i]) +
+          BaryonField[sp_ctx.species.HI][i] + BaryonField[sp_ctx.species.HII][i] +
+          BaryonField[sp_ctx.species.De][i];
 
       /* Add in H2. */
 
       if (MultiSpecies > 1)
         number_density +=
-            BaryonField[HMNum][i] + 0.5 * (BaryonField[H2INum][i] + BaryonField[H2IINum][i]);
+            BaryonField[sp_ctx.species.HM][i] +
+            0.5 * (BaryonField[sp_ctx.species.H2I][i] + BaryonField[sp_ctx.species.H2II][i]);
 
       if (MetalFieldPresent)
         number_density += BaryonField[MetalNum][i] * inv_metal_mol;
 
       /* Ignore deuterium. */
 
-      temperature[i] *= TemperatureUnits / enzo::max(number_density, tiny_number);
-      temperature[i] = enzo::max(temperature[i], MINIMUM_TEMPERATURE);
+      temperature[i] *= TemperatureUnits / enzo::eos::apply_floor(number_density, tiny_number);
+      temperature[i] =
+          enzo::eos::apply_floor(temperature[i], static_cast<Real>(MINIMUM_TEMPERATURE));
     }
   }
 

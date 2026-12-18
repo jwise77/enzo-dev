@@ -33,12 +33,9 @@
 #include "CosmologyParameters.h"
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 #define MAX_CHANGE 0.1
-
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real VelocityUnits,
                                     Real aye, Real Ifront_kph) {
@@ -50,35 +47,27 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   if (!HasRadiation && !RTFieldsDirty)
     return huge_number;
 
-  Eint i, j, k, dim, index, indexn, size;
-  Real dt, this_dt, *temperature;
+  Eint i, j, k, index, indexn;
+  Real dt = huge_number, this_dt;
 
-  dt = huge_number;
-
-  for (dim = 0, size = 1; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-
-  /* Find Multi-species fields and expansion factor. */
-
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  FLOAT a = 1.0, dadt;
-
-  IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                        DINum, DIINum, HDINum);
-
-  if (ComovingCoordinates)
-    CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
-
-  /* Find photo-ionization fields */
-
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
+  enzo::ctx::PhysicsContextOptions opts;
+  opts.include_hydro = true;
+  opts.include_mhd = true;
+  opts.require_species = true;
+  opts.include_rt = true;
+  opts.include_units = true;
+  opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
+  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
+  const auto ctx = this->BuildPhysicsContext(opts);
+  const Eint size = ctx.size;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
+  const Eint DeNum = ctx.species.De;
+  const Eint HINum = ctx.species.HI;
+  const Eint HIINum = ctx.species.HII;
+  const Eint kphHINum = ctx.rt.kphHI;
+  const FLOAT a = ctx.units.a;
 
   bool use_gpu_hii = enzo::target::gpu_active() && (GridRank == 3) && (RateData.k1 != nullptr) &&
                      (RateData.k2 != nullptr);
@@ -147,32 +136,28 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     auto *d_alldt = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
 
     enzo::cooling::RateCoolFieldIdx fidx{};
-    fidx.dens = DensNum;
-    fidx.te = TENum;
-    fidx.ge = GENum;
+    fidx.dens = ctx.hydro.Dens;
+    fidx.te = ctx.hydro.TE;
+    fidx.ge = ctx.hydro.GE;
     fidx.vel1 = Vel1Num;
     fidx.vel2 = Vel2Num;
     fidx.vel3 = Vel3Num;
     fidx.de = DeNum;
     fidx.hi = HINum;
     fidx.hii = HIINum;
-    fidx.hei = HeINum;
-    fidx.heii = HeIINum;
-    fidx.heiii = HeIIINum;
-    fidx.hm = HMNum;
-    fidx.h2i = H2INum;
-    fidx.h2ii = H2IINum;
-    fidx.di = DINum;
-    fidx.dii = DIINum;
-    fidx.hdi = HDINum;
+    fidx.hei = ctx.species.HeI;
+    fidx.heii = ctx.species.HeII;
+    fidx.heiii = ctx.species.HeIII;
+    fidx.hm = ctx.species.HM;
+    fidx.h2i = ctx.species.H2I;
+    fidx.h2ii = ctx.species.H2II;
+    fidx.di = ctx.species.DI;
+    fidx.dii = ctx.species.DII;
+    fidx.hdi = ctx.species.HDI;
     if (UseMHD) {
-      Eint B1Num = 0, B2Num = 0, B3Num = 0;
-      if (IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
-                                     B3Num) == SUCCESS) {
-        fidx.b1 = B1Num;
-        fidx.b2 = B2Num;
-        fidx.b3 = B3Num;
-      }
+      fidx.b1 = ctx.mhd.B1;
+      fidx.b2 = ctx.mhd.B2;
+      fidx.b3 = ctx.mhd.B3;
     }
     const Eint dims_arr[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
     const Eint s_arr[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
@@ -335,14 +320,15 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
   /* Compute temperature field */
 
-  temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
   Eint tidx, nbins;
   Real dxinv, dyinv, dzinv;
   Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
   Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef, cs_factor;
-  Real *alldt = new Real[size];
+  Real *alldt = scratch.alloc<Real>(static_cast<std::size_t>(size));
   for (i = 0; i < size; i++)
     alldt[i] = -huge_number;
 
@@ -482,9 +468,6 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
                   BaryonField[kphHINum][imin], Ifront_kph, alldt[imin], dt, temperature[imin],
                   BaryonField[HINum][imin] / BaryonField[0][imin],
                   BaryonField[HIINum][imin] / BaryonField[0][imin]);
-
-  delete[] temperature;
-  delete[] alldt;
 
   return dt;
 }

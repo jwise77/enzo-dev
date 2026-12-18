@@ -4,97 +4,19 @@
 
 inline Real Max(Real a1, Real a2, Real a3, Real a4, Real a5, Real a6, Real a7, Real a8, Real a9,
                 Real a10, Real a11, Real a12) {
-  Real a = a1;
-
-  if (a2 > a)
-    a = a2;
-
-  if (a3 > a)
-    a = a3;
-
-  if (a4 > a)
-    a = a4;
-
-  if (a5 > a)
-    a = a5;
-
-  if (a6 > a)
-    a = a6;
-
-  if (a7 > a)
-    a = a7;
-
-  if (a8 > a)
-    a = a8;
-
-  if (a9 > a)
-    a = a9;
-
-  if (a10 > a)
-    a = a10;
-
-  if (a11 > a)
-    a = a11;
-
-  if (a12 > a)
-    a = a12;
-
-  return a;
+  return enzo::max(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
 }
 
 inline Real Max(Real a1, Real a2, Real a3, Real a4, Real a5, Real a6, Real a7, Real a8) {
-  Real a = a1;
-
-  if (a2 > a)
-    a = a2;
-
-  if (a3 > a)
-    a = a3;
-
-  if (a4 > a)
-    a = a4;
-
-  if (a5 > a)
-    a = a5;
-
-  if (a6 > a)
-    a = a6;
-
-  if (a7 > a)
-    a = a7;
-
-  if (a8 > a)
-    a = a8;
-
-  return a;
+  return enzo::max(a1, a2, a3, a4, a5, a6, a7, a8);
 }
 
 inline Real Max(Real a, Real b, Real c) {
-  if (a > b) {
-    if (a > c)
-      return a;
-    else
-      return c;
-  } else {
-    if (b > c)
-      return b;
-    else
-      return c;
-  }
+  return enzo::max(a, b, c);
 }
 
 inline Real Min(Real a, Real b, Real c) {
-  if (a < b) {
-    if (c < a)
-      return c;
-    else
-      return a;
-  } else {
-    if (c < b)
-      return c;
-    else
-      return b;
-  }
+  return enzo::min(a, b, c);
 }
 
 inline Real minmod(Real a, Real b) {

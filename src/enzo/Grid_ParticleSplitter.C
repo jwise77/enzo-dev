@@ -34,11 +34,6 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *MustRefineIDs) {
   if (ParticleSplitterIterations == 0)
     return SUCCESS;

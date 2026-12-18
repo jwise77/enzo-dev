@@ -24,12 +24,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 #include "hydro_rk/EOS.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 double Gaussian(double cs);
 
 Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
@@ -44,24 +43,18 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
 
   /* declarations */
 
-  NumberOfBaryonFields = 0;
-  FieldType[iden = NumberOfBaryonFields++] = Density;
-  FieldType[ivx = NumberOfBaryonFields++] = Velocity1;
-  FieldType[ivy = NumberOfBaryonFields++] = Velocity2;
-
-  FieldType[ietot = NumberOfBaryonFields++] = TotalEnergy;
+  const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox2DFieldSchema();
+  this->ApplyFieldSchema(schema);
+  iden = schema.find_or_zero(Density);
+  ivx = schema.find_or_zero(Velocity1);
+  ivy = schema.find_or_zero(Velocity2);
+  ietot = schema.find_or_zero(TotalEnergy);
   if (DualEnergyFormalism) {
-    FieldType[ieint = NumberOfBaryonFields++] = InternalEnergy;
+    ieint = schema.find_or_zero(InternalEnergy);
   }
   if (HydroMethod == MHD_RK) {
-    FieldType[iBx = NumberOfBaryonFields++] = Bfield1;
-    FieldType[iBy = NumberOfBaryonFields++] = Bfield2;
-
-    FieldType[NumberOfBaryonFields++] = PhiField;
-  }
-
-  if (UsePoissonDivergenceCleaning) {
-    FieldType[NumberOfBaryonFields++] = Phi_pField;
+    iBx = schema.find_or_zero(Bfield1);
+    iBy = schema.find_or_zero(Bfield2);
   }
 
   /* Return if this doesn't concern us. */

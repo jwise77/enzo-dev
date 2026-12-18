@@ -11,6 +11,7 @@
 ************************************************************************/
 #ifndef GRID_DEFINED__
 #define GRID_DEFINED__
+#include <array>
 #include <vector>
 #ifndef USE_HDF4
 #include <hdf5.h>
@@ -21,9 +22,17 @@
 #include "ActiveParticleList.h"
 #include "GridDeviceState.h"
 #include "hydro_rk/SuperNova.h"
+#include "EnzoGridContext.h"
 #ifdef ECUDA
 #include "hydro_rk/CudaMHD.h"
 #endif
+
+namespace enzo {
+class ScratchScope;
+namespace init {
+class FieldSchema;
+}  // namespace init
+}  // namespace enzo
 
 struct ListOfParticles;
 struct ChainingMeshStructure;
@@ -78,7 +87,6 @@ struct yt_grid;
 //};
 
 extern Eint CommunicationDirection;
-Eint FindField(Eint f, Eint farray[], Eint n);
 struct LevelHierarchyEntry;
 class ActiveParticleType;
 class ActiveParticle_AccretingParticle;
@@ -662,11 +670,6 @@ gradient force to gravitational force for one-zone collapse test. */
   Eint ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient = 0,
                        Eint IncludeCRs = 0);
 
-  /* Baryons: compute the pressure at the requested time using the dual energy
-            formalism. */
-
-  Eint ComputePressureDualEnergyFormalism(FLOAT time, Real *pressure);
-
   /* Baryons: compute the temperature. */
 
   Eint ComputeTemperatureField(Real *temperature, Eint IncludeCRs = 0);
@@ -675,11 +678,6 @@ gradient force to gravitational force for one-zone collapse test. */
    Gadget equilibrium cooling. */
 
   Eint GadgetComputeTemperature(FLOAT time, Real *temperature);
-
-  /* Baryons: compute the temperatre at the requested time using the dual energy
-   formalism when using Gadget equilibrium cooling. */
-
-  Eint GadgetComputeTemperatureDEF(FLOAT time, Real *temperature);
 
   /* Baryons: compute the dust temperature. */
 
@@ -1850,6 +1848,28 @@ iveParticles;
                                   Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num, Eint &B3Num,
                                   Eint &PhiNum, Eint &CRNum);
 
+  /* Identify magnetic field indices */
+
+  Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num);
+  Eint IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum);
+
+  /* Pre-loop grid physics context & shared cooling/scratch helpers */
+
+  Eint GetGridSize() const;
+  enzo::ctx::CosmoUnitContext BuildUnitContext(
+      enzo::ctx::TimeEvalPolicy unit_policy = enzo::ctx::TimeEvalPolicy::AtGridTime,
+      enzo::ctx::TimeEvalPolicy expansion_policy = enzo::ctx::TimeEvalPolicy::AtGridTime,
+      Real dt_override = Real(-1), FLOAT custom_time = FLOAT(0)) const;
+  enzo::ctx::GridPhysicsContext BuildPhysicsContext(const enzo::ctx::PhysicsContextOptions &opts);
+  Real *ResolveTotalMetalField(Eint size, const enzo::ctx::ColourFieldIndices &colours,
+                               enzo::ScratchScope &scratch, Eint &MetalFieldPresent) const;
+  Real *PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                      const enzo::ctx::MHDFieldIndices &m,
+                                      enzo::ScratchScope &scratch) const;
+  void RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFieldIndices &h,
+                                         const enzo::ctx::MHDFieldIndices &m,
+                                         const Real *stripped_te);
+
   /* Identify driving fields */
 
   Eint IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3Num);
@@ -1953,8 +1973,8 @@ iveParticles;
   // Functions for Specific problems (usually problem generator functions).
   //
 
-  /* Generalized Extra Field Grid Initializer (returns NumberOfBaryonFields) */
-  Eint InitializeTestProblemGrid(Eint field_counter);
+  /* Apply a unified FieldSchema to FieldType[] and NumberOfBaryonFields */
+  void ApplyFieldSchema(const enzo::init::FieldSchema &schema);
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
   Eint ProtostellarCollapseInitializeGrid(Real CoreDensity, Real CoreEnergy, Real CoreRadius,
@@ -2215,15 +2235,23 @@ iveParticles;
                                     Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
                                     Eint level);
 
+  /* Shared implementation for CosmologyInitializeParticles and CosmologyReadParticles3D. */
+  Eint CosmologyReadGridParticlesImpl(
+      bool calculate_positions, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+      char *CosmologySimulationParticleVelocityNames[],
+      char *CosmologySimulationParticleDisplacementNames[], Real CosmologySimulationOmegaBaryonNow,
+      Eint *Offset, Eint level);
+
   /* CosmologySimulation: initialize partitioned nested grids. */
   Eint NestedCosmologySimulationInitializeGrid(
       Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
       Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
       char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
       char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
-      char *CosmologySimulationParticlePositionName,
-      char *CosmologySimulationParticleDisplacementName,
-      char *CosmologySimulationParticleVelocityName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
       char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticleVelocityNames[],
       char *CosmologySimulationParticleDisplacementNames[],
       Eint CosmologySimulationSubgridsAreStatic, Eint TotalRefinement,
@@ -2231,6 +2259,32 @@ iveParticles;
       Real CosmologySimulationInitialFractionHeIII, Real CosmologySimulationInitialFractionHM,
       Real CosmologySimulationInitialFractionH2I, Real CosmologySimulationInitialFractionH2II,
       Real CosmologySimulationInitialFractionMetal, Real CosmologySimulationInitialFractionMetalIa,
+      Eint CosmologySimulationUseMetallicityField, PINT &CurrentNumberOfParticles,
+      Eint CosmologySimulationManuallySetParticleMassRatio,
+      Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+      FLOAT SubDomainLeftEdge[], FLOAT SubDomainRightEdge[],
+      Real CosmologySimulationInitialUniformBField[]);
+
+  /* Shared implementation for CosmologySimulationInitializeGrid and
+     NestedCosmologySimulationInitializeGrid. */
+  Eint CosmologySimulationInitializeGridImpl(
+      bool is_nested, Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+      Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
+      char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
+      char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
+      char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
+      char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
+      char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
+      char *CosmologySimulationParticleVelocityNames[],
+      char *CosmologySimulationParticleDisplacementNames[],
+      Eint CosmologySimulationSubgridsAreStatic, Eint TotalRefinement,
+      Real CosmologySimulationInitialFractionHII, Real CosmologySimulationInitialFractionHeII,
+      Real CosmologySimulationInitialFractionHeIII, Real CosmologySimulationInitialFractionHM,
+      Real CosmologySimulationInitialFractionH2I, Real CosmologySimulationInitialFractionH2II,
+      Real CosmologySimulationInitialFractionMetal, Real CosmologySimulationInitialFractionMetalIa,
+#ifdef TRANSFER
+      Real RadHydroInitialRadiationEnergy,
+#endif
       Eint CosmologySimulationUseMetallicityField, PINT &CurrentNumberOfParticles,
       Eint CosmologySimulationManuallySetParticleMassRatio,
       Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
@@ -2771,7 +2825,7 @@ iveParticles;
 
   /* Returns averaged velocity from the 6 neighbor cells and itself */
 
-  Real *AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num);
+  std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num);
 
   /* Find the minumum of the angular momentum in a given region */
   Real FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, Eint DensNum, Eint Vel1Num,
@@ -3049,6 +3103,7 @@ iveParticles;
 
   void ConvertColorFieldsToFractions();
   void ConvertColorFieldsFromFractions();
+  void CopyDarkMatterFieldForSubgrid(Eint level, Real *dmfield);
 
   //-----------------------------------------------------------------------
   //  Returns radiative cooling by component
@@ -3189,7 +3244,7 @@ iveParticles;
 
   /* Poisson clean routines */
 
-  Eint PoissonSolver(Eint level);
+  Eint PoissonSolver(Eint level, bool *cleaned_out = NULL);
 
   Eint PoissonSolverSOR();
   Eint PoissonSolverSOR2();
@@ -3361,6 +3416,10 @@ iveParticles;
   //List of SuperNova objects that each grid needs to keep track of
   std::vector<SuperNova> MagneticSupernovaList;
 };
+
+Eint InitializeMBHInsertLocationTable();
+Eint InitializeXrayEmissivityTable(const char *XrayTableFileName);
+Eint InitializeElementalDensityTable();
 
 // inline int grid::ReadRandomForcingFields (FILE *main_file_pointer);
 

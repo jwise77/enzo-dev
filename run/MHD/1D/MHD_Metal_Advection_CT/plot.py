@@ -1,8 +1,11 @@
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import yt
-import tube
+import os
+import sys
 
-ds_list = [yt.load("DD%04d/data%04d"%(frame,frame)) for frame in [0,1]]
-tube.tube(ds_list,   legend = True, delta=False, fields=['density','Metal_Density'],filename = 'tube.pdf',labels=['DD%04d'%n for n in [0,1]])
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
+
+from enzo_test_utils.plotting import plot_mhd_metal_advection
+
+if __name__ == "__main__":
+    plot_mhd_metal_advection()

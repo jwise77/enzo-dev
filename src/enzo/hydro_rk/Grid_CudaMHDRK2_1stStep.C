@@ -23,8 +23,6 @@
 #include "Grid.h"
 #include "CUDAUtil.h"
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
 Eint grid::CudaMHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
                               ExternalBoundary *Exterior)
 /*

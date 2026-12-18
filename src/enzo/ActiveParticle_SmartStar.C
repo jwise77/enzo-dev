@@ -10,6 +10,7 @@
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
+#include "StarTypeDescriptors.h"
 #ifdef TRANSFER
 #include "RadiationSource.h"
 #endif
@@ -50,10 +51,6 @@ Real ActiveParticleType_SmartStar::RadiationLifetime = FLOAT_UNDEFINED;
 Eint ActiveParticleType_SmartStar::FeedbackDistRadius = INT_UNDEFINED;
 Eint ActiveParticleType_SmartStar::FeedbackDistTotalCells = INT_UNDEFINED;
 Eint ActiveParticleType_SmartStar::FeedbackDistCellStep = INT_UNDEFINED;
-static inline double JeansLength(Real T, Real dens, Real density_units);
-static inline void UpdateAccretionRadius(ActiveParticleType *ThisParticle, Real newmass,
-                                         FLOAT AccretionRadius, FLOAT dx, Real avgtemp,
-                                         Real mass_units, Real length_units);
 static Real GetStellarRadius(Real cmass, Real accrate);
 Eint ActiveParticleType_SmartStar::InitializeParticleType() {
   EjectedMassThreshold = 1.0;
@@ -70,22 +67,7 @@ Eint ActiveParticleType_SmartStar::InitializeParticleType() {
 #endif
 
   // Need to turn on particle mass flagging if it isn't already turned on.
-
-  bool TurnOnParticleMassRefinement = true;
-  Eint method;
-
-  for (method = 0; method < MAX_FLAGGING_METHODS; method++)
-    if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
-      TurnOnParticleMassRefinement = false;
-      break;
-    }
-
-  if (TurnOnParticleMassRefinement) {
-    method = 0;
-    while (CellFlaggingMethod[method] != INT_UNDEFINED)
-      method++;
-    CellFlaggingMethod[method] = 4;
-  }
+  ActiveParticleType::EnableParticleMassRefinement();
 
   /* Add on the Particle Array Handlers */
   typedef ActiveParticleType_SmartStar ap;
@@ -467,8 +449,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
         /* Based on the stellar mass calculate the SN energy and ejecta mass.
        Fitted from Heger & Woosley (2002) */
         if (POPIII == ThisParticle->ParticleClass) {
-          Real he_core = (13.0 / 24.0) * (StarMass - 20.0);
-          sn_nrg_thistimestep = (5.0 + 1.304 * (he_core - 64.0)) * 1e51;  //ergs
+          sn_nrg_thistimestep = enzo::star::ComputePISNEnergyErgs(StarMass);  // ergs
           enzo::print("{}: Supernova Energy = {:e} [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
           fflush(stdout);
           //code energy (specific units)
@@ -534,7 +515,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
             //printf("%s: Fractional Energy increase = %e\n", __FUNCTION__,
             // (totalenergy[DistIndex] - energybefore)/energybefore);
             if (DualEnergyFormalism == 1) {
-              gasenergy[DistIndex] = ((gasenergy[DistIndex] * density[DistIndex]) + LThisTimestep) /
+              gasenergy[DistIndex] = ((gasenergy[DistIndex] * density[DistIndex]) + LThisTimestep +
+                                      sn_nrg_thistimestep) /
                                      density[DistIndex];
               //printf("%s: Fractional Gas Energy increase = %e\n", __FUNCTION__,
               //   (gasenergy[DistIndex] - energybefore)/energybefore);
@@ -640,9 +622,7 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
                       ThisParticle->RadiationSED[3], ThisParticle->RadiationSED[4]);
         }
 #endif
-        if (GlobalRadiationSources->NextSource != NULL)
-          GlobalRadiationSources->NextSource->PreviousSource = source;
-        GlobalRadiationSources->NextSource = source;
+        ActiveParticleHelpers::InsertGlobalRadiationSource(source);
       }
     }
   }  // ENDIF CallEvolvePhotons
@@ -789,62 +769,12 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
   return SUCCESS;
 }
 
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_SmartStar::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_SmartStar::CreateParticle(grid *thisgrid_orig,
-                                                  ActiveParticleFormationData &supp_data,
-                                                  Eint particle_index) {
-  return SUCCESS;
-}
-
 bool ActiveParticleType_SmartStar::IsARadiationSource(FLOAT Time) {
   if (BH == ParticleClass)
     return (SmartStarBHRadiativeFeedback == TRUE) ? true : false;
   if (POPIII == ParticleClass || SMS == ParticleClass)
     return (SmartStarStellarRadiativeFeedback == TRUE) ? true : false;
   return false;
-}
-
-/*
- * Calculate the Jeans Length of a gas cell and return in cgs 
-*/
-
-static inline double JeansLength(Real T, Real dens, Real density_units) {
-  Real jeans_length = 0.0;
-
-  jeans_length = 15 * kboltz * T / (4.0 * M_PI * GravConst * mh * dens * density_units);
-  return sqrt(jeans_length);
-}
-
-/*
- * The accretion radius is updated as mass is accreted. 
- * The accretion radius is to the gravitational radius of the star.
- */
-static inline void UpdateAccretionRadius(ActiveParticleType *ThisParticle, Real newmass,
-                                         FLOAT OldAccretionRadius, FLOAT dx, Real avgtemp,
-                                         Real mass_units, Real length_units) {
-  ActiveParticleType_SmartStar *SS;
-  SS = static_cast<ActiveParticleType_SmartStar *>(ThisParticle);
-
-  Real Temperature = avgtemp;
-  FLOAT soundspeed2 = kboltz * Temperature * Gamma / (Mu * mh);
-  Real MassConversion = (Real)(dx * dx * dx * double(mass_units));  //convert to g
-  FLOAT NewAccretionRadius =
-      (2 * GravConst * newmass * MassConversion / soundspeed2) / length_units;  //in code_length
-  if (NewAccretionRadius > OldAccretionRadius)
-    SS->AccretionRadius = NewAccretionRadius;
-  return;
 }
 
 Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
@@ -953,8 +883,9 @@ static Real GetStellarRadius(Real cmass, Real accrate) {
   return stellar_radius;  //in solar radii
 }
 
-namespace {
-ActiveParticleType_info *SmartStarInfo = register_ptype<ActiveParticleType_SmartStar>("SmartStar");
+ActiveParticleType_info *RegisterActiveParticle_SmartStar() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_SmartStar>("SmartStar");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_SmartStar::AttributeHandlers;

@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 
 /* function prototypes */
 
@@ -37,13 +38,18 @@ Eint grid::ComputeEnergy(Real EnergySum[]) {
   /* 0,1) baryon energy terms. */
 
   if (NumberOfBaryonFields > 0) {
-    /* Find fields: density, total energy, velocity1-3. */
+    /* Find fields: density, total energy, velocity1-3, magnetic fields. */
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-        FAIL) {
+    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
     }
+
+    const bool is_zeus = enzo::eos::is_zeus_hydro();
+    const bool is_mhd = enzo::eos::is_mhd_active();
+    const bool use_dual = (DualEnergyFormalism != 0);
 
     /* Sum over mesh. */
 
@@ -51,26 +57,29 @@ Eint grid::ComputeEnergy(Real EnergySum[]) {
       for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
         index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
         for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-          mass = BaryonField[DensNum][index] * CellVolume;
+          const Real rho = BaryonField[DensNum][index];
+          mass = rho * CellVolume;
 
           /* Kinetic energy. */
 
-          KineticEnergy = BaryonField[Vel1Num][index] * BaryonField[Vel1Num][index];
-          if (GridRank > 0)
-            KineticEnergy += BaryonField[Vel2Num][index] * BaryonField[Vel2Num][index];
-          if (GridRank > 1)
-            KineticEnergy += BaryonField[Vel3Num][index] * BaryonField[Vel3Num][index];
-
-          KineticEnergy *= 0.5 * mass;
+          const Real vx = BaryonField[Vel1Num][index];
+          const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][index] : Real(0);
+          const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][index] : Real(0);
+          const Real ke_spec = enzo::eos::kinetic_specific(vx, vy, vz);
+          KineticEnergy = ke_spec * mass;
 
           EnergySum[0] += KineticEnergy;
 
           /* Thermal energy. */
 
-          if (DualEnergyFormalism)
-            EnergySum[1] += BaryonField[GENum][index] * mass;
-          else
-            EnergySum[1] += enzo::max(BaryonField[TENum][index] * mass - KineticEnergy, 0);
+          const Real bx = is_mhd ? BaryonField[B1Num][index] : Real(0);
+          const Real by = is_mhd ? BaryonField[B2Num][index] : Real(0);
+          const Real bz = is_mhd ? BaryonField[B3Num][index] : Real(0);
+          const Real ge_field = use_dual ? BaryonField[GENum][index] : Real(0);
+          const Real ge =
+              enzo::eos::extract_internal_energy(BaryonField[TENum][index], ge_field, rho, vx, vy,
+                                                 vz, bx, by, bz, use_dual, is_mhd, is_zeus);
+          EnergySum[1] += enzo::eos::apply_floor(ge * mass, Real(0));
 
         /* Gravitational potential energy (the if statement is to
 	     elliminate regions covered by other grids). */

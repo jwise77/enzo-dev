@@ -105,7 +105,7 @@ Eint gFLDProblem::UpdateBoundary(EnzoVector *u, Real time, Eint flag) {
       // analytical solution [Su & Olson, eq (36)-(38) after x=0 manipulations]
       else {
         Real integral1, integral2;
-        Eint M = 19;
+        constexpr Eint M = 19;
         Real R1[M + 1][M + 1], R2[M + 1][M + 1];
         Real a = 1.0e-15, b = 1.0 - a, h, x, g1, g2, f1, f2;
         for (k = 0; k < M + 1; k++)

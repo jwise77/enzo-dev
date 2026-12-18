@@ -1,247 +1,75 @@
-/*****************************************************************************
- *                                                                           *
- * Copyright 2006 Daniel R. Reynolds                                         *
- * Copyright 2006 Laboratory for Computational Astrophysics                  *
- * Copyright 2006 Regents of the University of California                    *
- *                                                                           *
- * This software is released under the terms of the "Enzo Public License"    *
- * in the accompanying LICENSE file.                                         *
- *                                                                           *
- *****************************************************************************/
 /***********************************************************************
 /
-/  Gray Flux-Limited Diffusion Implicit Problem Class 
+/  Gray Flux-Limited Diffusion Implicit Problem Class
 /  Time Step Computation Routine
 /
 /  written by: Daniel Reynolds
 /  date:       March, 2007
-/  modified1:  
-/
-/  PURPOSE: Computes the rad-hydro time step size.  We note that this 
-/           value affects the global hydrodynamics time step: 
-/                 dt = min(dt_hydro,dt_radiation).
-/           This routine is called just before gFLDProblem::Return, so 
-/           it sees the same units as the rest of the solver module.
+/  modified1:  Unified component error-norm estimation via EnzoFLDCommon.h
 /
 ************************************************************************/
 #ifdef TRANSFER
+#include <vector>
+
 #include "gFLDProblem.h"
+#include "EnzoFLDCommon.h"
 
-Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint NewtIts, Real FStep,
-                                  Real FResid) {
-  // get local mesh description
+Real gFLDProblem::ComputeTimeStep(EnzoVector *uold, EnzoVector *unew, Eint /*NewtIts*/,
+                                  Real /*FStep*/, Real /*FResid*/) {
   Eint Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
-  unew->size(&Nx, &Ny, &Nz, &Nvar, &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
-  if (Nx != LocDims[0])
-    ENZO_FAIL("ComputeTimeStep error: x0 vector dims do not match");
-  if (Ny != LocDims[1])
-    ENZO_FAIL("ComputeTimeStep error: x1 vector dims do not match");
-  if (Nz != LocDims[2])
-    ENZO_FAIL("ComputeTimeStep error: x2 vector dims do not match");
-  if (Nvar != (2 + Nchem))
-    ENZO_FAIL("ComputeTimeStep error: nspecies dims do not match");
-  if ((Nx + ghXl + ghXr) != ArrDims[0])
-    ENZO_FAIL("ComputeTimeStep error: x0 vector sizes do not match");
-  if ((Ny + ghYl + ghYr) != ArrDims[1])
-    ENZO_FAIL("ComputeTimeStep error: x1 vector sizes do not match");
-  if ((Nz + ghZl + ghZr) != ArrDims[2])
-    ENZO_FAIL("ComputeTimeStep error: x2 vector sizes do not match");
+  enzo::fld::ValidateTimeStepVectorDims(unew, LocDims, ArrDims, Nchem, Nx, Ny, Nz, Nvar, ghXl, ghXr,
+                                        ghYl, ghYr, ghZl, ghZr);
 
-  // Set time step depending on how it has been set up by the user:
-  //    If dtfac is set for any species, compute maximum time step
-  //    as estimate allowing dtfac relative change.  This relative
-  //    change is estimated as follows:
-  //       dt_new = dt_old / relerr_fac
-  //    where relerr_fac gives the ratio between an estimated
-  //    local truncation error and the desired relative change:
-  //       relerr_fac = || (unew - uold) / w ||_p
-  //    with the scaling vector w given by
-  //       w = dtfac*[sqrt(|unew*uold|) + atol]
-  //    and where we have the following parameters:
-  //       p - norm choice (input), 0->max norm, otherwise the p-norm
-  //           **all p-norms here divide by the total number of cells**
-  //       dtfac - desired relative change per step (input)
-  //       atol - 1e-3 (assumes units are all normalized)
-  //    For the gas energy correction, this is different since we do
-  //    not have uold:
-  //       relerr_fac = || unew / w ||_p
-  //       w = dtfac*(|unew| + atol).
-  //
-  //    If dtfac is not set for any species, use a heuristic to shoot
-  //    for 2 to 3 newton iterations per time step, with linesearch
-  //    step length equal to 1.
   Real dt_est = huge_number;
   Real test = dtfac[0];
-  Eint i;
-  for (i = 0; i < 2 + Nchem; i++)
+  const Eint ndtfac = (Nchem > 0) ? 3 : 2;
+  for (Eint i = 0; i < ndtfac; ++i) {
     test = enzo::min(dtfac[i], test);
+  }
+
   if (test != huge_number) {
-    // initialize variables
-    Real diff, w, tmp, atol;
-    Eint i, j, k, l;
-    Eint x0len = Nx + ghXl + ghXr;
-    Eint x1len = Ny + ghYl + ghYr;
-    Real loc_est[Nvar];
-
-    // perform local estimates for the radiation energy relative change
-    loc_est[0] = 0.0;
-    if (dtfac[0] != huge_number) {
-      Real *Eold = uold->GetData(0);
-      Real *Enew = unew->GetData(0);
-      atol = 0.001;  // assumes values are normalized
-      if (dtnorm > 0.0) {
-        for (k = ghZl; k < Nz + ghZl; k++)
-          for (j = ghYl; j < Ny + ghYl; j++)
-            for (i = ghXl; i < Nx + ghXl; i++) {
-              w = dtfac[0] * (sqrt(fabs(Enew[(k * x1len + j) * x0len + i] *
-                                        Eold[(k * x1len + j) * x0len + i])) +
-                              atol);
-              diff = Enew[(k * x1len + j) * x0len + i] - Eold[(k * x1len + j) * x0len + i];
-              tmp = fabs(diff / w);
-              loc_est[0] += enzo::pow(tmp, dtnorm);
-            }
-      } else {
-        for (k = ghZl; k < Nz + ghZl; k++)
-          for (j = ghYl; j < Ny + ghYl; j++)
-            for (i = ghXl; i < Nx + ghXl; i++) {
-              w = dtfac[0] * (sqrt(fabs(Enew[(k * x1len + j) * x0len + i] *
-                                        Eold[(k * x1len + j) * x0len + i])) +
-                              atol);
-              diff = Enew[(k * x1len + j) * x0len + i] - Eold[(k * x1len + j) * x0len + i];
-              tmp = fabs(diff / w);
-              loc_est[0] = (loc_est[0] > tmp) ? loc_est[0] : tmp;
-            }
-      }
+    std::vector<Real> dtfactor(static_cast<std::size_t>(Nvar), huge_number);
+    dtfactor[0] = dtfac[0];
+    dtfactor[1] = dtfac[1];
+    for (Eint l = 2; l < Nvar; ++l) {
+      dtfactor[static_cast<std::size_t>(l)] = dtfac[2];
     }
 
-    // perform estimates for the gas energy
-    loc_est[1] = 0.0;
-    if (dtfac[1] != huge_number) {
-      Real *ec = unew->GetData(1);
-      atol = 0.001;  // assumes values are normalized
-      if (dtnorm > 0.0) {
-        for (k = ghZl; k < Nz + ghZl; k++)
-          for (j = ghYl; j < Ny + ghYl; j++)
-            for (i = ghXl; i < Nx + ghXl; i++) {
-              w = dtfac[1] * (fabs(ec[(k * x1len + j) * x0len + i] +
-                                   eh[(k * x1len + j) * x0len + i] / ecScale) +
-                              atol);
-              diff = ec[(k * x1len + j) * x0len + i];
-              tmp = fabs(diff / w);
-              loc_est[1] += enzo::pow(tmp, dtnorm);
-            }
-      } else {
-        for (k = ghZl; k < Nz + ghZl; k++)
-          for (j = ghYl; j < Ny + ghYl; j++)
-            for (i = ghXl; i < Nx + ghXl; i++) {
-              w = dtfac[1] * (fabs(ec[(k * x1len + j) * x0len + i] +
-                                   eh[(k * x1len + j) * x0len + i] / ecScale) +
-                              atol);
-              diff = ec[(k * x1len + j) * x0len + i];
-              tmp = fabs(diff / w);
-              loc_est[1] = (loc_est[1] > tmp) ? loc_est[1] : tmp;
-            }
-      }
+    std::vector<Real> glob_est;
+    enzo::fld::ComputeComponentNormEstimates(uold, unew, eh, ecScale, dtfactor.data(), Real(0.001),
+                                             dtnorm, Nx, Ny, Nz, Nvar, ghXl, ghXr, ghYl, ghYr, ghZl,
+                                             GlobDims, glob_est);
+
+    std::vector<Real> dt_est_var(static_cast<std::size_t>(Nvar));
+    dt_est = maxdt * TimeUnits;
+    for (Eint l = 0; l < Nvar; ++l) {
+      const std::size_t idx = static_cast<std::size_t>(l);
+      dt_est_var[idx] = (glob_est[idx] == Real(0.0)) ? huge_number : dt / glob_est[idx];
+      dt_est_var[idx] = enzo::min(dt_est_var[idx], huge_number);
+      dt_est = enzo::min(dt_est, dt_est_var[idx]);
     }
 
-    // perform estimates for the chemistry
-    Real *niold, *ninew;
-    for (l = 2; l <= Nchem + 1; l++) {
-      loc_est[l] = 0.0;
-      if (dtfac[2] != huge_number) {
-        niold = uold->GetData(l);
-        ninew = unew->GetData(l);
-        atol = 0.001;  // assumes values are normalized
-        if (dtnorm > 0.0) {
-          for (k = ghZl; k < Nz + ghZl; k++)
-            for (j = ghYl; j < Ny + ghYl; j++)
-              for (i = ghXl; i < Nx + ghXl; i++) {
-                w = dtfac[2] * (sqrt(fabs(ninew[(k * x1len + j) * x0len + i] *
-                                          niold[(k * x1len + j) * x0len + i])) +
-                                atol);
-                diff = ninew[(k * x1len + j) * x0len + i] - niold[(k * x1len + j) * x0len + i];
-                tmp = fabs(diff / w);
-                loc_est[l] += enzo::pow(tmp, dtnorm);
-              }
-        } else {
-          for (k = ghZl; k < Nz + ghZl; k++)
-            for (j = ghYl; j < Ny + ghYl; j++)
-              for (i = ghXl; i < Nx + ghXl; i++) {
-                w = dtfac[2] * (sqrt(fabs(ninew[(k * x1len + j) * x0len + i] *
-                                          niold[(k * x1len + j) * x0len + i])) +
-                                atol);
-                diff = ninew[(k * x1len + j) * x0len + i] - niold[(k * x1len + j) * x0len + i];
-                tmp = fabs(diff / w);
-                loc_est[l] = (loc_est[l] > tmp) ? loc_est[l] : tmp;
-              }
-        }
-      }
-    }
-
-    // communicate to obtain overall sum/max
-    Real glob_est[Nvar];
-    Eint Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
-#ifdef USE_MPI
-    if (Nglobal == Nx * Ny * Nz)
-      for (l = 0; l < Nvar; l++)
-        glob_est[l] = loc_est[l];
-    else {
-      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
-      int vars = Nvar;
-      if (dtnorm > 0.0)
-        MPI_Allreduce(&loc_est, &glob_est, vars, DataType, MPI_SUM, MPI_COMM_WORLD);
-      else
-        MPI_Allreduce(&loc_est, &glob_est, vars, DataType, MPI_MAX, MPI_COMM_WORLD);
-    }
-#else
-    for (l = 0; l < Nvar; l++)
-      glob_est[l] = loc_est[l];
-#endif
-
-    // compute overall norms
-    if (dtnorm > 0.0)
-      for (l = 0; l < Nvar; l++) {
-        glob_est[l] /= Nglobal;
-        glob_est[l] = enzo::pow(glob_est[l], 1.0 / dtnorm);
-      }
-
-    // compute variable-specific time step estimates (physical units)
-    Real dt_est_var[Nvar];
-    for (l = 0; l < Nvar; l++) {
-      dt_est_var[l] = (glob_est[l] == 0.0) ? huge_number : dt / glob_est[l];
-      dt_est_var[l] = enzo::min(dt_est_var[l], huge_number);
-    }
-
-    // set estimated time step as minimum of component time steps
-    dt_est = maxdt * TimeUnits;  // max time step estimate (physical units)
-    for (l = 0; l < Nvar; l++) {
-      dt_est = enzo::min(dt_est, dt_est_var[l]);
-    }
-
-    // limit maximum growth per step
-    dt_est = enzo::min(dt_est, 1.1 * dt);  // time step growth (physical units)
-
-    // rescale dt estimates to normalized values
+    // Limit maximum growth per step and rescale to normalized units
+    dt_est = enzo::min(dt_est, Real(1.1) * dt);
     dt_est /= TimeUnits;
-    for (l = 0; l < Nvar; l++)
-      dt_est_var[l] /= TimeUnits;
+    for (Eint l = 0; l < Nvar; ++l) {
+      dt_est_var[static_cast<std::size_t>(l)] /= TimeUnits;
+    }
 
-    // account for min/max time step size (according to user)
     dt_est = enzo::max(dt_est, mindt);
     dt_est = enzo::min(dt_est, maxdt);
 
     if (debug) {
       enzo::print("gFLDProblem_ComputeTimestep: (E, e, ni) dt_est = (");
-      for (l = 0; l < Nvar; l++)
-        enzo::print(" {:8.2e} ", dt_est_var[l]);
+      for (Eint l = 0; l < Nvar; ++l) {
+        enzo::print(" {:8.2e} ", dt_est_var[static_cast<std::size_t>(l)]);
+      }
       enzo::print(")\ngFLDProblem_ComputeTimeStep: dt_est = {:g}\n", dt_est);
     }
   }
 
-  // account for min/max time step size (according to user)
   dt_est = enzo::max(dt_est, mindt);
   dt_est = enzo::min(dt_est, maxdt);
-
   return dt_est;
 }
 

@@ -27,9 +27,6 @@
 #include "CosmologyParameters.h"
 #include "EOS.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::AddResistivity() {
   /* Return if this doesn't concern us. */
 
@@ -168,7 +165,7 @@ Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum) {
   Eint n = 0, igrid;
   Real rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0,
        nH2 = 0.0;
-  double mp = 1.67e-24;
+  double mp = enzo::phys::mh;
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {

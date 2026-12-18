@@ -30,14 +30,11 @@
 #include "fortran.def"
 #include "Grid.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 /* function prototypes */
-
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 /* The following variables are used only in computing the emissivity,
    and are read in from the specified file which is created with a
@@ -47,10 +44,78 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Rea
    temp1, temp2 are log10(K) of the first and last temperature bins. */
 
 static Eint FirstTimeCalled = TRUE;
-static Real *SpectrumEnergykeV, *SpectrumEmissivity, *TotalEmissivity;
-static Eint NumberOfSpectralBins;
-static Eint NumberOfTemperatureBins;
-static Real temp1, temp2;
+static std::string CachedXrayTableFileName;
+static Real *SpectrumEnergykeV = NULL, *SpectrumEmissivity = NULL;
+static Eint NumberOfSpectralBins = 0;
+static Eint NumberOfTemperatureBins = 0;
+static Real temp1 = 0.0, temp2 = 0.0;
+
+namespace {
+Eint ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileName) {
+  enzo::MemoryLineReader reader(text);
+  char dummy[MAX_LINE_LENGTH];
+
+  /* read in table description: ignore first two lines, then read
+     # of temperature bins and min/max temperature (log10(K)), then
+     skip one line and read in number of spectral bins.  */
+
+  reader.getline(dummy, MAX_LINE_LENGTH);
+  reader.getline(dummy, MAX_LINE_LENGTH);
+  if (reader.scan_tokens(NumberOfTemperatureBins, temp1, temp2) != 3) {
+    ENZO_FAIL("Error reading temperature info\n");
+  }
+  if (debug && MyProcessorNumber == ROOT_PROCESSOR)
+    enzo::print("NumberOfTemperatureBins = {} ({:g}-{:g})\n", NumberOfTemperatureBins, temp1,
+                temp2);
+  reader.getline(dummy, MAX_LINE_LENGTH);
+  reader.getline(dummy, MAX_LINE_LENGTH);
+  reader.scan_tokens(NumberOfSpectralBins);
+  if (debug && MyProcessorNumber == ROOT_PROCESSOR)
+    enzo::print("NumberOfSpectralBins = {}\n", NumberOfSpectralBins);
+
+  /* Skip five lines and read in spectral energy bins and then emissivity
+     table (one per temperature bin). */
+
+  for (Eint j = 0; j < 5; j++)
+    reader.getline(dummy, MAX_LINE_LENGTH);
+
+  delete[] SpectrumEnergykeV;
+  delete[] SpectrumEmissivity;
+  SpectrumEnergykeV = new Real[NumberOfSpectralBins];
+  SpectrumEmissivity = new Real[NumberOfTemperatureBins * NumberOfSpectralBins];
+
+  for (Eint j = 0; j < NumberOfSpectralBins; j++)
+    if (reader.scan_tokens(SpectrumEnergykeV[j]) != 1) {
+      ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
+    }
+
+  Eint n = 0;
+  for (Eint i = 0; i < NumberOfTemperatureBins; i++)
+    for (Eint j = 0; j < NumberOfSpectralBins; j++, n++) {
+      if (reader.scan_tokens(SpectrumEmissivity[n]) != 1) {
+        ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
+      }
+    }
+
+  CachedXrayTableFileName = XrayTableFileName;
+  FirstTimeCalled = FALSE;
+  return SUCCESS;
+}
+}  // namespace
+
+Eint InitializeXrayEmissivityTable(const char *XrayTableFileName) {
+  if (XrayTableFileName == NULL) {
+    return FAIL;
+  }
+  if (!FirstTimeCalled && CachedXrayTableFileName == XrayTableFileName) {
+    return SUCCESS;
+  }
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(XrayTableFileName, table_text)) {
+    ENZO_VFAIL("Error in spectral file {}\n", XrayTableFileName)
+  }
+  return ParseXrayEmissivityTable(table_text, XrayTableFileName);
+}
 
 Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
                                  char *XrayTableFileName) {
@@ -87,70 +152,26 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
     CurrentRedshift = (1.0 + InitialRedshift) / a - 1.0;
   }
 
-  /* If not already done so, read in spectral table. */
+  /* If not already preloaded collectively (e.g. standalone anyl), read locally once. */
 
-  if (FirstTimeCalled) {
-    /* open file */
-
-    FILE *fptr = fopen(XrayTableFileName, "r");
-    char *dummy = new char[MAX_LINE_LENGTH];
-    if (fptr == NULL) {
+  if (FirstTimeCalled || CachedXrayTableFileName != XrayTableFileName) {
+    std::string table_text;
+    if (!enzo::read_text_file_local(XrayTableFileName, table_text)) {
       ENZO_VFAIL("Error in spectral file {}\n", XrayTableFileName)
     }
+    ParseXrayEmissivityTable(table_text, XrayTableFileName);
+  }
 
-    /* read in table description: ignore first two lines, then read
-       # of temperature bins and min/max temperature (log10(K)), then
-       skip one line and read in number of spectral bins.  */
+  /* Create a single look-up table for the current redshift and energy band. */
 
-    fgets(dummy, MAX_LINE_LENGTH, fptr);
-    fgets(dummy, MAX_LINE_LENGTH, fptr);
-    if (enzo::fscan_values(fptr, NumberOfTemperatureBins, temp1, temp2) != 3) {
-      ENZO_FAIL("Error reading temperature info\n");
-    }
-    if (debug)
-      enzo::print("NumberOfTemperatureBins = {} ({:g}-{:g})\n", NumberOfTemperatureBins, temp1,
-                  temp2);
-    fgets(dummy, MAX_LINE_LENGTH, fptr);
-    fgets(dummy, MAX_LINE_LENGTH, fptr);
-    enzo::fscan_values(fptr, NumberOfSpectralBins);
-    if (debug)
-      enzo::print("NumberOfSpectralBins = {}\n", NumberOfSpectralBins);
-
-    /* Skip five lines and read in spectral energy bins and then emissivity
-       table (one per temperature bin). */
-
-    for (j = 0; j < 5; j++)
-      fgets(dummy, MAX_LINE_LENGTH, fptr);
-    SpectrumEnergykeV = new Real[NumberOfSpectralBins];
-    SpectrumEmissivity = new Real[NumberOfTemperatureBins * NumberOfSpectralBins];
-
+  enzo::ScratchScope scratch;
+  Real *TotalEmissivity = scratch.alloc<Real>(static_cast<std::size_t>(NumberOfTemperatureBins));
+  Real keV1_shifted = keV1 * (1.0 + CurrentRedshift), keV2_shifted = keV2 * (1.0 + CurrentRedshift);
+  for (i = 0; i < NumberOfTemperatureBins; i++) {
+    TotalEmissivity[i] = 0;
     for (j = 0; j < NumberOfSpectralBins; j++)
-      if (enzo::fscan_values(fptr, SpectrumEnergykeV[j]) != 1) {
-        ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
-      }
-
-    Eint n = 0;
-    for (i = 0; i < NumberOfTemperatureBins; i++)
-      for (j = 0; j < NumberOfSpectralBins; j++, n++) {
-        if (enzo::fscan_values(fptr, SpectrumEmissivity[n]) != 1) {
-          ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
-        }
-      }
-
-    /* Create a single look-up table (to speed integration over bins). */
-
-    Real keV1_shifted = keV1 * (1.0 + CurrentRedshift),
-         keV2_shifted = keV2 * (1.0 + CurrentRedshift);
-    TotalEmissivity = new Real[NumberOfTemperatureBins];
-    for (i = 0; i < NumberOfTemperatureBins; i++) {
-      TotalEmissivity[i] = 0;
-      for (j = 0; j < NumberOfSpectralBins; j++)
-        if (SpectrumEnergykeV[j] > keV1_shifted && SpectrumEnergykeV[j] < keV2_shifted)
-          TotalEmissivity[i] += SpectrumEmissivity[i * NumberOfSpectralBins + j];
-    }
-
-    FirstTimeCalled = FALSE;
-    delete[] dummy;
+      if (SpectrumEnergykeV[j] > keV1_shifted && SpectrumEnergykeV[j] < keV2_shifted)
+        TotalEmissivity[i] += SpectrumEmissivity[i * NumberOfSpectralBins + j];
   }
 
   /* Loop over grid and compute emissivity

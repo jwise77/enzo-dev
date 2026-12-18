@@ -38,6 +38,7 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
+#include "EnzoTableBroadcast.h"
 
 #define NO_DEBUG_PS
 
@@ -82,19 +83,39 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGrid
   Eint NumberOfIDs = 0;
 
   if (ParticleSplitterMustRefine && ParticleSplitterMustRefineIDFile != NULL) {
-    hid_t file_id, dataset_id, dataspace_id;
-    hsize_t dims[1], maxdims[1];
-
-    file_id = H5Fopen(ParticleSplitterMustRefineIDFile, H5F_ACC_RDONLY, H5P_DEFAULT);
-    dataset_id = H5Dopen2(file_id, "/particle_identifier", H5P_DEFAULT);
-    dataspace_id = H5Dget_space(dataset_id);
-    // Get number of particles and allocate variable
-    H5Sget_simple_extent_dims(dataspace_id, dims, maxdims);
-    MustRefineIDs = new long[dims[0]];
-    NumberOfIDs = dims[0];
-    H5Dread(dataset_id, H5T_NATIVE_LLONG, H5S_ALL, H5S_ALL, H5P_DEFAULT, MustRefineIDs);
-    H5Dclose(dataset_id);
-    H5Fclose(file_id);
+    std::int32_t read_ok = 1;
+    if (enzo::is_mpi_root()) {
+      hid_t file_id = H5Fopen(ParticleSplitterMustRefineIDFile, H5F_ACC_RDONLY, H5P_DEFAULT);
+      if (file_id < 0) {
+        read_ok = 0;
+      } else {
+        hid_t dataset_id = H5Dopen2(file_id, "/particle_identifier", H5P_DEFAULT);
+        if (dataset_id < 0) {
+          read_ok = 0;
+        } else {
+          hid_t dataspace_id = H5Dget_space(dataset_id);
+          hsize_t dims[1] = {0}, maxdims[1] = {0};
+          H5Sget_simple_extent_dims(dataspace_id, dims, maxdims);
+          H5Sclose(dataspace_id);
+          NumberOfIDs = static_cast<Eint>(dims[0]);
+          MustRefineIDs = (NumberOfIDs > 0) ? new long[NumberOfIDs] : NULL;
+          if (NumberOfIDs > 0 && H5Dread(dataset_id, H5T_NATIVE_LLONG, H5S_ALL, H5S_ALL,
+                                         H5P_DEFAULT, MustRefineIDs) < 0) {
+            read_ok = 0;
+          }
+          H5Dclose(dataset_id);
+        }
+        H5Fclose(file_id);
+      }
+    }
+    enzo::bcast_value(read_ok);
+    if (read_ok == 0) {
+      delete[] MustRefineIDs;
+      ENZO_VFAIL("Error reading ParticleSplitterMustRefineIDFile {}\n",
+                 ParticleSplitterMustRefineIDFile);
+    }
+    enzo::bcast_value(NumberOfIDs);
+    enzo::bcast_alloc_array(MustRefineIDs, static_cast<std::size_t>(NumberOfIDs));
   }
 
   /* Initialize all star particles if this is a restart */
@@ -201,7 +222,7 @@ void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
 
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
 
   int GridCount = NumberOfGrids;
 

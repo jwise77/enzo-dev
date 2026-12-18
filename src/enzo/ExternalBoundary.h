@@ -13,8 +13,6 @@
 #ifndef EXTERNAL_BOUNDARY_DEFINED__
 #define EXTERNAL_BOUNDARY_DEFINED__
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 class ExternalBoundary {
  private:
   Eint BoundaryRank;                      // This is the rank and dimension
@@ -152,5 +150,7 @@ class ExternalBoundary {
   Eint AddField(Eint FieldType);
   Eint DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields);
 };
+
+Eint InitializeGalaxySimulationRPSWindTable();
 
 #endif

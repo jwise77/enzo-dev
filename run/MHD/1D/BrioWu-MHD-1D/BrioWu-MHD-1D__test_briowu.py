@@ -1,22 +1,16 @@
 import os
-import numpy as np
-from yt.testing import *
-from yt.utilities.answer_testing.framework import \
-     AllFieldValuesTest, \
-     sim_dir_load
-from yt.frontends.enzo.answer_testing_support import \
-    requires_outputlog
+import sys
 
-_fields = ("By", )
-_pf_name = os.path.basename(os.path.dirname(__file__)) + ".enzo"
-_dir_name = os.path.dirname(__file__)
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
 
-@requires_outputlog(_dir_name, _pf_name)
-def test_briowu():
-    sim = sim_dir_load(_pf_name, path=_dir_name,
-                       find_outputs=True)
-    sim.get_time_series()
-    tolerance = ytcfg.get("yt", "answer_testing_tolerance")
-    pf = sim[-1]
-    for field in _fields:
-        yield AllFieldValuesTest(pf, field, decimals=tolerance)
+from enzo_test_utils.factories import make_field_values_test
+
+test_briowu = make_field_values_test(
+    __file__,
+    fields=("By",),
+    test_cls="AllFieldValuesTest",
+    func_name="test_briowu",
+    module_name=__name__,
+)

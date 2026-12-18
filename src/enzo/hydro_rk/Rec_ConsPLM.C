@@ -35,7 +35,7 @@ inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm) {
 Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, char direc) {
   Eint iprim;
   Eint idual = (DualEnergyFormalism) ? 1 : 0;
-  Real *dv[NEQ_MHD - idual];
+  Real *dv[MAX_NUMBER_OF_BARYON_FIELDS];
   for (Eint field = 0; field < NEQ_MHD - idual; field++)
     dv[field] = new Real[ActiveSize + 1];
 

@@ -23,14 +23,10 @@
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
 #include "../enzo/CosmologyParameters.h"
+#include "EnzoPhysConstants.h"
 #include "../enzo/units.h"
 
 /* function prototypes */
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
                               FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
@@ -47,7 +43,8 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
   Eint ip, im, jp, jm, kp, km;
   FLOAT radius2, delx, dely, delz, InertiaWeight, radial_vel, AngWeight, velx, vely, velz,
       vel[MAX_DIMENSION], mu, number_density;
-  const double SolarMass = 1.989e33, Mpc = 3.086e24, kboltz = 1.38e-16, mh = 1.67e-24;
+  const double SolarMass = enzo::phys::SolarMass, Mpc = enzo::phys::Mpc_cm,
+               kboltz = enzo::phys::kboltz, mh = enzo::phys::mh;
 
   if (ComovingCoordinates != 1) {
     InitialRedshift = 0;

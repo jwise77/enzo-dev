@@ -41,31 +41,8 @@ class ActiveParticleType_PopIII : public ActiveParticleType {
 
   static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &supp_data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
-  template <class active_particle_class>
-  static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                                LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                                bool CallEvolvePhotons, Eint TotalStarParticleCountPrevious[],
-                                Eint PopIIIParticleID) {
-    return SUCCESS;
-  };
-  template <class active_particle_class>
-  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                               LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                               Eint TotalStarParticleCountPrevious[], Eint PopIIIParticleID) {
-    return SUCCESS;
-  };
-  template <class active_particle_class>
-  static Eint DepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                          LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                          Eint GalaxyParticleID) {
-    return SUCCESS;
-  };
-  static Eint SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, Eint TopGridDims[],
-                               Eint ActiveParticleID);
   static Eint InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
-  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
   static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
                              Eint particle_index);
   ENABLED_PARTICLE_ID_ACCESSOR

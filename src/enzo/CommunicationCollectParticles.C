@@ -318,7 +318,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
           g_tsp_subgrid_cache = NULL;
           g_tsp_reuse_cache = false;
         } else {
-          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
+              GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
         }
       }
     }
@@ -348,7 +349,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
           g_tsp_subgrid_cache = NULL;
           g_tsp_reuse_cache = false;
         } else {
-          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
+              GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
         }
       }
     }

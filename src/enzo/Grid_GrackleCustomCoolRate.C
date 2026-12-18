@@ -33,11 +33,7 @@ extern Eint RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *dens, Real *thrmeng,
                                  Real *velx, Real *vely, Real *velz, Real *HIdens, Real *HIIdens,
@@ -65,21 +61,10 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
   for (Eint d = 0; d < rank; d++)
     size *= dim[d];
 
-  /* Compute the cooling time. */
+  /* Compute units. */
 
-  FLOAT a = 1.0, dadt;
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1,
-       aUnits = 1;
-
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-  if (ComovingCoordinates) {
-    CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt);
-
-    aUnits = 1.0 / (1.0 + InitialRedshift);
-  } else if (RadiationFieldRedshift > -1) {
-    a = 1.0 / (1.0 + RadiationFieldRedshift);
-    aUnits = 1.0;
-  }
+  const auto units = this->BuildUnitContext(enzo::ctx::TimeEvalPolicy::AtGridTime,
+                                            enzo::ctx::TimeEvalPolicy::AtHalfStep);
 
   Real *volumetric_heating_rate = NULL;
   Real *specific_heating_rate = NULL;
@@ -94,10 +79,7 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
     metal_cooling = FALSE;
   }
 
-  std::int32_t *g_grid_dimension, *g_grid_start, *g_grid_end;
-  g_grid_dimension = new std::int32_t[3];
-  g_grid_start = new std::int32_t[3];
-  g_grid_end = new std::int32_t[3];
+  std::int32_t g_grid_dimension[3], g_grid_start[3], g_grid_end[3];
 
   // Fortran code will act as if there are 3 dimensions regardless...
   for (i = 0; i < rank; i++) {
@@ -117,12 +99,12 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
 
   code_units grackle_units;
   grackle_units.comoving_coordinates = (std::int32_t)ComovingCoordinates;
-  grackle_units.density_units = (double)DensityUnits;
-  grackle_units.length_units = (double)LengthUnits;
-  grackle_units.time_units = (double)TimeUnits;
-  grackle_units.velocity_units = (double)VelocityUnits;
-  grackle_units.a_units = (double)aUnits;
-  grackle_units.a_value = (double)a;
+  grackle_units.density_units = (double)units.DensityUnits;
+  grackle_units.length_units = (double)units.LengthUnits;
+  grackle_units.time_units = (double)units.TimeUnits;
+  grackle_units.velocity_units = (double)units.VelocityUnits;
+  grackle_units.a_units = (double)units.aUnits;
+  grackle_units.a_value = units.grackle_a_value(ComovingCoordinates != 0, RadiationFieldRedshift);
 
   /* set up the my_fields */
   grackle_field_data my_fields;
@@ -179,7 +161,7 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
 
   /* unit conversion from Enzo RT units to CGS */
   const Real ev2erg = 1.60217653E-12;
-  Real rtunits = ev2erg / TimeUnits;
+  Real rtunits = ev2erg / units.TimeUnits;
 
   if (RadiativeTransfer) {
     my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(kphHI, size);
@@ -219,10 +201,6 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
       gamma[i] /= rtunits;
   }
 #endif  // TRANSFER
-
-  delete[] g_grid_dimension;
-  delete[] g_grid_start;
-  delete[] g_grid_end;
 
 #else
 

@@ -25,9 +25,6 @@
 
 /* function prototypes */
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 Eint grid::ApplyTimeAction(Eint Type, Real Parameter) {
   /* Return if this doesn't concern us. */
 

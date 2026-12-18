@@ -62,6 +62,10 @@ if (ENZO_USE_OPENMP)
     )
     if (TARGET OpenMP::OpenMP_Fortran)
         target_link_libraries(enzo_lib_deps INTERFACE OpenMP::OpenMP_Fortran)
+    elseif (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+        # Ensure gfortran allocates local scratch arrays on the stack (reentrant)
+        # when C++ OpenMP threads call Fortran routines without linking libgomp.
+        target_compile_options(enzo_lib_deps INTERFACE $<$<COMPILE_LANGUAGE:Fortran>:-frecursive>)
     endif()
 endif()
 

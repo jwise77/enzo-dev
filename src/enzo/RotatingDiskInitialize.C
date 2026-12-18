@@ -28,25 +28,17 @@
 #include "LevelHierarchy.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
 Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                             TopGridData &MetaData) {
-  const char *DensName = "Density";
-  const char *TEName = "TotalEnergy";
-  const char *GEName = "GasEnergy";
-  const char *Vel1Name = "x-velocity";
-  const char *Vel2Name = "y-velocity";
-  const char *Vel3Name = "z-velocity";
-
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, ret, level;
+  Eint ret;
 
   Real RotatingDiskScaleRadius = 2265.0;   // [pc]
   Real RotatingDiskScaleHeight = 100.0;    // [pc]
@@ -88,65 +80,25 @@ Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   // Set up initial AMR levels
 
   if (RotatingDiskRefineAtStart) {
-    /* Declare, initialize and fill out the LevelArray. */
-
-    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      LevelArray[level] = NULL;
-    AddLevel(LevelArray, &TopGrid, 0);
-
-    /* Add levels to the maximum depth or until no new levels are created,
-       and re-initialize the level after it is created. */
-
-    for (level = 0; level < MaximumRefinementLevel; level++) {
-      if (RebuildHierarchy(&MetaData, LevelArray, level) == FAIL) {
-        ENZO_FAIL("Error in RebuildHierarchy.");
-      }
-
-      if (LevelArray[level + 1] == NULL)
-        break;
-
-      LevelHierarchyEntry *Temp = LevelArray[level + 1];
-
-      while (Temp != NULL) {
-        if (Temp->GridData->RotatingDiskInitializeGrid(
-                RotatingDiskScaleRadius, RotatingDiskScaleHeight, RotatingDiskTemperature,
-                RotatingDiskDMConcentration, RotatingDiskTotalDMMass, RotatingDiskCentralDensity,
-                RotatingDiskOuterRadius) == FAIL) {
-          ENZO_FAIL("Error in RotatingDiskInitializeGrid [subgrid]");
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
-    }  // end loop over levels
-
-    /* Loop back from the bottom, restoring the consistency amoung levels. */
-
-    for (level = MaximumRefinementLevel; level > 0; level--) {
-      LevelHierarchyEntry *Temp = LevelArray[level];
-      while (Temp != NULL) {
-        if (Temp->GridData->ProjectSolutionToParentGrid(
-                *Temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-          ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.");
-        }
-        Temp = Temp->NextGridThisLevel;
-      }
+    if (enzo::init::RefineHierarchyAtStart(
+            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+              if (subgrid->RotatingDiskInitializeGrid(
+                      RotatingDiskScaleRadius, RotatingDiskScaleHeight, RotatingDiskTemperature,
+                      RotatingDiskDMConcentration, RotatingDiskTotalDMMass,
+                      RotatingDiskCentralDensity, RotatingDiskOuterRadius) == FAIL) {
+                ENZO_FAIL("Error in RotatingDiskInitializeGrid [subgrid]");
+              }
+              return SUCCESS;
+            }) == FAIL) {
+      ENZO_FAIL("Error in RefineHierarchyAtStart.");
     }
-
   }  // end: if (RotatingDiskRefineAtStart)
 
   /* set up field names and units */
 
-  i = 0;
-  DataLabel[i++] = DensName;
-  DataLabel[i++] = TEName;
-  if (DualEnergyFormalism)
-    DataLabel[i++] = GEName;
-  DataLabel[i++] = Vel1Name;
-  DataLabel[i++] = Vel2Name;
-  DataLabel[i++] = Vel3Name;
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterGlobalFieldSchema(
+      enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, DualEnergyFormalism != 0),
+      false);
 
   /* Write parameters to parameter output file */
 

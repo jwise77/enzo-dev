@@ -26,9 +26,6 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 // Below
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
 

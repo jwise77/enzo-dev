@@ -26,14 +26,13 @@
 #include "TopGridData.h"
 #include "ProblemType.h"
 #include "EventHooks.h"
+#include "EnzoProblemInitHelpers.h"
 
 class ProblemType_RotatingCylinder;
 
 class RotatingCylinderGrid : private grid {
   friend class ProblemType_RotatingCylinder;
 };
-
-Eint FindField(Eint field, Eint farray[], Eint numfields);
 
 void JustPrintSomething(HierarchyEntry *Grids[], TopGridData &MetaData) {
   std::cout << "I am being called!" << std::endl;
@@ -72,18 +71,10 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
       fflush(stdout);
     }
 
-    char *DensName = "Density";
-    char *TEName = "TotalEnergy";
-    char *GEName = "GasEnergy";
-    char *Vel1Name = "x-velocity";
-    char *Vel2Name = "y-velocity";
-    char *Vel3Name = "z-velocity";
-    char *MetalName = "Metal_Density";
-
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint i, j, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+    Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
     /* make sure it is 3D */
 
@@ -216,29 +207,9 @@ class ProblemType_RotatingCylinder : public EnzoProblemType {
 
     this->FinalizeGrids(Subgrid, TopGrid, MetaData);
 
-    /* set up field names and units -- NOTE: these absolutely MUST be in 
-         the same order that they are in Grid_InitializeUniformGrids.C, or 
-         else you'll find out that data gets written into incorrectly-named
-         fields.  Just FYI. */
+    /* set up field names and units */
 
-    i = 0;
-    DataLabel[i++] = DensName;
-    DataLabel[i++] = TEName;
-    if (DualEnergyFormalism)
-      DataLabel[i++] = GEName;
-    DataLabel[i++] = Vel1Name;
-
-    if (MetaData.TopGridRank > 1)
-      DataLabel[i++] = Vel2Name;
-
-    if (MetaData.TopGridRank > 2)
-      DataLabel[i++] = Vel3Name;
-
-    if (TestProblemData.UseMetallicityField)
-      DataLabel[i++] = MetalName;
-
-    for (j = 0; j < i; j++)
-      DataUnits[j] = NULL;
+    enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
     /* Write parameters to parameter output file */
 

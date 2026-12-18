@@ -9,7 +9,6 @@ on enzo datasets. It reads in the particle data and hands it off to HOP.
 #include <assert.h>
 #include <math.h>
 #define hssize_t hsize_t
-//#include "extern_hdf5.h"  /*  hdf 5 prototypes */
 #include "macros.h"
 #include "kd.h"
 

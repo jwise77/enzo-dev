@@ -96,16 +96,6 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
         if (density[index] < densthresh)
           continue;
 
-        /*
-	 * ====================================================================
-	 * PARTICLE CREATION
-	 * ====================================================================
-	 */
-
-        ActiveParticleType_Kravtsov *np = new ActiveParticleType_Kravtsov();
-        supp_data.NewParticles.insert(*np);
-        supp_data.NumberOfNewParticles++;
-
         // Make sure that we never give put than 90% of the cell's mass into a star particle
         gasfrac = enzo::min(0.9, tg->dtFixed / timeconstant);
 
@@ -123,10 +113,25 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
         if (starmass < MinimumStarMass)
           continue;
 
-        np->Mass = starmass / supp_data.MassUnits;
+        /*
+	 * ====================================================================
+	 * PARTICLE CREATION
+	 * ====================================================================
+	 */
 
-        np->type = Kravtsov;
+        ActiveParticleType_Kravtsov *np = new ActiveParticleType_Kravtsov();
+        supp_data.NewParticles.insert(*np);
+        supp_data.NumberOfNewParticles++;
+
+        np->Mass = gasfrac * density[index];
+        density[index] = (1.0 - gasfrac) * density[index];
+
+        np->type = np->GetEnabledParticleID();
+        np->level = supp_data.level;
+        np->GridID = supp_data.GridID;
+        np->CurrentGrid = thisgrid_orig;
         np->BirthTime = tg->Time;
+        np->DynamicalTime = timeconstant;
 
         np->pos[0] = tg->CellLeftEdge[0][i] + 0.5 * tg->CellWidth[0][i];
         np->pos[1] = tg->CellLeftEdge[1][j] + 0.5 * tg->CellWidth[1][j];
@@ -138,7 +143,7 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
 	  otherwise PPM
 	*/
 
-        Real *tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
+        const auto tvel = tg->AveragedVelocityAtCell(index, supp_data.DensNum, supp_data.Vel1Num);
         np->vel[0] = tvel[0];
         np->vel[1] = tvel[1];
         np->vel[2] = tvel[2];
@@ -157,43 +162,14 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
   return NumberOfNewParticles;
 }
 
-// Feedback
-Eint ActiveParticleType_Kravtsov::EvaluateFeedback(grid *thisgrid_orig,
-                                                   ActiveParticleFormationData &data) {
-  return SUCCESS;
-}
-
 void ActiveParticleType_Kravtsov::DescribeSupplementalData(
     ActiveParticleFormationDataFlags &flags) {
   flags.MetalField = true;
 }
 
-Eint ActiveParticleType_Kravtsov::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                                   Eint TopGridDims[], Eint KravtsovID) {
-  return SUCCESS;
-}
-
-/* 
- * This function can be used to reset the particle acceleration if required.
- * For example if a massless particle needs to be fixed in space. 
- * See ActiveParticle_RadiationParticle.C for details. 
- */
-Eint ActiveParticleType_Kravtsov::ResetAcceleration(Real *ActiveParticleAcceleration) {
-  return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_Kravtsov::CreateParticle(grid *thisgrid_orig,
-                                                 ActiveParticleFormationData &supp_data,
-                                                 Eint particle_index) {
-  return SUCCESS;
-}
-
-namespace {
-ActiveParticleType_info *KravtsovInfo = register_ptype<ActiveParticleType_Kravtsov>("Kravtsov");
+ActiveParticleType_info *RegisterActiveParticle_Kravtsov() {
+  static ActiveParticleType_info *info = register_ptype<ActiveParticleType_Kravtsov>("Kravtsov");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_Kravtsov::AttributeHandlers;

@@ -26,8 +26,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-
 // Set the Left BoundaryValue of the chosen wave direction (set by
 //  WavePoolAngle) to the appropriate inflow boundary condition.
 //  This is a sinusoidal wave

@@ -40,7 +40,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
@@ -56,8 +56,6 @@
 
 /* function prototypes */
 
-Eint FindField(Eint f, Eint farray[], Eint n);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 Eint MakeFieldConservative(field_type field);
 
 namespace {
@@ -277,14 +275,22 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               ENZO_FAIL("InitialFluxes & RefinedFluxes are different.\n");
             }
           /* Error check Fluxes to make sure they all exist. */
-          for (field = 0; field < NumberOfBaryonFields; field++)
-            if ((InitialFluxes->LeftFluxes[field][dim] == NULL) ||
-                (RefinedFluxes->LeftFluxes[field][dim] == NULL) ||
-                (InitialFluxes->RightFluxes[field][dim] == NULL) ||
-                (RefinedFluxes->RightFluxes[field][dim] == NULL)) {
+          if (use_gpu_flux) {
+            if (InitialFluxes->FluxDeviceSlab == nullptr ||
+                RefinedFluxes->FluxDeviceSlab == nullptr) {
               enzo::print(stderr, "Some Flux data is not present.\n");
               return FAIL;
             }
+          } else {
+            for (field = 0; field < NumberOfBaryonFields; field++)
+              if ((InitialFluxes->LeftFluxes[field][dim] == NULL) ||
+                  (RefinedFluxes->LeftFluxes[field][dim] == NULL) ||
+                  (InitialFluxes->RightFluxes[field][dim] == NULL) ||
+                  (RefinedFluxes->RightFluxes[field][dim] == NULL)) {
+                enzo::print(stderr, "Some Flux data is not present.\n");
+                return FAIL;
+              }
+          }
         }
 
         //by default, we want to correct the flux.

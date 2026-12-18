@@ -14,9 +14,6 @@
 
 /**************************** Functions Prototypes ******************************/
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-
 // Read Equilibrium Table
 Eint ReadEquilibriumTable(char *name, FLOAT Time) {
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;

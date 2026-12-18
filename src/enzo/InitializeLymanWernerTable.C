@@ -20,34 +20,35 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 
 Eint InitializeLymanWernerTable() {
   /* Open input file for data. */
 
-  FILE *fptr = fopen("LW_J21.in", "r");
-  if (fptr == NULL) {
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast("LW_J21.in", table_text)) {
     ENZO_FAIL("Error opening LW_J21.in\n");
   }
 
   /* Read rate data, skipping over comments (count first). */
 
+  enzo::MemoryLineReader reader(table_text);
   Eint index = 0;
   char line[MAX_LINE_LENGTH];
   RadiationData.NumberOfLWRedshiftBins = 0;
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
+  while (reader.getline(line, MAX_LINE_LENGTH))
     if (line[0] != '#')
       RadiationData.NumberOfLWRedshiftBins++;
   RadiationData.LymanWerner_J21 = new Real[RadiationData.NumberOfLWRedshiftBins];
   RadiationData.LymanWerner_redshift = new Real[RadiationData.NumberOfLWRedshiftBins];
-  rewind(fptr);
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
+  reader.rewind();
+  while (reader.getline(line, MAX_LINE_LENGTH))
     if (line[0] != '#')
       if (enzo::scan_values(line, RadiationData.LymanWerner_redshift[index],
                             RadiationData.LymanWerner_J21[index]) == 2) {
         index++;
       }
   RadiationData.NumberOfLWRedshiftBins = index;
-  fclose(fptr);
 
   if (debug) {
     enzo::print("InitializeLymanWernerTable: NumberOfLWRedshiftBins = {}\n",

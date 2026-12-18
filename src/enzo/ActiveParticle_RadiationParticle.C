@@ -18,13 +18,14 @@
 ***********************************************************************/
 
 #include "ActiveParticle_RadiationParticle.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 #include "LevelHierarchy.h"
 #include "RadiationSource.h"
 
 #define APDEBUG 0
-#define NUMPARAMS 4
+#define NUMPARAMS 5
 #define RadiationSourceLifeTime 1e10  //i.e. infinite
 
 /* We need to make sure that we can operate on the grid, so this dance is
@@ -162,9 +163,7 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
               source->Energy[j] = RadiationEnergyBins[j];
               source->SED[j] = RadiationSED[j];
             }
-            if (GlobalRadiationSources->NextSource != NULL)
-              GlobalRadiationSources->NextSource->PreviousSource = source;
-            GlobalRadiationSources->NextSource = source;
+            ActiveParticleHelpers::InsertGlobalRadiationSource(source);
           }
         }
       }
@@ -300,18 +299,6 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
   return SUCCESS;
 }
 
-// Radiation particle Feedback - done through Radiative Transfer
-Eint ActiveParticleType_RadiationParticle::EvaluateFeedback(
-    grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
-  return SUCCESS;
-}
-
-Eint ActiveParticleType_RadiationParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                            Eint level, Eint TopGridDims[],
-                                                            Eint PopIIIParticleID) {
-  return SUCCESS;
-}
-
 /* 
  * Reset the acceleration here if the particle is going to be fixed in space
  */
@@ -320,37 +307,6 @@ Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticl
     *ActiveParticleAcceleration = 0.0;
   }
   return SUCCESS;
-}
-
-/*
- * For brute force creation of a particle. Useful for converting from 
- * star objects to active particles.
- */
-Eint ActiveParticleType_RadiationParticle::CreateParticle(grid *thisgrid_orig,
-                                                          ActiveParticleFormationData &supp_data,
-                                                          Eint particle_index) {
-  return SUCCESS;
-}
-
-void ActiveParticleType_RadiationParticle::DescribeSupplementalData(
-    ActiveParticleFormationDataFlags &flags) {
-  /*
-   * For every entry in the ActiveparticleFormationData struct, we have a bool
-   * here. If a flag is set to true, some derived data is calculated and attached
-   * to the ActiveParticleFormationData struct.
-   *
-   * DarkMatterDensity, CoolingTime, Temperature, MetalField, H2Fraction, and
-   * CoolingRate return an array containing the quantity. Since it is sometimes expensive
-   * to cache these fields, they should only be turned on if your formation or feedback
-   * algorithm require it.
-   */
-
-  flags.DarkMatterDensity = false;
-  flags.CoolingTime = false;
-  flags.Temperature = false;
-  flags.MetalField = false;
-  flags.H2Fraction = false;
-  flags.CoolingRate = false;
 }
 
 /*
@@ -399,7 +355,6 @@ bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time) {
 
 Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
   Eint i = 0;
-  FILE *fd = NULL;
   char line[MAX_LINE_LENGTH];
 
   InitData *node = NULL, *pnode = NULL, *cnode = NULL;
@@ -419,37 +374,46 @@ Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
       Root = node;
     pnode = node;
   }
+  /* Read the file on rank 0 only and broadcast to all ranks */
+  std::string table_text;
+  if (!enzo::read_text_file_rank0_bcast(RadiationSourcesFileName, table_text)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
+    }
+    while (Root != NULL) {
+      InitData *next = Root->next;
+      delete Root;
+      Root = next;
+    }
+    return FAIL;
+  }
+
+  enzo::MemoryLineReader reader(table_text);
   cnode = Root;
   i = 0;
-  while (i < RadiationNumSources) {
-    /* Open the file and read in the MBH masses and locations */
-    if ((fd = fopen(RadiationSourcesFileName, "r")) == NULL) {
-      enzo::print(stderr, "{}: Error opening file {}\n", __FUNCTION__, RadiationSourcesFileName);
-      delete Root;
-      return FAIL;
-    } else {
-      /* Now read the files line by line */
-      while (fgets(line, MAX_LINE_LENGTH, fd) != NULL) {
-        if (line[0] != '#' && strlen(line) > 1) {
-          /* order: Position[3], Creation redshift, Deletion Redshift */
-          enzo::print(stdout, "line = {}\n", line);
-          if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
-                                cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
-            enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
-                        RadiationSourcesFileName);
-            enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
-            continue;
-          } else {
-            enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0],
-                        cnode->Position[1], cnode->Position[2]);
-            enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
-            enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
-          }
+  while (cnode != NULL && i < RadiationNumSources && reader.getline(line, MAX_LINE_LENGTH)) {
+    if (line[0] != '#' && strlen(line) > 1) {
+      /* order: Position[3], Creation redshift, Deletion Redshift */
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stdout, "line = {}\n", line);
+      }
+      if (enzo::scan_values(line, cnode->Position[0], cnode->Position[1], cnode->Position[2],
+                            cnode->Redshift, cnode->Redshift_end) < NUMPARAMS) {
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          enzo::print(stderr, "{}: Unrecognised line found in {} - ignoring\n", __FUNCTION__,
+                      RadiationSourcesFileName);
+          enzo::print(stderr, "{}: line = {}\t length = {}\n", __FUNCTION__, line, strlen(line));
         }
+        continue;
+      }
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stdout, "Particle Positions = ({:f}, {:f}, {:f})\n", cnode->Position[0],
+                    cnode->Position[1], cnode->Position[2]);
+        enzo::print(stdout, "Particle will be created at z <= {:f}\n", cnode->Redshift);
+        enzo::print(stdout, "Particle will be deleted at z <= {:f}\n", cnode->Redshift_end);
       }
       cnode = cnode->next;
-      if (cnode == NULL)
-        break;
+      i++;
     }
   }
   return SUCCESS;
@@ -467,9 +431,10 @@ bool CheckForParticleAction(InitData *Root) {
   return false;
 }
 
-namespace {
-ActiveParticleType_info *RadiationParticleInfo =
-    register_ptype<ActiveParticleType_RadiationParticle>("RadiationParticle");
+ActiveParticleType_info *RegisterActiveParticle_RadiationParticle() {
+  static ActiveParticleType_info *info =
+      register_ptype<ActiveParticleType_RadiationParticle>("RadiationParticle");
+  return info;
 }
 
 std::vector<ParticleAttributeHandler *> ActiveParticleType_RadiationParticle::AttributeHandlers;

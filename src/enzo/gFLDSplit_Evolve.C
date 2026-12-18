@@ -23,6 +23,8 @@
 ************************************************************************/
 #ifdef TRANSFER
 
+#include <vector>
+
 #include "gFLDSplit.h"
 #include "CosmologyParameters.h"
 
@@ -32,9 +34,6 @@
 #define NO_FAIL_ON_NAN
 
 /* function prototypes */
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 // This routine evolves the radiation and gas energy/chemistry equations in
@@ -188,8 +187,8 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     ENZO_FAIL("gFLDSplit Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  Real UTypVals[Nchem + 2];
-  Real UMaxVals[Nchem + 2];
+  std::vector<Real> UTypVals(Nchem + 2, 0.0);
+  std::vector<Real> UMaxVals(Nchem + 2, 0.0);
   UTypVals[0] = U0->rmsnorm_component(0);
   UMaxVals[0] = U0->infnorm_component(0);
   for (ns = 1; ns <= Nchem; ns++) {

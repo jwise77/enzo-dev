@@ -27,7 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"

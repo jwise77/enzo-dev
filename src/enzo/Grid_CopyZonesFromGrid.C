@@ -48,8 +48,6 @@ extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Ei
                                         Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
                                         Eint *dstart3);
 
-Eint FindField(Eint field, Eint farray[], Eint numfields);
-
 Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
                                    Eint FieldStart, Eint FieldEnd) {
   if (ProcessorNumber != MyProcessorNumber || OtherGrid->ProcessorNumber != MyProcessorNumber)

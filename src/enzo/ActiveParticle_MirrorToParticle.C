@@ -19,16 +19,14 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "EnzoPhysConstants.h"
 #include "ActiveParticle.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 
 void ActiveParticleType::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
 
-  const double Msun = 1.989e33;
+  const double Msun = enzo::phys::SolarMass;
   Eint i, dim, place = -1;
   Real MassConversion;
 

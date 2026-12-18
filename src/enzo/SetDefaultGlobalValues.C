@@ -522,7 +522,7 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
      which is consistent with the abundances used in Cloudy when generating the 
      Grackle cooling tables.
   */
-  CoolData.SolarMetalFractionByMass = 0.01295;  // Cloudy v13 abundances
+  CoolData.SolarMetalFractionByMass = enzo::phys::Zsun_Cloudy;  // Cloudy v13 abundances
 
   CoolData.NumberOfTemperatureBins = 600;
   CoolData.ih2co = 1;

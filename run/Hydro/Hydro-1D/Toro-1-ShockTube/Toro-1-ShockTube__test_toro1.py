@@ -1,26 +1,20 @@
-from yt.funcs import *
-from yt.testing import *
-from yt.frontends.enzo.answer_testing_support import \
-    requires_outputlog, \
-    ShockTubeTest
 import os
+import sys
 
-_data_file = 'DD0001/data0001'
-_solution_file = 'Toro-1-ShockTube_t=0.2_exact.txt'
-_fields = [
-    ('gas', 'density'),
-    ('gas', 'velocity_x'),
-    ('gas', 'pressure'),
-    ('gas', 'specific_thermal_energy')
-    ]
-_les = [0.0, 0.65]
-_res = [0.25 , 0.7]
-_rtol = 5.0e-2
-_atol = 1.0e-7
+_run_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+if _run_dir not in sys.path:
+    sys.path.append(_run_dir)
 
-# Verifies that OutputLog exists
-@requires_outputlog(os.path.dirname(__file__), "Toro-1-ShockTube.enzo")
-def test_toro1():
-    test = ShockTubeTest(_data_file, _solution_file, _fields, 
-                         _les, _res, _rtol, _atol)
-    return test()
+from enzo_test_utils.factories import make_shock_tube_test
+
+test_toro1 = make_shock_tube_test(
+    __file__,
+    data_file="DD0001/data0001",
+    solution_file="Toro-1-ShockTube_t=0.2_exact.txt",
+    les=[0.0, 0.65],
+    res=[0.25, 0.7],
+    rtol=0.05,
+    atol=1e-07,
+    func_name="test_toro1",
+    module_name=__name__,
+)

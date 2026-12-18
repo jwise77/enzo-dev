@@ -29,10 +29,8 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
-
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Problem Initializer
 Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -43,7 +41,7 @@ Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   }
 
   char line[MAX_LINE_LENGTH];
-  Eint i, j, ret;
+  Eint ret;
 
   Real ConductionBubbleDensity = 1.0;
   Real ConductionBubbleTotalEnergy = 1.0;
@@ -142,36 +140,7 @@ Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   }
 
   // set up field names and units
-  i = 0;
-  DataLabel[i++] = "Density";
-  DataLabel[i++] = "TotalEnergy";
-  if (DualEnergyFormalism) {
-    DataLabel[i++] = "GasEnergy";
-  }
-  if (MetaData.TopGridRank > 0) {
-    DataLabel[i++] = "x-velocity";
-  }
-  if (MetaData.TopGridRank > 1 || HydroMethod > 2) {
-    DataLabel[i++] = "y-velocity";
-  }
-  if (MetaData.TopGridRank > 2 || HydroMethod > 2) {
-    DataLabel[i++] = "z-velocity";
-  }
-  if (HydroMethod == MHD_RK) {
-    DataLabel[i++] = "Bx";
-    DataLabel[i++] = "By";
-    DataLabel[i++] = "Bz";
-    DataLabel[i++] = "Phi";
-    if (UsePoissonDivergenceCleaning) {
-      DataLabel[i++] = "Phip";
-    }
-  }
-
-  if (TestProblemData.UseMetallicityField)
-    DataLabel[i++] = "Metal_Density";
-
-  for (j = 0; j < i; j++)
-    DataUnits[j] = NULL;
+  enzo::init::RegisterUniformGridDataLabels(MetaData.TopGridRank);
 
   /* Write parameters to parameter output file */
 

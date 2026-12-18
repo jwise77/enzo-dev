@@ -30,7 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoDevicePool.h"
-#include "EnzoEOSPrimitives.h"
+#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -627,7 +627,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
       }
     }
   } else {
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__clang__)
 #pragma omp simd
 #endif
     for (Eint i = is - 1; i <= ie + 1; ++i) {
@@ -694,7 +694,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
   }
 
   /* 4. Interface states + Riemann solver */
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__clang__)
 #pragma omp simd
 #endif
   for (Eint i = is; i <= ie + 1; ++i) {
@@ -765,7 +765,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
     for (Eint i = 0; i < nline; ++i) {
       sc.col[i] = c_ptr[static_cast<std::size_t>(i) * stride_dir];
     }
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__clang__)
 #pragma omp simd
 #endif
     for (Eint i = is - 1; i <= ie + 1; ++i) {
@@ -777,7 +777,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
       sc.coll[i] = cp.ql;
       sc.colr[i] = cp.qr;
     }
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__clang__)
 #pragma omp simd
 #endif
     for (Eint i = is; i <= ie + 1; ++i) {

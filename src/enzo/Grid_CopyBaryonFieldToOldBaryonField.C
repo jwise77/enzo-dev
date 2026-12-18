@@ -207,7 +207,7 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
         g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
         g->BaryonSlab_ != nullptr && g->OldBaryonSlab_ != nullptr &&
         g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
-        g->BaryonFieldStride_ == expected_stride;
+        static_cast<std::size_t>(g->BaryonFieldStride_) == expected_stride;
 
 #ifdef SAB
     const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
@@ -223,7 +223,7 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
       d2d_sab = g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kAccel) &&
                 g->AccelSlab_ != nullptr && g->OldAccelSlab_ != nullptr &&
                 g->AccelFieldStride_ == g->OldAccelFieldStride_ &&
-                g->AccelFieldStride_ == expected_stride;
+                static_cast<std::size_t>(g->AccelFieldStride_) == expected_stride;
     }
     const bool can_batch = d2d_baryons && (!copy_sab || d2d_sab);
 #else

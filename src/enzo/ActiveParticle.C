@@ -29,22 +29,45 @@
 #include "TopGridData.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
+#include "EnzoEOS.h"
+#include "EnzoScratchPool.h"
 
 #include "ActiveParticle.h"
+#ifdef TRANSFER
+#include "RadiationSource.h"
+#endif
 
 template class ActiveParticleList<ActiveParticleType>;
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
+ActiveParticleType_info *RegisterActiveParticle_AccretingParticle();
+ActiveParticleType_info *RegisterActiveParticle_CenOstriker();
+ActiveParticleType_info *RegisterActiveParticle_GalaxyParticle();
+ActiveParticleType_info *RegisterActiveParticle_Kravtsov();
+ActiveParticleType_info *RegisterActiveParticle_PopIII();
+ActiveParticleType_info *RegisterActiveParticle_RadiationParticle();
+ActiveParticleType_info *RegisterActiveParticle_Skeleton();
+ActiveParticleType_info *RegisterActiveParticle_SmartStar();
+ActiveParticleType_info *RegisterActiveParticle_SpringelHernquist();
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dststart3);
+namespace {
+void EnsureBuiltinActiveParticlesRegistered() {
+  static bool registered = false;
+  if (registered)
+    return;
+  registered = true;
+  RegisterActiveParticle_AccretingParticle();
+  RegisterActiveParticle_CenOstriker();
+  RegisterActiveParticle_GalaxyParticle();
+  RegisterActiveParticle_Kravtsov();
+  RegisterActiveParticle_PopIII();
+  RegisterActiveParticle_RadiationParticle();
+  RegisterActiveParticle_Skeleton();
+  RegisterActiveParticle_SmartStar();
+  RegisterActiveParticle_SpringelHernquist();
+}
+}  // namespace
 
 ActiveParticleMap &get_active_particle_types() {
   static ActiveParticleMap active_particle_type_map;
@@ -52,6 +75,7 @@ ActiveParticleMap &get_active_particle_types() {
 }
 
 void EnableActiveParticleType(char *active_particle_type_name) {
+  EnsureBuiltinActiveParticlesRegistered();
   std::string dummy = std::string(active_particle_type_name);
   ActiveParticleType_info *my_type = get_active_particle_types()[dummy];
   if (my_type == NULL) {
@@ -133,7 +157,8 @@ Eint ActiveParticleType::WriteDataset(Eint ndims, hsize_t *dims, const char *nam
 }
 
 void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataFlags &flags,
-                                       ActiveParticleFormationData &data) {
+                                       ActiveParticleFormationData &data,
+                                       enzo::ScratchScope &scratch) {
   /* We have a number of items that can be required; we now attempt to
      generate them.
 
@@ -141,25 +166,30 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* initialize */
 
-  Eint dim, i, j, k, index, size;
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0, H2INum = 0, H2IINum = 0;
-
-  /* Compute size (in floats) of the current grid. */
-
-  size = 1;
-  for (dim = 0; dim < _grid->GridRank; dim++)
-    size *= _grid->GridDimension[dim];
-
-  data.CellSize = _grid->CellWidth[0][0];
-
-  /* Find fields: density, total energy, velocity1-3. */
+  Eint i, j, k, index;
+  Eint H2INum = 0, H2IINum = 0;
 
   _grid->DebugCheck("StarParticleHandler");
-  if (_grid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                        B2Num, B3Num) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
+
+  enzo::ctx::PhysicsContextOptions ctx_opts;
+  ctx_opts.include_hydro = true;
+  ctx_opts.include_mhd = true;
+  ctx_opts.include_colours = true;
+  ctx_opts.include_units = true;
+  const auto ctx = _grid->BuildPhysicsContext(ctx_opts);
+
+  const Eint size = ctx.size;
+  const Eint DensNum = ctx.hydro.Dens;
+  const Eint GENum = ctx.hydro.GE;
+  const Eint TENum = ctx.hydro.TE;
+  const Eint Vel1Num = ctx.hydro.Vel1;
+  const Eint Vel2Num = ctx.hydro.Vel2;
+  const Eint Vel3Num = ctx.hydro.Vel3;
+  const Eint B1Num = ctx.mhd.B1;
+  const Eint B2Num = ctx.mhd.B2;
+  const Eint B3Num = ctx.mhd.B3;
+
+  data.CellSize = _grid->CellWidth[0][0];
 
   /* Find GravPotential Number */
   if (ComputePotential) {
@@ -167,30 +197,15 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
       ENZO_FAIL("Error in IdentifyPotentialField.");
     }
   }
+
   /* Set the units. */
 
-  data.DensityUnits = 1, data.LengthUnits = 1, data.TemperatureUnits = 1, data.TimeUnits = 1,
-  data.VelocityUnits = 1;
-  if (GetUnits(&data.DensityUnits, &data.LengthUnits, &data.TemperatureUnits, &data.TimeUnits,
-               &data.VelocityUnits, _grid->Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
+  data.DensityUnits = ctx.units.DensityUnits;
+  data.LengthUnits = ctx.units.LengthUnits;
+  data.TemperatureUnits = ctx.units.TemperatureUnits;
+  data.TimeUnits = ctx.units.TimeUnits;
+  data.VelocityUnits = ctx.units.VelocityUnits;
   data.MassUnits = data.DensityUnits * enzo::pow(data.LengthUnits, 3);
-
-  /* If using MHD, subtract magnetic energy from total energy because
-     density may be modified in star_maker8. */
-
-  if (HydroMethod == MHD_RK) {
-    for (Eint n = 0; n < size; n++) {
-      Real den = _grid->BaryonField[DensNum][n];
-      Real Bx = _grid->BaryonField[B1Num][n];
-      Real By = _grid->BaryonField[B2Num][n];
-      Real Bz = _grid->BaryonField[B3Num][n];
-      Real B2 = Bx * Bx + By * By + Bz * Bz;
-      _grid->BaryonField[TENum][n] -= 0.5 * B2 / den;
-    }
-  }
 
   if (MultiSpecies > 1) {
     H2INum = FindField(H2IDensity, _grid->FieldType, _grid->NumberOfBaryonFields);
@@ -199,18 +214,15 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* Find metallicity field and set flag. */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
-      Galaxy2ColourNum;
-
-  _grid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                              Galaxy1ColourNum, Galaxy2ColourNum);
+  const Eint SNColourNum = ctx.colours.SNColour;
+  const Eint MetalNum = ctx.colours.Metal;
+  const Eint MetalIaNum = ctx.colours.MetalIa;
 
   /* Now we fill in the *Num attributes of data */
   data.DensNum = DensNum;
   data.Vel1Num = Vel1Num;
   data.Vel2Num = Vel2Num;
   data.Vel3Num = Vel3Num;
-  data.MetalNum = MetalNum;
   data.TENum = TENum;
   data.GENum = GENum;
   data.ColourNum = SNColourNum;
@@ -226,37 +238,35 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
   zred = 1.0 * (1.0 + InitialRedshift) / a - 1.0;
 
   if (flags.Temperature) {
-    /* Compute the temperature field. */
+    /* Compute the temperature field before stripping MHD magnetic energy. */
 
-    Real *temperature = new Real[size];
+    Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
     _grid->ComputeTemperatureField(temperature);
     data.Temperature = temperature;
   }
 
-  if (flags.DarkMatterDensity) {
-    /* Get the dark matter field in a usable size for star_maker
-       (if level > MaximumGravityRefinementLevel then the dark matter
-       field is not valid, so just make it zero - by _grid time, the
-       evolution will be dominated by baryonic matter anyway). */
+  if (flags.CoolingTime) {
+    /* Compute the cooling time before stripping MHD magnetic energy. */
 
-    Real *dmfield = new Real[size];
-    Eint StartIndex[MAX_DIMENSION], Zero[] = {0, 0, 0};
-    if (data.level <= MaximumGravityRefinementLevel &&
-        _grid->GravitatingMassFieldParticles != NULL) {
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-        StartIndex[dim] = enzo::nint(
-            (_grid->CellLeftEdge[dim][0] - _grid->GravitatingMassFieldParticlesLeftEdge[dim]) /
-            _grid->GravitatingMassFieldParticlesCellSize);
-      FORTRAN_NAME(copy3d)(_grid->GravitatingMassFieldParticles, dmfield,
-                           _grid->GravitatingMassFieldParticlesDimension,
-                           _grid->GravitatingMassFieldParticlesDimension + 1,
-                           _grid->GravitatingMassFieldParticlesDimension + 2, _grid->GridDimension,
-                           _grid->GridDimension + 1, _grid->GridDimension + 2, Zero, Zero + 1,
-                           Zero + 2, StartIndex, StartIndex + 1, StartIndex + 2);
-    } else {
-      for (i = 0; i < size; i++)
-        dmfield[i] = 0;
+    data.CoolingTime = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    _grid->ComputeCoolingTime(data.CoolingTime);
+  }
+
+  /* Strip magnetic energy from total energy after temperature/cooling_time
+     evaluation so density changes during formation/feedback keep volumetric
+     0.5*B^2 fixed; DestroyData restores it using post-update density. */
+  const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
+  if (is_mhd) {
+    for (Eint n = 0; n < size; n++) {
+      _grid->BaryonField[TENum][n] -= enzo::eos::magnetic_specific(
+          _grid->BaryonField[DensNum][n], _grid->BaryonField[B1Num][n],
+          _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
     }
+  }
+
+  if (flags.DarkMatterDensity) {
+    Real *dmfield = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    _grid->CopyDarkMatterFieldForSubgrid(data.level, dmfield);
     data.DarkMatterDensity = dmfield;
   }
 
@@ -266,7 +276,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   Real *h2field = NULL;
   if (flags.H2Fraction) {
-    h2field = new Real[size];
+    h2field = scratch.alloc<Real>(static_cast<std::size_t>(size));
     for (k = _grid->GridStartIndex[2]; k <= _grid->GridEndIndex[2]; k++)
       for (j = _grid->GridStartIndex[1]; j <= _grid->GridEndIndex[1]; j++) {
         index =
@@ -277,17 +287,10 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
     data.H2Fraction = h2field;
   }
 
-  if (flags.CoolingTime) {
-    /* Compute the cooling time. */
-
-    data.CoolingTime = new Real[size];
-    _grid->ComputeCoolingTime(data.CoolingTime);
-  }
-
   if (flags.CoolingRate) {
     /* Compute the cooling rate. */
 
-    data.CoolingRate = new Real[size];
+    data.CoolingRate = scratch.alloc<Real>(static_cast<std::size_t>(size));
     Real cgsdensity;
     Real *electronguessptr;
     Real electronguess = 0.01;
@@ -307,7 +310,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
     Real *TotalMetals = NULL;
 
     if (MetalNum != -1 && SNColourNum != -1) {
-      TotalMetals = new Real[size];
+      TotalMetals = scratch.alloc<Real>(static_cast<std::size_t>(size));
       for (i = 0; i < size; i++)
         TotalMetals[i] = _grid->BaryonField[MetalNum][i] + _grid->BaryonField[SNColourNum][i];
       MetalPointer = TotalMetals;
@@ -329,21 +332,28 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 }
 
 void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &data) {
-  /* We don't actually need to inspect the flags.
-     * We just need to know if the data has been allocated. */
+  /* Derived arrays in data are backed by the caller's enzo::ScratchScope. */
+  data.DarkMatterDensity = NULL;
+  data.H2Fraction = NULL;
+  data.CoolingTime = NULL;
+  data.CoolingRate = NULL;
+  data.Temperature = NULL;
+  data.TotalMetals = NULL;
 
-  if (data.DarkMatterDensity != NULL)
-    delete[] data.DarkMatterDensity;
-  if (data.H2Fraction != NULL)
-    delete[] data.H2Fraction;
-  if (data.CoolingTime != NULL)
-    delete[] data.CoolingTime;
-  if (data.CoolingRate != NULL)
-    delete[] data.CoolingRate;
-  if (data.Temperature != NULL)
-    delete[] data.Temperature;
-  if (data.TotalMetals != NULL && data.MetalNum != -1 && data.ColourNum != -1)
-    delete[] data.TotalMetals;
+  /* Restore magnetic energy to total energy using post-update density. */
+  const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
+  if (is_mhd) {
+    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    if (_grid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyMHDQuantities.");
+    }
+    const Eint size = _grid->GetGridSize();
+    for (Eint n = 0; n < size; n++) {
+      _grid->BaryonField[data.TENum][n] += enzo::eos::magnetic_specific(
+          _grid->BaryonField[data.DensNum][n], _grid->BaryonField[B1Num][n],
+          _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
+    }
+  }
 
   /* We convert back from Fractions to Values */
   _grid->ConvertColorFieldsFromFractions();
@@ -377,6 +387,53 @@ void ActiveParticleType::SetupBaseParticleAttributes(
   handlers.push_back(new Handler<ap, Eint, &ap::WillDelete>("WillDelete"));
 }
 
+void ActiveParticleType::EnableParticleMassRefinement(void) {
+  bool turn_on = true;
+  for (Eint method = 0; method < MAX_FLAGGING_METHODS; method++) {
+    if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
+      turn_on = false;
+      break;
+    }
+  }
+  if (turn_on) {
+    Eint method = 0;
+    while (method < MAX_FLAGGING_METHODS && CellFlaggingMethod[method] != INT_UNDEFINED) {
+      method++;
+    }
+    if (method < MAX_FLAGGING_METHODS) {
+      CellFlaggingMethod[method] = 4;
+    }
+  }
+}
+
+FLOAT ActiveParticleType::FinestLevelCellWidth(const TopGridData *MetaData) {
+  return FinestLevelCellWidth(MetaData->TopGridDims);
+}
+
+FLOAT ActiveParticleType::FinestLevelCellWidth(const Eint TopGridDims[]) {
+  return (DomainRightEdge[0] - DomainLeftEdge[0]) /
+         (TopGridDims[0] *
+          enzo::pow(static_cast<FLOAT>(RefineBy), static_cast<FLOAT>(MaximumRefinementLevel)));
+}
+
+void ActiveParticleType::PopulateFromGridParticle(grid *_grid, ActiveParticleFormationData &data,
+                                                  Eint particle_index) {
+  this->level = data.level;
+  this->GridID = data.GridID;
+  this->CurrentGrid = _grid;
+  this->Mass = _grid->ParticleMass[particle_index];
+  this->type = this->GetEnabledParticleID();
+  this->BirthTime = _grid->ParticleAttribute[0][particle_index];
+  this->DynamicalTime = _grid->ParticleAttribute[1][particle_index];
+  this->Metallicity = _grid->ParticleAttribute[2][particle_index];
+  this->pos[0] = _grid->ParticlePosition[0][particle_index];
+  this->pos[1] = _grid->ParticlePosition[1][particle_index];
+  this->pos[2] = _grid->ParticlePosition[2][particle_index];
+  this->vel[0] = _grid->ParticleVelocity[0][particle_index];
+  this->vel[1] = _grid->ParticleVelocity[1][particle_index];
+  this->vel[2] = _grid->ParticleVelocity[2][particle_index];
+}
+
 void ActiveParticleType::OutputPositionInformation() {
   std::cout << "P: " << MyProcessorNumber << " ";
   std::cout << "API: " << this->ReturnID() << ": ";
@@ -393,3 +450,16 @@ void ActiveParticleType::OutputPositionInformation() {
 }
 
 Eint ActiveParticleType_info::TotalEnabledParticleCount = 0;
+
+#ifdef TRANSFER
+namespace ActiveParticleHelpers {
+
+void InsertGlobalRadiationSource(RadiationSourceEntry *source) {
+  if (GlobalRadiationSources->NextSource != NULL) {
+    GlobalRadiationSources->NextSource->PreviousSource = source;
+  }
+  GlobalRadiationSources->NextSource = source;
+}
+
+}  // namespace ActiveParticleHelpers
+#endif

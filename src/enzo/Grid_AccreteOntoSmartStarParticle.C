@@ -24,13 +24,12 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
+#include "EnzoSubgridKernels.h"
 #define UPDATE_SS_VELOCITY 1
 #define NO_DEBUG_AP
 #define ACCRETE_DEBUG 0
 #define NO_ACCRETION 0
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
 Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                                         Real *AccretionRate) {
   /* Return if this doesn't involve us */
@@ -62,11 +61,7 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
       FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
-  Real CellVolume = 1.0;
-  /* Calculate cell volume */
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    CellVolume *= CellWidth[dim][0];
-  }
+  Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   Real mparticle = SS->ReturnMass() * CellVolume;                  //code mass
   Real MassConversion = (Real)(dx * dx * dx * double(MassUnits));  //convert to g
@@ -94,8 +89,8 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
     * It can be very useful for testing however. 
     */
   if (BH == SS->ParticleClass && SmartStarEddingtonCap) {
-    Real mdot_edd = 4.0 * PI * GravConst * mparticle * MassUnits * mh /
-                    (clight * SS->eta_disk * sigma_thompson);
+    Real mdot_edd = static_cast<Real>(
+        enzo::subgrid::ComputeEddingtonAccretionRateCGS(mparticle * MassUnits, SS->eta_disk));
     Real accrate_cgs = (*AccretionRate * MassUnits / TimeUnits);
     // printf("%s: So the accretion rate is %e Msolar/yr and the EddRate is %e Msolar/yr?\n",
     // 	    __FUNCTION__, accrate_cgs*3.154e7/SolarMass, mdot_edd*3.154e7/SolarMass);
@@ -161,9 +156,9 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
      * MassEjected = Mdot_Jet * dt 
      */
     Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  //In solar masses
-    Real eddrate = 4 * M_PI * GravConst * BHMass * SolarMass * mh /
-                   (SS->eta_disk * clight * sigma_thompson);  // g/s
-    eddrate = eddrate * 3.154e7 / SolarMass;                  //in Msolar/yr
+    Real eddrate = static_cast<Real>(
+        enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk));  // g/s
+    eddrate = eddrate * 3.154e7 / SolarMass;  //in Msolar/yr
     Real accrate_msolar =
         (*AccretionRate) * 3.154e7 * MassConversion / (SolarMass * TimeUnits);  //Msolar/yr
     /* eta_jet comes from the fit given in Sadowski et al. (2016) */

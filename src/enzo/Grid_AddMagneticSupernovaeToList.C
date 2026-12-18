@@ -27,9 +27,6 @@
 #include "Grid.h"
 #include "hydro_rk/SuperNova.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 

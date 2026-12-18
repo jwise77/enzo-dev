@@ -32,22 +32,21 @@ Eint GrackleWriteParameters(FILE *fptr) {
 
 #else
 
-  enzo::print(fptr, "with_radiative_cooling      = {}\n", grackle_data->with_radiative_cooling);
-  enzo::print(fptr, "use_volumetric_heating_rate = {}\n",
-              grackle_data->use_volumetric_heating_rate);
-  enzo::print(fptr, "use_specific_heating_rate   = {}\n", grackle_data->use_specific_heating_rate);
-  enzo::print(fptr, "self_shielding_method       = {}\n", grackle_data->self_shielding_method);
-  enzo::print(fptr, "H2_self_shielding           = {}\n", grackle_data->H2_self_shielding);
-  enzo::print(fptr, "grackle_data_file           = {}\n", grackle_data->grackle_data_file);
-  enzo::print(fptr, "UVbackground                = {}\n", grackle_data->UVbackground);
-  enzo::print(fptr, "Compton_xray_heating        = {}\n", grackle_data->Compton_xray_heating);
-  enzo::print(fptr, "LWbackground_intensity      = {:f}\n", grackle_data->LWbackground_intensity);
-  enzo::print(fptr, "LWbackground_sawtooth_suppression = {}\n",
-              grackle_data->LWbackground_sawtooth_suppression);
-  enzo::print(fptr, "dust_chemistry              = {}\n", grackle_data->dust_chemistry);
-  enzo::print(fptr, "local_dust_to_gas_ratio     = {:f}\n", grackle_data->local_dust_to_gas_ratio);
-  enzo::print(fptr, "use_isrf_field              = {}\n", grackle_data->use_isrf_field);
-  enzo::print(fptr, "use_dust_density_field      = {}\n", grackle_data->use_dust_density_field);
+  enzo::write_param(fptr, "with_radiative_cooling", grackle_data->with_radiative_cooling);
+  enzo::write_param(fptr, "use_volumetric_heating_rate", grackle_data->use_volumetric_heating_rate);
+  enzo::write_param(fptr, "use_specific_heating_rate", grackle_data->use_specific_heating_rate);
+  enzo::write_param(fptr, "self_shielding_method", grackle_data->self_shielding_method);
+  enzo::write_param(fptr, "H2_self_shielding", grackle_data->H2_self_shielding);
+  enzo::write_param(fptr, "grackle_data_file", grackle_data->grackle_data_file);
+  enzo::write_param(fptr, "UVbackground", grackle_data->UVbackground);
+  enzo::write_param(fptr, "Compton_xray_heating", grackle_data->Compton_xray_heating);
+  enzo::write_param(fptr, "LWbackground_intensity", grackle_data->LWbackground_intensity);
+  enzo::write_param(fptr, "LWbackground_sawtooth_suppression",
+                    grackle_data->LWbackground_sawtooth_suppression);
+  enzo::write_param(fptr, "dust_chemistry", grackle_data->dust_chemistry);
+  enzo::write_param(fptr, "local_dust_to_gas_ratio", grackle_data->local_dust_to_gas_ratio);
+  enzo::write_param(fptr, "use_isrf_field", grackle_data->use_isrf_field);
+  enzo::write_param(fptr, "use_dust_density_field", grackle_data->use_dust_density_field);
 
 #endif
 

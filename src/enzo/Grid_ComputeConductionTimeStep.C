@@ -27,11 +27,9 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
+#include "EnzoScratchPool.h"
 
 // Function prototypes
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
 // Member functions
 Real grid::ComputeConductionTimeStep(Real &dt) {
@@ -44,11 +42,6 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   this->DebugCheck("ComputeConductionTimeStep");
 
   // Some locals
-  Eint DensNum, TENum, GENum, Vel1Num, Vel2Num, Vel3Num;
-  Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
-  Real VelocityUnits = 1.0, TimeUnits = 1.0;
-  FLOAT a = 1.0, dadt;
-  double MassUnits = 1.0;
   Real *rho;
   Real dt_est, light_cross_time;
   double all_units;
@@ -65,25 +58,18 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
     return SUCCESS;
   }
 
-  Eint size = 1, grid_index, right_side_index;
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    size *= GridDimension[dim];
-  }
+  const auto ctx =
+      this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
+  const Eint DensNum = ctx.hydro.Dens;
+  const Real DensityUnits = ctx.units.DensityUnits;
+  const Real LengthUnits = ctx.units.LengthUnits;
+  const Real TimeUnits = ctx.units.TimeUnits;
+  const Real VelocityUnits = ctx.units.VelocityUnits;
+  Eint grid_index, right_side_index;
 
-  Real *Temp = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *Temp = scratch.alloc<Real>(static_cast<std::size_t>(ctx.size));
   FLOAT dx = CellWidth[0][0];
-
-  // Get system of units
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               &MassUnits, Time) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
-
-  if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time, &a, &dadt) == FAIL) {
-      ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
-    }
-  }
 
   // for conduction saturation
   double saturation_factor = 4.874e-20 / (DensityUnits * LengthUnits * dx);
@@ -91,11 +77,6 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   // lambda_e from Jubelgas ea 2004
   // mH for converting rho into n_e
   // dx for dT/dx
-
-  // get field identifiers
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-  }
 
   // get temperature
   if (this->ComputeTemperatureField(Temp) == FAIL) {
@@ -235,8 +216,6 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
     light_cross_time = dx * VelocityUnits / clight;
     dt = enzo::max(dt, light_cross_time);
   }
-
-  delete[] Temp;
 
   return SUCCESS;
 }

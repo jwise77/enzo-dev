@@ -20,13 +20,10 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
-
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 Eint InitializeEquilibriumCoolData(FLOAT Time) {
   /* Declarations. */
@@ -41,22 +38,23 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
   /* Open input file for data. */
 
   if (RadiativeCoolingModel == 1) {
-    FILE *fptr = fopen("cool_rates.in", "r");
-    if (fptr == NULL) {
+    std::string table_text;
+    if (!enzo::read_text_file_rank0_bcast("cool_rates.in", table_text)) {
       ENZO_FAIL("Error opening cool_rates.in\n");
     }
 
     /* Read rate data, skipping over comments (count first). */
 
+    enzo::MemoryLineReader reader(table_text);
     Eint index = 0;
     char line[MAX_LINE_LENGTH];
     CoolData.NumberOfTemperatureBins = 0;
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
+    while (reader.getline(line, MAX_LINE_LENGTH))
       if (line[0] != '#')
         CoolData.NumberOfTemperatureBins++;
     CoolData.EquilibriumRate = new Real[CoolData.NumberOfTemperatureBins];
-    rewind(fptr);
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
+    reader.rewind();
+    while (reader.getline(line, MAX_LINE_LENGTH))
       if (line[0] != '#')
         if (enzo::scan_values(line, temp, dummy, CoolData.EquilibriumRate[index]) == 3) {
           CoolData.EquilibriumRate[index] = enzo::pow(10, CoolData.EquilibriumRate[index]);
@@ -66,7 +64,6 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
         }
     CoolData.NumberOfTemperatureBins = index;
     CoolData.TemperatureEnd = enzo::pow(10, temp);
-    fclose(fptr);
 
     if (debug) {
       enzo::print("InitializeEqCoolData: NumberOfTemperatureBins = {}\n",
@@ -127,7 +124,7 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
     /* Output cooling rate in code units. */
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      fptr = fopen("cool_rates.out", "w");
+      FILE *fptr = fopen("cool_rates.out", "w");
       for (index = 0; index < CoolData.NumberOfTemperatureBins; index++)
         enzo::print(fptr, "{:g} {:g}\n",
                     log10(CoolData.TemperatureStart) +
