@@ -112,6 +112,7 @@ struct CudaPinRuntime {
   using CuMemHostUnregisterFn = int (*)(void *);
   using CuMemAllocManagedFn = int (*)(std::uint64_t *, std::size_t, unsigned int);
   using CuMemFreeFn = int (*)(std::uint64_t);
+  using CuMemGetInfoFn = int (*)(std::size_t *, std::size_t *);
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
@@ -122,6 +123,7 @@ struct CudaPinRuntime {
   CuMemHostUnregisterFn fn_unregister = nullptr;
   CuMemAllocManagedFn fn_alloc_managed = nullptr;
   CuMemFreeFn fn_mem_free = nullptr;
+  CuMemGetInfoFn fn_mem_get_info = nullptr;
 
   bool ensure_ready() noexcept {
     const int st = state.load(std::memory_order_acquire);
@@ -164,6 +166,10 @@ struct CudaPinRuntime {
     fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree_v2"));
     if (fn_mem_free == nullptr) {
       fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree"));
+    }
+    fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo_v2"));
+    if (fn_mem_get_info == nullptr) {
+      fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo"));
     }
 
     if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
@@ -230,6 +236,14 @@ struct CudaPinRuntime {
     ensure_thread_ctx();
     (void)fn_mem_free(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)));
   }
+
+  bool query_vram_free(std::size_t &free_bytes, std::size_t &total_bytes) noexcept {
+    if (!ensure_ready() || fn_mem_get_info == nullptr) {
+      return false;
+    }
+    ensure_thread_ctx();
+    return fn_mem_get_info(&free_bytes, &total_bytes) == 0;
+  }
 };
 
 bool force_managed_device_slabs() noexcept {
@@ -238,6 +252,23 @@ bool force_managed_device_slabs() noexcept {
     return (env != nullptr && env[0] != '\0' && env[0] != '0');
   }();
   return enabled;
+}
+
+std::size_t vram_headroom_bytes() noexcept {
+  static const std::size_t bytes = []() noexcept -> std::size_t {
+    const char *env = std::getenv("ENZO_VRAM_HEADROOM_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb >= 0) {
+        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+      }
+    }
+    // Keep 4 GiB physical HBM headroom (capped at 25% of total VRAM) so CUDA UVM
+    // page migration and libomptarget runtime buffers never starve or livelock.
+    return 4096ull * 1024ull * 1024ull;
+  }();
+  return bytes;
 }
 
 CudaPinRuntime &cuda_pin_runtime() noexcept {
@@ -944,8 +975,21 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const std::size_t max_cached = device_pool_max_cached_bytes();
 #if defined(__unix__)
   const bool want_managed = force_managed_device_slabs();
+  const std::size_t headroom = vram_headroom_bytes();
+  auto has_vram_headroom = [&](std::size_t need) noexcept -> bool {
+    if (headroom == 0) {
+      return true;
+    }
+    std::size_t free_b = 0, total_b = 0;
+    if (!cuda_pin_runtime().query_vram_free(free_b, total_b)) {
+      return true;
+    }
+    const std::size_t eff_headroom = std::min(headroom, total_b / 4u);
+    return free_b >= need + eff_headroom;
+  };
 #else
   const bool want_managed = false;
+  auto has_vram_headroom = [](std::size_t) noexcept -> bool { return true; };
 #endif
   bool try_arena =
       (!want_managed && bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
@@ -954,6 +998,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     if (pool.arena_total_bytes + kDevArenaChunkBytes > max_cached / 2) {
       try_arena = false;
     }
+  }
+  if (try_arena && !has_vram_headroom(kDevArenaChunkBytes)) {
+    try_arena = false;
   }
 
   if (try_arena) {
@@ -982,8 +1029,18 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 
   void *d_ptr = nullptr;
   bool is_managed = false;
+  bool spill_to_managed = want_managed;
 #if defined(__unix__)
-  if (want_managed) {
+  if (!spill_to_managed && !has_vram_headroom(bin)) {
+    {
+      std::lock_guard<std::mutex> lock(pool.mtx);
+      pool.release_all_locked(/*release_arenas=*/false);
+    }
+    if (!has_vram_headroom(bin)) {
+      spill_to_managed = true;
+    }
+  }
+  if (spill_to_managed) {
     d_ptr = cuda_pin_runtime().alloc_managed(bin);
     if (d_ptr != nullptr) {
       is_managed = true;
@@ -999,7 +1056,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       std::lock_guard<std::mutex> lock(pool.mtx);
       pool.release_all_locked(/*release_arenas=*/false);
     }
-    d_ptr = omp_target_alloc(bin, dev);
+    if (has_vram_headroom(bin)) {
+      d_ptr = omp_target_alloc(bin, dev);
+    }
 #if defined(__unix__)
     if (d_ptr == nullptr) {
       d_ptr = cuda_pin_runtime().alloc_managed(bin);
