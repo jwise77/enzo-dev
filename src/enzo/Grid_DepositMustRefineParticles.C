@@ -76,7 +76,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   Real UniformParticleMass = 0.0;
   if (ProblemType == 30 &&
       (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
-    UniformParticleMass = OmegaDarkMatterNow / OmegaMatterNow;
+    UniformParticleMass = (Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow;
 
   /* Loop over all particles, marking wich ones are must refine
      To add rules, modify number of rules here and add to loop below */
@@ -85,10 +85,9 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   rules = new bool[NumberOfRules];
 
   // Rules to prevent refinement, cancelling out the above rules.
-  bool *antirules;
-  Eint *AntiFlaggingField;
+  bool *antirules = NULL;
+  Eint *AntiFlaggingField = NULL;
   Eint NumberOfAntiRules = 0;
-  antirules = new bool[NumberOfAntiRules];
 
   // Add an antirule to unflag over-refined dark matter particles.
   if (MustRefineParticlesCreateParticles == 4) {

@@ -23,6 +23,7 @@
 #ifdef NEW_PROBLEM_TYPES
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <map>
 #include <string>
 #endif
@@ -51,7 +52,7 @@ class EnzoFatalException {
       fprintf(stderr, "BT symbol: %s\n", symbols[i]);
     }
 
-    delete[] symbols;
+    free(symbols);
   }
   EnzoFatalException(const std::string &error_msg, const char *filename = NULL, int line_number = 0)
       : EnzoFatalException(error_msg.c_str(), filename, line_number) {}

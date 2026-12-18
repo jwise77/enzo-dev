@@ -55,7 +55,9 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  if (this->GetCellWidth(0, 0) != OtherGrid->GetCellWidth(0, 0))
+  const FLOAT this_dx = this->GetCellWidth(0, 0);
+  const FLOAT other_dx = OtherGrid->GetCellWidth(0, 0);
+  if (enzo::abs(this_dx - other_dx) / this_dx > FLOAT(1e-5))
     return SUCCESS;
 
   if (OtherGrid->ProcessorNumber == MyProcessorNumber)

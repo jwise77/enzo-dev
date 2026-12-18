@@ -26,6 +26,7 @@
 
 void grid::DeleteAllFields() {
   this->DeleteParticles();
+  this->DeleteActiveParticles();
 
   this->ReleaseParticleAccelSlab();
   this->ReleaseAccelSlab();

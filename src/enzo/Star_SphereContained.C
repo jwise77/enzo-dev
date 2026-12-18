@@ -51,8 +51,9 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, Real R
   for (i = 0; i < 8; i++) {
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       // If the bit is true, forward.  If not, reverse.
+      // Feedback deposits out to 1.2 * Radius; ensure sphere containment covers that extent.
       direction = (i >> dim & 1) ? 1 : -1;
-      corners[dim][i] = pos[dim] + direction * Radius;
+      corners[dim][i] = pos[dim] + direction * FLOAT(1.21) * Radius;
     }
     cornerDone[i] = 0;
   }

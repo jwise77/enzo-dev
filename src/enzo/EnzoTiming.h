@@ -140,8 +140,7 @@ class enzo_timer {
   // Destructor, erases each timer.
   ~enzo_timer(void) {
     for (SectionMap::iterator iter = timers.begin(); iter != timers.end(); ++iter) {
-      delete[] iter->second;
-      timers.erase(iter);
+      delete iter->second;
     }
     timers.clear();
   }

@@ -116,7 +116,7 @@ Eint ActiveParticleType_AccretingParticle::AfterEvolveLevel(
     if (Accrete(nParticles, ParticleList, AccretionRadius, dx, LevelArray, ThisLevel) == FAIL)
       ENZO_FAIL("Accreting Particle accretion failed. \n");
 
-    if (AssignActiveParticlesToGrids(ParticleList, NumberOfMergedParticles, LevelArray) == FAIL)
+    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
       return FAIL;
 
     ParticleList.clear();

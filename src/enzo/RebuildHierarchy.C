@@ -335,6 +335,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     Temp = LevelArray[0];
     while (Temp != NULL) {
       Temp->GridData->DebugCheck("Before TransferParticles");
+      Temp->GridData->SetGridID(g);
       GridPointer[g++] = Temp->GridData;
       Temp = Temp->NextGridThisLevel;
     }
@@ -779,11 +780,11 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         case 1:
         case 2:
         case 3:
-          if (i >= LoadBalancingMinLevel && i <= LoadBalancingMaxLevel)
+          if (i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel)
             CommunicationLoadBalanceGrids(SubgridHierarchyPointer, subgrids, MoveParticles);
           break;
         case 4:
-          if (i >= LoadBalancingMinLevel && i <= LoadBalancingMaxLevel)
+          if (i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel)
             LoadBalanceHilbertCurve(SubgridHierarchyPointer, subgrids, MoveParticles);
           break;
         default:

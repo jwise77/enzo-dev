@@ -438,7 +438,7 @@ static struct treenode *BuildTree(FLOAT *x, Eint nidx, Eint *idxlist, Eint leafs
   /* Routine to build a binary tree of particle positions. */
   Eint i, n, nodes, leaves, curnode;
   FLOAT width;
-  struct treenode *tree;
+  struct treenode *tree = NULL;
 
   /* First figure out how many nodes we need and allocate */
   for (n = nidx, nodes = 1, leaves = 1; n >= leafsize; n = n >> 1) {
@@ -522,7 +522,7 @@ static struct treenode *BuildVarTree(FLOAT *x, FLOAT *link, Eint nidx, Eint *idx
   Eint i, n, nodes, leaves, curnode;
   FLOAT width;
   FLOAT leftsplit, rightsplit;
-  struct treenode *tree;
+  struct treenode *tree = NULL;
 
   /* First figure out how many nodes we need and allocate */
   for (n = nidx, nodes = 1, leaves = 1; n >= leafsize; n = n >> 1) {

@@ -47,6 +47,21 @@ class ExternalBoundary {
   //
   ExternalBoundary();
   //
+  // Release allocated boundary arrays
+  //
+  void CleanUp(void) {
+    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (Eint i = 0; i < 2; i++) {
+          delete[] BoundaryType[field][dim][i];
+          BoundaryType[field][dim][i] = NULL;
+          delete[] BoundaryValue[field][dim][i];
+          BoundaryValue[field][dim][i] = NULL;
+        }
+      }
+    }
+  }
+  //
   // Prepare External Boundary (set dims, etc.) based on TopGrid in argument.
   //
   Eint Prepare(class grid *TopGrid);

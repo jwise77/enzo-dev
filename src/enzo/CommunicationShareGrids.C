@@ -50,6 +50,7 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
     FLOAT RightEdge[MAX_DIMENSION];
     Eint NumberOfParticles;
     Eint NumberOfStars;
+    Eint NumberOfActiveParticles;
     Eint ParentNumber;
   };
   Eint i;
@@ -83,9 +84,12 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
         if (ShareParticles == TRUE) {
           SendList[Counter].NumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
           SendList[Counter].NumberOfStars = Temp->GridData->ReturnNumberOfStars();
+          SendList[Counter].NumberOfActiveParticles =
+              Temp->GridData->ReturnNumberOfActiveParticles();
         } else {
           SendList[Counter].NumberOfParticles = 0;
           SendList[Counter].NumberOfStars = 0;
+          SendList[Counter].NumberOfActiveParticles = 0;
         }
         SendList[Counter++].ParentNumber = i;
         Temp = Temp->NextGridThisLevel;
@@ -206,6 +210,7 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
       if (ShareParticles == TRUE) {
         ThisGrid->GridData->SetNumberOfParticles(SharedList[i].NumberOfParticles);
         ThisGrid->GridData->SetNumberOfStars(SharedList[i].NumberOfStars);
+        ThisGrid->GridData->SetNumberOfActiveParticles(SharedList[i].NumberOfActiveParticles);
       }
 
       if (SubgridParent != NULL && ShareParticles == TRUE) {
@@ -213,6 +218,9 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
             SubgridParent->GridData->ReturnNumberOfParticles() - SharedList[i].NumberOfParticles);
         SubgridParent->GridData->SetNumberOfStars(SubgridParent->GridData->ReturnNumberOfStars() -
                                                   SharedList[i].NumberOfStars);
+        SubgridParent->GridData->SetNumberOfActiveParticles(
+            SubgridParent->GridData->ReturnNumberOfActiveParticles() -
+            SharedList[i].NumberOfActiveParticles);
 
       }  // ENDIF parent exists and sharing particles/stars
 

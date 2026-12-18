@@ -276,14 +276,16 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   Real *h2field = NULL;
   if (flags.H2Fraction) {
-    h2field = scratch.alloc<Real>(static_cast<std::size_t>(size));
-    for (k = _grid->GridStartIndex[2]; k <= _grid->GridEndIndex[2]; k++)
-      for (j = _grid->GridStartIndex[1]; j <= _grid->GridEndIndex[1]; j++) {
-        index =
-            (k * _grid->GridDimension[1] + j) * _grid->GridDimension[0] + _grid->GridStartIndex[0];
-        for (i = _grid->GridStartIndex[0]; i <= _grid->GridEndIndex[0]; i++, index++)
-          h2field[index] = _grid->BaryonField[H2INum][index] + _grid->BaryonField[H2IINum][index];
-      }
+    h2field = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
+    if (MultiSpecies > 1) {
+      for (k = _grid->GridStartIndex[2]; k <= _grid->GridEndIndex[2]; k++)
+        for (j = _grid->GridStartIndex[1]; j <= _grid->GridEndIndex[1]; j++) {
+          index = (k * _grid->GridDimension[1] + j) * _grid->GridDimension[0] +
+                  _grid->GridStartIndex[0];
+          for (i = _grid->GridStartIndex[0]; i <= _grid->GridEndIndex[0]; i++, index++)
+            h2field[index] = _grid->BaryonField[H2INum][index] + _grid->BaryonField[H2IINum][index];
+        }
+    }
     data.H2Fraction = h2field;
   }
 

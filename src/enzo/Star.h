@@ -82,6 +82,7 @@ class Star {
   void IncreaseLevel(void) { level++; };
   void SetLevel(Eint i) { level = i; };
   void SetGridID(Eint i) { GridID = i; };
+  Eint ReturnGridID(void) const { return GridID; };
   Eint ReturnFeedbackFlag(void) { return FeedbackFlag; };
   grid *ReturnCurrentGrid(void) { return CurrentGrid; };
   void AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
