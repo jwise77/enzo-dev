@@ -110,6 +110,8 @@ struct CudaPinRuntime {
   using CuCtxSetCurrentFn = int (*)(void *);
   using CuMemHostRegisterFn = int (*)(void *, std::size_t, unsigned int);
   using CuMemHostUnregisterFn = int (*)(void *);
+  using CuMemAllocManagedFn = int (*)(std::uint64_t *, std::size_t, unsigned int);
+  using CuMemFreeFn = int (*)(std::uint64_t);
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
@@ -118,6 +120,8 @@ struct CudaPinRuntime {
   CuCtxSetCurrentFn fn_ctx_set = nullptr;
   CuMemHostRegisterFn fn_register = nullptr;
   CuMemHostUnregisterFn fn_unregister = nullptr;
+  CuMemAllocManagedFn fn_alloc_managed = nullptr;
+  CuMemFreeFn fn_mem_free = nullptr;
 
   bool ensure_ready() noexcept {
     const int st = state.load(std::memory_order_acquire);
@@ -128,8 +132,7 @@ struct CudaPinRuntime {
       return false;
     }
     if (!enzo::target::gpu_active() ||
-        enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest ||
-        pinned_host_pool_max_bytes() == 0) {
+        enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
       return false;
     }
 
@@ -157,6 +160,11 @@ struct CudaPinRuntime {
       fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister"));
     }
     fn_unregister = reinterpret_cast<CuMemHostUnregisterFn>(dlsym(lib, "cuMemHostUnregister"));
+    fn_alloc_managed = reinterpret_cast<CuMemAllocManagedFn>(dlsym(lib, "cuMemAllocManaged"));
+    fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree_v2"));
+    if (fn_mem_free == nullptr) {
+      fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree"));
+    }
 
     if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
         fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
@@ -186,7 +194,7 @@ struct CudaPinRuntime {
   }
 
   bool register_host(void *ptr, std::size_t bytes) noexcept {
-    if (ptr == nullptr || bytes == 0 || !ensure_ready()) {
+    if (ptr == nullptr || bytes == 0 || pinned_host_pool_max_bytes() == 0 || !ensure_ready()) {
       return false;
     }
     ensure_thread_ctx();
@@ -201,7 +209,36 @@ struct CudaPinRuntime {
     ensure_thread_ctx();
     (void)fn_unregister(ptr);
   }
+
+  void *alloc_managed(std::size_t bytes) noexcept {
+    if (bytes == 0 || !ensure_ready() || fn_alloc_managed == nullptr || fn_mem_free == nullptr) {
+      return nullptr;
+    }
+    ensure_thread_ctx();
+    std::uint64_t dptr = 0;
+    // CU_MEM_ATTACH_GLOBAL = 0x1u
+    if (fn_alloc_managed(&dptr, bytes, 0x1u) != 0 || dptr == 0) {
+      return nullptr;
+    }
+    return reinterpret_cast<void *>(static_cast<std::uintptr_t>(dptr));
+  }
+
+  void free_managed(void *ptr) noexcept {
+    if (ptr == nullptr || state.load(std::memory_order_acquire) != 1 || fn_mem_free == nullptr) {
+      return;
+    }
+    ensure_thread_ctx();
+    (void)fn_mem_free(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)));
+  }
 };
+
+bool force_managed_device_slabs() noexcept {
+  static const bool enabled = []() noexcept -> bool {
+    const char *env = std::getenv("ENZO_CUDA_MANAGED_DEVICE");
+    return (env != nullptr && env[0] != '\0' && env[0] != '0');
+  }();
+  return enabled;
+}
 
 CudaPinRuntime &cuda_pin_runtime() noexcept {
   static CudaPinRuntime rt;
@@ -251,6 +288,7 @@ struct AtomicPoolStats {
   std::atomic<std::uint64_t> host_pinned_bytes{0};
   std::atomic<std::uint64_t> host_pinned_peak_bytes{0};
   std::atomic<std::uint64_t> host_pin_registrations{0};
+  std::atomic<std::uint64_t> dev_managed_fallbacks{0};
   AtomicGroupStats groups[kNumTransferGroups];
 };
 
@@ -308,11 +346,13 @@ struct HostPoolState {
 struct DevSlabRec {
   std::size_t bin = 0;
   bool from_arena = false;
+  bool is_managed = false;
 };
 
 struct DevFreeEntry {
   void *ptr = nullptr;
   bool from_arena = false;
+  bool is_managed = false;
 };
 
 struct DevArenaChunk {
@@ -335,9 +375,9 @@ struct DevicePoolState {
   std::size_t arena_total_bytes = 0;
   std::size_t cached_bytes = 0;
 
-  ~DevicePoolState() { release_all_locked(/*release_arenas=*/true); }
+  ~DevicePoolState() { release_all_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false); }
 
-  void release_all_locked(bool release_arenas = false) noexcept {
+  void release_all_locked(bool release_arenas = false, bool free_managed_cuda = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     for (auto &kv : free_bins) {
       const int dev = kv.first.first;
@@ -346,7 +386,15 @@ struct DevicePoolState {
       std::size_t dst = 0;
       for (std::size_t i = 0; i < vec.size(); ++i) {
         if (!vec[i].from_arena) {
-          omp_target_free(vec[i].ptr, dev);
+          if (vec[i].is_managed) {
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+            if (free_managed_cuda) {
+              cuda_pin_runtime().free_managed(vec[i].ptr);
+            }
+#endif
+          } else {
+            omp_target_free(vec[i].ptr, dev);
+          }
           cached_bytes -= bin;
         } else if (!release_arenas) {
           vec[dst++] = vec[i];
@@ -630,6 +678,7 @@ void reset_stats() noexcept {
   s.host_pinned_peak_bytes.store(s.host_pinned_bytes.load(std::memory_order_relaxed),
                                  std::memory_order_relaxed);
   s.host_pin_registrations.store(0, std::memory_order_relaxed);
+  s.dev_managed_fallbacks.store(0, std::memory_order_relaxed);
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     s.groups[g].h2d_bytes.store(0, std::memory_order_relaxed);
     s.groups[g].h2d_calls.store(0, std::memory_order_relaxed);
@@ -688,6 +737,10 @@ void print_transfer_report(double total_wall_s) noexcept {
     std::printf(" | PinnedHost: %.2f MiB (%llu regs)",
                 static_cast<double>(s.host_pinned_peak_bytes) * kInvMiB,
                 static_cast<unsigned long long>(s.host_pin_registrations));
+  }
+  const std::uint64_t mf = atomic_stats().dev_managed_fallbacks.load(std::memory_order_relaxed);
+  if (mf > 0) {
+    std::printf(" | ManagedFallback: %llu", static_cast<unsigned long long>(mf));
   }
   if (total_wall_s > 0.0) {
     std::printf(" | PCIe Share: %.2f%%", xfer_pct);
@@ -854,7 +907,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
         it->second.pop_back();
         const std::size_t actual_bin = it->first.second;
         pool.cached_bytes -= actual_bin;
-        pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, entry.from_arena};
+        pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, entry.from_arena, entry.is_managed};
         AtomicPoolStats &st = atomic_stats();
         st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
         const std::uint64_t live =
@@ -889,7 +942,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const bool prof = enzo_omp::profile_enabled();
   const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
   const std::size_t max_cached = device_pool_max_cached_bytes();
-  bool try_arena = (bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
+#if defined(__unix__)
+  const bool want_managed = force_managed_device_slabs();
+#else
+  const bool want_managed = false;
+#endif
+  bool try_arena =
+      (!want_managed && bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
   if (try_arena) {
     std::lock_guard<std::mutex> lock(pool.mtx);
     if (pool.arena_total_bytes + kDevArenaChunkBytes > max_cached / 2) {
@@ -921,13 +980,35 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
   }
 
-  void *d_ptr = omp_target_alloc(bin, dev);
+  void *d_ptr = nullptr;
+  bool is_managed = false;
+#if defined(__unix__)
+  if (want_managed) {
+    d_ptr = cuda_pin_runtime().alloc_managed(bin);
+    if (d_ptr != nullptr) {
+      is_managed = true;
+      atomic_stats().dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+    }
+  }
+#endif
+  if (d_ptr == nullptr) {
+    d_ptr = omp_target_alloc(bin, dev);
+  }
   if (d_ptr == nullptr) {
     {
       std::lock_guard<std::mutex> lock(pool.mtx);
       pool.release_all_locked(/*release_arenas=*/false);
     }
     d_ptr = omp_target_alloc(bin, dev);
+#if defined(__unix__)
+    if (d_ptr == nullptr) {
+      d_ptr = cuda_pin_runtime().alloc_managed(bin);
+      if (d_ptr != nullptr) {
+        is_managed = true;
+        atomic_stats().dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+#endif
     if (d_ptr == nullptr) {
       ENZO_VFAIL("EnzoDevicePool::alloc_device_slab failed for {} bytes (bin={}) on device {}.\n",
                  bytes, bin, dev);
@@ -935,7 +1016,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   }
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
-    pool.live_bins[d_ptr] = DevSlabRec{bin, false};
+    pool.live_bins[d_ptr] = DevSlabRec{bin, false, is_managed};
   }
   AtomicPoolStats &st = atomic_stats();
   st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
@@ -967,6 +1048,7 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
   DevicePoolState &pool = device_pool_state();
   std::size_t actual_bin = round_up_pool_bin(bytes);
   bool from_arena = false;
+  bool is_managed = false;
   bool should_free = false;
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
@@ -974,20 +1056,27 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     if (it != pool.live_bins.end()) {
       actual_bin = it->second.bin;
       from_arena = it->second.from_arena;
+      is_managed = it->second.is_managed;
       pool.live_bins.erase(it);
     }
     atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
                                             std::memory_order_relaxed);
     if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
                        pool.cached_bytes + actual_bin <= max_cached)) {
-      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena});
+      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, is_managed});
       pool.cached_bytes += actual_bin;
       return;
     }
     should_free = true;
   }
   if (should_free) {
-    omp_target_free(d_ptr, dev);
+    if (is_managed) {
+#if defined(__unix__)
+      cuda_pin_runtime().free_managed(d_ptr);
+#endif
+    } else {
+      omp_target_free(d_ptr, dev);
+    }
   }
 #endif
 }
