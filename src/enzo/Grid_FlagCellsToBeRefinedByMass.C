@@ -298,34 +298,54 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
 
   /* Validate all local grids before mutating any state. */
   std::vector<HierarchyEntry *> local_entries;
+  std::vector<grid *> local_grid_ptrs;
   local_entries.reserve(static_cast<std::size_t>(count));
+  local_grid_ptrs.reserve(static_cast<std::size_t>(count));
   for (Eint j = 0; j < count; ++j) {
     grid *g = Grids[j]->GridData;
     if (g->ProcessorNumber != MyProcessorNumber) {
       continue;
     }
     if (g->GridRank != 3 || g->NumberOfBaryonFields <= 0 || g->AccelerationHack != FALSE) {
+      EnzoGpuBatch::ReleaseDevicePMFFBitmask();
       return false;
     }
     if (NumberOfBufferZones > 1) {
       for (Eint d = 0; d < 3; ++d) {
         if (g->GridStartIndex[d] < NumberOfBufferZones + 1 ||
             g->GridEndIndex[d] + NumberOfBufferZones + 1 >= g->GridDimension[d]) {
+          EnzoGpuBatch::ReleaseDevicePMFFBitmask();
           return false;
         }
       }
     }
-    if (need_pmff && g->ParticleMassFlaggingField == NULL) {
-      return false;
-    }
     local_entries.push_back(Grids[j]);
+    local_grid_ptrs.push_back(g);
+  }
+
+  const Eint nloc = static_cast<Eint>(local_entries.size());
+  const std::uint32_t *d_pmff_bits_ext = nullptr;
+  std::vector<std::int64_t> dev_pmff_word_offs(static_cast<std::size_t>(nloc), -1);
+  const bool use_dev_pmff =
+      need_pmff &&
+      EnzoGpuBatch::TryConsumeDevicePMFFBitmask(level, local_grid_ptrs.data(), nloc,
+                                                d_pmff_bits_ext, dev_pmff_word_offs.data());
+  struct ScopedDevPmffGuard {
+    ~ScopedDevPmffGuard() noexcept { EnzoGpuBatch::ReleaseDevicePMFFBitmask(); }
+  } dev_pmff_guard;
+
+  if (need_pmff && !use_dev_pmff) {
+    for (Eint gi = 0; gi < nloc; ++gi) {
+      if (local_grid_ptrs[static_cast<std::size_t>(gi)]->ParticleMassFlaggingField == NULL) {
+        return false;
+      }
+    }
   }
 
   for (Eint j = 0; j < count; ++j) {
     Grids[j]->NextGridNextLevel = NULL;
   }
 
-  const Eint nloc = static_cast<Eint>(local_entries.size());
   if (nloc == 0) {
     return true;
   }
@@ -340,11 +360,11 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
                               enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m4_idx]))
           : Real(0.0);
 
-  /* Pack ParticleMassFlaggingField into a 1-bit-per-cell mask on host (32x smaller H2D),
-     skipping grids with zero over-threshold particle cells, and release host PMFF arrays. */
+  /* Pack ParticleMassFlaggingField into a 1-bit-per-cell mask on host (32x smaller H2D) only
+     when GPU-deposited device PMFF bitmask was not already produced by RH_FlagDep. */
   std::vector<std::vector<std::uint32_t>> per_grid_bits(static_cast<std::size_t>(nloc));
   std::vector<std::uint8_t> per_grid_any_pmff(static_cast<std::size_t>(nloc), 0);
-  if (need_pmff) {
+  if (need_pmff && !use_dev_pmff) {
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
 #endif
@@ -446,7 +466,9 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
       }
     }
 
-    if (need_pmff && per_grid_any_pmff[static_cast<std::size_t>(gi)]) {
+    if (need_pmff && use_dev_pmff) {
+      gd.pmff_word_off = dev_pmff_word_offs[static_cast<std::size_t>(gi)];
+    } else if (need_pmff && per_grid_any_pmff[static_cast<std::size_t>(gi)]) {
       gd.pmff_word_off = static_cast<std::int64_t>(h_pmff_bits.size());
       const auto &bits = per_grid_bits[static_cast<std::size_t>(gi)];
       h_pmff_bits.insert(h_pmff_bits.end(), bits.begin(), bits.end());
@@ -587,7 +609,9 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
   }
 
   const auto *d_grids = reinterpret_cast<const FlagGridDesc *>(d_buf + o_grids);
-  const auto *d_bits = reinterpret_cast<const std::uint32_t *>(d_buf + o_bits);
+  const auto *d_bits = (use_dev_pmff && d_pmff_bits_ext != nullptr)
+                           ? d_pmff_bits_ext
+                           : reinterpret_cast<const std::uint32_t *>(d_buf + o_bits);
   const auto *d_t1 = reinterpret_cast<const FlagBatchTile *>(d_buf + o_t1);
   const auto *d_t2 = reinterpret_cast<const FlagBatchTile *>(d_buf + o_t2);
   auto *d_counts = reinterpret_cast<Eint *>(d_buf + o_counts);

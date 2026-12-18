@@ -59,6 +59,35 @@ struct EnzoGpuBatch {
   static bool AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
                                              fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
                                              Eint NumberOfSubgrids[]);
+
+  /* Batched GPU RebuildHierarchy::DepositParticleMassFlaggingField (Method 4 CIC + 1-bit
+     packed device PMFF bitmask consumed directly by FindSubgridsLevelDevice, 0 B kParticles D2H). */
+  static bool DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEntry *LevelArray[],
+                                                          Eint level, Eint ParticleMassMethod,
+                                                          Eint MustRefineMethod);
+  static bool TryConsumeDevicePMFFBitmask(Eint level, grid *const *grids, Eint ngrids,
+                                          const std::uint32_t *&d_bits_out,
+                                          std::int64_t *per_grid_word_off_out);
+  static void ReleaseDevicePMFFBitmask() noexcept;
+
+  /* Batched GPU RebuildHierarchy::MoveAllParticles (RH_MoveUp) directly device-to-device.
+     Keeps kParticles kDeviceValid on parents with 0 B kParticles D2H/H2D. */
+  static bool MoveAllParticlesLevelDevice(grid *const *parents, const Eint *child_offsets,
+                                          const Eint *child_counts, grid *const *children,
+                                          Eint ngroups);
+
+  /* Batched GPU scan of device-resident ParticlePosition arrays for sibling boundary crossers.
+     out_status[i]: 0 = GPU-scanned, all particles inside active box (no sibling transfer needed);
+                    1 = GPU-scanned, >=1 particle outside active box;
+                    2 = not device-resident (caller should check on host). */
+  static void ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ngrids,
+                                                std::uint8_t *out_status);
+
+  /* Batched GPU RebuildHierarchy::CommunicationCollectParticles (SUBGRIDS_LOCAL, single-rank)
+     scattering parent particles into new child subgrids device-to-device (0 B kParticles D2H/H2D). */
+  static bool DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHierarchyPointer[],
+                                                    Eint NumberOfGrids, grid *SubgridPointers[],
+                                                    Eint NumberOfSubgrids);
 };
 
 #endif  // ENZO_GPU_BATCH_H_

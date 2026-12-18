@@ -23,6 +23,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -92,6 +93,10 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
   LevelHierarchyEntry *Temp;
 
   if (NumberOfProcessors == 1 || AllLocal) {
+    if (EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(
+            LevelArray, level, ParticleMassMethod, MustRefineMethod)) {
+      return SUCCESS;
+    }
     CommunicationDirection = COMMUNICATION_SEND;
     std::vector<grid *> local_grids;
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
