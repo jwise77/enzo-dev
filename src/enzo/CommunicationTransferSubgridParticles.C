@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <cstdint>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -29,6 +30,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
 #include "Grid.h"
 #include "FastSiblingLocator.h"
@@ -94,6 +96,13 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /* Generate array of all grids on this level */
 
   NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  if (NumberOfGrids <= 1) {
+    delete[] Grids;
+    delete[] NumberToMove;
+    delete[] StarsToMove;
+    delete[] APNumberToMove;
+    return SUCCESS;
+  }
 
   /* TransferSubgridParticles needs grid pointers instead of
      HierarchyEntry pointers. */
@@ -101,6 +110,42 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   GridPointers = new grid *[NumberOfGrids];
   for (i = 0; i < NumberOfGrids; i++)
     GridPointers[i] = Grids[i]->GridData;
+
+  /* On GPU, scan device-resident ParticlePosition arrays for active-box boundary
+     crossers first so grids with zero crossers keep kParticles device-resident (0 B D2H). */
+  std::vector<std::uint8_t> part_crosser_status(static_cast<std::size_t>(NumberOfGrids), 2);
+  std::vector<std::uint8_t> grid_needs_scan(static_cast<std::size_t>(NumberOfGrids), 1);
+  if (enzo::target::gpu_active()) {
+    EnzoGpuBatch::ScanSiblingParticleCrossersDevice(GridPointers, NumberOfGrids,
+                                                    part_crosser_status.data());
+    bool any_work = false;
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      grid *g = GridPointers[grid1];
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        grid_needs_scan[static_cast<std::size_t>(grid1)] = 0;
+        continue;
+      }
+      const bool need_part =
+          (g->ReturnNumberOfParticles() > 0 && part_crosser_status[grid1] != 0);
+      const bool need_other =
+          (g->ReturnNumberOfStars() > 0 || g->ReturnNumberOfActiveParticles() > 0);
+      grid_needs_scan[static_cast<std::size_t>(grid1)] = (need_part || need_other) ? 1 : 0;
+      if (need_part || need_other) {
+        any_work = true;
+      }
+      if (need_part) {
+        g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+      }
+    }
+    if (!any_work && NumberOfProcessors == 1) {
+      delete[] Grids;
+      delete[] GridPointers;
+      delete[] NumberToMove;
+      delete[] StarsToMove;
+      delete[] APNumberToMove;
+      return SUCCESS;
+    }
+  }
 
   /* Initialize and fill out the fast sibling chaining mesh */
 
@@ -111,18 +156,6 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /* Loop over grids and count particles that need transferring to
      sibling grids.  In the next step, we will allocate the memory and
      transfer them. */
-
-  /* Pre-stage particles on host serially when GPU offload is active so host
-     OpenMP threads never issue concurrent D2H transfers. */
-  if (enzo::target::gpu_active()) {
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
-          Grids[grid1]->GridData->ReturnNumberOfParticles() > 0) {
-        Grids[grid1]->GridData->RequireOnHost(enzo::target::kParticles,
-                                              enzo::target::AccessMode::kReadOnly);
-      }
-    }
-  }
 
   Eint ParticleCounter1 = 0;
   Eint ParticleCounter2 = 0;
@@ -136,6 +169,9 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
             APNumberToMove[ : NumberOfProcessors]) private(ID, grid2, SiblingList)
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (!grid_needs_scan[static_cast<std::size_t>(grid1)]) {
+        continue;
+      }
       /* Get a list of possible siblings from the chaining mesh */
 
       Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(&ChainingMesh, &SiblingList,
@@ -181,9 +217,11 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
           GridPointers, NumberOfGrids, APNumberToMove, Zero, Zero, APSendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
 
-      Grids[grid1]->GridData->TransferSubgridParticles(
-          GridPointers, NumberOfGrids, NumberToMove, ParticleCounter1, Zero, Zero, SendList,
-          KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
+      if (part_crosser_status[static_cast<std::size_t>(grid1)] != 0) {
+        Grids[grid1]->GridData->TransferSubgridParticles(
+            GridPointers, NumberOfGrids, NumberToMove, ParticleCounter1, Zero, Zero, SendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, TRUE);
+      }
 
       delete[] SiblingList.GridList;
 
@@ -216,6 +254,9 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
                               APNumberToMove[ : NumberOfProcessors])
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (!grid_needs_scan[static_cast<std::size_t>(grid1)]) {
+        continue;
+      }
       Grids[grid1]->GridData->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove,
                                                    StarCounter, Zero, Zero, StarSendList, KeepLocal,
                                                    ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
@@ -224,9 +265,13 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
           GridPointers, NumberOfGrids, APNumberToMove, APCounter, Zero, Zero, APSendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
 
-      Grids[grid1]->GridData->TransferSubgridParticles(
-          GridPointers, NumberOfGrids, NumberToMove, ParticleCounter2, Zero, Zero, SendList,
-          KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
+      if (part_crosser_status[static_cast<std::size_t>(grid1)] != 0) {
+        Grids[grid1]->GridData->TransferSubgridParticles(
+            GridPointers, NumberOfGrids, NumberToMove, ParticleCounter2, Zero, Zero, SendList,
+            KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
+      } else {
+        Grids[grid1]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+      }
 
     }  // ENDFOR grid1
 #ifdef _OPENMP
@@ -288,6 +333,16 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
     }
   }
 
+  if (enzo::target::gpu_active() && ParticleIterations > 0) {
+    for (j = 0; j < ParticleIterations; j++) {
+      if (jend[j] > jstart[j] && GridPointers[j]->ReturnProcessorNumber() == MyProcessorNumber &&
+          GridPointers[j]->ReturnNumberOfParticles() > 0) {
+        GridPointers[j]->RequireOnHost(enzo::target::kParticles,
+                                       enzo::target::AccessMode::kReadOnly);
+      }
+    }
+  }
+
   ParticleCounter1 = 0;
 #ifdef _OPENMP
 #pragma omp parallel
@@ -297,9 +352,11 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
                               APNumberToMove[ : NumberOfProcessors])
 #endif
     for (j = 0; j < ParticleIterations; j++) {
-      GridPointers[j]->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove,
-                                                ParticleCounter1, jstart[j], jend[j], SharedList,
-                                                KeepLocal, ParticlesAreLocal, COPY_IN, TRUE);
+      if (jend[j] > jstart[j]) {
+        GridPointers[j]->TransferSubgridParticles(GridPointers, NumberOfGrids, NumberToMove,
+                                                  ParticleCounter1, jstart[j], jend[j], SharedList,
+                                                  KeepLocal, ParticlesAreLocal, COPY_IN, TRUE);
+      }
     }  // ENDFOR grids
 
     /*******************************************************************/

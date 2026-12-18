@@ -2451,6 +2451,13 @@ iveParticles;
   void EnsureParticleSlab();
   void EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device);
   void ReleaseParticleSlab() noexcept;
+  static void ComputeParticleSlabLayout(Eint capacity, Eint rank, Eint nattr,
+                                        std::size_t pos_off[MAX_DIMENSION],
+                                        std::size_t vel_off[MAX_DIMENSION], std::size_t &mass_off,
+                                        std::size_t &num_off, std::size_t &type_off,
+                                        std::size_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES],
+                                        std::size_t &total_bytes) noexcept;
+  void AdoptNewDeviceParticleSlab(Eint count, void *d_slab, std::size_t bytes);
   bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
     if (ptr == NULL || ParticleSlab_ == NULL)
       return false;

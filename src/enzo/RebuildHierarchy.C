@@ -247,13 +247,36 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         }
 
       const Eint ngroups = static_cast<Eint>(move_groups.size());
+      bool gpu_moved_particles = false;
+      if (ngroups > 0 && enzo::target::gpu_active()) {
+        std::vector<grid *> mg_parents;
+        std::vector<Eint> mg_offsets;
+        std::vector<Eint> mg_counts;
+        std::vector<grid *> mg_children;
+        mg_parents.reserve(static_cast<std::size_t>(ngroups));
+        mg_offsets.reserve(static_cast<std::size_t>(ngroups));
+        mg_counts.reserve(static_cast<std::size_t>(ngroups));
+        mg_children.reserve(static_cast<std::size_t>(grids));
+        for (Eint gi = 0; gi < ngroups; ++gi) {
+          mg_parents.push_back(move_groups[gi].parent->GridData);
+          mg_offsets.push_back(static_cast<Eint>(mg_children.size()));
+          mg_counts.push_back(static_cast<Eint>(move_groups[gi].children.size()));
+          for (grid *ch : move_groups[gi].children) {
+            mg_children.push_back(ch);
+          }
+        }
+        gpu_moved_particles = EnzoGpuBatch::MoveAllParticlesLevelDevice(
+            mg_parents.data(), mg_offsets.data(), mg_counts.data(), mg_children.data(), ngroups);
+      }
       const Eint move_max_t = static_cast<Eint>(enzo_omp::max_threads());
       if (ngroups == 1) {
         enzo_omp::ScopedNestedGuard move_guard(1, move_max_t);
         Eint nc = static_cast<Eint>(move_groups[0].children.size());
         grid **clist = move_groups[0].children.data();
         move_groups[0].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
-        move_groups[0].parent->GridData->MoveAllParticles(nc, clist);
+        if (!gpu_moved_particles) {
+          move_groups[0].parent->GridData->MoveAllParticles(nc, clist);
+        }
 #ifdef TRANSFER
         move_groups[0].parent->GridData->MoveAllPhotonPackages(nc, clist);
 #endif
@@ -267,7 +290,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
           Eint nc = static_cast<Eint>(move_groups[gi].children.size());
           grid **clist = move_groups[gi].children.data();
           move_groups[gi].parent->GridData->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
-          move_groups[gi].parent->GridData->MoveAllParticles(nc, clist);
+          if (!gpu_moved_particles) {
+            move_groups[gi].parent->GridData->MoveAllParticles(nc, clist);
+          }
 #ifdef TRANSFER
           move_groups[gi].parent->GridData->MoveAllPhotonPackages(nc, clist);
 #endif

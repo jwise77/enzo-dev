@@ -33,7 +33,9 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoOpenMP.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -170,6 +172,15 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     for (j = 0; j < NumberOfSubgrids; j++)
       SubgridPointers[j] = SubgridHierarchyPointer[j]->GridData;
 
+    /* On single-rank GPU SUBGRIDS_LOCAL, scatter parent particles to new subgrids
+       directly device-to-device (0 B kParticles D2H/H2D). Stars and active particles
+       still use the host path below when present. */
+    bool gpu_dist_particles = false;
+    if (KeepLocal && NumberOfProcessors == 1 && enzo::target::gpu_active()) {
+      gpu_dist_particles = EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(
+          GridHierarchyPointer, NumberOfGrids, SubgridPointers, NumberOfSubgrids);
+    }
+
     /* In each grid, mark subgrid field and copy out particles in those
        subgrids. */
 
@@ -185,8 +196,9 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
     Eint tot_parent_p = 0;
     for (j = 0; j < NumberOfGrids; j++) {
       if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
-        const Eint np = GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles();
-        const Eint ns = GridHierarchyPointer[j]->GridData->ReturnNumberOfStars();
+        const Eint np =
+            gpu_dist_particles ? 0 : GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles();
+        const Eint ns = MoveStars ? GridHierarchyPointer[j]->GridData->ReturnNumberOfStars() : 0;
         const Eint nap = GridHierarchyPointer[j]->GridData->ReturnNumberOfActiveParticles();
         if (np > 0 || ns > 0 || nap > 0) {
           active_parents.push_back(j);
@@ -229,12 +241,14 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
           SubgridPointers, NumberOfSubgrids, aptm, Zero, Zero, APSendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-      g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
-      g_tsp_reuse_cache = false;
-      GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
-          SubgridPointers, NumberOfSubgrids, ntm, Zero, Zero, SendList, KeepLocal,
-          ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-      g_tsp_subgrid_cache = NULL;
+      if (!gpu_dist_particles) {
+        g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+        g_tsp_reuse_cache = false;
+        GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+            SubgridPointers, NumberOfSubgrids, ntm, Zero, Zero, SendList, KeepLocal,
+            ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
+        g_tsp_subgrid_cache = NULL;
+      }
     };
 
     /* Count number of particles to move first to allocate memory */
@@ -295,13 +309,17 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
-        g_tsp_reuse_cache = true;
-        GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
-            SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
-            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        g_tsp_subgrid_cache = NULL;
-        g_tsp_reuse_cache = false;
+        if (!gpu_dist_particles) {
+          g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+          g_tsp_reuse_cache = true;
+          GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+              SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero,
+              SendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+          g_tsp_subgrid_cache = NULL;
+          g_tsp_reuse_cache = false;
+        } else {
+          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+        }
       }
     }
     if (!light_parents.empty()) {
@@ -321,13 +339,17 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
-        g_tsp_reuse_cache = true;
-        GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
-            SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero, SendList,
-            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        g_tsp_subgrid_cache = NULL;
-        g_tsp_reuse_cache = false;
+        if (!gpu_dist_particles) {
+          g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+          g_tsp_reuse_cache = true;
+          GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+              SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero,
+              SendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+          g_tsp_subgrid_cache = NULL;
+          g_tsp_reuse_cache = false;
+        } else {
+          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(NumberOfBaryonFields);
+        }
       }
     }
 

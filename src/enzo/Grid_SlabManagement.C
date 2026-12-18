@@ -869,6 +869,43 @@ void grid::AllocateParticleSlab(Eint capacity) {
                                    lay.total_bytes);
 }
 
+void grid::ComputeParticleSlabLayout(Eint capacity, Eint rank, Eint nattr,
+                                     std::size_t pos_off[MAX_DIMENSION],
+                                     std::size_t vel_off[MAX_DIMENSION], std::size_t &mass_off,
+                                     std::size_t &num_off, std::size_t &type_off,
+                                     std::size_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES],
+                                     std::size_t &total_bytes) noexcept {
+  const ParticleLayout lay = compute_particle_layout(capacity, rank, nattr);
+  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+    pos_off[d] = lay.pos_off[d];
+    vel_off[d] = lay.vel_off[d];
+  }
+  mass_off = lay.mass_off;
+  num_off = lay.num_off;
+  type_off = lay.type_off;
+  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+    attr_off[a] = lay.attr_off[a];
+  }
+  total_bytes = lay.total_bytes;
+}
+
+void grid::AdoptNewDeviceParticleSlab(Eint count, void *d_slab, std::size_t bytes) {
+  if (count <= 0) {
+    this->ReleaseParticleSlab();
+    NumberOfParticles = 0;
+    return;
+  }
+  this->AllocateParticleSlab(count);
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(ParticleSlab_, d_slab, bytes);
+    enzo::device_pool::free_device_slab(d_slab, bytes);
+  } else {
+    DeviceState_.adopt_device_slab(enzo::target::FieldGroupIndex::kParticles, d_slab, bytes,
+                                   enzo::target::Residency::kDeviceValid);
+  }
+  NumberOfParticles = count;
+}
+
 void grid::EnsureParticleSlab() {
   if (NumberOfParticles <= 0) {
     return;
