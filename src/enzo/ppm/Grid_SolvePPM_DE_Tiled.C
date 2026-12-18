@@ -1471,34 +1471,29 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
     }
   }
   const std::size_t meta_pack_bytes = pack_off;
-  thread_local std::vector<std::uint8_t> h_meta_pack;
-  if (h_meta_pack.size() < meta_pack_bytes) {
-    h_meta_pack.resize(meta_pack_bytes);
-  }
-  std::memcpy(h_meta_pack.data() + off_descs, h_descs.data(), descs_bytes);
-  std::memcpy(h_meta_pack.data() + off_offs, h_cell_offsets.data(), offs_bytes);
-  std::memcpy(h_meta_pack.data() + off_cw, h_cw_all.data(), cw_bytes);
+  enzo::device_pool::ScopedStagingBuffer meta_stage(meta_pack_bytes);
+  std::uint8_t *h_meta_base = meta_stage.host();
+  std::memcpy(h_meta_base + off_descs, h_descs.data(), descs_bytes);
+  std::memcpy(h_meta_base + off_offs, h_cell_offsets.data(), offs_bytes);
+  std::memcpy(h_meta_base + off_cw, h_cw_all.data(), cw_bytes);
   if (!h_colnum_all.empty()) {
-    std::memcpy(h_meta_pack.data() + off_col, h_colnum_all.data(),
-                h_colnum_all.size() * sizeof(Eint));
+    std::memcpy(h_meta_base + off_col, h_colnum_all.data(), h_colnum_all.size() * sizeof(Eint));
   } else {
     const Eint zero_col = 0;
-    std::memcpy(h_meta_pack.data() + off_col, &zero_col, sizeof(Eint));
+    std::memcpy(h_meta_base + off_col, &zero_col, sizeof(Eint));
   }
   const std::int32_t zero_flags[2] = {0, 0};
-  std::memcpy(h_meta_pack.data() + off_flags, zero_flags, flags_bytes);
-  std::memcpy(h_meta_pack.data() + off_sp, &base_sp, sp_bytes);
+  std::memcpy(h_meta_base + off_flags, zero_flags, flags_bytes);
+  std::memcpy(h_meta_base + off_sp, &base_sp, sp_bytes);
   for (Eint d = 0; d < MAX_DIMENSION; ++d) {
     if (sf_bytes[d] > 0) {
-      std::memcpy(h_meta_pack.data() + off_sf[d], h_subfaces[d].data(), sf_bytes[d]);
-      std::memcpy(h_meta_pack.data() + off_sfo[d], h_subface_elem_offsets[d].data(), sfo_bytes[d]);
+      std::memcpy(h_meta_base + off_sf[d], h_subfaces[d].data(), sf_bytes[d]);
+      std::memcpy(h_meta_base + off_sfo[d], h_subface_elem_offsets[d].data(), sfo_bytes[d]);
     }
   }
 
-  std::uint8_t *d_meta_pack =
-      static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(meta_pack_bytes));
-  enzo::device_pool::memcpy_h2d(d_meta_pack, h_meta_pack.data(), meta_pack_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
+  std::uint8_t *d_meta_pack = meta_stage.device();
+  meta_stage.upload(meta_pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   PpmGridDesc *d_descs = reinterpret_cast<PpmGridDesc *>(d_meta_pack + off_descs);
   std::size_t *d_offs = reinterpret_cast<std::size_t *>(d_meta_pack + off_offs);
@@ -2185,8 +2180,10 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
         }
       }
       std::int32_t fb_triggered = 0;
-      enzo::device_pool::memcpy_d2h(&fb_triggered, d_err_flag + 1, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      meta_stage.download_slice(off_flags + sizeof(std::int32_t), sizeof(std::int32_t), 0,
+                                enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(&fb_triggered, h_meta_base + off_flags + sizeof(std::int32_t),
+                  sizeof(std::int32_t));
       if (fb_triggered != 0) {
         std::uint8_t *d_fb_mask =
             static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_cells));
@@ -2803,15 +2800,15 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
 
   /* Check error flag once per batch (4 B D2H, tagged kCount) */
   std::int32_t gpu_err = 0;
-  enzo::device_pool::memcpy_d2h(&gpu_err, d_err_flag, sizeof(std::int32_t), 0,
-                                enzo::target::FieldGroupIndex::kCount);
+  meta_stage.download_slice(off_flags, sizeof(std::int32_t), 0,
+                            enzo::target::FieldGroupIndex::kCount);
+  std::memcpy(&gpu_err, h_meta_base + off_flags, sizeof(std::int32_t));
 
   /* Release pooled device buffers */
   if (d_col_ws != nullptr) {
     enzo::device_pool::free_device_slab(d_col_ws, col_ws_bytes);
   }
   enzo::device_pool::free_device_slab(d_ws, ws_bytes);
-  enzo::device_pool::free_device_slab(d_meta_pack, meta_pack_bytes);
 
   if (gpu_err != 0) {
     ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);

@@ -1835,28 +1835,24 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
   pack_off = align16(pack_off + co_bytes);
   const std::size_t pack_bytes = pack_off;
 
-  thread_local std::vector<std::uint8_t> h_pack;
-  if (h_pack.size() < pack_bytes) {
-    h_pack.resize(pack_bytes);
-  }
-  std::memcpy(h_pack.data() + off_meta, &h_meta, meta_bytes);
+  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
+  std::uint8_t *h_pack = stage.host();
+  std::memcpy(h_pack + off_meta, &h_meta, meta_bytes);
   if (bft_bytes > 0) {
-    std::memcpy(h_pack.data() + off_bft, h_bf_tasks.data(), bft_bytes);
+    std::memcpy(h_pack + off_bft, h_bf_tasks.data(), bft_bytes);
   }
   if (bfo_bytes > 0) {
-    std::memcpy(h_pack.data() + off_bfo, h_bf_offs.data(), bfo_bytes);
+    std::memcpy(h_pack + off_bfo, h_bf_offs.data(), bfo_bytes);
   }
   if (ct_bytes > 0) {
-    std::memcpy(h_pack.data() + off_ct, h_cell_tasks.data(), ct_bytes);
+    std::memcpy(h_pack + off_ct, h_cell_tasks.data(), ct_bytes);
   }
   if (co_bytes > 0) {
-    std::memcpy(h_pack.data() + off_co, h_cell_offs.data(), co_bytes);
+    std::memcpy(h_pack + off_co, h_cell_offs.data(), co_bytes);
   }
 
-  std::uint8_t *d_pack =
-      static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(pack_bytes));
-  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), pack_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
+  std::uint8_t *d_pack = stage.device();
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const FluxCorrectMeta *d_meta = reinterpret_cast<const FluxCorrectMeta *>(d_pack + off_meta);
   const UfgBfTask *d_bft = reinterpret_cast<const UfgBfTask *>(d_pack + off_bft);
@@ -2035,8 +2031,6 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
       }
     }
   }
-
-  enzo::device_pool::free_device_slab(d_pack, pack_bytes);
 
 #ifdef TRANSFER
   for (grid *parent : touched_parents) {

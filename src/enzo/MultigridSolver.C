@@ -899,7 +899,7 @@ Eint MultigridSolverPersistentDevice(
   const std::size_t meta_total_bytes =
       ctrl_bytes + desc_bytes + rhs_sc_bytes + pdest_bytes + pov_bytes + psht_bytes;
   const std::size_t total_slab_bytes =
-      pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes + active_bytes + meta_total_bytes;
+      pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes + active_bytes;
 
   auto *d_slab =
       static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
@@ -913,8 +913,10 @@ Eint MultigridSolverPersistentDevice(
       (active_bytes > 0)
           ? reinterpret_cast<int *>(d_slab + pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes)
           : nullptr;
-  std::uint8_t *d_meta_base =
-      d_slab + pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes + active_bytes;
+
+  enzo::device_pool::ScopedStagingBuffer meta_stage(meta_total_bytes);
+  std::uint8_t *h_meta_base = meta_stage.host();
+  std::uint8_t *d_meta_base = meta_stage.device();
 
   std::size_t off = 0;
   for (Eint p = 0; p < num_patches; ++p) {
@@ -934,38 +936,34 @@ Eint MultigridSolverPersistentDevice(
     pd.def[pd.bottom] = nullptr;
   }
 
-  /* Stage contiguous host metadata buffer (with embedded device pointers) and upload in 1 H2D. */
-  thread_local std::vector<std::uint8_t> h_meta_stage;
-  if (h_meta_stage.size() < meta_total_bytes) {
-    h_meta_stage.resize(meta_total_bytes);
-  }
+  /* Stage contiguous pinned host metadata buffer (with embedded device pointers) and upload in 1 H2D. */
   auto *d_ctrl = reinterpret_cast<MGPersistentCtrl *>(d_meta_base);
   auto *d_descs = reinterpret_cast<MGDevicePatchDesc *>(d_meta_base + ctrl_bytes);
   std::size_t moff = ctrl_bytes + desc_bytes;
   MGRhsScaleDesc *d_rhs_scales = nullptr;
   if (rhs_sc_bytes > 0) {
-    std::memcpy(h_meta_stage.data() + moff, h_rhs_scales,
+    std::memcpy(h_meta_base + moff, h_rhs_scales,
                 static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc));
     d_rhs_scales = reinterpret_cast<MGRhsScaleDesc *>(d_meta_base + moff);
     moff += rhs_sc_bytes;
   }
   PotDestDesc *d_pot_dests = nullptr;
   if (pdest_bytes > 0) {
-    std::memcpy(h_meta_stage.data() + moff, h_pot_dests,
+    std::memcpy(h_meta_base + moff, h_pot_dests,
                 static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc));
     d_pot_dests = reinterpret_cast<PotDestDesc *>(d_meta_base + moff);
     moff += pdest_bytes;
   }
   PotOverlapDesc *d_pot_overlaps = nullptr;
   if (pov_bytes > 0) {
-    std::memcpy(h_meta_stage.data() + moff, h_pot_overlaps,
+    std::memcpy(h_meta_base + moff, h_pot_overlaps,
                 static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc));
     d_pot_overlaps = reinterpret_cast<PotOverlapDesc *>(d_meta_base + moff);
     moff += pov_bytes;
   }
   PotShellTile *d_shell_tiles = nullptr;
   if (psht_bytes > 0) {
-    std::memcpy(h_meta_stage.data() + moff, h_shell_tiles.data(),
+    std::memcpy(h_meta_base + moff, h_shell_tiles.data(),
                 h_shell_tiles.size() * sizeof(PotShellTile));
     d_shell_tiles = reinterpret_cast<PotShellTile *>(d_meta_base + moff);
     moff += psht_bytes;
@@ -978,16 +976,11 @@ Eint MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
-  std::memcpy(h_meta_stage.data(), &h_ctrl, sizeof(MGPersistentCtrl));
-  std::memcpy(h_meta_stage.data() + ctrl_bytes, h_descs.data(),
+  std::memcpy(h_meta_base, &h_ctrl, sizeof(MGPersistentCtrl));
+  std::memcpy(h_meta_base + ctrl_bytes, h_descs.data(),
               static_cast<std::size_t>(num_patches) * sizeof(MGDevicePatchDesc));
 
-  if (enzo::target::unified_memory_compiled()) {
-    std::memcpy(d_meta_base, h_meta_stage.data(), meta_total_bytes);
-  } else {
-    enzo::device_pool::memcpy_h2d(d_meta_base, h_meta_stage.data(), meta_total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  meta_stage.upload(meta_total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   auto launch_copy_pot_shell = [&](int pot_it) {
     if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
@@ -1193,8 +1186,9 @@ Eint MultigridSolverPersistentDevice(
         h_nm.assign(d_nm, d_nm + 2 * num_patches);
       }
     } else {
-      enzo::device_pool::memcpy_d2h(&h_unconverged, &d_ctrl->unconverged, sizeof(int), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      const std::size_t unconv_off = offsetof(MGPersistentCtrl, unconverged);
+      meta_stage.download_slice(unconv_off, sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(&h_unconverged, h_meta_base + unconv_off, sizeof(int));
       if (out_norms != nullptr || out_means != nullptr) {
         h_nm.resize(static_cast<std::size_t>(2 * num_patches));
         enzo::device_pool::memcpy_d2h(h_nm.data(), d_nm,

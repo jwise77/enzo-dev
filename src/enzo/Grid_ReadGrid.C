@@ -420,6 +420,10 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
 
       }  // end: loop over fields
 
+      if (BaryonSlab_ != nullptr) {
+        enzo::device_pool::pin_host_slab(BaryonSlab_);
+      }
+
       delete[] temp;
 
     }  // end: if (MyProcessorNumber == ProcessorNumber)

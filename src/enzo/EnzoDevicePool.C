@@ -6,14 +6,21 @@
 
 #include "EnzoDevicePool.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+#include <dlfcn.h>
+#endif
 
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
@@ -26,8 +33,15 @@ namespace enzo::device_pool {
 
 namespace {
 
+inline constexpr std::size_t kHostPageBytes = 4096;
+
+inline std::size_t align_up_page(std::size_t bytes) noexcept {
+  return (bytes == 0) ? 0 : (((bytes + kHostPageBytes - 1) / kHostPageBytes) * kHostPageBytes);
+}
+
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
 constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 4096ull * 1024ull * 1024ull;
+constexpr std::size_t kDefaultPinnedHostPoolMaxBytes = 4096ull * 1024ull * 1024ull;
 #else
 constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
 #endif
@@ -70,7 +84,130 @@ std::size_t device_pool_max_cached_bytes() noexcept {
   }();
   return cap;
 }
-#endif
+
+std::size_t pinned_host_pool_max_bytes() noexcept {
+  static std::size_t cap = []() noexcept -> std::size_t {
+    const char *env = std::getenv("ENZO_PINNED_HOST_POOL_MAX_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb >= 0) {
+        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+      }
+    }
+    return kDefaultPinnedHostPoolMaxBytes;
+  }();
+  return cap;
+}
+
+#if defined(__unix__)
+struct CudaPinRuntime {
+  using CuInitFn = int (*)(unsigned int);
+  using CuDevGetFn = int (*)(int *, int);
+  using CuRetainPrimaryCtxFn = int (*)(void **, int);
+  using CuCtxGetCurrentFn = int (*)(void **);
+  using CuCtxSetCurrentFn = int (*)(void *);
+  using CuMemHostRegisterFn = int (*)(void *, std::size_t, unsigned int);
+  using CuMemHostUnregisterFn = int (*)(void *);
+
+  std::mutex init_mtx;
+  std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
+  void *primary_ctx = nullptr;
+  CuCtxGetCurrentFn fn_ctx_get = nullptr;
+  CuCtxSetCurrentFn fn_ctx_set = nullptr;
+  CuMemHostRegisterFn fn_register = nullptr;
+  CuMemHostUnregisterFn fn_unregister = nullptr;
+
+  bool ensure_ready() noexcept {
+    const int st = state.load(std::memory_order_acquire);
+    if (st == 1) {
+      return true;
+    }
+    if (st < 0) {
+      return false;
+    }
+    if (!enzo::target::gpu_active() ||
+        enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest ||
+        pinned_host_pool_max_bytes() == 0) {
+      return false;
+    }
+
+    std::lock_guard<std::mutex> lock(init_mtx);
+    if (state.load(std::memory_order_relaxed) != 0) {
+      return state.load(std::memory_order_relaxed) == 1;
+    }
+
+    void *lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
+    if (lib == nullptr) {
+      lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
+    }
+    if (lib == nullptr) {
+      state.store(-1, std::memory_order_release);
+      return false;
+    }
+
+    auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
+    auto fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
+    auto fn_retain = reinterpret_cast<CuRetainPrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRetain"));
+    fn_ctx_get = reinterpret_cast<CuCtxGetCurrentFn>(dlsym(lib, "cuCtxGetCurrent"));
+    fn_ctx_set = reinterpret_cast<CuCtxSetCurrentFn>(dlsym(lib, "cuCtxSetCurrent"));
+    fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister_v2"));
+    if (fn_register == nullptr) {
+      fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister"));
+    }
+    fn_unregister = reinterpret_cast<CuMemHostUnregisterFn>(dlsym(lib, "cuMemHostUnregister"));
+
+    if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
+        fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
+        fn_unregister == nullptr) {
+      state.store(-1, std::memory_order_release);
+      return false;
+    }
+
+    int cudev = 0;
+    void *pctx = nullptr;
+    if (fn_init(0) != 0 || fn_dev_get(&cudev, enzo::target::target_device()) != 0 ||
+        fn_retain(&pctx, cudev) != 0 || pctx == nullptr) {
+      state.store(-1, std::memory_order_release);
+      return false;
+    }
+
+    primary_ctx = pctx;
+    state.store(1, std::memory_order_release);
+    return true;
+  }
+
+  void ensure_thread_ctx() const noexcept {
+    void *cur = nullptr;
+    if (fn_ctx_get(&cur) == 0 && cur == nullptr && primary_ctx != nullptr) {
+      (void)fn_ctx_set(primary_ctx);
+    }
+  }
+
+  bool register_host(void *ptr, std::size_t bytes) noexcept {
+    if (ptr == nullptr || bytes == 0 || !ensure_ready()) {
+      return false;
+    }
+    ensure_thread_ctx();
+    // CU_MEMHOSTREGISTER_PORTABLE = 0x01
+    return fn_register(ptr, bytes, 0x01u) == 0;
+  }
+
+  void unregister_host(void *ptr) noexcept {
+    if (ptr == nullptr || state.load(std::memory_order_acquire) != 1) {
+      return;
+    }
+    ensure_thread_ctx();
+    (void)fn_unregister(ptr);
+  }
+};
+
+CudaPinRuntime &cuda_pin_runtime() noexcept {
+  static CudaPinRuntime rt;
+  return rt;
+}
+#endif  // __unix__
+#endif  // _OPENMP && ENZO_OMP_OFFLOAD && !ENZO_OMP_UNIFIED_MEMORY
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 inline std::size_t group_slot(enzo::target::FieldGroupIndex g) noexcept {
@@ -110,52 +247,170 @@ struct AtomicPoolStats {
   std::atomic<std::uint64_t> host_peak_bytes{0};
   std::atomic<std::uint64_t> dev_live_bytes{0};
   std::atomic<std::uint64_t> dev_peak_bytes{0};
+  std::atomic<std::uint64_t> host_pinned_bytes{0};
+  std::atomic<std::uint64_t> host_pinned_peak_bytes{0};
+  std::atomic<std::uint64_t> host_pin_registrations{0};
   AtomicGroupStats groups[kNumTransferGroups];
-};
-
-struct HostPoolState {
-  std::mutex mtx;
-  std::map<std::size_t, std::vector<void *>> free_bins;
-  std::size_t cached_bytes = 0;
-
-  ~HostPoolState() { release_all_locked(); }
-
-  void release_all_locked() noexcept {
-    for (auto &kv : free_bins) {
-      for (void *p : kv.second) {
-        std::free(p);
-      }
-    }
-    free_bins.clear();
-    cached_bytes = 0;
-  }
-};
-
-struct DevicePoolState {
-  std::mutex mtx;
-  std::map<std::pair<int, std::size_t>, std::vector<void *>> free_bins;
-  std::size_t cached_bytes = 0;
-
-  ~DevicePoolState() { release_all_locked(); }
-
-  void release_all_locked() noexcept {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    for (auto &kv : free_bins) {
-      const int dev = kv.first.first;
-      for (void *p : kv.second) {
-        omp_target_free(p, dev);
-      }
-    }
-#endif
-    free_bins.clear();
-    cached_bytes = 0;
-  }
 };
 
 AtomicPoolStats &atomic_stats() noexcept {
   static AtomicPoolStats s;
   return s;
 }
+
+inline void unregister_pinned_ptr([[maybe_unused]] void *ptr,
+                                  [[maybe_unused]] std::size_t bytes) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  cuda_pin_runtime().unregister_host(ptr);
+  atomic_stats().host_pinned_bytes.fetch_sub(static_cast<std::uint64_t>(bytes),
+                                             std::memory_order_relaxed);
+#endif
+}
+
+struct HostSlabRec {
+  std::size_t bin = 0;
+  bool pinned = false;
+  bool pin_attempted = false;
+};
+
+struct HostPoolState {
+  std::mutex mtx;
+  std::map<std::size_t, std::vector<void *>> pinned_free_bins;
+  std::map<std::size_t, std::vector<void *>> pageable_free_bins;
+  std::unordered_map<const void *, HostSlabRec> live_slabs;
+  std::size_t cached_bytes = 0;
+
+  ~HostPoolState() { release_all_locked(/*unregister_cuda=*/false); }
+
+  void release_all_locked(bool unregister_cuda) noexcept {
+    for (auto &kv : pinned_free_bins) {
+      const std::size_t b = kv.first;
+      for (void *p : kv.second) {
+        if (unregister_cuda) {
+          unregister_pinned_ptr(p, b);
+        }
+        std::free(p);
+      }
+    }
+    pinned_free_bins.clear();
+    for (auto &kv : pageable_free_bins) {
+      for (void *p : kv.second) {
+        std::free(p);
+      }
+    }
+    pageable_free_bins.clear();
+    cached_bytes = 0;
+  }
+};
+
+struct DevSlabRec {
+  std::size_t bin = 0;
+  bool from_arena = false;
+};
+
+struct DevFreeEntry {
+  void *ptr = nullptr;
+  bool from_arena = false;
+};
+
+struct DevArenaChunk {
+  void *base = nullptr;
+  std::size_t size = 0;
+  std::size_t used = 0;
+  int dev = -1;
+};
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+inline constexpr std::size_t kDevArenaChunkBytes = 32ull * 1024ull * 1024ull;
+inline constexpr std::size_t kDevArenaMaxSlabBytes = 2ull * 1024ull * 1024ull;
+#endif
+
+struct DevicePoolState {
+  std::mutex mtx;
+  std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> free_bins;
+  std::unordered_map<void *, DevSlabRec> live_bins;
+  std::vector<DevArenaChunk> arena_chunks;
+  std::size_t arena_total_bytes = 0;
+  std::size_t cached_bytes = 0;
+
+  ~DevicePoolState() { release_all_locked(/*release_arenas=*/true); }
+
+  void release_all_locked(bool release_arenas = false) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    for (auto &kv : free_bins) {
+      const int dev = kv.first.first;
+      const std::size_t bin = kv.first.second;
+      auto &vec = kv.second;
+      std::size_t dst = 0;
+      for (std::size_t i = 0; i < vec.size(); ++i) {
+        if (!vec[i].from_arena) {
+          omp_target_free(vec[i].ptr, dev);
+          cached_bytes -= bin;
+        } else if (!release_arenas) {
+          vec[dst++] = vec[i];
+        } else {
+          cached_bytes -= bin;
+        }
+      }
+      vec.resize(dst);
+    }
+    if (release_arenas) {
+      free_bins.clear();
+      cached_bytes = 0;
+      for (const DevArenaChunk &ch : arena_chunks) {
+        if (ch.base != nullptr) {
+          omp_target_free(ch.base, ch.dev);
+        }
+      }
+      arena_chunks.clear();
+      arena_total_bytes = 0;
+    }
+#else
+    if (release_arenas) {
+      free_bins.clear();
+      arena_chunks.clear();
+      arena_total_bytes = 0;
+      cached_bytes = 0;
+    }
+#endif
+  }
+};
+
+struct StagingSlot {
+  void *h_ptr = nullptr;
+  void *d_ptr = nullptr;
+  std::size_t cap = 0;
+  int dev = -1;
+  bool pinned = false;
+  bool in_use = false;
+};
+
+struct StagingPoolState {
+  std::mutex mtx;
+  std::vector<StagingSlot> slots;
+
+  ~StagingPoolState() { release_all(/*unregister_cuda=*/false); }
+
+  void release_all(bool unregister_cuda) noexcept {
+    std::lock_guard<std::mutex> lock(mtx);
+    for (StagingSlot &sl : slots) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+      if (sl.d_ptr != nullptr && sl.d_ptr != sl.h_ptr) {
+        omp_target_free(sl.d_ptr, sl.dev);
+      }
+#endif
+      if (sl.h_ptr != nullptr) {
+        if (sl.pinned && unregister_cuda) {
+          unregister_pinned_ptr(sl.h_ptr, sl.cap);
+        }
+        std::free(sl.h_ptr);
+      }
+      sl = StagingSlot{};
+    }
+    slots.clear();
+  }
+};
 
 HostPoolState &host_pool() noexcept {
   static HostPoolState p;
@@ -165,6 +420,148 @@ HostPoolState &host_pool() noexcept {
 DevicePoolState &device_pool_state() noexcept {
   static DevicePoolState p;
   return p;
+}
+
+StagingPoolState &staging_pool() noexcept {
+  static StagingPoolState p;
+  return p;
+}
+
+void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
+                         [[maybe_unused]] std::size_t xfer_bytes) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  if (h_ptr == nullptr || xfer_bytes < kHostPageBytes) {
+    return;
+  }
+  const std::size_t pin_cap = pinned_host_pool_max_bytes();
+  if (pin_cap == 0 || !enzo::target::gpu_active() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    return;
+  }
+
+  HostPoolState &pool = host_pool();
+  std::size_t reg_bytes = 0;
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    auto it = pool.live_slabs.find(h_ptr);
+    if (it == pool.live_slabs.end() || it->second.pinned || it->second.pin_attempted) {
+      return;
+    }
+    reg_bytes = it->second.bin;
+    if (reg_bytes < kHostPageBytes || (reg_bytes % kHostPageBytes) != 0) {
+      it->second.pin_attempted = true;
+      return;
+    }
+    const std::uint64_t cur_pin =
+        atomic_stats().host_pinned_bytes.load(std::memory_order_relaxed);
+    if (cur_pin + static_cast<std::uint64_t>(reg_bytes) > static_cast<std::uint64_t>(pin_cap)) {
+      return;
+    }
+    it->second.pin_attempted = true;
+  }
+
+  if (cuda_pin_runtime().register_host(const_cast<void *>(h_ptr), reg_bytes)) {
+    bool kept = false;
+    {
+      std::lock_guard<std::mutex> lock(pool.mtx);
+      auto it = pool.live_slabs.find(h_ptr);
+      if (it != pool.live_slabs.end()) {
+        it->second.pinned = true;
+        kept = true;
+      }
+    }
+    if (kept) {
+      AtomicPoolStats &st = atomic_stats();
+      const std::uint64_t cur =
+          st.host_pinned_bytes.fetch_add(static_cast<std::uint64_t>(reg_bytes),
+                                         std::memory_order_relaxed) +
+          static_cast<std::uint64_t>(reg_bytes);
+      update_peak(st.host_pinned_peak_bytes, cur);
+      st.host_pin_registrations.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      cuda_pin_runtime().unregister_host(const_cast<void *>(h_ptr));
+    }
+  }
+#endif
+}
+
+void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *h_src,
+                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
+                     [[maybe_unused]] enzo::target::FieldGroupIndex group,
+                     [[maybe_unused]] bool try_pin) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (bytes == 0 || d_dst == nullptr || h_src == nullptr) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled() || d_dst == h_src) {
+    return;
+  }
+  if (try_pin) {
+    maybe_pin_host_slab(h_src, bytes);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const int rc = omp_target_memcpy(d_dst, const_cast<void *>(h_src), bytes, 0, 0,
+                                   enzo::target::target_device(), enzo::target::host_device());
+  const auto dt_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
+          .count();
+  if (rc != 0) {
+    ENZO_VFAIL("EnzoDevicePool::memcpy_h2d failed (rc={}, bytes={}).\n", rc, bytes);
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.h2d_calls.fetch_add(1, std::memory_order_relaxed);
+  if (dt_ns > 0) {
+    st.h2d_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
+  }
+  const std::size_t g = group_slot(group);
+  st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
+  if (enzo_omp::profile_enabled()) {
+    enzo_omp::profile_add(enzo_omp::PROF_DEV_H2D, level, static_cast<double>(dt_ns) * 1e-9);
+    enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_H2D, bytes);
+  }
+#endif
+}
+
+void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *d_src,
+                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
+                     [[maybe_unused]] enzo::target::FieldGroupIndex group,
+                     [[maybe_unused]] bool try_pin) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (bytes == 0 || h_dst == nullptr || d_src == nullptr) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled() || h_dst == d_src) {
+    return;
+  }
+  if (try_pin) {
+    maybe_pin_host_slab(h_dst, bytes);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const int rc = omp_target_memcpy(h_dst, const_cast<void *>(d_src), bytes, 0, 0,
+                                   enzo::target::host_device(), enzo::target::target_device());
+  const auto dt_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
+          .count();
+  if (rc != 0) {
+    ENZO_VFAIL("EnzoDevicePool::memcpy_d2h failed (rc={}, bytes={}).\n", rc, bytes);
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.d2h_calls.fetch_add(1, std::memory_order_relaxed);
+  if (dt_ns > 0) {
+    st.d2h_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
+  }
+  const std::size_t g = group_slot(group);
+  st.groups[g].d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.groups[g].d2h_calls.fetch_add(1, std::memory_order_relaxed);
+  if (enzo_omp::profile_enabled()) {
+    enzo_omp::profile_add(enzo_omp::PROF_DEV_D2H, level, static_cast<double>(dt_ns) * 1e-9);
+    enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_D2H, bytes);
+  }
+#endif
 }
 
 }  // namespace
@@ -189,6 +586,9 @@ PoolStats stats() noexcept {
   out.host_peak_bytes = s.host_peak_bytes.load(std::memory_order_relaxed);
   out.dev_live_bytes = s.dev_live_bytes.load(std::memory_order_relaxed);
   out.dev_peak_bytes = s.dev_peak_bytes.load(std::memory_order_relaxed);
+  out.host_pinned_bytes = s.host_pinned_bytes.load(std::memory_order_relaxed);
+  out.host_pinned_peak_bytes = s.host_pinned_peak_bytes.load(std::memory_order_relaxed);
+  out.host_pin_registrations = s.host_pin_registrations.load(std::memory_order_relaxed);
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     out.groups[g].h2d_bytes = s.groups[g].h2d_bytes.load(std::memory_order_relaxed);
     out.groups[g].h2d_calls = s.groups[g].h2d_calls.load(std::memory_order_relaxed);
@@ -217,6 +617,9 @@ void reset_stats() noexcept {
                           std::memory_order_relaxed);
   s.dev_peak_bytes.store(s.dev_live_bytes.load(std::memory_order_relaxed),
                          std::memory_order_relaxed);
+  s.host_pinned_peak_bytes.store(s.host_pinned_bytes.load(std::memory_order_relaxed),
+                                 std::memory_order_relaxed);
+  s.host_pin_registrations.store(0, std::memory_order_relaxed);
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     s.groups[g].h2d_bytes.store(0, std::memory_order_relaxed);
     s.groups[g].h2d_calls.store(0, std::memory_order_relaxed);
@@ -271,6 +674,11 @@ void print_transfer_report(double total_wall_s) noexcept {
       static_cast<unsigned long long>(s.host_pool_hits),
       static_cast<unsigned long long>(s.host_pool_misses), host_hit_pct,
       static_cast<double>(s.host_peak_bytes) * kInvMiB);
+  if (s.host_pin_registrations > 0) {
+    std::printf(" | PinnedHost: %.2f MiB (%llu regs)",
+                static_cast<double>(s.host_pinned_peak_bytes) * kInvMiB,
+                static_cast<unsigned long long>(s.host_pin_registrations));
+  }
   if (total_wall_s > 0.0) {
     std::printf(" | PCIe Share: %.2f%%", xfer_pct);
   }
@@ -293,20 +701,27 @@ std::size_t round_up_pool_bin(std::size_t bytes) noexcept {
   if (bytes == 0) {
     return 0;
   }
-  const std::size_t aligned =
-      ((bytes + enzo::target::kSlabAlignBytes - 1) / enzo::target::kSlabAlignBytes) *
-      enzo::target::kSlabAlignBytes;
-  if (aligned <= 4096) {
-    return ((aligned + 511) / 512) * 512;
+  // Every bin is a multiple of kHostPageBytes (4 KiB), ensuring exclusive OS
+  // pages for CUDA host-memory registration and collapsing tiny bins (< 64 KiB)
+  // into power-of-2 buckets for higher AMR slab reuse.
+  if (bytes <= kHostPageBytes) {
+    return kHostPageBytes;
   }
-  // Quarter-octave bins above 4 KiB cap internal fragmentation at <= 25% while
-  // achieving high reuse across AMR RebuildHierarchy grid sizes.
-  std::size_t p2 = 4096;
-  while ((p2 << 1) != 0 && (p2 << 1) <= aligned) {
+  if (bytes <= 65536) {
+    std::size_t p2 = kHostPageBytes << 1;
+    while (p2 < bytes) {
+      p2 <<= 1;
+    }
+    return p2;
+  }
+  // Quarter-octave bins above 64 KiB (step >= 16 KiB, always page-aligned) cap
+  // internal fragmentation at <= 25% while maintaining high reuse across AMR rebuilds.
+  std::size_t p2 = 65536;
+  while ((p2 << 1) != 0 && (p2 << 1) <= bytes) {
     p2 <<= 1;
   }
   const std::size_t step = p2 >> 2;
-  return ((aligned + step - 1) / step) * step;
+  return ((bytes + step - 1) / step) * step;
 }
 
 void *alloc_host_slab(std::size_t bytes) {
@@ -314,30 +729,49 @@ void *alloc_host_slab(std::size_t bytes) {
     return nullptr;
   }
   const std::size_t bin = round_up_pool_bin(bytes);
+  const std::size_t max_reuse = bin + (bin >> 2);  // <= 1.25x best-fit reuse
   HostPoolState &pool = host_pool();
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
-    auto it = pool.free_bins.find(bin);
-    if (it != pool.free_bins.end() && !it->second.empty()) {
-      void *ptr = it->second.back();
-      it->second.pop_back();
-      pool.cached_bytes -= bin;
-      AtomicPoolStats &st = atomic_stats();
-      st.host_pool_hits.fetch_add(1, std::memory_order_relaxed);
-      const std::uint64_t live =
-          st.host_live_bytes.fetch_add(static_cast<std::uint64_t>(bin), std::memory_order_relaxed) +
-          static_cast<std::uint64_t>(bin);
-      update_peak(st.host_peak_bytes, live);
-      return ptr;
+    auto try_pop = [&](std::map<std::size_t, std::vector<void *>> &bins,
+                       bool is_pinned) -> void * {
+      for (auto it = bins.lower_bound(bin); it != bins.end() && it->first <= max_reuse; ++it) {
+        if (!it->second.empty()) {
+          void *ptr = it->second.back();
+          it->second.pop_back();
+          const std::size_t actual_bin = it->first;
+          pool.cached_bytes -= actual_bin;
+          pool.live_slabs[ptr] = HostSlabRec{actual_bin, is_pinned, is_pinned};
+          AtomicPoolStats &st = atomic_stats();
+          st.host_pool_hits.fetch_add(1, std::memory_order_relaxed);
+          const std::uint64_t live =
+              st.host_live_bytes.fetch_add(static_cast<std::uint64_t>(actual_bin),
+                                           std::memory_order_relaxed) +
+              static_cast<std::uint64_t>(actual_bin);
+          update_peak(st.host_peak_bytes, live);
+          return ptr;
+        }
+      }
+      return nullptr;
+    };
+    if (void *p = try_pop(pool.pinned_free_bins, true)) {
+      return p;
+    }
+    if (void *p = try_pop(pool.pageable_free_bins, false)) {
+      return p;
     }
   }
 
   void *ptr = nullptr;
-  if (posix_memalign(&ptr, enzo::target::kSlabAlignBytes, bin) != 0 || ptr == nullptr) {
+  if (posix_memalign(&ptr, kHostPageBytes, bin) != 0 || ptr == nullptr) {
     trim_free_caches();
-    if (posix_memalign(&ptr, enzo::target::kSlabAlignBytes, bin) != 0 || ptr == nullptr) {
+    if (posix_memalign(&ptr, kHostPageBytes, bin) != 0 || ptr == nullptr) {
       ENZO_VFAIL("EnzoDevicePool::alloc_host_slab failed for {} bytes (bin={}).\n", bytes, bin);
     }
+  }
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    pool.live_slabs[ptr] = HostSlabRec{bin, false, false};
   }
   AtomicPoolStats &st = atomic_stats();
   st.host_pool_misses.fetch_add(1, std::memory_order_relaxed);
@@ -356,18 +790,39 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     std::free(ptr);
     return;
   }
-  const std::size_t bin = round_up_pool_bin(bytes);
-  atomic_stats().host_live_bytes.fetch_sub(static_cast<std::uint64_t>(bin),
-                                           std::memory_order_relaxed);
   HostPoolState &pool = host_pool();
-  std::lock_guard<std::mutex> lock(pool.mtx);
-  const std::size_t host_cap = host_pool_max_cached_bytes();
-  if (bin <= host_cap / 2 && pool.cached_bytes + bin <= host_cap) {
-    pool.free_bins[bin].push_back(ptr);
-    pool.cached_bytes += bin;
-    return;
+  std::size_t actual_bin = round_up_pool_bin(bytes);
+  bool is_pinned = false;
+  bool should_free = false;
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    auto it = pool.live_slabs.find(ptr);
+    if (it != pool.live_slabs.end()) {
+      actual_bin = it->second.bin;
+      is_pinned = it->second.pinned;
+      pool.live_slabs.erase(it);
+    }
+    atomic_stats().host_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
+                                             std::memory_order_relaxed);
+    const std::size_t host_cap = host_pool_max_cached_bytes();
+    if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
+      auto &bins = is_pinned ? pool.pinned_free_bins : pool.pageable_free_bins;
+      bins[actual_bin].push_back(ptr);
+      pool.cached_bytes += actual_bin;
+      return;
+    }
+    should_free = true;
   }
-  std::free(ptr);
+  if (should_free) {
+    if (is_pinned) {
+      unregister_pinned_ptr(ptr, actual_bin);
+    }
+    std::free(ptr);
+  }
+}
+
+void pin_host_slab(const void *ptr) noexcept {
+  maybe_pin_host_slab(ptr, kHostPageBytes);
 }
 
 void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
@@ -377,38 +832,100 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   }
   const int dev = enzo::target::target_device();
   const std::size_t bin = round_up_pool_bin(bytes);
-  const std::pair<int, std::size_t> key{dev, bin};
+  const std::size_t max_reuse = bin + (bin >> 1);  // <= 1.5x best-fit reuse
   DevicePoolState &pool = device_pool_state();
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
-    auto it = pool.free_bins.find(key);
-    if (it != pool.free_bins.end() && !it->second.empty()) {
-      void *ptr = it->second.back();
-      it->second.pop_back();
-      pool.cached_bytes -= bin;
-      AtomicPoolStats &st = atomic_stats();
-      st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
-      const std::uint64_t live =
-          st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin), std::memory_order_relaxed) +
-          static_cast<std::uint64_t>(bin);
-      update_peak(st.dev_peak_bytes, live);
-      return ptr;
+    for (auto it = pool.free_bins.lower_bound({dev, bin});
+         it != pool.free_bins.end() && it->first.first == dev && it->first.second <= max_reuse;
+         ++it) {
+      if (!it->second.empty()) {
+        const DevFreeEntry entry = it->second.back();
+        it->second.pop_back();
+        const std::size_t actual_bin = it->first.second;
+        pool.cached_bytes -= actual_bin;
+        pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, entry.from_arena};
+        AtomicPoolStats &st = atomic_stats();
+        st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
+        const std::uint64_t live =
+            st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(actual_bin),
+                                        std::memory_order_relaxed) +
+            static_cast<std::uint64_t>(actual_bin);
+        update_peak(st.dev_peak_bytes, live);
+        return entry.ptr;
+      }
+    }
+
+    // Fast bump-pointer sub-allocation from 32 MiB VRAM arena chunks for slabs <= 2 MiB.
+    if (bin <= kDevArenaMaxSlabBytes) {
+      for (DevArenaChunk &ch : pool.arena_chunks) {
+        if (ch.dev == dev && ch.used + bin <= ch.size) {
+          void *ptr = static_cast<std::uint8_t *>(ch.base) + ch.used;
+          ch.used += bin;
+          pool.live_bins[ptr] = DevSlabRec{bin, true};
+          AtomicPoolStats &st = atomic_stats();
+          st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
+          const std::uint64_t live =
+              st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                          std::memory_order_relaxed) +
+              static_cast<std::uint64_t>(bin);
+          update_peak(st.dev_peak_bytes, live);
+          return ptr;
+        }
+      }
     }
   }
 
   const bool prof = enzo_omp::profile_enabled();
   const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
+  const std::size_t max_cached = device_pool_max_cached_bytes();
+  bool try_arena = (bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
+  if (try_arena) {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    if (pool.arena_total_bytes + kDevArenaChunkBytes > max_cached / 2) {
+      try_arena = false;
+    }
+  }
+
+  if (try_arena) {
+    void *chunk_base = omp_target_alloc(kDevArenaChunkBytes, dev);
+    if (chunk_base != nullptr) {
+      void *d_ptr = chunk_base;
+      {
+        std::lock_guard<std::mutex> lock(pool.mtx);
+        pool.arena_chunks.push_back(DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, dev});
+        pool.arena_total_bytes += kDevArenaChunkBytes;
+        pool.live_bins[d_ptr] = DevSlabRec{bin, true};
+      }
+      AtomicPoolStats &st = atomic_stats();
+      st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
+      const std::uint64_t live =
+          st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin), std::memory_order_relaxed) +
+          static_cast<std::uint64_t>(bin);
+      update_peak(st.dev_peak_bytes, live);
+      if (prof) {
+        enzo_omp::profile_add(enzo_omp::PROF_DEV_ALLOC, 0, enzo_omp::profile_wtime() - t0);
+        enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_ALLOC, kDevArenaChunkBytes);
+      }
+      return d_ptr;
+    }
+  }
+
   void *d_ptr = omp_target_alloc(bin, dev);
   if (d_ptr == nullptr) {
     {
       std::lock_guard<std::mutex> lock(pool.mtx);
-      pool.release_all_locked();
+      pool.release_all_locked(/*release_arenas=*/false);
     }
     d_ptr = omp_target_alloc(bin, dev);
     if (d_ptr == nullptr) {
       ENZO_VFAIL("EnzoDevicePool::alloc_device_slab failed for {} bytes (bin={}) on device {}.\n",
                  bytes, bin, dev);
     }
+  }
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    pool.live_bins[d_ptr] = DevSlabRec{bin, false};
   }
   AtomicPoolStats &st = atomic_stats();
   st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
@@ -436,18 +953,32 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     omp_target_free(d_ptr, dev);
     return;
   }
-  const std::size_t bin = round_up_pool_bin(bytes);
-  atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(bin),
-                                          std::memory_order_relaxed);
   const std::size_t max_cached = device_pool_max_cached_bytes();
   DevicePoolState &pool = device_pool_state();
-  std::lock_guard<std::mutex> lock(pool.mtx);
-  if (max_cached > 0 && bin <= max_cached / 2 && pool.cached_bytes + bin <= max_cached) {
-    pool.free_bins[{dev, bin}].push_back(d_ptr);
-    pool.cached_bytes += bin;
-    return;
+  std::size_t actual_bin = round_up_pool_bin(bytes);
+  bool from_arena = false;
+  bool should_free = false;
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    auto it = pool.live_bins.find(d_ptr);
+    if (it != pool.live_bins.end()) {
+      actual_bin = it->second.bin;
+      from_arena = it->second.from_arena;
+      pool.live_bins.erase(it);
+    }
+    atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
+                                            std::memory_order_relaxed);
+    if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
+                       pool.cached_bytes + actual_bin <= max_cached)) {
+      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena});
+      pool.cached_bytes += actual_bin;
+      return;
+    }
+    should_free = true;
   }
-  omp_target_free(d_ptr, dev);
+  if (should_free) {
+    omp_target_free(d_ptr, dev);
+  }
 #endif
 }
 
@@ -509,74 +1040,14 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #endif
 }
 
-void memcpy_h2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *h_src,
-                [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
-                [[maybe_unused]] enzo::target::FieldGroupIndex group) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (bytes == 0 || d_dst == nullptr || h_src == nullptr) {
-    return;
-  }
-  if (enzo::target::unified_memory_compiled() || d_dst == h_src) {
-    return;
-  }
-  const auto t0 = std::chrono::steady_clock::now();
-  const int rc = omp_target_memcpy(d_dst, const_cast<void *>(h_src), bytes, 0, 0,
-                                   enzo::target::target_device(), enzo::target::host_device());
-  const auto dt_ns =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
-          .count();
-  if (rc != 0) {
-    ENZO_VFAIL("EnzoDevicePool::memcpy_h2d failed (rc={}, bytes={}).\n", rc, bytes);
-  }
-  AtomicPoolStats &st = atomic_stats();
-  st.h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
-  st.h2d_calls.fetch_add(1, std::memory_order_relaxed);
-  if (dt_ns > 0) {
-    st.h2d_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
-  }
-  const std::size_t g = group_slot(group);
-  st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
-  st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
-  if (enzo_omp::profile_enabled()) {
-    enzo_omp::profile_add(enzo_omp::PROF_DEV_H2D, level, static_cast<double>(dt_ns) * 1e-9);
-    enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_H2D, bytes);
-  }
-#endif
+void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level,
+                enzo::target::FieldGroupIndex group) {
+  memcpy_h2d_impl(d_dst, h_src, bytes, level, group, /*try_pin=*/true);
 }
 
-void memcpy_d2h([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *d_src,
-                [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
-                [[maybe_unused]] enzo::target::FieldGroupIndex group) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (bytes == 0 || h_dst == nullptr || d_src == nullptr) {
-    return;
-  }
-  if (enzo::target::unified_memory_compiled() || h_dst == d_src) {
-    return;
-  }
-  const auto t0 = std::chrono::steady_clock::now();
-  const int rc = omp_target_memcpy(h_dst, const_cast<void *>(d_src), bytes, 0, 0,
-                                   enzo::target::host_device(), enzo::target::target_device());
-  const auto dt_ns =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
-          .count();
-  if (rc != 0) {
-    ENZO_VFAIL("EnzoDevicePool::memcpy_d2h failed (rc={}, bytes={}).\n", rc, bytes);
-  }
-  AtomicPoolStats &st = atomic_stats();
-  st.d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
-  st.d2h_calls.fetch_add(1, std::memory_order_relaxed);
-  if (dt_ns > 0) {
-    st.d2h_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
-  }
-  const std::size_t g = group_slot(group);
-  st.groups[g].d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
-  st.groups[g].d2h_calls.fetch_add(1, std::memory_order_relaxed);
-  if (enzo_omp::profile_enabled()) {
-    enzo_omp::profile_add(enzo_omp::PROF_DEV_D2H, level, static_cast<double>(dt_ns) * 1e-9);
-    enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_D2H, bytes);
-  }
-#endif
+void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, Eint level,
+                enzo::target::FieldGroupIndex group) {
+  memcpy_d2h_impl(h_dst, d_src, bytes, level, group, /*try_pin=*/true);
 }
 
 void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src,
@@ -603,11 +1074,178 @@ void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src
 #endif
 }
 
+ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
+  if (bytes == 0) {
+    return;
+  }
+  StagingPoolState &sp = staging_pool();
+  const int cur_dev = enzo::target::gpu_active() ? enzo::target::target_device() : -1;
+  StagingSlot local{};
+  int chosen = -1;
+  {
+    std::lock_guard<std::mutex> lock(sp.mtx);
+    int best_fit = -1;
+    int largest_free = -1;
+    for (int i = 0; i < static_cast<int>(sp.slots.size()); ++i) {
+      const StagingSlot &s = sp.slots[static_cast<std::size_t>(i)];
+      if (s.in_use) {
+        continue;
+      }
+      if (s.cap >= bytes && s.dev == cur_dev) {
+        if (best_fit < 0 || s.cap < sp.slots[static_cast<std::size_t>(best_fit)].cap) {
+          best_fit = i;
+        }
+      }
+      if (largest_free < 0 || s.cap > sp.slots[static_cast<std::size_t>(largest_free)].cap) {
+        largest_free = i;
+      }
+    }
+    chosen = (best_fit >= 0) ? best_fit : largest_free;
+    if (chosen < 0) {
+      chosen = static_cast<int>(sp.slots.size());
+      sp.slots.push_back(StagingSlot{});
+    }
+    sp.slots[static_cast<std::size_t>(chosen)].in_use = true;
+    local = sp.slots[static_cast<std::size_t>(chosen)];
+  }
+
+  if (local.cap < bytes || local.dev != cur_dev || local.h_ptr == nullptr ||
+      local.d_ptr == nullptr) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+    if (local.d_ptr != nullptr && local.d_ptr != local.h_ptr) {
+      omp_target_free(local.d_ptr, local.dev);
+    }
+#endif
+    if (local.h_ptr != nullptr) {
+      if (local.pinned) {
+        unregister_pinned_ptr(local.h_ptr, local.cap);
+      }
+      std::free(local.h_ptr);
+    }
+    local.h_ptr = nullptr;
+    local.d_ptr = nullptr;
+    local.pinned = false;
+
+    const std::size_t new_cap =
+        std::max<std::size_t>(align_up_page(bytes), std::max<std::size_t>(65536, local.cap * 2));
+    void *h_new = nullptr;
+    if (posix_memalign(&h_new, kHostPageBytes, new_cap) != 0 || h_new == nullptr) {
+      trim_free_caches();
+      if (posix_memalign(&h_new, kHostPageBytes, new_cap) != 0 || h_new == nullptr) {
+        std::lock_guard<std::mutex> lock(sp.mtx);
+        sp.slots[static_cast<std::size_t>(chosen)] = StagingSlot{};
+        ENZO_VFAIL("ScopedStagingBuffer host alloc failed for {} bytes.\n", new_cap);
+      }
+    }
+    bool h_pinned = false;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+    if (cur_dev >= 0 && enzo::target::gpu_active() &&
+        enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest &&
+        pinned_host_pool_max_bytes() > 0) {
+      if (cuda_pin_runtime().register_host(h_new, new_cap)) {
+        h_pinned = true;
+        AtomicPoolStats &st = atomic_stats();
+        const std::uint64_t cur =
+            st.host_pinned_bytes.fetch_add(static_cast<std::uint64_t>(new_cap),
+                                           std::memory_order_relaxed) +
+            static_cast<std::uint64_t>(new_cap);
+        update_peak(st.host_pinned_peak_bytes, cur);
+        st.host_pin_registrations.fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+#endif
+    void *d_new = h_new;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+    if (cur_dev >= 0 && enzo::target::gpu_active()) {
+      const bool prof = enzo_omp::profile_enabled();
+      const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
+      d_new = omp_target_alloc(new_cap, cur_dev);
+      if (d_new == nullptr) {
+        trim_free_caches();
+        d_new = omp_target_alloc(new_cap, cur_dev);
+      }
+      if (d_new == nullptr) {
+        if (h_pinned) {
+          unregister_pinned_ptr(h_new, new_cap);
+        }
+        std::free(h_new);
+        std::lock_guard<std::mutex> lock(sp.mtx);
+        sp.slots[static_cast<std::size_t>(chosen)] = StagingSlot{};
+        ENZO_VFAIL("ScopedStagingBuffer device alloc failed for {} bytes.\n", new_cap);
+      }
+      if (prof) {
+        enzo_omp::profile_add(enzo_omp::PROF_DEV_ALLOC, 0, enzo_omp::profile_wtime() - t0);
+        enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_ALLOC, new_cap);
+      }
+    }
+#endif
+    local.h_ptr = h_new;
+    local.d_ptr = d_new;
+    local.cap = new_cap;
+    local.dev = cur_dev;
+    local.pinned = h_pinned;
+    local.in_use = true;
+    {
+      std::lock_guard<std::mutex> lock(sp.mtx);
+      sp.slots[static_cast<std::size_t>(chosen)] = local;
+    }
+  }
+
+  slot_id_ = chosen;
+  host_ = static_cast<std::uint8_t *>(local.h_ptr);
+  device_ = static_cast<std::uint8_t *>(local.d_ptr);
+  capacity_ = local.cap;
+}
+
+ScopedStagingBuffer::~ScopedStagingBuffer() noexcept {
+  if (slot_id_ < 0) {
+    return;
+  }
+  StagingPoolState &sp = staging_pool();
+  std::lock_guard<std::mutex> lock(sp.mtx);
+  if (static_cast<std::size_t>(slot_id_) < sp.slots.size()) {
+    sp.slots[static_cast<std::size_t>(slot_id_)].in_use = false;
+  }
+}
+
+void ScopedStagingBuffer::upload(std::size_t bytes, Eint level,
+                                 enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
+    return;
+  }
+  memcpy_h2d_impl(device_, host_, bytes, level, group, /*try_pin=*/false);
+}
+
+void ScopedStagingBuffer::download(std::size_t bytes, Eint level,
+                                   enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
+    return;
+  }
+  memcpy_d2h_impl(host_, device_, bytes, level, group, /*try_pin=*/false);
+}
+
+void ScopedStagingBuffer::upload_slice(std::size_t offset, std::size_t bytes, Eint level,
+                                       enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
+    return;
+  }
+  memcpy_h2d_impl(device_ + offset, host_ + offset, bytes, level, group, /*try_pin=*/false);
+}
+
+void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, Eint level,
+                                         enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
+    return;
+  }
+  memcpy_d2h_impl(host_ + offset, device_ + offset, bytes, level, group, /*try_pin=*/false);
+}
+
 void trim_free_caches() noexcept {
   {
     HostPoolState &hp = host_pool();
     std::lock_guard<std::mutex> lock(hp.mtx);
-    hp.release_all_locked();
+    hp.release_all_locked(/*unregister_cuda=*/true);
   }
   {
     DevicePoolState &dp = device_pool_state();
@@ -618,7 +1256,17 @@ void trim_free_caches() noexcept {
 
 void shutdown() noexcept {
   enzo::cooling::free_device_tables();
-  trim_free_caches();
+  staging_pool().release_all(/*unregister_cuda=*/true);
+  {
+    HostPoolState &hp = host_pool();
+    std::lock_guard<std::mutex> lock(hp.mtx);
+    hp.release_all_locked(/*unregister_cuda=*/true);
+  }
+  {
+    DevicePoolState &dp = device_pool_state();
+    std::lock_guard<std::mutex> lock(dp.mtx);
+    dp.release_all_locked(/*release_arenas=*/true);
+  }
 }
 
 }  // namespace enzo::device_pool

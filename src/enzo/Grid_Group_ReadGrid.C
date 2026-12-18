@@ -388,6 +388,10 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
     }  // end: loop over fields
 
+    if (BaryonSlab_ != nullptr) {
+      enzo::device_pool::pin_host_slab(BaryonSlab_);
+    }
+
     if (HydroMethod ==
         MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
 

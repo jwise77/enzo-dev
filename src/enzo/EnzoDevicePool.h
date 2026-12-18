@@ -49,6 +49,9 @@ struct PoolStats {
   std::uint64_t host_peak_bytes = 0;
   std::uint64_t dev_live_bytes = 0;
   std::uint64_t dev_peak_bytes = 0;
+  std::uint64_t host_pinned_bytes = 0;
+  std::uint64_t host_pinned_peak_bytes = 0;
+  std::uint64_t host_pin_registrations = 0;
   std::array<GroupTransferStats, kNumTransferGroups> groups{};
 };
 
@@ -60,6 +63,7 @@ std::size_t round_up_pool_bin(std::size_t bytes) noexcept;
 
 void *alloc_host_slab(std::size_t bytes);
 void free_host_slab(void *ptr, std::size_t bytes) noexcept;
+void pin_host_slab(const void *ptr) noexcept;
 
 template <typename T>
 inline void zero_host_slab_numa(T *ptr, std::size_t count) noexcept {
@@ -88,6 +92,41 @@ void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level = 
 void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, Eint level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2d(void *d_dst, const void *d_src, std::size_t bytes);
+
+// Reusable, monotonically-growing pinned-host + device staging buffer pair.
+// Thread-safe and reentrant: each live ScopedStagingBuffer checks out a distinct
+// persistent slot and returns it on destruction with zero per-call alloc/free churn.
+class ScopedStagingBuffer {
+ public:
+  explicit ScopedStagingBuffer(std::size_t bytes);
+  ~ScopedStagingBuffer() noexcept;
+
+  ScopedStagingBuffer(const ScopedStagingBuffer &) = delete;
+  ScopedStagingBuffer &operator=(const ScopedStagingBuffer &) = delete;
+  ScopedStagingBuffer(ScopedStagingBuffer &&) = delete;
+  ScopedStagingBuffer &operator=(ScopedStagingBuffer &&) = delete;
+
+  std::uint8_t *host() const noexcept { return host_; }
+  std::uint8_t *device() const noexcept { return device_; }
+  std::size_t capacity() const noexcept { return capacity_; }
+
+  void upload(std::size_t bytes, Eint level = 0,
+              enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void download(std::size_t bytes, Eint level = 0,
+                enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void upload_slice(std::size_t offset, std::size_t bytes, Eint level = 0,
+                    enzo::target::FieldGroupIndex group =
+                        enzo::target::FieldGroupIndex::kCount) const;
+  void download_slice(std::size_t offset, std::size_t bytes, Eint level = 0,
+                      enzo::target::FieldGroupIndex group =
+                          enzo::target::FieldGroupIndex::kCount) const;
+
+ private:
+  int slot_id_ = -1;
+  std::uint8_t *host_ = nullptr;
+  std::uint8_t *device_ = nullptr;
+  std::size_t capacity_ = 0;
+};
 
 void trim_free_caches() noexcept;
 void shutdown() noexcept;

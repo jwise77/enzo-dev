@@ -822,18 +822,12 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
   const std::size_t o_t = pdf_align128(b_d);
   const std::size_t total_bytes = pdf_align128(o_t + b_t);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data(), h_descs.data(), b_d);
-  std::memcpy(h_pack.data() + o_t, h_tiles.data(), b_t);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
+  std::uint8_t *h_pack = stage.host();
+  std::memcpy(h_pack, h_descs.data(), b_d);
+  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
+  std::uint8_t *d_pack = stage.device();
+  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = reinterpret_cast<const Pgm1Desc *>(d_pack);
   const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
@@ -870,9 +864,6 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
     }
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return true;
 }
 
@@ -1197,23 +1188,18 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
   const std::size_t o_ct = pdf_align128(o_cm + b_cm);
   const std::size_t total_bytes = pdf_align128(o_ct + b_ct);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  if (!h_bdeps.empty()) std::memcpy(h_pack.data() + o_bd, h_bdeps.data(), b_bd);
-  if (!h_btiles.empty()) std::memcpy(h_pack.data() + o_bt, h_btiles.data(), b_bt);
-  if (!h_boxes.empty()) std::memcpy(h_pack.data() + o_bx, h_boxes.data(), b_bx);
-  if (!h_ovl.empty()) std::memcpy(h_pack.data() + o_ov, h_ovl.data(), b_ov);
-  if (!h_otiles.empty()) std::memcpy(h_pack.data() + o_ot, h_otiles.data(), b_ot);
-  if (!h_comov.empty()) std::memcpy(h_pack.data() + o_cm, h_comov.data(), b_cm);
-  if (!h_ctiles.empty()) std::memcpy(h_pack.data() + o_ct, h_ctiles.data(), b_ct);
+  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
+  std::uint8_t *h_pack = stage.host();
+  if (!h_bdeps.empty()) std::memcpy(h_pack + o_bd, h_bdeps.data(), b_bd);
+  if (!h_btiles.empty()) std::memcpy(h_pack + o_bt, h_btiles.data(), b_bt);
+  if (!h_boxes.empty()) std::memcpy(h_pack + o_bx, h_boxes.data(), b_bx);
+  if (!h_ovl.empty()) std::memcpy(h_pack + o_ov, h_ovl.data(), b_ov);
+  if (!h_otiles.empty()) std::memcpy(h_pack + o_ot, h_otiles.data(), b_ot);
+  if (!h_comov.empty()) std::memcpy(h_pack + o_cm, h_comov.data(), b_cm);
+  if (!h_ctiles.empty()) std::memcpy(h_pack + o_ct, h_ctiles.data(), b_ct);
 
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  std::uint8_t *d_pack = stage.device();
+  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_bd = reinterpret_cast<const BaryDepDesc *>(d_pack + o_bd);
   const auto *d_bt = reinterpret_cast<const PdfTile *>(d_pack + o_bt);
@@ -1358,9 +1344,6 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     }
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return true;
 }
 
@@ -1451,18 +1434,12 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
   const std::size_t o_t = pdf_align128(b_d);
   const std::size_t total_bytes = pdf_align128(o_t + b_t);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data(), h_descs.data(), b_d);
-  std::memcpy(h_pack.data() + o_t, h_tiles.data(), b_t);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
+  std::uint8_t *h_pack = stage.host();
+  std::memcpy(h_pack, h_descs.data(), b_d);
+  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
+  std::uint8_t *d_pack = stage.device();
+  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = reinterpret_cast<const PotProlongDesc *>(d_pack);
   const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
@@ -1526,9 +1503,6 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
                     (pd.d_src[s11] * dx + pd.d_src[s11 + 1] * om_dx) * w11;
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return true;
 }
 
@@ -1641,18 +1615,12 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
   const std::size_t o_t = pdf_align128(b_b);
   const std::size_t total_bytes = pdf_align128(o_t + b_t);
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data(), h_boxes.data(), b_b);
-  std::memcpy(h_pack.data() + o_t, h_tiles.data(), b_t);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
+  std::uint8_t *h_pack = stage.host();
+  std::memcpy(h_pack, h_boxes.data(), b_b);
+  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
+  std::uint8_t *d_pack = stage.device();
+  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_boxes = reinterpret_cast<const GravOverlapBoxDesc *>(d_pack);
   const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
@@ -1683,8 +1651,5 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
     bd.d_dst[tidx] = bd.d_src[oidx];
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return true;
 }
