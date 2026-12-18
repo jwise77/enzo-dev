@@ -752,31 +752,37 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           }
           static std::vector<Real> flat_pressure_arena;
           static std::vector<Real> flat_cw_arena;
-          if (flat_pressure_arena.size() < tot_p)
+          if (!use_ss_ppm && flat_pressure_arena.size() < tot_p)
             flat_pressure_arena.resize(tot_p);
           if (flat_cw_arena.size() < tot_cw)
             flat_cw_arena.resize(tot_cw);
-          Real *p_ptr = flat_pressure_arena.data();
+          Real *p_ptr = use_ss_ppm ? nullptr : flat_pressure_arena.data();
           Real *cw_ptr = flat_cw_arena.data();
           std::vector<std::pair<Eint, Eint>> tasks[3];
-          for (Eint d = 0; d < 3; d++)
-            tasks[d].reserve(static_cast<std::size_t>(n_tasks[d]));
+          if (!use_ss_ppm) {
+            for (Eint d = 0; d < 3; d++)
+              tasks[d].reserve(static_cast<std::size_t>(n_tasks[d]));
+          }
           for (Eint li = 0; li < n_flat_grids; li++) {
-            fgrids[li].Pressure = p_ptr;
-            p_ptr += fgrids[li].size;
+            if (!use_ss_ppm) {
+              fgrids[li].Pressure = p_ptr;
+              p_ptr += fgrids[li].size;
+            }
             for (Eint d = 0; d < 3; d++) {
               fgrids[li].CellWidthTemp[d] = cw_ptr;
               cw_ptr += fgrids[li].dims[d];
             }
-            if (fgrids[li].nxz > 1)
-              for (Eint k = 0; k < fgrids[li].dims[2]; k++)
-                tasks[0].emplace_back(li, k);
-            if (fgrids[li].nyz > 1)
-              for (Eint i = 0; i < fgrids[li].dims[0]; i++)
-                tasks[1].emplace_back(li, i);
-            if (fgrids[li].nzz > 1)
-              for (Eint j = 0; j < fgrids[li].dims[1]; j++)
-                tasks[2].emplace_back(li, j);
+            if (!use_ss_ppm) {
+              if (fgrids[li].nxz > 1)
+                for (Eint k = 0; k < fgrids[li].dims[2]; k++)
+                  tasks[0].emplace_back(li, k);
+              if (fgrids[li].nyz > 1)
+                for (Eint i = 0; i < fgrids[li].dims[0]; i++)
+                  tasks[1].emplace_back(li, i);
+              if (fgrids[li].nzz > 1)
+                for (Eint j = 0; j < fgrids[li].dims[1]; j++)
+                  tasks[2].emplace_back(li, j);
+            }
           }
 
           TIMER_START("SolveHydroEquations");
@@ -786,19 +792,27 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           Eint failed_slice = -1;
 
           if (use_ss_ppm) {
+            std::vector<grid *> b_grids(n_flat_grids);
             for (Eint li = 0; li < n_flat_grids; li++) {
-              FlatPPMGrid &fg = fgrids[li];
-              fg.g->CopyBaryonFieldToOldBaryonField();
-              if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1],
-                                              level, fg.GridGlobalStart, fg.CellWidthTemp,
-                                              fg.GravityOn, fg.NumberOfColours, fg.colnum,
-                                              fg.MinimumSupportEnergyCoefficient) == FAIL) {
-                prep_fail = TRUE;
-                break;
+              b_grids[li] = fgrids[li].g;
+            }
+            if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids) == FAIL) {
+              prep_fail = TRUE;
+            }
+            if (!prep_fail) {
+              for (Eint li = 0; li < n_flat_grids; li++) {
+                FlatPPMGrid &fg = fgrids[li];
+                if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1],
+                                                SubgridFluxesEstimate[fg.g1], level,
+                                                fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn,
+                                                fg.NumberOfColours, fg.colnum,
+                                                fg.MinimumSupportEnergyCoefficient) == FAIL) {
+                  prep_fail = TRUE;
+                  break;
+                }
               }
             }
             if (!prep_fail) {
-              std::vector<grid *> b_grids(n_flat_grids);
               std::vector<Eint> b_nsub(n_flat_grids);
               std::vector<fluxes *const *> b_sflux(n_flat_grids);
               std::vector<const std::int64_t *> b_ggs(n_flat_grids);
@@ -809,7 +823,6 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
               std::vector<Real> b_minsup(n_flat_grids);
               for (Eint li = 0; li < n_flat_grids; li++) {
                 FlatPPMGrid &fg = fgrids[li];
-                b_grids[li] = fg.g;
                 b_nsub[li] = NumberOfSubgrids[fg.g1];
                 b_sflux[li] = SubgridFluxesEstimate[fg.g1];
                 b_ggs[li] = fg.GridGlobalStart;

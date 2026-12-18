@@ -543,6 +543,7 @@ class grid {
     (for step #16) */
 
   Eint CopyBaryonFieldToOldBaryonField();
+  static Eint CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_grids);
   Eint CopyOldBaryonFieldToBaryonField();
 
   /* Copy potential field to baryon potential for output purposes. */
