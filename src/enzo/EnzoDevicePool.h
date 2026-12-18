@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
@@ -86,6 +88,25 @@ void *alloc_device_slab(std::size_t bytes);
 void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
+void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);
+
+// Thread-local RAII scope that collects zero_device_slab() calls on discrete GPU
+// and dispatches them in a single batched target kernel on flush() / destruction.
+class ScopedBatchZero {
+ public:
+  ScopedBatchZero() noexcept;
+  ~ScopedBatchZero();
+
+  ScopedBatchZero(const ScopedBatchZero &) = delete;
+  ScopedBatchZero &operator=(const ScopedBatchZero &) = delete;
+
+  void flush();
+
+ private:
+  std::vector<std::pair<void *, std::size_t>> items_;
+  std::vector<std::pair<void *, std::size_t>> *prev_ = nullptr;
+  bool active_ = false;
+};
 
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);

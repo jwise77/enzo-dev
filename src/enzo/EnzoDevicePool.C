@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -426,6 +427,15 @@ StagingPoolState &staging_pool() noexcept {
   static StagingPoolState p;
   return p;
 }
+
+thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
+
+struct ZeroSlabDesc {
+  void *ptr;
+  std::size_t bytes;
+  std::size_t word_offset;
+  std::size_t n_words;
+};
 
 void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
                          [[maybe_unused]] std::size_t xfer_bytes) noexcept {
@@ -1009,6 +1019,10 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
     std::memset(d_ptr, 0, bytes);
     return;
   }
+  if (tls_batch_zero != nullptr) {
+    tls_batch_zero->emplace_back(d_ptr, bytes);
+    return;
+  }
   const int dev = enzo::target::target_device();
   auto *raw = static_cast<unsigned char *>(d_ptr);
   if ((reinterpret_cast<std::uintptr_t>(raw) % alignof(std::uint64_t)) == 0) {
@@ -1038,6 +1052,138 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #else
   std::memset(d_ptr, 0, bytes);
 #endif
+}
+
+void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count) {
+  if (d_ptrs == nullptr || bytes == nullptr || count == 0) {
+    return;
+  }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::unified_memory_compiled() || !enzo::target::gpu_active() ||
+      enzo::target::target_device() == enzo::target::host_device()) {
+    for (std::size_t i = 0; i < count; ++i) {
+      if (d_ptrs[i] != nullptr && bytes[i] > 0) {
+        std::memset(d_ptrs[i], 0, bytes[i]);
+      }
+    }
+    return;
+  }
+  std::vector<ZeroSlabDesc> h_descs;
+  std::vector<std::size_t> h_offs;
+  h_descs.reserve(count);
+  h_offs.reserve(count + 1);
+  h_offs.push_back(0);
+  std::size_t total_items = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (d_ptrs[i] == nullptr || bytes[i] == 0) {
+      continue;
+    }
+    const std::size_t b = bytes[i];
+    const bool aligned8 = ((reinterpret_cast<std::uintptr_t>(d_ptrs[i]) & 7u) == 0);
+    const std::size_t nw = aligned8 ? (b / sizeof(std::uint64_t)) : 0;
+    const std::size_t items = aligned8 ? ((b + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t))
+                                       : b;
+    h_descs.push_back(ZeroSlabDesc{d_ptrs[i], b, total_items, nw});
+    total_items += items;
+    h_offs.push_back(total_items);
+  }
+  const std::size_t n_slabs = h_descs.size();
+  if (n_slabs == 0 || total_items == 0) {
+    return;
+  }
+  if (n_slabs == 1) {
+    auto *saved = tls_batch_zero;
+    tls_batch_zero = nullptr;
+    zero_device_slab(h_descs[0].ptr, h_descs[0].bytes);
+    tls_batch_zero = saved;
+    return;
+  }
+  const std::size_t descs_bytes = n_slabs * sizeof(ZeroSlabDesc);
+  const std::size_t offs_off = (descs_bytes + 15u) & ~std::size_t(15u);
+  const std::size_t offs_bytes = (n_slabs + 1) * sizeof(std::size_t);
+  const std::size_t pack_bytes = offs_off + offs_bytes;
+  ScopedStagingBuffer stage(pack_bytes);
+  std::memcpy(stage.host(), h_descs.data(), descs_bytes);
+  std::memcpy(stage.host() + offs_off, h_offs.data(), offs_bytes);
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
+  const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_descs, d_offs) device(dev) firstprivate(n_slabs, total_items)
+  for (std::size_t w = 0; w < total_items; ++w) {
+    std::size_t lo = 0;
+    std::size_t hi = n_slabs;
+    while (lo + 1 < hi) {
+      const std::size_t mid = lo + ((hi - lo) >> 1);
+      if (d_offs[mid] <= w) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const ZeroSlabDesc &sd = d_descs[lo];
+    const std::size_t local = w - sd.word_offset;
+    auto *raw = static_cast<unsigned char *>(sd.ptr);
+    if (sd.n_words > 0) {
+      if (local < sd.n_words) {
+        reinterpret_cast<std::uint64_t *>(raw)[local] = 0ULL;
+      } else {
+        for (std::size_t b = sd.n_words * sizeof(std::uint64_t); b < sd.bytes; ++b) {
+          raw[b] = 0U;
+        }
+      }
+    } else if ((reinterpret_cast<std::uintptr_t>(raw) & 7u) == 0) {
+      for (std::size_t b = 0; b < sd.bytes; ++b) {
+        raw[b] = 0U;
+      }
+    } else {
+      raw[local] = 0U;
+    }
+  }
+#else
+  for (std::size_t i = 0; i < count; ++i) {
+    if (d_ptrs[i] != nullptr && bytes[i] > 0) {
+      std::memset(d_ptrs[i], 0, bytes[i]);
+    }
+  }
+#endif
+}
+
+ScopedBatchZero::ScopedBatchZero() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      enzo::target::target_device() != enzo::target::host_device()) {
+    prev_ = tls_batch_zero;
+    tls_batch_zero = &items_;
+    active_ = true;
+  }
+#endif
+}
+
+void ScopedBatchZero::flush() {
+  if (!active_) {
+    return;
+  }
+  tls_batch_zero = prev_;
+  active_ = false;
+  if (items_.size() == 1) {
+    zero_device_slab(items_[0].first, items_[0].second);
+  } else if (items_.size() > 1) {
+    std::vector<void *> ptrs(items_.size());
+    std::vector<std::size_t> szs(items_.size());
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+      ptrs[i] = items_[i].first;
+      szs[i] = items_[i].second;
+    }
+    zero_device_slabs_batch(ptrs.data(), szs.data(), items_.size());
+  }
+  items_.clear();
+}
+
+ScopedBatchZero::~ScopedBatchZero() {
+  flush();
 }
 
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level,

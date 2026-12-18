@@ -89,6 +89,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "EnzoDevicePool.h"
 #include "EnzoGpuBatch.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -406,14 +407,17 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       }
     }
   } else {
+    const bool use_gpu_clear = enzo::target::gpu_active();
+    enzo::device_pool::ScopedBatchZero batch_zero_fluxes;
 #ifdef _OPENMP
-#pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
+#pragma omp parallel for if (thread_grid_loop && !use_gpu_clear) schedule(dynamic)
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->ClearBoundaryFluxes();
       if (level > 0)
         Grids[grid1]->GridData->ClearAvgElectricField();
     }
+    batch_zero_fluxes.flush();
   }
 
   /* After we calculate the ghost zones, we can initialize streaming
@@ -800,6 +804,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
               prep_fail = TRUE;
             }
             if (!prep_fail) {
+              enzo::device_pool::ScopedBatchZero batch_zero_subflux;
               for (Eint li = 0; li < n_flat_grids; li++) {
                 FlatPPMGrid &fg = fgrids[li];
                 if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1],
@@ -811,6 +816,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                   break;
                 }
               }
+              batch_zero_subflux.flush();
             }
             if (!prep_fail) {
               std::vector<Eint> b_nsub(n_flat_grids);
