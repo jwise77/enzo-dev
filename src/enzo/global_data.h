@@ -1032,6 +1032,7 @@ EXTERN RadiativeTransferSpectrumTableType RadiativeTransferSpectrumTable;
 
 EXTERN Eint LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 EXTERN Eint LevelSubCycleCount[MAX_DEPTH_OF_HIERARCHY];
+EXTERN Eint StepsSinceRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
 EXTERN Real dtRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
 EXTERN Real TimeSinceRebuildHierarchy[MAX_DEPTH_OF_HIERARCHY];
 EXTERN Real dtThisLevelSoFar[MAX_DEPTH_OF_HIERARCHY];

@@ -983,6 +983,7 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   /* Some stateful variables for EvolveLevel */
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     LevelCycleCount[i] = LevelSubCycleCount[i] = 0;
+    StepsSinceRebuildHierarchy[i] = 0;
     dtRebuildHierarchy[i] = -1.0;
     TimeSinceRebuildHierarchy[i] = 0.0;
     dtThisLevelSoFar[i] = dtThisLevel[i] = 0.0;

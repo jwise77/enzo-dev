@@ -211,10 +211,22 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
                             ConductionDynamicRebuildHierarchy);
     ret += enzo::read_param(line, "ConductionDynamicRebuildMinLevel",
                             ConductionDynamicRebuildMinLevel);
+    if (enzo::read_param(line, "RebuildHierarchyCycleSkip", int_dummy) == 1) {
+      if (int_dummy < 1) {
+        ENZO_VFAIL("RebuildHierarchyCycleSkip must be >= 1 (got {}).\n", int_dummy);
+      }
+      for (Eint lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+        RebuildHierarchyCycleSkip[lvl] = int_dummy;
+      }
+      ret++;
+    }
     if (enzo::read_param_indexed_scalar(line, "RebuildHierarchyCycleSkip", dim, int_dummy) == 1) {
       if (dim < 0 || dim >= MAX_DEPTH_OF_HIERARCHY) {
         ENZO_VFAIL("Cannot set RebuildHierarchyCycleSkip[{}], max hierarchy depth = {}.\n", dim,
                    MAX_DEPTH_OF_HIERARCHY);
+      }
+      if (int_dummy < 1) {
+        ENZO_VFAIL("RebuildHierarchyCycleSkip[{}] must be >= 1 (got {}).\n", dim, int_dummy);
       }
       RebuildHierarchyCycleSkip[dim] = int_dummy;
       ret++;

@@ -273,6 +273,21 @@ static Eint StaticLevelZero = 0;
 
 extern Eint RK2SecondStepBaryonDeposit;
 
+/* Returns true if some coarser ancestor a < level will trigger RebuildHierarchy(a)
+   immediately after EvolveLevel(level) returns (rebuilding level and all finer levels). */
+static bool AncestorWillRebuildHierarchy(Eint level) {
+  for (Eint a = level - 1; a >= 0; a--) {
+    const Eint skip = (RebuildHierarchyCycleSkip[a] > 1) ? RebuildHierarchyCycleSkip[a] : 1;
+    if (StepsSinceRebuildHierarchy[a] + 1 >= skip) {
+      return true;
+    }
+    if (a > 0 && dtThisLevelSoFar[a] < dtThisLevel[a - 1]) {
+      return false;
+    }
+  }
+  return false;
+}
+
 Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
                  Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
@@ -1579,9 +1594,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
     TIMER_SET_NGRIDS(level, NumberOfGrids);
 
     /* Rebuild the Grids on the next level down.
-       Don't bother on the last cycle, as we'll rebuild this grid soon. */
+       Don't bother on the last cycle if a coarser ancestor will rebuild
+       this level immediately after we return. */
 
-    if (dtThisLevelSoFar[level] < dtLevelAbove)
+    StepsSinceRebuildHierarchy[level]++;
+    if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
+        (level > 0 && !AncestorWillRebuildHierarchy(level)))
       RebuildHierarchy(MetaData, LevelArray, level);
 
     cycle++;

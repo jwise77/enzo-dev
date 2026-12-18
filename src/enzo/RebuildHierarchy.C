@@ -91,7 +91,8 @@ Eint MustCollectParticlesToLevelZero = FALSE;  // Set only in NestedCosmologySim
 /* RebuildHierarchy function */
 
 Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level) {
-  if (LevelSubCycleCount[level] % RebuildHierarchyCycleSkip[level]) {
+  if (RebuildHierarchyCycleSkip[level] > 1 && StepsSinceRebuildHierarchy[level] > 0 &&
+      StepsSinceRebuildHierarchy[level] < RebuildHierarchyCycleSkip[level]) {
     return SUCCESS;
   }
 
@@ -104,6 +105,11 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         TimeSinceRebuildHierarchy[i] = 0.0;
       }
     }
+  }
+
+  /* This call rebuilds level and all finer levels; reset their step counters. */
+  for (Eint i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+    StepsSinceRebuildHierarchy[i] = 0;
   }
 
   double tt0, tt1;

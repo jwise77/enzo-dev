@@ -821,6 +821,8 @@ Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid
                         "dtThisLevel", dtThisLevelCopy);
     writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), MAX_DEPTH_OF_HIERARCHY,
                         "dtThisLevelSoFar", dtThisLevelSoFarCopy);
+    writeArrayAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), MAX_DEPTH_OF_HIERARCHY,
+                        "StepsSinceRebuildHierarchy", StepsSinceRebuildHierarchy);
     writeScalarAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "Time", &MetaData.Time);
   }
   H5Gclose(metadata_group);

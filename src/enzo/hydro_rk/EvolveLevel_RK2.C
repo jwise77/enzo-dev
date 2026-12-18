@@ -170,6 +170,19 @@ static Eint StaticLevelZero = 1;
 static Eint StaticLevelZero = 0;
 #endif
 
+static bool AncestorWillRebuildHierarchy(Eint level) {
+  for (Eint a = level - 1; a >= 0; a--) {
+    const Eint skip = (RebuildHierarchyCycleSkip[a] > 1) ? RebuildHierarchyCycleSkip[a] : 1;
+    if (StepsSinceRebuildHierarchy[a] + 1 >= skip) {
+      return true;
+    }
+    if (a > 0 && dtThisLevelSoFar[a] < dtThisLevel[a - 1]) {
+      return false;
+    }
+  }
+  return false;
+}
+
 extern Eint RK2SecondStepBaryonDeposit;
 
 /* EvolveGrid function */
@@ -610,10 +623,13 @@ Eint EvolveLevel_RK2(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], E
     }  // if WritePotential
 
     /* Rebuild the Grids on the next level down.
-       Don't bother on the last cycle, as we'll rebuild this grid soon. */
+       Don't bother on the last cycle if a coarser ancestor will rebuild
+       this level immediately after we return. */
 
     //    LevelWallTime[level] += ReturnWallTime() - time1;
-    if (dtThisLevelSoFar[level] < dtLevelAbove)
+    StepsSinceRebuildHierarchy[level]++;
+    if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
+        (level > 0 && !AncestorWillRebuildHierarchy(level)))
       RebuildHierarchy(MetaData, LevelArray, level);
 
     /* Count up number of grids on this level. */

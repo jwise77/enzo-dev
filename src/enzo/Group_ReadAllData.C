@@ -393,6 +393,10 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
             dtThisLevel[level] = dtThisLevelCopy[level];
             dtThisLevelSoFar[level] = dtThisLevelSoFarCopy[level];
           }
+          if (H5Aexists(metadata_group, "StepsSinceRebuildHierarchy") > 0) {
+            readAttribute(metadata_group, enzo::hdf5_mem_type<Eint>(), "StepsSinceRebuildHierarchy",
+                          StepsSinceRebuildHierarchy, TRUE);
+          }
           readAttribute(metadata_group, enzo::hdf5_mem_type<Coord>(), "Time", &MetaData.Time, TRUE);
         }
       } else if (CheckpointRestart == TRUE) {
