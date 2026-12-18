@@ -93,23 +93,23 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
 
   if (ParticlesOn == TRUE) {
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticlePositionLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticlePositionLabel[i]);
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleVelocityLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleVelocityLabel[i]);
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleOtherLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleOtherLabel[i]);
     for (i = 0; i < nParticleAttr; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleAttributeLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleAttributeLabel[i]);
   }  // ENDIF ParticlesOn
 
   for (i = 0; i < nFields; i++)
-    strcpy(HDF5_FieldNames[iField++], FieldNames[i]);
+    enzo::copy_str(HDF5_FieldNames[iField++], 64, FieldNames[i]);
 
   /* Write global attributes */
 
   char str[100];
   hid_t atype;
-  strcpy(str, "/Parameters and Global Attributes");
+  enzo::copy_str(str, "/Parameters and Global Attributes");
   checkErr(groupId = H5Gcreate(fileId, str, 0), str);
   writeScalarAttribute(groupId, H5T_NATIVE_INT, "staggering", &stag);
   writeScalarAttribute(groupId, H5T_NATIVE_INT, "NumberOfFields", &nFields);
@@ -128,8 +128,8 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
 
   /* Open the accompanying binary index file */
 
-  strcpy(str, fileName);
-  strcat(str, ".idx");
+  enzo::copy_str(str, fileName);
+  enzo::append_str(str, ".idx");
   if ((index_file = fopen(str, "w")) == NULL) {
     enzo::print(stderr, "Error opening movie index file {}\n", str);
     error = true;
@@ -764,20 +764,20 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
 
   if (ParticlesOn == TRUE) {
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticlePositionLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticlePositionLabel[i]);
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleVelocityLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleVelocityLabel[i]);
     for (i = 0; i < 3; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleOtherLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleOtherLabel[i]);
     for (i = 0; i < nParticleAttr; i++)
-      strcpy(HDF5_FieldNames[iField++], ParticleAttributeLabel[i]);
+      enzo::copy_str(HDF5_FieldNames[iField++], 64, ParticleAttributeLabel[i]);
   }  // ENDIF ParticlesOn
 
   /* Write global attributes */
 
   char str[100];
   hid_t atype;
-  strcpy(str, "/Parameters and Global Attributes");
+  enzo::copy_str(str, "/Parameters and Global Attributes");
   checkErr(groupId = H5Gcreate(fileId_particle, str, 0), str);
   writeScalarAttribute(groupId, H5T_NATIVE_INT, "NumberOfParticleFields", &NumberOfParticleFields);
 

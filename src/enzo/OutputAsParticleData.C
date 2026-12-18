@@ -248,20 +248,20 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
   }
 
   char *logname = new char[9];
-  strcpy(logname, "OAPD.log");
+  enzo::copy_str(logname, 9, "OAPD.log");
   log_fptr = fopen(logname, "a");
   delete[] logname;
 
   for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
     char FileName[MAX_LINE_LENGTH];
-    strcpy(FileName, OutputFileName);
+    enzo::copy_str(FileName, OutputFileName);
 
     if (i == 0)
-      strcat(FileName, ".gas");
+      enzo::append_str(FileName, ".gas");
     if (i == 1)
-      strcat(FileName, ".dm");
+      enzo::append_str(FileName, ".dm");
     if (i == 2)
-      strcat(FileName, ".star");
+      enzo::append_str(FileName, ".star");
 
     if (io_log)
       enzo::print(log_fptr, "H5Fcreate with Name = {}\n", FileName);

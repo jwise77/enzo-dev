@@ -2,17 +2,18 @@
 
       subroutine fortfft(x, rank, dim1, dim2, dim3, dir)
 
+        use, intrinsic :: iso_fortran_env, only: real64
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: rank, dim1, dim2, dim3, dir
-        CMPLX_PREC :: x(dim1, dim2, dim3)
+        INTG_PREC, intent(in) :: rank, dim1, dim2, dim3, dir
+        CMPLX_PREC, intent(inout) :: x(dim1, dim2, dim3)
 
         INTG_PREC :: method
 
         character(len=8) :: choice
 
-        real*8 :: t0, t1, t2, wall_clock
+        real(kind=real64) :: t0, t1, t2, wall_clock
 
         external :: cray_st1
         external :: acml_st1
@@ -309,5 +310,4 @@
 
 !     write(0,'("FFT time = ",f10.6)') t2-t1
 
-        return
-      end
+      end subroutine fortfft

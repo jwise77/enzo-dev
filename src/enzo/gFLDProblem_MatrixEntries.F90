@@ -90,6 +90,7 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -105,12 +106,15 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
   R_PREC, intent(in) :: dx, dy, dz, dt, theta
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, target, intent(in), &
-    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) &
+    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+              1 - NGzl:Nz + NGzr) &
     :: EgCur, EgOld
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(in) &
     :: Temp, kappaE
-  real*8, intent(out) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: adjvec
+  real(kind=real64), intent(out) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
+  R_PREC, intent(inout), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                   1 - NGzl:Nz + NGzr) :: adjvec
 
 !--------------
 ! locals
@@ -126,15 +130,15 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 
   ! initialize output flag, and set matentries to have all zero values
   ier = 1
-  matentries = 0.d0
+  matentries = 0.0e0_real64
 
   ! set shortcut values
-  dtfac = dt*theta    ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
   dxi = a/dx/LenUnits
   dyi = a/dy/LenUnits
   dzi = a/dz/LenUnits
-  c = c_light           ! speed of light [cm/s]
-  StBz = 5.6704e-5_RKIND ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  c = c_light  ! speed of light [cm/s]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
   pi = pi_val
   Rmin = 1.0e-20_RKIND
 
@@ -144,7 +148,7 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
       do i = 1, Nx, 1
 
         ! initialize matrix entries
-        matentries(:, i, j, k) = 0._RKIND
+        matentries(:, i, j, k) = 0.0_RKIND
         matentries(4, i, j, k) = adjvec(i, j, k)
 
         !--------------
@@ -153,19 +157,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i, j, k) - EgOld(i - 1, j, k))*dxi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i - 1, j, k))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i - 1, j, k))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i - 1, j, k))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i - 1, j, k))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i - 1, j, k))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i - 1, j, k))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -173,15 +177,15 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
@@ -198,19 +202,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i + 1, j, k) - EgOld(i, j, k))*dxi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i + 1, j, k))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i + 1, j, k))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i + 1, j, k))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i + 1, j, k))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i + 1, j, k))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i + 1, j, k))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -218,22 +222,22 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
         ! correct diffusion coefficient for Marshak boundaries
         if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
-          acoef = 4._RKIND/3._RKIND*dxi/kappaE(i, j, k)
-          Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+          acoef = 4.0_RKIND/3.0_RKIND*dxi/kappaE(i, j, k)
+          Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
         end if
 
         !    set the relevant matrix entries. Note: the diffusive component
@@ -249,19 +253,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i, j, k) - EgOld(i, j - 1, k))*dyi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i, j - 1, k))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i, j - 1, k))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i, j - 1, k))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i, j - 1, k))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i, j - 1, k))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i, j - 1, k))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -269,15 +273,15 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
@@ -294,19 +298,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i, j + 1, k) - EgOld(i, j, k))*dyi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i, j + 1, k))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i, j + 1, k))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i, j + 1, k))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i, j + 1, k))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i, j + 1, k))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i, j + 1, k))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -314,22 +318,22 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
         ! correct diffusion coefficient for Marshak boundaries
         if ((Model >= 20) .and. (Model < 30) .and. (j == Ny) .and. (yrface == 1)) then
-          acoef = 4._RKIND/3._RKIND*dyi/kappaE(i, j, k)
-          Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+          acoef = 4.0_RKIND/3.0_RKIND*dyi/kappaE(i, j, k)
+          Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
         end if
 
         !    set the relevant matrix entries. Note: the diffusive component
@@ -345,19 +349,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i, j, k) - EgOld(i, j, k - 1))*dzi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i, j, k - 1))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i, j, k - 1))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i, j, k - 1))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i, j, k - 1))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i, j, k - 1))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i, j, k - 1))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -365,15 +369,15 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
@@ -390,19 +394,19 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         AGradEg = abs(EgOld(i, j, k + 1) - EgOld(i, j, k))*dzi
 
         !    face-centered radiation energy value
-        Egf = (EgOld(i, j, k) + EgOld(i, j, k + 1))/2._RKIND
+        Egf = (EgOld(i, j, k) + EgOld(i, j, k + 1))/2.0_RKIND
 
         !    total extinction coeff on face
-        sigT = (kappaE(i, j, k) + kappaE(i, j, k + 1))/2._RKIND
+        sigT = (kappaE(i, j, k) + kappaE(i, j, k + 1))/2.0_RKIND
 
         !    compute R for limiter based on LimType
         if ((LimType == 4) .or. (LimType == 2)) then
           R = AGradEg/Egf
           R = max(R, Rmin)
-        else                             ! all others
+        else  ! all others
           !    scaling coefficient ('effective albedo' -- LP)
-          Tf = (Temp(i, j, k) + Temp(i, j, k + 1))/2._RKIND
-          omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+          Tf = (Temp(i, j, k) + Temp(i, j, k + 1))/2.0_RKIND
+          omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
           !    face-centered R value
           R = AGradEg/Egf/omega
@@ -410,22 +414,22 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
         end if
 
         !    compute limiter
-        if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-          Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+        if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+          Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
         else if (LimType == 2) then  ! Larsen n=2 lim.
-          Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+          Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
         else if (LimType == 3) then  ! no limiter
-          Dlim = c/sigT/3._RKIND
+          Dlim = c/sigT/3.0_RKIND
         else if (LimType == 4) then  ! Zeus limiter
-          Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-        else                         ! standard Levermore-Pomraning (LP, 1981)
+          Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+        else  ! standard Levermore-Pomraning (LP, 1981)
           Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
         end if
 
         ! correct diffusion coefficient for Marshak boundaries
         if ((Model >= 20) .and. (Model < 30) .and. (k == Nz) .and. (zrface == 1)) then
-          acoef = 4._RKIND/3._RKIND*dzi/kappaE(i, j, k)
-          Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+          acoef = 4.0_RKIND/3.0_RKIND*dzi/kappaE(i, j, k)
+          Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
         end if
 
         !    set the relevant matrix entries. Note: the diffusive component
@@ -439,7 +443,6 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
     end do
   end do
 
-  return
 end subroutine gFLDProblem_MatrixEntries_3D
 !=======================================================================
 
@@ -524,6 +527,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -541,8 +545,8 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
     :: EgCur, EgOld
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr), intent(in) &
     :: Temp, kappaE
-  real*8, intent(out) :: matentries(5, x0s:x0e, x1s:x1e)
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr) :: adjvec
+  real(kind=real64), intent(out) :: matentries(5, x0s:x0e, x1s:x1e)
+  R_PREC, intent(inout), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr) :: adjvec
 
 !--------------
 ! locals
@@ -558,14 +562,14 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 
   ! initialize output flag, and set matentries to have all zero values
   ier = 1
-  matentries = 0.d0
+  matentries = 0.0e0_real64
 
   ! set shortcut values
-  dtfac = dt*theta       ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
   dxi = a/dx/LenUnits
   dyi = a/dy/LenUnits
-  c = c_light           ! speed of light [cm/s]
-  StBz = 5.6704e-5_RKIND ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  c = c_light  ! speed of light [cm/s]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
   pi = pi_val
   Rmin = 1.0e-20_RKIND
 
@@ -574,7 +578,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
     do i = 1, Nx, 1
 
       ! initialize matrix entries
-      matentries(:, i, j) = 0._RKIND
+      matentries(:, i, j) = 0.0_RKIND
       matentries(3, i, j) = adjvec(i, j)
 
       !--------------
@@ -583,19 +587,19 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       AGradEg = abs(EgOld(i, j) - EgOld(i - 1, j))*dxi
 
       !    face-centered radiation energy value
-      Egf = (EgOld(i, j) + EgOld(i - 1, j))/2._RKIND
+      Egf = (EgOld(i, j) + EgOld(i - 1, j))/2.0_RKIND
 
       !    total extinction coeff on face
-      sigT = (kappaE(i, j) + kappaE(i - 1, j))/2._RKIND
+      sigT = (kappaE(i, j) + kappaE(i - 1, j))/2.0_RKIND
 
       !    compute R for limiter based on LimType
       if ((LimType == 4) .or. (LimType == 2)) then
         R = AGradEg/Egf
         R = max(R, Rmin)
-      else                             ! all others
+      else  ! all others
         !    scaling coefficient ('effective albedo' -- LP)
-        Tf = (Temp(i, j) + Temp(i - 1, j))/2._RKIND
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        Tf = (Temp(i, j) + Temp(i - 1, j))/2.0_RKIND
+        omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
         !    face-centered R value
         R = AGradEg/Egf/omega
@@ -603,15 +607,15 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       end if
 
       !    compute limiter
-      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
       else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
       else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
+        Dlim = c/sigT/3.0_RKIND
       else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+      else  ! standard Levermore-Pomraning (LP, 1981)
         Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
       end if
 
@@ -628,19 +632,19 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       AGradEg = abs(EgOld(i + 1, j) - EgOld(i, j))*dxi
 
       !    face-centered radiation energy value
-      Egf = (EgOld(i, j) + EgOld(i + 1, j))/2._RKIND
+      Egf = (EgOld(i, j) + EgOld(i + 1, j))/2.0_RKIND
 
       !    total extinction coeff on face
-      sigT = (kappaE(i, j) + kappaE(i + 1, j))/2._RKIND
+      sigT = (kappaE(i, j) + kappaE(i + 1, j))/2.0_RKIND
 
       !    compute R for limiter based on LimType
       if ((LimType == 4) .or. (LimType == 2)) then
         R = AGradEg/Egf
         R = max(R, Rmin)
-      else                             ! all others
+      else  ! all others
         !    scaling coefficient ('effective albedo' -- LP)
-        Tf = (Temp(i, j) + Temp(i + 1, j))/2._RKIND
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        Tf = (Temp(i, j) + Temp(i + 1, j))/2.0_RKIND
+        omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
         !    face-centered R value
         R = AGradEg/Egf/omega
@@ -648,22 +652,22 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       end if
 
       !    compute limiter
-      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
       else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
       else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
+        Dlim = c/sigT/3.0_RKIND
       else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+      else  ! standard Levermore-Pomraning (LP, 1981)
         Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
       end if
 
       ! correct diffusion coefficient for Marshak boundaries
       if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
-        acoef = 4._RKIND/3._RKIND*dxi/kappaE(i, j)
-        Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+        acoef = 4.0_RKIND/3.0_RKIND*dxi/kappaE(i, j)
+        Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
       end if
 
       !    set the relevant matrix entries. Note: the diffusive component
@@ -679,19 +683,19 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       AGradEg = abs(EgOld(i, j) - EgOld(i, j - 1))*dyi
 
       !    face-centered radiation energy value
-      Egf = (EgOld(i, j) + EgOld(i, j - 1))/2._RKIND
+      Egf = (EgOld(i, j) + EgOld(i, j - 1))/2.0_RKIND
 
       !    total extinction coeff on face
-      sigT = (kappaE(i, j) + kappaE(i, j - 1))/2._RKIND
+      sigT = (kappaE(i, j) + kappaE(i, j - 1))/2.0_RKIND
 
       !    compute R for limiter based on LimType
       if ((LimType == 4) .or. (LimType == 2)) then
         R = AGradEg/Egf
         R = max(R, Rmin)
-      else                             ! all others
+      else  ! all others
         !    scaling coefficient ('effective albedo' -- LP)
-        Tf = (Temp(i, j) + Temp(i, j - 1))/2._RKIND
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        Tf = (Temp(i, j) + Temp(i, j - 1))/2.0_RKIND
+        omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
         !    face-centered R value
         R = AGradEg/Egf/omega
@@ -699,15 +703,15 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       end if
 
       !    compute limiter
-      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
       else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
       else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
+        Dlim = c/sigT/3.0_RKIND
       else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-      else                         ! standard Levermore-Pomraning lim. (LP, 1981)
+        Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+      else  ! standard Levermore-Pomraning lim. (LP, 1981)
         Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
       end if
 
@@ -724,18 +728,19 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       AGradEg = abs(EgOld(i, j + 1) - EgOld(i, j))*dyi
 
       !    face-centered radiation energy value
-      Egf = (EgOld(i, j) + EgOld(i, j + 1))/2._RKIND
+      Egf = (EgOld(i, j) + EgOld(i, j + 1))/2.0_RKIND
 
       !    total extinction coeff on face
-      sigT = (kappaE(i, j) + kappaE(i, j + 1))/2._RKIND
+      sigT = (kappaE(i, j) + kappaE(i, j + 1))/2.0_RKIND
 
       !    compute R for limiter based on LimType
       if ((LimType == 4) .or. (LimType == 2)) then
         R = AGradEg/Egf
         R = max(R, Rmin)
-      else                             ! all others
+      else  ! all others
         !    scaling coefficient ('effective albedo' -- LP)
-        omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+        Tf = (Temp(i, j) + Temp(i, j + 1))/2.0_RKIND
+        omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
         !    face-centered R value
         R = AGradEg/Egf/omega
@@ -743,22 +748,22 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
       end if
 
       !    compute limiter
-      if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-        Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+      if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+        Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
       else if (LimType == 2) then  ! Larsen n=2 lim.
-        Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+        Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
       else if (LimType == 3) then  ! no limiter
-        Dlim = c/sigT/3._RKIND
+        Dlim = c/sigT/3.0_RKIND
       else if (LimType == 4) then  ! Zeus limiter
-        Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-      else                         ! standard Levermore-Pomraning (LP, 1981)
+        Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+      else  ! standard Levermore-Pomraning (LP, 1981)
         Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
       end if
 
       ! correct diffusion coefficient for Marshak boundaries
       if ((Model >= 20) .and. (Model < 30) .and. (j == Ny) .and. (yrface == 1)) then
-        acoef = 4._RKIND/3._RKIND*dyi/kappaE(i, j)
-        Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+        acoef = 4.0_RKIND/3.0_RKIND*dyi/kappaE(i, j)
+        Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
       end if
 
       !    set the relevant matrix entries. Note: the diffusive component
@@ -771,7 +776,6 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
     end do
   end do
 
-  return
 end subroutine gFLDProblem_MatrixEntries_2D
 !=======================================================================
 
@@ -855,6 +859,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -869,8 +874,8 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in), target, dimension(1 - NGxl:Nx + NGxr) :: EgCur, EgOld
   R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr) :: Temp, kappaE
-  real*8, intent(out) :: matentries(3, x0s:x0e)
-  R_PREC, dimension(1 - NGxl:Nx + NGxr) :: adjvec
+  real(kind=real64), intent(out) :: matentries(3, x0s:x0e)
+  R_PREC, intent(inout), dimension(1 - NGxl:Nx + NGxr) :: adjvec
 
 !--------------
 ! locals
@@ -886,13 +891,13 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 
   ! initialize output flag, and set matentries to have all zero values
   ier = 1
-  matentries = 0.d0
+  matentries = 0.0e0_real64
 
   ! set shortcut values
-  dtfac = dt*theta       ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
   dxi = a/dx/LenUnits
-  c = c_light           ! speed of light [cm/s]
-  StBz = 5.6704e-5_RKIND ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  c = c_light  ! speed of light [cm/s]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
   pi = pi_val
   Rmin = 1.0e-20_RKIND
 
@@ -900,7 +905,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
   do i = 1, Nx, 1
 
     ! initialize matrix entries
-    matentries(:, i) = 0._RKIND
+    matentries(:, i) = 0.0_RKIND
     matentries(2, i) = adjvec(i)
 
     !--------------
@@ -909,19 +914,19 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
     AGradEg = abs(EgOld(i) - EgOld(i - 1))*dxi
 
     !    face-centered radiation energy value
-    Egf = (EgOld(i) + EgOld(i - 1))/2._RKIND
+    Egf = (EgOld(i) + EgOld(i - 1))/2.0_RKIND
 
     !    total extinction coeff on face
-    sigT = (kappaE(i) + kappaE(i - 1))/2._RKIND
+    sigT = (kappaE(i) + kappaE(i - 1))/2.0_RKIND
 
     !    compute R for limiter based on LimType
     if ((LimType == 4) .or. (LimType == 2)) then
       R = AGradEg/Egf
       R = max(R, Rmin)
-    else                             ! all others
+    else  ! all others
       !    scaling coefficient ('effective albedo' -- LP)
-      Tf = (Temp(i) + Temp(i - 1))/2._RKIND
-      omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+      Tf = (Temp(i) + Temp(i - 1))/2.0_RKIND
+      omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
       !    face-centered R value
       R = AGradEg/Egf/omega
@@ -929,15 +934,15 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
     end if
 
     !    compute limiter
-    if (LimType == 1) then        ! rational approx. to LP lim. (LP, 1981)
-      Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+      Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
     else if (LimType == 2) then  ! Larsen n=2 lim.
-      Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
     else if (LimType == 3) then  ! no limiter
-      Dlim = c/sigT/3._RKIND
+      Dlim = c/sigT/3.0_RKIND
     else if (LimType == 4) then  ! Zeus limiter
-      Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-    else                         ! standard Levermore-Pomraning (LP, 1981)
+      Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+    else  ! standard Levermore-Pomraning (LP, 1981)
       Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
     end if
 
@@ -954,19 +959,19 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
     AGradEg = abs(EgOld(i + 1) - EgOld(i))*dxi
 
     !    face-centered radiation energy value
-    Egf = (EgOld(i) + EgOld(i + 1))/2._RKIND
+    Egf = (EgOld(i) + EgOld(i + 1))/2.0_RKIND
 
     !    total extinction coeff on face
-    sigT = (kappaE(i) + kappaE(i + 1))/2._RKIND
+    sigT = (kappaE(i) + kappaE(i + 1))/2.0_RKIND
 
     !    compute R for limiter based on LimType
     if ((LimType == 4) .or. (LimType == 2)) then
       R = AGradEg/Egf
       R = max(R, Rmin)
-    else                             ! all others
+    else  ! all others
       !    scaling coefficient ('effective albedo' -- LP)
-      Tf = (Temp(i) + Temp(i + 1))/2._RKIND
-      omega = (4._RKIND*StBz/c*Tf**4)/Egf/EgUnits
+      Tf = (Temp(i) + Temp(i + 1))/2.0_RKIND
+      omega = (4.0_RKIND*StBz/c*Tf**4)/Egf/EgUnits
 
       !    face-centered R value
       R = AGradEg/Egf/omega
@@ -974,22 +979,22 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
     end if
 
     !    compute limiter
-    if (LimType == 1) then       ! rational approx. to LP lim. (LP, 1981)
-      Dlim = c/omega*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
+    if (LimType == 1) then  ! rational approx. to LP lim. (LP, 1981)
+      Dlim = c/omega*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
     else if (LimType == 2) then  ! Larsen n=2 lim.
-      Dlim = c/sqrt((3._RKIND*sigT)**2 + R**2)
+      Dlim = c/sqrt((3.0_RKIND*sigT)**2 + R**2)
     else if (LimType == 3) then  ! no limiter
-      Dlim = c/sigT/3._RKIND
+      Dlim = c/sigT/3.0_RKIND
     else if (LimType == 4) then  ! Zeus limiter
-      Dlim = c*(2._RKIND*sigT + R)/(6._RKIND*sigT*sigT + 3._RKIND*sigT*R + R*R)
-    else                         ! standard Levermore-Pomraning (LP, 1981)
+      Dlim = c*(2.0_RKIND*sigT + R)/(6.0_RKIND*sigT*sigT + 3.0_RKIND*sigT*R + R*R)
+    else  ! standard Levermore-Pomraning (LP, 1981)
       Dlim = c/omega*(cosh(R/sigT)/sinh(R/sigT) - sigT/R)/R
     end if
 
     ! correct diffusion coefficient for Marshak boundaries
     if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
-      acoef = 4._RKIND/3._RKIND*dxi/kappaE(i)
-      Dlim = 2._RKIND*Dlim/(1._RKIND + acoef)
+      acoef = 4.0_RKIND/3.0_RKIND*dxi/kappaE(i)
+      Dlim = 2.0_RKIND*Dlim/(1.0_RKIND + acoef)
     end if
 
     !    set the relevant matrix entries. Note: the diffusive component
@@ -1001,6 +1006,5 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 
   end do
 
-  return
 end subroutine gFLDProblem_MatrixEntries_1D
 !=======================================================================

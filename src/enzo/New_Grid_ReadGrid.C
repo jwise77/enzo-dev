@@ -232,7 +232,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
   // if HDF5 Hierarchy file, then copy DataFilename (read in
   // Grid::ReadHierarchyInformationHDF5.C) to procfilename
   if (HierarchyFileInputFormat % 2 == 0) {
-    strcpy(procfilename, DataFilename);
+    enzo::copy_str(procfilename, DataFilename);
   }
 
   enzo::format_to_buf(name, MAX_LINE_LENGTH - 1, "/Grid{:08d}", GridID);

@@ -20,7 +20,7 @@ int SysMkdir(const char *startDir, const char *directory) {
   startLen = strlen(startDir);
   pathLen = strlen(directory);
 
-  strcpy(tmpPath, directory);
+  enzo::copy_str(tmpPath, directory);
 
   tmpLen = pathLen;
 

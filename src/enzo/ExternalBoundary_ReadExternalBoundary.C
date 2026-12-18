@@ -195,8 +195,8 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
     /* Read HDF files */
 
     char *logname = new char[MAX_NAME_LENGTH];
-    strcpy(logname, hdfname);
-    strcat(logname, ".log2");
+    enzo::copy_str(logname, MAX_NAME_LENGTH, hdfname);
+    enzo::append_str(logname, MAX_NAME_LENGTH, ".log2");
     if (io_log)
       log_fptr = fopen(logname, "a");
     delete[] logname;
@@ -246,8 +246,8 @@ Eint ExternalBoundary::ReadExternalBoundary(FILE *fptr, Eint ReadText, Eint Read
         dname2[0] = '\0';
 
         enzo::format_to_buf(nfile, 16, "{}", dim);
-        strcat(strcat(strcat(dname1, dname_type), "."), nfile);
-        strcat(strcat(strcat(dname2, dname_value), "."), nfile);
+        enzo::format_to_buf(dname1, MAX_NAME_LENGTH, "{}.{}", dname_type, nfile);
+        enzo::format_to_buf(dname2, MAX_NAME_LENGTH, "{}.{}", dname_value, nfile);
 
         mem_size = size;
         file_size = mem_size * 2 * NumberOfBaryonFields;

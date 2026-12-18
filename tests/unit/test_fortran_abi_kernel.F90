@@ -3,11 +3,15 @@ subroutine enzo_abi_probe(i_in, i_out, r_in, r_out, p_in, p_out, &
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC :: i_in, i_out
-  R_PREC :: r_in, r_out
-  P_PREC :: p_in, p_out
-  PINT_PREC :: pid_in, pid_out
-  INTG_PREC :: i_bytes, r_bytes, p_bytes, pid_bytes
+  INTG_PREC, intent(in) :: i_in
+  INTG_PREC, intent(out) :: i_out
+  R_PREC, intent(in) :: r_in
+  R_PREC, intent(out) :: r_out
+  P_PREC, intent(in) :: p_in
+  P_PREC, intent(out) :: p_out
+  PINT_PREC, intent(in) :: pid_in
+  PINT_PREC, intent(out) :: pid_out
+  INTG_PREC, intent(out) :: i_bytes, r_bytes, p_bytes, pid_bytes
   CMPLX_PREC :: c_probe
 
   i_out = i_in + 7_IKIND

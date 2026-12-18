@@ -233,7 +233,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
   // if HDF5 Hierarchy file, then copy DataFilename (read in
   // Grid::ReadHierarchyInformationHDF5.C) to procfilename
   if (HierarchyFileInputFormat % 2 == 0) {
-    strcpy(name, DataFilename);
+    enzo::copy_str(name, DataFilename);
   }
 
   this->PrepareGridDerivedQuantities();
@@ -269,8 +269,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
 
   if (NumberOfBaryonFields > 0 && ReadData) {
     if (MyProcessorNumber == ProcessorNumber) {
-      strcpy(logname, name);
-      strcat(logname, ".hdf.log");
+      enzo::copy_str(logname, name);
+      enzo::append_str(logname, ".hdf.log");
       if (io_log)
         log_fptr = fopen(logname, "a");
     }
@@ -309,9 +309,9 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
           // build filename from grid id
           char id[MAX_GRID_TAG_SIZE];
           enzo::format_to_buf(id, "{:04d}", GridID);
-          strcpy(name, PrevParameterFileName);
-          strcat(name, ".grid");
-          strcat(name, id);
+          enzo::copy_str(name, PrevParameterFileName);
+          enzo::append_str(name, ".grid");
+          enzo::append_str(name, id);
         }
 
         if (io_log)
@@ -605,9 +605,9 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
         // build filename from grid id
         char id[MAX_GRID_TAG_SIZE];
         enzo::format_to_buf(id, "{:04d}", GridID);
-        strcpy(name, PrevParameterFileName);
-        strcpy(name, ".grid");
-        strcat(name, id);
+        enzo::copy_str(name, PrevParameterFileName);
+        enzo::copy_str(name, ".grid");
+        enzo::append_str(name, id);
       }
 
       /* Open file if not already done (note: particle name must = grid name). */
@@ -621,8 +621,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
           }
 #endif
         if (MyProcessorNumber == ProcessorNumber) {
-          strcpy(logname, name);
-          strcat(logname, ".hdf.log");
+          enzo::copy_str(logname, name);
+          enzo::append_str(logname, ".hdf.log");
           if (io_log)
             log_fptr = fopen(logname, "a");
         }

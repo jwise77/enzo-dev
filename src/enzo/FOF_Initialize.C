@@ -52,8 +52,8 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
   char FOF_dir[MAX_LINE_LENGTH];
 
   if (MyProcessorNumber == ROOT_PROCESSOR && !SmoothData) {
-    strcpy(FOF_dir, MetaData->GlobalDir);
-    strcat(FOF_dir, "/FOF");
+    enzo::copy_str(FOF_dir, MetaData->GlobalDir);
+    enzo::append_str(FOF_dir, "/FOF");
     if (access(FOF_dir, F_OK) == -1)
       SysMkdir("", FOF_dir);
   }

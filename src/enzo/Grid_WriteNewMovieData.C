@@ -145,9 +145,9 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     for (field = 0; field < nFields; field++) {
       FieldNames[field] = new char[64];
       if (MovieDataField[field] != TEMPERATURE_FIELD)
-        strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
+        enzo::copy_str(FieldNames[field], 64, DataLabel[MovieDataField[field]]);
       else
-        strcpy(FieldNames[field], "Temperature");
+        enzo::copy_str(FieldNames[field], 64, "Temperature");
     }
 
     char *AmiraFileName = new char[80];
@@ -164,10 +164,10 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     enzo::format_to_buf(Amira_pid, "_P{:03d}", MyProcessorNumber);
     enzo::format_to_buf(Amira_fileID, "{:04d}", NewMovieDumpNumber);
 
-    strcpy(AmiraFileName, NewMovieName);
-    strcat(AmiraFileName, Amira_fileID);
-    strcat(AmiraFileName, Amira_pid);
-    strcat(AmiraFileName, ".hdf5");
+    enzo::copy_str(AmiraFileName, 80, NewMovieName);
+    enzo::append_str(AmiraFileName, 80, Amira_fileID);
+    enzo::append_str(AmiraFileName, 80, Amira_pid);
+    enzo::append_str(AmiraFileName, 80, ".hdf5");
 
     if (Movie3DVolumes > 0) {
       AmiraGrid.AMRHDF5Close();
@@ -186,11 +186,11 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
       if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
           NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
         char *AmiraParticleFileName = new char[80];
-        strcpy(AmiraParticleFileName, NewMovieName);
-        strcat(AmiraParticleFileName, "Particle");
-        strcat(AmiraParticleFileName, Amira_fileID);
-        strcat(AmiraParticleFileName, Amira_pid);
-        strcat(AmiraParticleFileName, ".hdf5");
+        enzo::copy_str(AmiraParticleFileName, 80, NewMovieName);
+        enzo::append_str(AmiraParticleFileName, 80, "Particle");
+        enzo::append_str(AmiraParticleFileName, 80, Amira_fileID);
+        enzo::append_str(AmiraParticleFileName, 80, Amira_pid);
+        enzo::append_str(AmiraParticleFileName, 80, ".hdf5");
 
         AmiraGrid.AMRHDF5CloseSeparateParticles();
         AmiraGrid.AMRHDF5CreateSeparateParticles(AmiraParticleFileName, (NewMovieParticleOn > 0),
@@ -312,9 +312,9 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
 
       char FieldName[100];
       if (MovieDataField[field] != TEMPERATURE_FIELD)
-        strcpy(FieldName, DataLabel[MovieDataField[field]]);
+        enzo::copy_str(FieldName, DataLabel[MovieDataField[field]]);
       else
-        strcpy(FieldName, "Temperature");
+        enzo::copy_str(FieldName, "Temperature");
 
       Eint NumberOfWrittenParticles = 0;
       if (NewMovieParticleOn == ALL_PARTICLES)

@@ -62,6 +62,7 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -95,19 +96,19 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
 !!$  write(*,*) 'Entering gFLDProblem::Opacity routine'
 
   ! initialize outputs to zero, flag to success
-  kappaP = 0._RKIND
-  kappaE = 0._RKIND
+  kappaP = 0.0_RKIND
+  kappaE = 0.0_RKIND
   ier = 1
 
   ! set shortcut values
-  mp = mass_h                    ! mass of a proton [g]
+  mp = mass_h  ! mass of a proton [g]
 
   ! compute opacity shortcuts, incorporate scaling
   ! coefficient for density to convert from comoving to proper
   !    divide by mp since need NUMBER density
   HIconst = IsEsHI/IsE*NiUnits
-  HeIconst = IsEsHeI/IsE*NiUnits/4._RKIND
-  HeIIconst = IsEsHeII/IsE*NiUnits/4._RKIND
+  HeIconst = IsEsHeI/IsE*NiUnits/4.0_RKIND
+  HeIIconst = IsEsHeII/IsE*NiUnits/4.0_RKIND
 
   ! compute opacity over domain depending on number of chemical species
 
@@ -116,7 +117,7 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
     do k = 1 - NGzl, Nz + NGzr, 1
       do j = 1 - NGyl, Ny + NGyr, 1
         do i = 1 - NGxl, Nx + NGxr, 1
-          kappaE(i, j, k) = 0._RKIND
+          kappaE(i, j, k) = 0.0_RKIND
         end do
       end do
     end do
@@ -126,7 +127,7 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
     do k = 1 - NGzl, Nz + NGzr, 1
       do j = 1 - NGyl, Ny + NGyr, 1
         do i = 1 - NGxl, Nx + NGxr, 1
-          kappaE(i, j, k) = 0._RKIND
+          kappaE(i, j, k) = 0.0_RKIND
         end do
       end do
     end do
@@ -170,14 +171,12 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
       end do
 
     else
-      write (0, *) 'gFLDProblem_Opacity ERROR: illegal Nchem =', Nchem, &
-        ', Model =', Model, ' requires Nchem = {1, 3}'
+      write (error_unit, *) "gFLDProblem_Opacity ERROR: illegal Nchem =", Nchem, &
+        ", Model =", Model, " requires Nchem = {1, 3}"
       ier = 0
     end if
 
   end if  ! Model
-
-  return
 
 end subroutine gFLDProblem_Opacity
 !=======================================================================

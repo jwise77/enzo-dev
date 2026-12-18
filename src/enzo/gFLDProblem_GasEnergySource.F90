@@ -90,17 +90,16 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa, &
 
   ! initialize outputs to have all zero values, flag to success
   ier = 1
-  ecsrc = 0._RKIND
+  ecsrc = 0.0_RKIND
 
   if (ProbType == 416) then
 !!$     if (time/TimeUnits > 0.005) then
-    ecsrc = 1.e4_RKIND
+    ecsrc = 1.0e4_RKIND
 !!$     end if
   end if
 
   ! compute gas energy sources based on physical model
   !   [no models use this feature at the current time]
 
-  return
 end subroutine gFLDProblem_GasEnergySource
 !=======================================================================

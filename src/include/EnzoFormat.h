@@ -150,6 +150,59 @@ inline std::string format_error_msg(ENZO_FMT_NS::format_string<detail::adapted_t
   return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
 }
 
+// Bounded, overlap-safe string copy and concatenation helpers.
+// Passing a raw `char *` without an explicit capacity fails to compile.
+inline std::size_t copy_str(char *dst, std::size_t cap, const char *src) {
+  if (dst == nullptr || cap == 0) {
+    return 0;
+  }
+  if (src == nullptr) {
+    dst[0] = '\0';
+    return 0;
+  }
+  const std::size_t len = std::strlen(src);
+  const std::size_t n = (len < cap - 1) ? len : (cap - 1);
+  if (n > 0) {
+    std::memmove(dst, src, n);
+  }
+  dst[n] = '\0';
+  return n;
+}
+
+template <std::size_t N>
+inline std::size_t copy_str(char (&dst)[N], const char *src) {
+  return copy_str(dst, N, src);
+}
+
+inline std::size_t append_str(char *dst, std::size_t cap, const char *src) {
+  if (dst == nullptr || cap == 0) {
+    return 0;
+  }
+  const void *nul = std::memchr(dst, '\0', cap);
+  const std::size_t cur =
+      (nul != nullptr) ? static_cast<std::size_t>(static_cast<const char *>(nul) - dst) : cap;
+  if (cur >= cap) {
+    dst[cap - 1] = '\0';
+    return cap - 1;
+  }
+  if (src == nullptr) {
+    return cur;
+  }
+  const std::size_t avail = (cap - 1) - cur;
+  const std::size_t slen = std::strlen(src);
+  const std::size_t n = (slen < avail) ? slen : avail;
+  if (n > 0) {
+    std::memmove(dst + cur, src, n);
+  }
+  dst[cur + n] = '\0';
+  return cur + n;
+}
+
+template <std::size_t N>
+inline std::size_t append_str(char (&dst)[N], const char *src) {
+  return append_str(dst, N, src);
+}
+
 }  // namespace enzo
 
 // Formatter specialization for enzo::FullPrec<T>

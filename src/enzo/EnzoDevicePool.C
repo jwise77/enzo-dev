@@ -627,7 +627,11 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
   if (bytes == 0 || d_dst == nullptr || h_src == nullptr) {
     return;
   }
-  if (enzo::target::unified_memory_compiled() || d_dst == h_src) {
+  if (d_dst == h_src) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    std::memmove(d_dst, h_src, bytes);
     return;
   }
   if (try_pin) {
@@ -666,7 +670,11 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
   if (bytes == 0 || h_dst == nullptr || d_src == nullptr) {
     return;
   }
-  if (enzo::target::unified_memory_compiled() || h_dst == d_src) {
+  if (h_dst == d_src) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    std::memmove(h_dst, d_src, bytes);
     return;
   }
   if (try_pin) {
@@ -1148,6 +1156,11 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_ALLOC, bin);
   }
   return d_ptr;
+#elif defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_OMP_UNIFIED_MEMORY)
+  if (bytes == 0 || !enzo::target::gpu_active()) {
+    return nullptr;
+  }
+  return alloc_host_slab(bytes);
 #else
   return nullptr;
 #endif
@@ -1209,6 +1222,10 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     } else {
       omp_target_free(d_ptr, dev);
     }
+  }
+#elif defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_OMP_UNIFIED_MEMORY)
+  if (d_ptr != nullptr) {
+    free_host_slab(d_ptr, bytes);
   }
 #endif
 }
@@ -1421,6 +1438,10 @@ void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src
                 [[maybe_unused]] std::size_t bytes) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (bytes == 0 || d_dst == nullptr || d_src == nullptr || d_dst == d_src) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    std::memmove(d_dst, d_src, bytes);
     return;
   }
   const int dev = enzo::target::target_device();

@@ -8,6 +8,7 @@ http://www.sns.ias.edu/~eisenste/hop/hop_doc.html */
 
 #include "slice.h"
 #include <string.h>
+#include "EnzoFormat.h"
 #include <stdio.h>
 #include <limits.h>
 #include <float.h>
@@ -145,8 +146,8 @@ void parsecommandline(float dens_outer, Controls *c) {
       if (rootname == NULL)
         myerror("No density file name or root has been specified.");
       c->densname = (char *)malloc(80);
-      strcpy(c->densname, rootname);
-      strcat(c->densname, ".den");
+      enzo::copy_str(c->densname, 80, rootname);
+      enzo::append_str(c->densname, 80, ".den");
     }
   } else
     c->densname = NULL; /* We have no reason to read it */
@@ -155,8 +156,8 @@ void parsecommandline(float dens_outer, Controls *c) {
     if (rootname == NULL)
       myerror("No .hop file name or root has been specified.");
     c->tagname = (char *)malloc(80);
-    strcpy(c->tagname, rootname);
-    strcat(c->tagname, ".hop");
+    enzo::copy_str(c->tagname, 80, rootname);
+    enzo::append_str(c->tagname, 80, ".hop");
   }
 
   if (qmerge == 1) {
@@ -169,8 +170,8 @@ void parsecommandline(float dens_outer, Controls *c) {
         if (rootname == NULL)
           myerror("No .gbound file name or root has been specified.");
         c->gmergename = (char *)malloc(80);
-        strcpy(c->gmergename, rootname);
-        strcat(c->gmergename, ".gbound");
+        enzo::copy_str(c->gmergename, 80, rootname);
+        enzo::append_str(c->gmergename, 80, ".gbound");
       }
     } else
       c->qgbound = 0; /* We know c->mergename is ready to go */
@@ -181,7 +182,7 @@ void parsecommandline(float dens_outer, Controls *c) {
   /* If a default name wasn't given, we'll assume zregroup */
   if (outname == NULL) {
     outname = (char *)malloc(20);
-    strcpy(outname, "zregroup");
+    enzo::copy_str(outname, 20, "zregroup");
   }
   /* Primary tag output: */
   if (c->qoutput) { /* Need to figure out where we're sending the output */
@@ -193,8 +194,8 @@ void parsecommandline(float dens_outer, Controls *c) {
       c->outtagname = NULL; /* Our signal to send to stdout */
     else if (c->outtagname == NULL) {
       c->outtagname = (char *)malloc(80);
-      strcpy(c->outtagname, outname);
-      strcat(c->outtagname, ".tag");
+      enzo::copy_str(c->outtagname, 80, outname);
+      enzo::append_str(c->outtagname, 80, ".tag");
     } /* Otherwise the name was set by the user */
   } else {
     /* We're not outputing tags */
@@ -205,15 +206,15 @@ void parsecommandline(float dens_outer, Controls *c) {
   if (c->qsort) {
     if (c->qpipe >= 0) { /* The user didn't specify quiet */
       c->outsizename = (char *)malloc(80);
-      strcpy(c->outsizename, outname);
-      strcat(c->outsizename, ".size");
+      enzo::copy_str(c->outsizename, 80, outname);
+      enzo::append_str(c->outsizename, 80, ".size");
     }
   }
 
   if (c->qpipe >= 0) { /* The user didn't specify quiet */
     c->outgmergename = (char *)malloc(80);
-    strcpy(c->outgmergename, outname);
-    strcat(c->outgmergename, ".gmerge");
+    enzo::copy_str(c->outgmergename, 80, outname);
+    enzo::append_str(c->outgmergename, 80, ".gmerge");
   }
 
   if (c->mingroupsize >= 0 && !c->qsort)

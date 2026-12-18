@@ -64,8 +64,7 @@ subroutine gFLDSplit_GasEnergySource(ecsrc, time, a, ProbType, aUnits, &
 
   ! initialize outputs to have all zero values, flag to success
   ier = 1
-  ecsrc = 0._RKIND
+  ecsrc = 0.0_RKIND
 
-  return
 end subroutine gFLDSplit_GasEnergySource
 !=======================================================================

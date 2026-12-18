@@ -48,10 +48,10 @@
 Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 extern "C" void PFORTRAN_NAME(calc_dt)(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *i1,
                                        Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
-                                       hydro_method *ihydro, Real *C2, FLOAT *dx, FLOAT *dy,
-                                       FLOAT *dz, Real *vgx, Real *vgy, Real *vgz, Real *gamma,
-                                       Eint *ipfree, Real *aye, Real *d, Real *p, Real *u, Real *v,
-                                       Real *w, Real *dt, Real *dtviscous);
+                                       Eint *ihydro, Real *C2, FLOAT *dx, FLOAT *dy, FLOAT *dz,
+                                       Real *vgx, Real *vgy, Real *vgz, Real *gamma, Eint *ipfree,
+                                       Real *aye, Real *d, Real *p, Real *u, Real *v, Real *w,
+                                       Real *dt, Real *dtviscous);
 
 extern "C" void FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc, Real *vx, Real *vy, Real *vz,
                                      Real *d, Real *p, Real *gamma, Real *dt, FLOAT *dx, FLOAT *dy,
@@ -543,14 +543,16 @@ Real grid::ComputeTimeStep() {
 
     /* Call fortran routine to do calculation. */
 
-    if (HydroMethod != MHD_Li)
+    if (HydroMethod != MHD_Li) {
+      Eint ihydro = static_cast<Eint>(HydroMethod);
       PFORTRAN_NAME(calc_dt)(
           &GridRank, GridDimension, GridDimension + 1, GridDimension + 2, GridStartIndex,
           GridEndIndex, GridStartIndex + 1, GridEndIndex + 1, GridStartIndex + 2, GridEndIndex + 2,
-          &HydroMethod, &ZEUSQuadraticArtificialViscosity, CellWidth[0], CellWidth[1], CellWidth[2],
+          &ihydro, &ZEUSQuadraticArtificialViscosity, CellWidth[0], CellWidth[1], CellWidth[2],
           GridVelocity, GridVelocity + 1, GridVelocity + 2, &Gamma, &PressureFree, &afloat,
           BaryonField[DensNum], pressure_field, BaryonField[Vel1Num], BaryonField[Vel2Num],
           BaryonField[Vel3Num], &dtBaryons, &dtViscous);
+    }
 
     if (HydroMethod == MHD_Li) {
       /* 1.5) Calculate minimum dt due to MHD: Maximum Fast MagnetoSonic Shock Speed */

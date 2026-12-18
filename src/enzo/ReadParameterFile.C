@@ -1907,7 +1907,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     */
     /* No one seems to want GlobalDir to default to abspath(CWD).  I'm leaving
        the code here in case you do. MJT */
-    strcpy(cwd_buffer, ".");
+    enzo::copy_str(cwd_buffer, MAX_LINE_LENGTH, ".");
     MetaData.GlobalDir = cwd_buffer;
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(stderr, "Global Dir set to {}\n", cwd_buffer);

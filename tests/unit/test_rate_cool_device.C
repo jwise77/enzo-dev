@@ -420,8 +420,8 @@ void test_case5_dirty_subset_staging() {
   const std::size_t stride = static_cast<std::size_t>(g.g->GetBaryonFieldStride());
   const std::size_t field_bytes = stride * sizeof(Real);
 
-  if (!enzo::target::gpu_active()) {
-    std::printf("[CASE 5] Dirty-subset staging (CPU mode no-op check): PASS\n");
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+    std::printf("[CASE 5] Dirty-subset staging (CPU/USM mode no-op check): PASS\n");
     Eint sub[3] = {0, 1, 2};
     g.g->StageBaryonSubsetToHost(sub, 3);
     g.g->CommitBaryonSubsetFromHost(sub, 2);

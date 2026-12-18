@@ -71,17 +71,16 @@ subroutine gFLDSplit_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, a, &
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   if (Nchem == 1) then
-    HIsrc = 0._RKIND
+    HIsrc = 0.0_RKIND
   end if
   if (Nchem == 3) then
-    HIsrc = 0._RKIND
-    HeIsrc = 0._RKIND
-    HeIIsrc = 0._RKIND
+    HIsrc = 0.0_RKIND
+    HeIsrc = 0.0_RKIND
+    HeIIsrc = 0.0_RKIND
   end if
 
   ! compute chemistry sources based on ProbType
   !   [no problems use this feature at the current time]
 
-  return
 end subroutine gFLDSplit_ChemistrySource
 !=======================================================================

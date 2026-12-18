@@ -4,9 +4,8 @@
 	-lf2c -lm   (in that order)
 */
 
-#include "f2c.h"
+#include <cmath>
 #include <stdio.h>
-#include <math.h>
 
 #define ENZO_PYTHON_IMPORTED
 #include "macros_and_parameters.h"
@@ -27,8 +26,11 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
   Real r__1, r__2, r__3, r__4, r__5;
 
   /* Local variables */
-  static Eint i__, j, k;
-  static Real cs, dt1;
+  Eint i__, j, k;
+  Real cs, dt1;
+  const Real tiny_v = Real(1.0e-20);
+  const Real huge_v = Real(1.0e20);
+  const Real four_v = Real(4.0);
 
   /*  COMPUTES TIME STEP FOR NEXT CYCLE */
 
@@ -98,7 +100,7 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
   --dz;
 
   /* Function Body */
-  *dt = 1e20f;
+  *dt = huge_v;
 
   /*     one-dimensional version */
 
@@ -106,14 +108,16 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
     i__1 = *i2 + 1;
     for (i__ = *i1 + 1; i__ <= i__1; ++i__) {
       /* Computing max */
-      r__1 = sqrt(*gamma * p[i__ + (p_dim2 + 1) * p_dim1] / d__[i__ + (d_dim2 + 1) * d_dim1]);
-      cs = enzo::max(r__1, 1e-20f);
+      r__1 = static_cast<Real>(
+          std::sqrt(*gamma * p[i__ + (p_dim2 + 1) * p_dim1] / d__[i__ + (d_dim2 + 1) * d_dim1]));
+      cs = enzo::max(r__1, tiny_v);
       if (*ipfree == 1) {
-        cs = 1e-20f;
+        cs = tiny_v;
       }
       /* Computing min */
-      r__2 = *dt,
-      r__3 = dx[i__] * *aye / (cs + (r__1 = u[i__ + (u_dim2 + 1) * u_dim1] - *vgx, dabs(r__1)));
+      r__2 = *dt;
+      r__3 = static_cast<Real>(dx[i__] * *aye /
+                               (cs + enzo::abs(u[i__ + (u_dim2 + 1) * u_dim1] - *vgx)));
       *dt = enzo::min(r__2, r__3);
     }
     if (*ihydro == 2) {
@@ -122,7 +126,8 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
         /* Computing min */
         /* Computing max */
         r__3 = -u[i__ + 1 + (u_dim2 + 1) * u_dim1] + u[i__ + (u_dim2 + 1) * u_dim1];
-        r__1 = *dtviscous, r__2 = dx[i__] * *aye / (*c2 * 4.f * enzo::max(r__3, 1e-20f));
+        r__1 = *dtviscous;
+        r__2 = static_cast<Real>(dx[i__] * *aye / (*c2 * four_v * enzo::max(r__3, tiny_v)));
         *dtviscous = enzo::min(r__1, r__2);
       }
     }
@@ -136,17 +141,28 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
       i__2 = *i2 + 1;
       for (i__ = *i1 + 1; i__ <= i__2; ++i__) {
         /* Computing max */
-        r__1 = sqrt(*gamma * p[i__ + (j + p_dim2) * p_dim1] / d__[i__ + (j + d_dim2) * d_dim1]);
-        cs = enzo::max(r__1, 1e-20f);
+        r__1 = static_cast<Real>(
+            std::sqrt(*gamma * p[i__ + (j + p_dim2) * p_dim1] / d__[i__ + (j + d_dim2) * d_dim1]));
+        cs = enzo::max(r__1, tiny_v);
         if (*ipfree == 1) {
-          cs = 1e-20f;
+          cs = tiny_v;
         }
-        /* Computing min */
-        r__3 = *dt,
-        r__4 = dx[i__] * *aye / (cs + (r__1 = u[i__ + (j + u_dim2) * u_dim1] - *vgx, dabs(r__1))),
-        r__3 = enzo::min(r__3, r__4),
-        r__4 = dy[j] * *aye / (cs + (r__2 = v[i__ + (j + v_dim2) * v_dim1] - *vgy, dabs(r__2)));
-        *dt = enzo::min(r__3, r__4);
+        if (*ihydro == 0) {
+          /* Godunov's formula (matches calc_dt.F) */
+          dt1 = static_cast<Real>(
+              *aye / ((cs + enzo::abs(u[i__ + (j + u_dim2) * u_dim1] - *vgx)) / dx[i__] +
+                      (cs + enzo::abs(v[i__ + (j + v_dim2) * v_dim1] - *vgy)) / dy[j]));
+          *dt = enzo::min(*dt, dt1);
+        } else {
+          /* Computing min */
+          r__3 = *dt;
+          r__4 = static_cast<Real>(dx[i__] * *aye /
+                                   (cs + enzo::abs(u[i__ + (j + u_dim2) * u_dim1] - *vgx)));
+          r__3 = enzo::min(r__3, r__4);
+          r__4 = static_cast<Real>(dy[j] * *aye /
+                                   (cs + enzo::abs(v[i__ + (j + v_dim2) * v_dim1] - *vgy)));
+          *dt = enzo::min(r__3, r__4);
+        }
       }
 
       if (*ihydro == 2) {
@@ -157,8 +173,10 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
           r__3 = -u[i__ + 1 + (j + u_dim2) * u_dim1] + u[i__ + (j + u_dim2) * u_dim1];
           /* Computing max */
           r__4 = -v[i__ + (j + 1 + v_dim2) * v_dim1] + v[i__ + (j + v_dim2) * v_dim1];
-          r__1 = *dtviscous, r__2 = dx[i__] * *aye / (*c2 * 4.f * enzo::max(r__3, 1e-20f)),
-          r__1 = enzo::min(r__1, r__2), r__2 = dy[j] * *aye / (*c2 * 4.f * enzo::max(r__4, 1e-20f));
+          r__1 = *dtviscous;
+          r__2 = static_cast<Real>(dx[i__] * *aye / (*c2 * four_v * enzo::max(r__3, tiny_v)));
+          r__1 = enzo::min(r__1, r__2);
+          r__2 = static_cast<Real>(dy[j] * *aye / (*c2 * four_v * enzo::max(r__4, tiny_v)));
           *dtviscous = enzo::min(r__1, r__2);
         }
       }
@@ -181,25 +199,30 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
                         i__, j, k);
           }
           /* Computing max */
-          r__1 = sqrt(*gamma * p[i__ + (j + k * p_dim2) * p_dim1] /
-                      d__[i__ + (j + k * d_dim2) * d_dim1]);
-          cs = enzo::max(r__1, 1e-20f);
+          r__1 = static_cast<Real>(std::sqrt(*gamma * p[i__ + (j + k * p_dim2) * p_dim1] /
+                                             d__[i__ + (j + k * d_dim2) * d_dim1]));
+          cs = enzo::max(r__1, tiny_v);
           if (*ipfree == 1) {
-            cs = 1e-20f;
+            cs = tiny_v;
           }
-          /* Computing min */
-          r__4 = dx[i__] * *aye /
-                 (cs + (r__1 = u[i__ + (j + k * u_dim2) * u_dim1] - *vgx, dabs(r__1))),
-          r__5 =
-              dy[j] * *aye / (cs + (r__2 = v[i__ + (j + k * v_dim2) * v_dim1] - *vgy, dabs(r__2))),
-          r__4 = enzo::min(r__4, r__5),
-          r__5 =
-              dz[k] * *aye / (cs + (r__3 = w[i__ + (j + k * w_dim2) * w_dim1] - *vgz, dabs(r__3)));
-          dt1 = enzo::min(r__4, r__5);
+          if (*ihydro == 0) {
+            /* Godunov's formula (matches calc_dt.F) */
+            dt1 = static_cast<Real>(
+                *aye / ((cs + enzo::abs(u[i__ + (j + k * u_dim2) * u_dim1] - *vgx)) / dx[i__] +
+                        (cs + enzo::abs(v[i__ + (j + k * v_dim2) * v_dim1] - *vgy)) / dy[j] +
+                        (cs + enzo::abs(w[i__ + (j + k * w_dim2) * w_dim1] - *vgz)) / dz[k]));
+          } else {
+            /* Computing min */
+            r__4 = static_cast<Real>(dx[i__] * *aye /
+                                     (cs + enzo::abs(u[i__ + (j + k * u_dim2) * u_dim1] - *vgx)));
+            r__5 = static_cast<Real>(dy[j] * *aye /
+                                     (cs + enzo::abs(v[i__ + (j + k * v_dim2) * v_dim1] - *vgy)));
+            r__4 = enzo::min(r__4, r__5);
+            r__5 = static_cast<Real>(dz[k] * *aye /
+                                     (cs + enzo::abs(w[i__ + (j + k * w_dim2) * w_dim1] - *vgz)));
+            dt1 = enzo::min(r__4, r__5);
+          }
           *dt = enzo::min(*dt, dt1);
-          /*                  if (dt1 .lt. 1.0e-5) write(6,1000) dt1,d(i,j,k), */
-          /*     &                  p(i,j,k),u(i,j,k),v(i,j,k),w(i,j,k) */
-          /* L1000: */
         }
 
         if (*ihydro == 2) {
@@ -212,10 +235,10 @@ extern "C" Eint calc_dt_c(Eint *rank, Eint *idim, Eint *jdim, Eint *kdim, Eint *
             r__4 = -v[i__ + (j + 1 + k * v_dim2) * v_dim1] + v[i__ + (j + k * v_dim2) * v_dim1];
             /* Computing max */
             r__5 = -w[i__ + (j + (k + 1) * w_dim2) * w_dim1] + w[i__ + (j + k * w_dim2) * w_dim1];
-            r__1 = dx[i__] * *aye / (*c2 * 4.f * enzo::max(r__3, 1e-20f)),
-            r__2 = dy[j] * *aye / (*c2 * 4.f * enzo::max(r__4, 1e-20f)),
-            r__1 = enzo::min(r__1, r__2),
-            r__2 = dz[k] * *aye / (*c2 * 4.f * enzo::max(r__5, 1e-20f));
+            r__1 = static_cast<Real>(dx[i__] * *aye / (*c2 * four_v * enzo::max(r__3, tiny_v)));
+            r__2 = static_cast<Real>(dy[j] * *aye / (*c2 * four_v * enzo::max(r__4, tiny_v)));
+            r__1 = enzo::min(r__1, r__2);
+            r__2 = static_cast<Real>(dz[k] * *aye / (*c2 * four_v * enzo::max(r__5, tiny_v)));
             dt1 = enzo::min(r__1, r__2);
             *dtviscous = enzo::min(*dtviscous, dt1);
           }

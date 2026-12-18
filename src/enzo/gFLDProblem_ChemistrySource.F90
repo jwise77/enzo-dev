@@ -75,9 +75,11 @@ subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, &
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, &
     ErUnits, ecUnits, NiUnits
   R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
-  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                1 - NGzl:Nz + NGzr) :: &
     Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
-  R_PREC, intent(out), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+  R_PREC, intent(out), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                 1 - NGzl:Nz + NGzr) :: &
     HIsrc, HeIsrc, HeIIsrc
 
 !--------------
@@ -91,17 +93,16 @@ subroutine gFLDProblem_ChemistrySource(HIsrc, HeIsrc, HeIIsrc, time, &
   ! initialize outputs to have all zero values, flag to success
   ier = 1
   if (Nchem == 1) then
-    HIsrc = 0._RKIND
+    HIsrc = 0.0_RKIND
   end if
   if (Nchem == 3) then
-    HIsrc = 0._RKIND
-    HeIsrc = 0._RKIND
-    HeIIsrc = 0._RKIND
+    HIsrc = 0.0_RKIND
+    HeIsrc = 0.0_RKIND
+    HeIIsrc = 0.0_RKIND
   end if
 
   ! compute chemistry sources based on physical model
   !   [no models use this feature at the current time]
 
-  return
 end subroutine gFLDProblem_ChemistrySource
 !=======================================================================

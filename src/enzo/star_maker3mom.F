@@ -167,7 +167,6 @@ c
 c               write(7+procnum,1000) level,bmass*starfraction,tcp(ii),
 c     &                           tdp(ii)*t1,d(i,j,k)*dunits,z,metalf(ii)
 c
- 1000         format(i5,1x,6(1pe10.3,1x))
 c
 c              Do not generate more star particles than available
 c
@@ -212,7 +211,7 @@ c  RELEASES "STAR" PARTICLE ENERGY, MASS AND METALS
 c
 c  written by: Greg Bryan, Christine Simpson
 c  date:      July 2015
-c  	this is a copy of star_maker3.F that has been modifed to
+c       this is a copy of star_maker3.F that has been modifed to
 c       include the deposition of kinetic as well as thermal energy
 c       and metals into a patch surrounding the star particle via a
 c       CIC approach.
@@ -289,7 +288,7 @@ c
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
         INTG_PREC type(npart)
-        R_PREC 	  kinf,kinf_in,exptime_in,exptime
+        R_PREC    kinf,kinf_in,exptime_in,exptime
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
@@ -422,7 +421,7 @@ c
               goto 100
             endif
 c
-c	Set center of feedback zone
+c       Set center of feedback zone
 c
             xfc = xp(n)
             yfc = yp(n)
@@ -445,7 +444,7 @@ c
 c
               xfcshift = xfc
               yfcshift = yfc
-              zfcshift	= zfc
+              zfcshift  = zfc
 c
               xfc = max(xfc,xstart+fbuff*dx)
               yfc = max(yfc,ystart+fbuff*dx)
@@ -457,7 +456,7 @@ c
 c
               xfcshift = xfcshift - xfc
               yfcshift = yfcshift - yfc
-              zfcshift	= zfcshift - zfc
+              zfcshift  = zfcshift - zfc
 c
 #ifdef FORTRAN_DEBUG
               write(6,*) 'warning2: star feedback zone shifted',
@@ -548,11 +547,10 @@ c
      &               (num_d**(-3._RKIND/4._RKIND))
                 R_PDS = 49.3_RKIND * (energy_51**0.25_RKIND) *
      &               (num_d**(-0.5_RKIND))
-              endif
+              else
 c
 c     For metal rich gas
 c
-              if (Zsol .ge. 0.01_RKIND) then
                 t_PDS = 26.5_RKIND *
      &               (energy_51**(3._RKIND/14._RKIND)) *
      &               (Zsol**(-5._RKIND/14._RKIND)) *

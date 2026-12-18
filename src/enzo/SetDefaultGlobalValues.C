@@ -970,8 +970,8 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
 #endif
 
 #ifdef USE_LIBYT
-  strcpy(libyt_script_name, "inline");
-  strcpy(libyt_fig_basename, "Fig");
+  enzo::copy_str(libyt_script_name, "inline");
+  enzo::copy_str(libyt_fig_basename, "Fig");
   // cycle-based libyt call
   CycleSkipLibytCall = 1;
   CycleLastLibytCall = 0;

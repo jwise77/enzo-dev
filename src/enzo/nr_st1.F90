@@ -3,8 +3,8 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n1, idir
-        CMPLX_PREC :: x(n1)
+        INTG_PREC, intent(in) :: n1, idir
+        CMPLX_PREC, intent(inout) :: x(n1)
 
         INTG_PREC :: n(3)
         R_PREC :: factor
@@ -21,5 +21,4 @@
           x = x*factor
         end if
 
-        return
-      end
+      end subroutine nr_st1

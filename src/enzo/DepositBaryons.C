@@ -66,11 +66,10 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
      flatten all descendant grids and deposit them in parallel with atomic GMF updates. */
 
   if (Grid->NextGridNextLevel != NULL) {
-    const bool can_parallel_desc =
-        (NumberOfProcessors == 1 &&
-         (CommunicationDirection == COMMUNICATION_SEND ||
-          CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
-         enzo_omp::inner_threads() > 1);
+    const bool can_parallel_desc = (NumberOfProcessors == 1 &&
+                                    (CommunicationDirection == COMMUNICATION_SEND ||
+                                     CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
+                                    enzo_omp::inner_threads() > 1);
     if (can_parallel_desc) {
       std::vector<HierarchyEntry *> desc;
       desc.reserve(128);

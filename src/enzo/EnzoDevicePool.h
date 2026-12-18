@@ -135,12 +135,12 @@ class ScopedStagingBuffer {
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download(std::size_t bytes, Eint level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
-  void upload_slice(std::size_t offset, std::size_t bytes, Eint level = 0,
-                    enzo::target::FieldGroupIndex group =
-                        enzo::target::FieldGroupIndex::kCount) const;
-  void download_slice(std::size_t offset, std::size_t bytes, Eint level = 0,
-                      enzo::target::FieldGroupIndex group =
-                          enzo::target::FieldGroupIndex::kCount) const;
+  void upload_slice(
+      std::size_t offset, std::size_t bytes, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void download_slice(
+      std::size_t offset, std::size_t bytes, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
 
  private:
   int slot_id_ = -1;

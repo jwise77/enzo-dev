@@ -332,7 +332,7 @@ void enzoCountLocalParticles(char *fname, int files) {
 
 #ifdef USE_HDF5
     if (enzo::read_param(line, "ParticleFileName", dummy_str) == 1)
-      strcpy(filename[grid], dummy_str);
+      enzo::copy_str(filename[grid], MAX_FILE_LENGTH, dummy_str);
 #endif
   }
 
@@ -579,7 +579,7 @@ void MarkInteriorParticles(char *fname, int files) {
     if (enzo::read_param(line, "Grid", dummy) == 1)
       grid = dummy - 1;
     if (enzo::read_param(line, "ParticleFileName", dummy_str) == 1)
-      strcpy(filename[grid], dummy_str);
+      enzo::copy_str(filename[grid], MAX_FILE_LENGTH, dummy_str);
   }
   fclose(fptr);
 #endif

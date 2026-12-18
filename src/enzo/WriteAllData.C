@@ -115,7 +115,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
   Eint local, global;
   Eint ii, pe, nn;
 
-  char pid[MAX_TASK_TAG_SIZE];
+  char pid[MAX_TASK_TAG_SIZE] = "";
 
   FILE *fptr = NULL;
   FILE *sptr = NULL;
@@ -147,18 +147,18 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
   local = 0;
   global = 0;
 
-  strcpy(dumpdirname, " ");
+  enzo::copy_str(dumpdirname, " ");
 
   if (MetaData.LocalDir != NULL) {
     local = 1;
-    strcpy(dumpdirroot, MetaData.LocalDir);
+    enzo::copy_str(dumpdirroot, MetaData.LocalDir);
     // fprintf(stderr, "XXXX local dir: %s\n", MetaData.LocalDir);
     // Create on node - locking?
   }
 
   if (MetaData.GlobalDir != NULL) {
     global = 1;
-    strcpy(dumpdirroot, MetaData.GlobalDir);
+    enzo::copy_str(dumpdirroot, MetaData.GlobalDir);
     // fprintf(stderr, "XXXX global dir: %s\n", MetaData.GlobalDir);
     // Create on task 0 only
   }
@@ -183,20 +183,20 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       if (MetaData.DataDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
-          strcpy(dumpdirname, MetaData.LocalDir);
-          strcat(dumpdirname, "/");
-          strcat(dumpdirname, MetaData.DataDumpDir);
-          strcat(dumpdirname, id);
+          enzo::copy_str(dumpdirname, MetaData.LocalDir);
+          enzo::append_str(dumpdirname, "/");
+          enzo::append_str(dumpdirname, MetaData.DataDumpDir);
+          enzo::append_str(dumpdirname, id);
 
           // Create once per node...
 #ifdef USE_NODE_LOCAL
-          strcat(dumpdirname, "/mpi");
-          strcat(dumpdirname, pid);
+          enzo::append_str(dumpdirname, "/mpi");
+          enzo::append_str(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
 
-          strcpy(name, dumpdirname);
-          strcat(name, "/");
-          strcat(name, basename);
+          enzo::copy_str(name, dumpdirname);
+          enzo::append_str(name, "/");
+          enzo::append_str(name, basename);
         }  // if LocalDir
 
         else
@@ -204,21 +204,21 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
-            strcpy(dumpdirname, MetaData.GlobalDir);
-            strcat(dumpdirname, "/");
-            strcat(dumpdirname, MetaData.DataDumpDir);
-            strcat(dumpdirname, id);
+            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
+            enzo::append_str(dumpdirname, "/");
+            enzo::append_str(dumpdirname, MetaData.DataDumpDir);
+            enzo::append_str(dumpdirname, id);
             // Do mkdir on cpu 0 only
-            strcpy(name, dumpdirname);
-            strcat(name, "/");
-            strcat(name, basename);
+            enzo::copy_str(name, dumpdirname);
+            enzo::append_str(name, "/");
+            enzo::append_str(name, basename);
           }  // if GlobalDir
 
           else
 
           {
             // No local or global specified
-            strcpy(name, basename);
+            enzo::copy_str(name, basename);
           }  // else GlobalDir
 
         }  // else LocalDir
@@ -228,7 +228,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       else
 
       {
-        strcpy(name, basename);
+        enzo::copy_str(name, basename);
       }  // else DataDumpDir
 
       if (debug)
@@ -240,20 +240,20 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       if (MetaData.RedshiftDumpDir != NULL) {
         if (MetaData.LocalDir != NULL) {
           // Local fs
-          strcpy(dumpdirname, MetaData.LocalDir);
-          strcat(dumpdirname, "/");
-          strcat(dumpdirname, MetaData.RedshiftDumpDir);
-          strcat(dumpdirname, id);
+          enzo::copy_str(dumpdirname, MetaData.LocalDir);
+          enzo::append_str(dumpdirname, "/");
+          enzo::append_str(dumpdirname, MetaData.RedshiftDumpDir);
+          enzo::append_str(dumpdirname, id);
 
           // Create once per node...
 #ifdef USE_NODE_LOCAL
-          strcat(dumpdirname, "/mpi");
-          strcat(dumpdirname, pid);
+          enzo::append_str(dumpdirname, "/mpi");
+          enzo::append_str(dumpdirname, pid);
 #endif /* USE_NODE_LOCAL */
 
-          strcpy(name, dumpdirname);
-          strcat(name, "/");
-          strcat(name, basename);
+          enzo::copy_str(name, dumpdirname);
+          enzo::append_str(name, "/");
+          enzo::append_str(name, basename);
         }  // if LocalDir
 
         else
@@ -261,21 +261,21 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
         {
           if (MetaData.GlobalDir != NULL) {
             // Global fs
-            strcpy(dumpdirname, MetaData.GlobalDir);
-            strcat(dumpdirname, "/");
-            strcat(dumpdirname, MetaData.RedshiftDumpDir);
-            strcat(dumpdirname, id);
+            enzo::copy_str(dumpdirname, MetaData.GlobalDir);
+            enzo::append_str(dumpdirname, "/");
+            enzo::append_str(dumpdirname, MetaData.RedshiftDumpDir);
+            enzo::append_str(dumpdirname, id);
             // Do mkdir on cpu 0 only
-            strcpy(name, dumpdirname);
-            strcat(name, "/");
-            strcat(name, basename);
+            enzo::copy_str(name, dumpdirname);
+            enzo::append_str(name, "/");
+            enzo::append_str(name, basename);
           }  // if GlobalDir
 
           else
 
           {
             // No local or global specified
-            strcpy(name, basename);
+            enzo::copy_str(name, basename);
           }  // else GlobalDir
 
         }  // else LocalDir
@@ -285,7 +285,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       else
 
       {
-        strcpy(name, basename);
+        enzo::copy_str(name, basename);
       }  // else RedshiftDumpDir
 
       enzo::print(stderr, "REDSHIFT dump: {}\n", name);
@@ -293,10 +293,10 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
     }  // if RedshiftDumpName
 
     if (filenumber >= 0)
-      strcat(name, id);
+      enzo::append_str(name, id);
   }
 
-  strcpy(LastFileNameWritten, name);
+  enzo::copy_str(LastFileNameWritten, name);
 
   //  if (debug)
   enzo::print(stderr, "WriteAllData: writing file {}\n", name);
@@ -335,7 +335,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
               enzo::print(stderr, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
                           unixresult);
 #else
-            strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+            enzo::format_to_buf(unixcommand, "mkdir -p {}", dumpdirname);
             unixresult = system(unixcommand);
             if (debug)
               enzo::print(stderr, "DATA dump: {} == {}\n", unixcommand, unixresult);
@@ -350,7 +350,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
             enzo::print(stderr, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
                         unixresult);
 #else
-            strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+            enzo::format_to_buf(unixcommand, "mkdir -p {}", dumpdirname);
             unixresult = system(unixcommand);
             enzo::print(stderr, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
 #endif
@@ -370,7 +370,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
             enzo::print(stderr, "DATA dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
                         unixresult);
 #else
-          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          enzo::format_to_buf(unixcommand, "mkdir -p {}", dumpdirname);
           unixresult = system(unixcommand);
           if (debug)
             enzo::print(stderr, "DATA dump: {} == {}\n", unixcommand, unixresult);
@@ -385,7 +385,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
           enzo::print(stderr, "REDSHIFT dump: dumpdirname=({}) == unixresult={}\n", dumpdirname,
                       unixresult);
 #else
-          strcat(strcpy(unixcommand, "mkdir -p "), dumpdirname);
+          enzo::format_to_buf(unixcommand, "mkdir -p {}", dumpdirname);
           unixresult = system(unixcommand);
           enzo::print(stderr, "REDSHIFT dump: {} == {}\n", unixcommand, unixresult);
 #endif
@@ -401,8 +401,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
   // WS: Output forcing spectrum
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (DrivenFlowProfile) {
-      strcpy(forcingname, name);
-      strcat(forcingname, ForcingSuffix);
+      enzo::copy_str(forcingname, name);
+      enzo::append_str(forcingname, ForcingSuffix);
       if (debug)
         enzo::print("WriteAllData: writing file {}.\n", forcingname);
       if (Forcing.WriteSpectrum(forcingname) == FAIL) {
@@ -411,8 +411,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       }
 
       /* Save state of RNG */
-      strcpy(mtname, name);
-      strcat(mtname, MTSuffix);
+      enzo::copy_str(mtname, name);
+      enzo::append_str(mtname, MTSuffix);
       if (debug)
         enzo::print("WriteAllData: writing file {}.\n", mtname);
       if (mt_save(mtname) == FAIL) {
@@ -427,8 +427,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
   if (MetaData.BoundaryConditionName != NULL)
     delete[] MetaData.BoundaryConditionName;
   MetaData.BoundaryConditionName = new char[MAX_LINE_LENGTH];
-  strcpy(MetaData.BoundaryConditionName, name);
-  strcat(MetaData.BoundaryConditionName, BCSuffix);
+  enzo::copy_str(MetaData.BoundaryConditionName, MAX_LINE_LENGTH, name);
+  enzo::append_str(MetaData.BoundaryConditionName, MAX_LINE_LENGTH, BCSuffix);
 
 #ifdef TRANSFER
   if (ImplicitProblem && MyProcessorNumber == ROOT_PROCESSOR) {
@@ -438,8 +438,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
     if (MetaData.RadHydroParameterFname != NULL)
       delete[] MetaData.RadHydroParameterFname;
     MetaData.RadHydroParameterFname = new char[MAX_LINE_LENGTH];
-    strcpy(MetaData.RadHydroParameterFname, name);
-    strcat(MetaData.RadHydroParameterFname, RTSuffix);
+    enzo::copy_str(MetaData.RadHydroParameterFname, MAX_LINE_LENGTH, name);
+    enzo::append_str(MetaData.RadHydroParameterFname, MAX_LINE_LENGTH, RTSuffix);
 
     // Open RT module parameter file
     if ((fptr = fopen(MetaData.RadHydroParameterFname, "w")) == NULL) {
@@ -480,7 +480,7 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
     if ((fptr = fopen(MetaData.BoundaryConditionName, "w")) == NULL) {
       ENZO_VFAIL("Error opening boundary condition file: {}\n", MetaData.BoundaryConditionName)
     }
-    strcat(MetaData.BoundaryConditionName, hdfsuffix);
+    enzo::append_str(MetaData.BoundaryConditionName, MAX_LINE_LENGTH, hdfsuffix);
     if (Exterior->WriteExternalBoundary(fptr, MetaData.BoundaryConditionName) == FAIL) {
       ENZO_FAIL("Error in WriteExternalBoundary\n");
     }
@@ -490,21 +490,21 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
 
   // Create hierarchy name and grid base name
 
-  strcpy(hierarchyname, name);
-  strcat(hierarchyname, HierarchySuffix);
+  enzo::copy_str(hierarchyname, name);
+  enzo::append_str(hierarchyname, HierarchySuffix);
 
-  strcpy(gridbasename, name);
-  strcat(gridbasename, GridSuffix);
+  enzo::copy_str(gridbasename, name);
+  enzo::append_str(gridbasename, GridSuffix);
 
-  strcpy(taskmapname, name);
-  strcat(taskmapname, TaskMapSuffix);
-  strcat(taskmapname, pid);
+  enzo::copy_str(taskmapname, name);
+  enzo::append_str(taskmapname, TaskMapSuffix);
+  enzo::append_str(taskmapname, pid);
 
-  strcpy(memorymapname, name);
-  strcat(memorymapname, MemoryMapSuffix);
+  enzo::copy_str(memorymapname, name);
+  enzo::append_str(memorymapname, MemoryMapSuffix);
 
-  strcpy(configurename, name);
-  strcat(configurename, ConfigureSuffix);
+  enzo::copy_str(configurename, name);
+  enzo::append_str(configurename, ConfigureSuffix);
 
   // Output Data Hierarchy
 
@@ -628,8 +628,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *Radfptr;
 
-    strcpy(radiationname, name);
-    strcat(radiationname, RadiationSuffix);
+    enzo::copy_str(radiationname, name);
+    enzo::append_str(radiationname, RadiationSuffix);
 
     if ((Radfptr = fopen(radiationname, "w")) == NULL) {
       ENZO_VFAIL("Error opening radiation file {}\n", radiationname)

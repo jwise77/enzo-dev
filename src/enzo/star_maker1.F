@@ -188,7 +188,6 @@ c     &                       metalf(ii)
 c               write(7+procnum,1000) level,bmass*starfraction,tcp(ii),
 c     &                           tdp(ii)*t1,d(i,j,k)*d1,z,metalf(ii)
 
- 1000         format(i5,1x,6(1pe10.3,1x))
 c
 c              Do not generate more star particles than available
 c

@@ -359,8 +359,8 @@ int MAIN_NAME(int argc, char *argv[]) {
   char pid[MAX_TASK_TAG_SIZE];
   char flow_trace_log[MAX_NAME_LENGTH];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
-  strcpy(flow_trace_log, "FlowTrace.");
-  strcat(flow_trace_log, pid);
+  enzo::copy_str(flow_trace_log, "FlowTrace.");
+  enzo::append_str(flow_trace_log, pid);
   flow_trace_fptr = fopen(flow_trace_log, "w");
   flow_trace_level = 0;
   flow_trace_on = TRUE;

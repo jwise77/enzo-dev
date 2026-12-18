@@ -72,11 +72,11 @@ Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    strcpy(DumpName, MetaData.DataDumpName);
+    enzo::copy_str(DumpName, MetaData.DataDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    strcpy(DumpName, MetaData.RestartDumpName);
+    enzo::copy_str(DumpName, MetaData.RestartDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    strcpy(DumpName, MetaData.RedshiftDumpName);
+    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
   } else
     ENZO_FAIL("Cannot determine output type.");
 
@@ -86,7 +86,7 @@ Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
   NumberString[4] = '\0';
   DumpNumber = atoi(NumberString);
 
-  strcat(MetaData.GlobalDir, "/GravPotential");
+  enzo::append_str(MetaData.GlobalDir, MAX_LINE_LENGTH, "/GravPotential");
 
   WritePotential = TRUE;
   CopyGravPotential = TRUE;

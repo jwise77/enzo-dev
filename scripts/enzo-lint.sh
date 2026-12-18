@@ -327,7 +327,7 @@ run_cpp_format() {
         echo "Checking formatting of ${#CPP_FILES[@]} C/C++/CUDA files using ${cf_bin}..."
     fi
 
-    printf '%s\0' "${CPP_FILES[@]}" | xargs -0 -n 200 "${cf_bin}" "${cf_flags[@]}"
+    printf '%s\0' "${CPP_FILES[@]}" | xargs -0 -n 200 "${cf_bin}" "${cf_flags[@]}" || return 1
     echo "Done (${SUBCMD} C/C++/CUDA: ${#CPP_FILES[@]} files clean)."
 }
 
@@ -656,7 +656,7 @@ run_cpp_lint() {
         echo "Linting ${#CPP_FILES[@]} C/C++/CUDA files with ${cpplint_cmd}..."
         local cpplint_arr
         read -r -a cpplint_arr <<< "${cpplint_cmd}"
-        printf '%s\0' "${CPP_FILES[@]}" | xargs -0 -n 200 "${cpplint_arr[@]}" --quiet
+        printf '%s\0' "${CPP_FILES[@]}" | xargs -0 -n 200 "${cpplint_arr[@]}" --quiet || return 1
         echo "Done (cpplint: ${#CPP_FILES[@]} files clean)."
         return 0
     fi

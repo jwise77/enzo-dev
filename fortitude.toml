@@ -7,6 +7,12 @@ ignore = [
     "C092",
     "PORT011",
     "MOD021",
+    "C031",     # Fixed stencil/buffer array sizes in legacy FLD kernels
+    "C071",     # Assumed-size (*) dummy arrays required by C/F77 ABI boundaries
+    "C091",     # External F77 FFT symbol declarations in select_fft.F90
+    "C142",     # Unlabelled do-loop exits in third-party Singleton fft90.F90 and Newton loops
+    "S901",     # Cyclomatic complexity > 10 in monolithic legacy FLD/chemistry/FFT kernels
+    "S902",     # > 5 dummy arguments in extern "C" Fortran solver entry points
 ]
 exclude = [
     "src/mpgrafic/**",

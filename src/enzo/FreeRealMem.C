@@ -72,7 +72,7 @@ std::int64_t FreeRealMem(char *node) {
   char **nodelist;
   nodelist = (char **)malloc(2 * sizeof(char *));
   char nodename[6];
-  strcpy(nodename, node);
+  enzo::copy_str(nodename, node);
 
   nodelist[0] = nodename;
   nodelist[1] = NULL;

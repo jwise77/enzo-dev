@@ -58,8 +58,8 @@ Eint WriteAllDataCubes(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
   //  cycle number
   enzo::format_to_buf(cycle_id, "{:08d}", MetaData.CycleNumber);
 
-  strcpy(name, "TS");
-  strcat(name, cycle_id);
+  enzo::copy_str(name, "TS");
+  enzo::append_str(name, cycle_id);
   //  fprintf(stderr, "Dump cycle: %" ISYM"  %s\n", MetaData.CycleNumber, name);
 
   //  Start I/O timing

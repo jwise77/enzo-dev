@@ -47,6 +47,7 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -57,9 +58,10 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
   INTG_PREC, intent(in) :: Ny, NGyl, NGyr
   INTG_PREC, intent(in) :: Nz, NGzl, NGzr
   INTG_PREC, intent(out) :: ier
-  real*8, intent(in) :: NGammaDot
+  real(kind=real64), intent(in) :: NGammaDot
   P_PREC, intent(in) :: a
-  R_PREC, intent(in) :: time, EtaRadius, EtaCenter(3)
+  R_PREC, intent(in) :: time, EtaRadius
+  R_PREC, intent(in) :: EtaCenter(3)
   R_PREC, intent(in) :: aUn, lUn, tUn, rUn
   R_PREC, intent(in) :: x0L, x0R, x1L, x1R, x2L, x2R
   R_PREC, intent(out) :: eta(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
@@ -69,23 +71,24 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
   integer, allocatable :: seed(:)
   integer :: is
   INTG_PREC :: i, j, k, l, nsrc
-  R_PREC :: h_nu0, etaconst, rnums(10)
+  R_PREC :: h_nu0, etaconst
+  R_PREC :: rnums(10)
   R_PREC :: dx, dy, dz, cellXl, cellXr, cellYl, cellYr, cellZl, cellZr
   R_PREC :: cellXc, cellYc, cellZc
-  real*8 :: dV
+  real(kind=real64) :: dV
 
 !=======================================================================
 
   ! initialize output to have all zero values, flag to success
-  eta = 0._RKIND
+  eta = 0.0_RKIND
   ier = 1
 
   ! initialize constants
-  dx = (x0R - x0L)/Nx                ! mesh spacing (comoving), x0 direction
-  dy = (x1R - x1L)/Ny                ! mesh spacing (comoving), x1 direction
-  dz = (x2R - x2L)/Nz                ! mesh spacing (comoving), x2 direction
-  dV = dx*dy*dz*(dble(lUn))**3     ! cell volume (proper)
-  h_nu0 = 13.6_RKIND*ev2erg               ! ionization energy of HI [ergs]
+  dx = (x0R - x0L)/Nx  ! mesh spacing (comoving), x0 direction
+  dy = (x1R - x1L)/Ny  ! mesh spacing (comoving), x1 direction
+  dz = (x2R - x2L)/Nz  ! mesh spacing (comoving), x2 direction
+  dV = dx*dy*dz*(dble(lUn))**3  ! cell volume (proper)
+  h_nu0 = 13.6_RKIND*ev2erg  ! ionization energy of HI [ergs]
 
   ! compute point source emissivity for various problems
 
@@ -93,12 +96,12 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
   if (ProbType == 450) then
 
     ! get the number of sources from EtaRadius
-    nsrc = EtaRadius   ! cast to an INTG_PREC
+    nsrc = EtaRadius  ! cast to an INTG_PREC
 
     ! set the seed by casting the time to an INTG_PREC
     call random_seed(size=is)
     allocate (seed(is))
-    seed(1) = 5._RKIND*time/tUn + x0L/dx + x1L/dy + x2L/dz
+    seed(1) = 5.0_RKIND*time/tUn + x0L/dx + x1L/dy + x2L/dz
     seed(1) = seed(1) + 13
     do j = 2, is
       seed(j) = j
@@ -124,7 +127,7 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
   else if ((ProbType > 450) .and. (ProbType <= 460)) then
 
     ! one-cell source
-    if (EtaRadius == 0._RKIND) then
+    if (EtaRadius == 0.0_RKIND) then
 
       ! compute eta factor for given ionization source
       etaconst = h_nu0*NGammaDot/dV
@@ -162,7 +165,7 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
     else
 
       ! compute eta factor for given ionization source
-      etaconst = h_nu0*NGammaDot/dV/8._RKIND/(EtaRadius**3)
+      etaconst = h_nu0*NGammaDot/dV/8.0_RKIND/(EtaRadius**3)
 
       ! place ionization source in center of domain
       do k = 1, Nz, 1
@@ -191,10 +194,10 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
         end do
       end do
 
-    end if ! EtaRadius == 0
+    end if  ! EtaRadius == 0
 
     !   point-source emissivity at center of every processor
-  elseif (ProbType == 452) then
+  else if (ProbType == 452) then
 
     ! compute eta factor for given ionization source
     etaconst = h_nu0*NGammaDot/dV
@@ -203,13 +206,12 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
     eta(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
 
     !   homogeneous emissivity field w/ strength h_nu0*NGammaDot/dV
-  elseif (ProbType == 462) then
+  else if (ProbType == 462) then
 
     ! compute eta factor for given ionization source
     eta = h_nu0*NGammaDot/dV
 
-  end if ! ProbType
+  end if  ! ProbType
 
-  return
 end subroutine FSProb_RadiationSource
 !=======================================================================

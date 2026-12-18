@@ -40,7 +40,6 @@
 !$omp end do
 !$omp end parallel
 
-  666   continue
 
         return
       end

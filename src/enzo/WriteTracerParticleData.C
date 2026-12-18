@@ -66,9 +66,9 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntr
 
   /* Create output filename */
 
-  strcpy(name, basename);
+  enzo::copy_str(name, basename);
   enzo::format_to_buf(id, "{:<d}", MyProcessorNumber); /* create processor # */
-  strcat(name, id);
+  enzo::append_str(name, id);
 
   if (debug)
     enzo::print("WriteTracerParticleData: writing file {}.\n", name);

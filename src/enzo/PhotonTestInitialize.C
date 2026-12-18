@@ -136,28 +136,28 @@ Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     if (enzo::read_param_str(line, "PhotonTestDensityFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestDensityFilename = new char[MAX_LINE_LENGTH];
-      strcpy(PhotonTestDensityFilename, dummy);
+      enzo::copy_str(PhotonTestDensityFilename, MAX_LINE_LENGTH, dummy);
     }
     if (enzo::read_param_str(line, "PhotonTestHIIFractionFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestHIIFractionFilename = new char[MAX_LINE_LENGTH];
-      strcpy(PhotonTestHIIFractionFilename, dummy);
+      enzo::copy_str(PhotonTestHIIFractionFilename, MAX_LINE_LENGTH, dummy);
     }
     if (enzo::read_param_str(line, "PhotonTestHeIIFractionFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestHeIIFractionFilename = new char[MAX_LINE_LENGTH];
-      strcpy(PhotonTestHeIIFractionFilename, dummy);
+      enzo::copy_str(PhotonTestHeIIFractionFilename, MAX_LINE_LENGTH, dummy);
     }
     if (enzo::read_param_str(line, "PhotonTestHeIIIFractionFilename", dummy, MAX_LINE_LENGTH) ==
         1) {
       ret++;
       PhotonTestHeIIIFractionFilename = new char[MAX_LINE_LENGTH];
-      strcpy(PhotonTestHeIIIFractionFilename, dummy);
+      enzo::copy_str(PhotonTestHeIIIFractionFilename, MAX_LINE_LENGTH, dummy);
     }
     if (enzo::read_param_str(line, "PhotonTestTemperatureFilename", dummy, MAX_LINE_LENGTH) == 1) {
       ret++;
       PhotonTestTemperatureFilename = new char[MAX_LINE_LENGTH];
-      strcpy(PhotonTestTemperatureFilename, dummy);
+      enzo::copy_str(PhotonTestTemperatureFilename, MAX_LINE_LENGTH, dummy);
     }
     ret += enzo::read_param_array(line, "PhotonTestUniformVelocity", PhotonTestUniformVelocity, 3);
     ret += enzo::read_param_indexed(line, "PhotonTestSphereType", PhotonTestSphereType);

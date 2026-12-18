@@ -102,7 +102,7 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
   }
 
   if (Coordinate == Spherical) {
-    Real rho, etot, eint, vx, vy, vz, v2, h, cs, p = 0.0, dpdrho, dpde, coty;
+    Real rho, eint, vx, vy, vz, h, cs, p = 0.0, dpdrho, dpde, coty;
     FLOAT x, y, dtxinv;
     Real pi = 4.0 * atan(1.0);
     Eint n = 0, igrid;
@@ -116,13 +116,11 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
           vx = BaryonField[Vel1Num][igrid];
           vy = BaryonField[Vel2Num][igrid];
           vz = BaryonField[Vel3Num][igrid];
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][igrid];
-          } else {
-            etot = BaryonField[TENum][igrid];
-            v2 = vx * vx + vy * vy + vz * vz;
-            eint = etot - 0.5 * v2;
-          }
+          eint = enzo::eos::extract_internal_energy(
+              BaryonField[TENum][igrid],
+              DualEnergyFormalism ? BaryonField[GENum][igrid] : static_cast<Real>(0.0), rho, vx, vy,
+              vz, static_cast<Real>(0.0), static_cast<Real>(0.0), static_cast<Real>(0.0),
+              DualEnergyFormalism != 0, false);
 
           EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
 

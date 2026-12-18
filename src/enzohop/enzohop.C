@@ -4,6 +4,7 @@ on enzo datasets. It reads in the particle data and hands it off to HOP.
 
 #include <stdio.h>
 #include <string.h>
+#include "EnzoFormat.h"
 #include <stdlib.h>
 #include <hdf5.h>
 #include <assert.h>
@@ -67,8 +68,9 @@ int main(int argc, char *argv[]) {
 
   /* get the cosmology stuff */
   int inlen = (int)strlen(inputfilename);
-  char *file = new char[inlen + 13];
-  strcpy(file, inputfilename);
+  const std::size_t file_cap = static_cast<std::size_t>(inlen) + 13;
+  char *file = new char[file_cap];
+  enzo::copy_str(file, file_cap, inputfilename);
   CosmologyParameters(file, &Hubble, &OmegaMatterNow, &boxsize);
   if (debug) {
     enzo::print(stdout, "Hubble {:f} OmegaMatterNow {:f} boxsize {:f}\n", Hubble, OmegaMatterNow,
@@ -78,9 +80,9 @@ int main(int argc, char *argv[]) {
   float MassConv = OmegaMatterNow / Hubble * pow(boxsize, 3) * 2.76e11;
 
   /* get hierarchy file name */
-  char *hierfile = new char[inlen + 13];
-  strcpy(hierfile, inputfilename);
-  hierfile = strcat(hierfile, ".hierarchy");
+  char *hierfile = new char[file_cap];
+  enzo::copy_str(hierfile, file_cap, inputfilename);
+  enzo::append_str(hierfile, file_cap, ".hierarchy");
 
   int total_number_grids = NumberOfGrids(hierfile);
 

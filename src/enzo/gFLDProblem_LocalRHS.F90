@@ -90,6 +90,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
 
@@ -138,20 +139,20 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
   ! initialize outputs to have all zero values, flag to success
   ier = 1
-  rhs_Er = 0._RKIND
-  rhs_ec = 0._RKIND
+  rhs_Er = 0.0_RKIND
+  rhs_ec = 0.0_RKIND
   if (Nchem > 0) then
-    rhs_HI = 0._RKIND
+    rhs_HI = 0.0_RKIND
   end if
   if (Nchem == 3) then
-    rhs_HeI = 0._RKIND
-    rhs_HeII = 0._RKIND
+    rhs_HeI = 0.0_RKIND
+    rhs_HeII = 0.0_RKIND
   end if
 
   ! check that chemistry constants make sense
   if ((Nchem /= 0) .and. (Nchem /= 1) .and. (Nchem /= 3)) then
-    write (*, *) 'Chemistry ERROR: illegal value, Nchem = ', Nchem, &
-      ',  Nchem must be one of {0, 1, 3}.  Returning!'
+    write (*, *) "Chemistry ERROR: illegal value, Nchem = ", Nchem, &
+      ",  Nchem must be one of {0, 1, 3}.  Returning!"
     ier = 0
     return
   end if
@@ -161,45 +162,45 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 !!$     ier = 0
 !!$     return
 !!$  endif
-  if ((HFrac < 0._RKIND) .or. (HFrac > 1._RKIND)) then
-    write (*, *) 'Chemistry ERROR: illegal value, HFrac = ', HFrac, &
-      ',  value must be in the interval [0,1].  Returning!'
+  if ((HFrac < 0.0_RKIND) .or. (HFrac > 1.0_RKIND)) then
+    write (*, *) "Chemistry ERROR: illegal value, HFrac = ", HFrac, &
+      ",  value must be in the interval [0,1].  Returning!"
     ier = 0
     return
   end if
   if ((AnalyticChem == 1) .and. (Nchem /= 1)) then
-    write (*, *) 'Chemistry ERROR: AnaltyicChem requires Nchem = 1 (for now)'
+    write (*, *) "Chemistry ERROR: AnaltyicChem requires Nchem = 1 (for now)"
     ier = 0
     return
   end if
   if ((AnalyticChem == 1) .and. (Model /= 1) .and. (Model /= 4)) then
-    write (*, *) 'Chemistry ERROR: AnaltyicChem requires Model = 1 or 4 (for now)'
+    write (*, *) "Chemistry ERROR: AnaltyicChem requires Model = 1 or 4 (for now)"
     ier = 0
     return
   end if
 
   ! initialize constants
   aval = a*aunits
-  gam_1 = gamma - 1._RKIND
+  gam_1 = gamma - 1.0_RKIND
   pi = pi_val
-  c = c_light                 ! speed of light [cm/s]
-  hp = hplanck                 ! Planck's constant [ergs*s]
-  mp = mass_h                  ! Mass of a proton [g]
-  zr = 1._RKIND/(aval) - 1._RKIND      ! cosmological redshift
-  StBz = 5.6704e-5_RKIND      ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  afac = adot/a               ! adot/a
-  alpha = -0.4910454_RKIND         ! exponent in emissivity fitting
-  beta = 2.17748887e-24_RKIND     ! scaling in emissivity fitting
-  nu0_HI = 13.6_RKIND*ev2erg/hp    ! ionization frequency of HI   [hz]
-  nu0_HeI = 24.6_RKIND*ev2erg/hp   ! ionization frequency of HeI  [hz]
+  c = c_light  ! speed of light [cm/s]
+  hp = hplanck  ! Planck's constant [ergs*s]
+  mp = mass_h  ! Mass of a proton [g]
+  zr = 1.0_RKIND/(aval) - 1.0_RKIND  ! cosmological redshift
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  afac = adot/a  ! adot/a
+  alpha = -0.4910454_RKIND  ! exponent in emissivity fitting
+  beta = 2.17748887e-24_RKIND  ! scaling in emissivity fitting
+  nu0_HI = 13.6_RKIND*ev2erg/hp  ! ionization frequency of HI   [hz]
+  nu0_HeI = 24.6_RKIND*ev2erg/hp  ! ionization frequency of HeI  [hz]
   nu0_HeII = 54.4_RKIND*ev2erg/hp  ! ionization frequency of HeII [hz]
-  grey = 1._RKIND                  ! grey vs monochromatic coeff for eqns
-  if (ESpectrum == -1) grey = 0._RKIND
+  grey = 1.0_RKIND  ! grey vs monochromatic coeff for eqns
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   !   lookup table constants
   lTempS = log(TempStart)
   lTempE = log(TempEnd)
-  dlTemp = (lTempE - lTempS)/(1._RKIND*NTempBins - 1._RKIND)
+  dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
   ! compute shortcuts
   dxi2 = 0.5_RKIND*a/(dx*LenUnits)  ! convert to proper units during division
@@ -208,12 +209,12 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
   HIconst = c*(IsEsHI - nu0_HI*IsEsHInu)/IsE
   HeIconst = c*(IsEsHeI - nu0_HeI*IsEsHeInu)/IsE
   HeIIconst = c*(IsEsHeII - nu0_HeII*IsEsHeIInu)/IsE
-  if (aval .ne. 1._RKIND) then        ! Compton cooling coefficients
-    Comp1 = CompA*(1._RKIND + zr)**4
-    Comp2 = 2.73_RKIND*(1._RKIND + zr)
+  if (aval .ne. 1.0_RKIND) then  ! Compton cooling coefficients
+    Comp1 = CompA*(1.0_RKIND + zr)**4
+    Comp2 = 2.73_RKIND*(1.0_RKIND + zr)
   else
-    Comp1 = 0._RKIND
-    Comp2 = 0._RKIND
+    Comp1 = 0.0_RKIND
+    Comp2 = 0.0_RKIND
   end if
 
   ! compute right-hand sides depending on physical model
@@ -312,9 +313,9 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
           eh = eha(i, j, k)*VelUnits*VelUnits
 
           ! put ODE rhs together
-          rhs_ec(i, j, k) = (eh + ec + 2._RKIND*time*exp(2._RKIND*time))/ecUnits
-          rhs_Er(i, j, k) = 10._RKIND*cos(20._RKIND*time)/ErUnits
-          rhs_HI(i, j, k) = (-sin(2._RKIND*time) + 8._RKIND*time)/NiUnits
+          rhs_ec(i, j, k) = (eh + ec + 2.0_RKIND*time*exp(2.0_RKIND*time))/ecUnits
+          rhs_Er(i, j, k) = 10.0_RKIND*cos(20.0_RKIND*time)/ErUnits
+          rhs_HI(i, j, k) = (-sin(2.0_RKIND*time) + 8.0_RKIND*time)/NiUnits
 
         end do
       end do
@@ -336,15 +337,15 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
           nHI = n_HIa(i, j, k)*NiUnits
 
           ! put ODE rhs together
-          rhs_ec(i, j, k) = 10._RKIND*((7._RKIND/3._RKIND)*(eh + ec) &
-                                       + (-2._RKIND/3._RKIND)*nHI &
-                                       + (-2._RKIND/3._RKIND)*Er)/ecUnits
-          rhs_Er(i, j, k) = 10._RKIND*((-2._RKIND/3._RKIND)*(eh + ec) &
-                                       + (-1._RKIND/6._RKIND)*nHI &
-                                       + (11._RKIND/6._RKIND)*Er)/ErUnits
-          rhs_HI(i, j, k) = 10._RKIND*((-2._RKIND/3._RKIND)*(eh + ec) &
-                                       + (11._RKIND/6._RKIND)*nHI &
-                                       - (1._RKIND/6._RKIND)*Er)/NiUnits
+          rhs_ec(i, j, k) = 10.0_RKIND*((7.0_RKIND/3.0_RKIND)*(eh + ec) &
+                                        + (-2.0_RKIND/3.0_RKIND)*nHI &
+                                        + (-2.0_RKIND/3.0_RKIND)*Er)/ecUnits
+          rhs_Er(i, j, k) = 10.0_RKIND*((-2.0_RKIND/3.0_RKIND)*(eh + ec) &
+                                        + (-1.0_RKIND/6.0_RKIND)*nHI &
+                                        + (11.0_RKIND/6.0_RKIND)*Er)/ErUnits
+          rhs_HI(i, j, k) = 10.0_RKIND*((-2.0_RKIND/3.0_RKIND)*(eh + ec) &
+                                        + (11.0_RKIND/6.0_RKIND)*nHI &
+                                        - (1.0_RKIND/6.0_RKIND)*Er)/NiUnits
 
         end do
       end do
@@ -393,7 +394,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
             rho = rhoa(i, j, k)*DenUnits
             nHI = n_HIa(i, j, k)*NiUnits
             nH = Hfrac*rho/mp
-            nHII = max(nH - nHI, 0._RKIND)
+            nHII = max(nH - nHI, 0.0_RKIND)
             ne = nHII
 
             ! opacity
@@ -401,7 +402,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! temperature shortcuts
             !*** For Model 4 with cosmology, the temperature is held in ecScale ***!
-            if (adot == 0._RKIND) then
+            if (adot == 0.0_RKIND) then
               T = Tempa(i, j, k)
             else
               T = ecScale
@@ -421,7 +422,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
             ! [Hui & Gnedin, 1997: RI^B_{HII}]
             !   (still need this because table holds case A coefficient!)
             k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)* &
-                 (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
+                 (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
 
             ! compute Hydrogen photoionization rate
             G_HI = c*Er/hp*IsEsHInu/IsE
@@ -435,7 +436,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
                                - (afac*grey + c*kappaE)*Er)/ErUnits
 
             ! decouple gas energy from all other variables
-            rhs_ec(i, j, k) = 0._RKIND
+            rhs_ec(i, j, k) = 0.0_RKIND
 
           end do
         end do
@@ -454,6 +455,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
           ! set shortcuts
           Er = Era(i, j, k)*ErUnits
+          nHI = n_HIa(i, j, k)*NiUnits
 
           ! opacity
           kappaE = nHI*IsEsHI/IsE
@@ -463,10 +465,10 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
                              - (afac*grey + c*kappaE)*Er)/ErUnits
 
           ! decouple gas energy from all other variables
-          rhs_ec(i, j, k) = 0._RKIND
+          rhs_ec(i, j, k) = 0.0_RKIND
 
           ! decouple HI evolution from all other variables
-          rhs_HI(i, j, k) = 0._RKIND
+          rhs_HI(i, j, k) = 0.0_RKIND
 
         end do
       end do
@@ -493,8 +495,8 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
           ! put it all together
           rhs_ec(i, j, k) = (src_ec(i, j, k) + rhs_ec(i, j, k) &
-                             - 2._RKIND*afac*ec + (c*kappaE*Er - 4._RKIND*pi*eta)/rho)/ecUnits
-          rhs_Er(i, j, k) = (src_Er(i, j, k) + 4._RKIND*pi*eta &
+                             - 2.0_RKIND*afac*ec + (c*kappaE*Er - 4.0_RKIND*pi*eta)/rho)/ecUnits
+          rhs_Er(i, j, k) = (src_Er(i, j, k) + 4.0_RKIND*pi*eta &
                              - (afac*grey + c*kappaE)*Er)/ErUnits
 
         end do
@@ -520,7 +522,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
             rho = rhoa(i, j, k)*DenUnits
             nHI = n_HIa(i, j, k)*NiUnits
             nH = Hfrac*rho/mp
-            nHII = max(nH - nHI, 0._RKIND)
+            nHII = max(nH - nHI, 0.0_RKIND)
             ne = nHII
 
             ! opacity
@@ -570,8 +572,8 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! put it all together
             rhs_ec(i, j, k) = (src_ec(i, j, k) + rhs_ec(i, j, k) &
-                               + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-            rhs_Er(i, j, k) = (src_Er(i, j, k) + 4._RKIND*pi*eta &
+                               + G - Lambda - 2.0_RKIND*afac*ec)/ecUnits
+            rhs_Er(i, j, k) = (src_Er(i, j, k) + 4.0_RKIND*pi*eta &
                                - (afac*grey + c*kappaE)*Er)/ErUnits
             rhs_HI(i, j, k) = (src_HI(i, j, k) + k2*ne*nHII &
                                - nHI*(k1*ne + G_HI))/NiUnits
@@ -595,11 +597,11 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
             rho = rhoa(i, j, k)*DenUnits
             nHI = n_HIa(i, j, k)*NiUnits
             nH = Hfrac*rho/mp
-            nHII = max(nH - nHI, 0._RKIND)
-            nHe = (1._RKIND - HFrac)*rho/4._RKIND/mp
-            nHeI = n_HeIa(i, j, k)*NiUnits/4._RKIND
-            nHeII = n_HeIIa(i, j, k)*NiUnits/4._RKIND
-            nHeIII = max(nHe - nHeI - nHeII, 0._RKIND)
+            nHII = max(nH - nHI, 0.0_RKIND)
+            nHe = (1.0_RKIND - HFrac)*rho/4.0_RKIND/mp
+            nHeI = n_HeIa(i, j, k)*NiUnits/4.0_RKIND
+            nHeII = n_HeIIa(i, j, k)*NiUnits/4.0_RKIND
+            nHeIII = max(nHe - nHeI - nHeII, 0.0_RKIND)
             ne = nHII + 0.25_RKIND*nHeII + 0.5_RKIND*nHeIII
 
             ! opacity
@@ -650,19 +652,19 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
             !    Bremsstrahlung (1)
             Lambda = ne/rho &
                      *(ceHI*nHI &
-                       + ceHeI*nHeII*ne/4._RKIND &
-                       + ceHeII*nHeII/4._RKIND &
+                       + ceHeI*nHeII*ne/4.0_RKIND &
+                       + ceHeII*nHeII/4.0_RKIND &
                        + ciHI*nHI &
-                       + ciHeI*nHeI/4._RKIND &
-                       + ciHeII*nHeII/4._RKIND &
-                       + ciHeIS*nHeII*ne/4._RKIND &
+                       + ciHeI*nHeI/4.0_RKIND &
+                       + ciHeII*nHeII/4.0_RKIND &
+                       + ciHeIS*nHeII*ne/4.0_RKIND &
                        + reHII*nHII &
-                       + reHeII1*nHeII/4._RKIND &
-                       + reHeII2*nHeII/4._RKIND &
-                       + reHeIII*nHeIII/4._RKIND &
+                       + reHeII1*nHeII/4.0_RKIND &
+                       + reHeII2*nHeII/4.0_RKIND &
+                       + reHeIII*nHeIII/4.0_RKIND &
                        + Comp1*(T - Comp2) &
                        + Comp_xray*(T - Comp_temp) &
-                       + brem*(nHII + nHeII/4._RKIND + nHeIII) &
+                       + brem*(nHII + nHeII/4.0_RKIND + nHeIII) &
                        )
 
             ! compute fluid heating rate
@@ -670,26 +672,26 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! compute emissivity
             ! [WE HAVE NO FORMULA FOR ETA IN MULTI-SPECIES CASE!!]
-            eta = 0._RKIND
+            eta = 0.0_RKIND
 
             ! put it all together
             rhs_ec(i, j, k) = (src_ec(i, j, k) + rhs_ec(i, j, k) &
-                               + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-            rhs_Er(i, j, k) = (src_Er(i, j, k) + 4._RKIND*pi*eta &
+                               + G - Lambda - 2.0_RKIND*afac*ec)/ecUnits
+            rhs_Er(i, j, k) = (src_Er(i, j, k) + 4.0_RKIND*pi*eta &
                                - (afac*grey + c*kappaE)*Er)/ErUnits
             rhs_HI(i, j, k) = (src_HI(i, j, k) + k2*ne*nHII &
                                - nHI*(k1*ne + G_HI))/NiUnits
             rhs_HeI(i, j, k) = (src_HeI(i, j, k) + k4*ne*nHeII &
-                                - k3*ne*nHeI - nHeI*G_HeI)*4._RKIND/NiUnits
+                                - k3*ne*nHeI - nHeI*G_HeI)*4.0_RKIND/NiUnits
             rhs_HeII(i, j, k) = (src_HeII(i, j, k) + nHeI*G_HeI &
                                  - nHeII*G_HeII + ne*k3*nHeI + ne*k6*nHeIII &
-                                 - ne*(k4 + k5)*nHeII)*4._RKIND/NiUnits
+                                 - ne*(k4 + k5)*nHeII)*4.0_RKIND/NiUnits
 
           end do
         end do
       end do
     else
-      write (0, *) 'gFLDProblem_LocRHS: illegal Nchem =', Nchem, ' for model =', Model
+      write (error_unit, *) "gFLDProblem_LocRHS: illegal Nchem =", Nchem, " for model =", Model
     end if  ! Nchem
 
     !==================================================
@@ -739,7 +741,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               rho = rhoa(i, j, k)*DenUnits
               nHI = n_HIa(i, j, k)*NiUnits
               nH = Hfrac*rho/mp
-              nHII = max(nH - nHI, 0._RKIND)
+              nHII = max(nH - nHI, 0.0_RKIND)
               ne = nHII
 
               ! opacity
@@ -747,7 +749,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
               ! shortcuts for temperature, ln(temp) and powers
               T = Tempa(i, j, k)
-              lamT = 3.15614d5/T
+              lamT = 3.15614e5_real64/T
 
               ! look up rates
               lTemp = min(max(log(T), lTempS), lTempE)
@@ -766,7 +768,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               ! [Hui & Gnedin, 1997: RI^B_{HII}]
               !   (still need this because table holds case A coefficient!)
               k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)* &
-                   (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
+                   (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
 
               ! compute Hydrogen photoionization rate
               G_HI = c*Er/hp*IsEsHInu/IsE
@@ -792,12 +794,12 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
               ! compute emissivity
               ! [WE HAVE NO FORMULA FOR ETA IN CASE-B CASE!!]
-              eta = 0._RKIND
+              eta = 0.0_RKIND
 
               ! put it all together
               rhs_ec(i, j, k) = (src_ec(i, j, k) + rhs_ec(i, j, k) &
-                                 + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-              rhs_Er(i, j, k) = (src_Er(i, j, k) + 4._RKIND*pi*eta &
+                                 + G - Lambda - 2.0_RKIND*afac*ec)/ecUnits
+              rhs_Er(i, j, k) = (src_Er(i, j, k) + 4.0_RKIND*pi*eta &
                                  - (afac*grey + c*kappaE)*Er)/ErUnits
               rhs_HI(i, j, k) = (src_HI(i, j, k) + k2*ne*nHII &
                                  - nHI*(k1*ne + G_HI))/NiUnits
@@ -825,8 +827,8 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               Er = Era(i, j, k)*ErUnits
               rho = rhoa(i, j, k)*DenUnits
               nHI = n_HIa(i, j, k)*NiUnits
-              nHeI = n_HeIa(i, j, k)*NiUnits/4._RKIND
-              nHeII = n_HeIIa(i, j, k)*NiUnits/4._RKIND
+              nHeI = n_HeIa(i, j, k)*NiUnits/4.0_RKIND
+              nHeII = n_HeIIa(i, j, k)*NiUnits/4.0_RKIND
 
               ! opacity
               kappaE = nHI*IsEsHI/IsE + nHeI*IsEsHeI/IsE + nHeII*IsEsHeII/IsE
@@ -854,11 +856,11 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               rho = rhoa(i, j, k)*DenUnits
               nHI = n_HIa(i, j, k)*NiUnits
               nH = Hfrac*rho/mp
-              nHII = max(nH - nHI, 0._RKIND)
-              nHe = (1._RKIND - HFrac)*rho/4._RKIND/mp
-              nHeI = n_HeIa(i, j, k)*NiUnits/4._RKIND
-              nHeII = n_HeIIa(i, j, k)*NiUnits/4._RKIND
-              nHeIII = max(nHe - nHeI - nHeII, 0._RKIND)
+              nHII = max(nH - nHI, 0.0_RKIND)
+              nHe = (1.0_RKIND - HFrac)*rho/4.0_RKIND/mp
+              nHeI = n_HeIa(i, j, k)*NiUnits/4.0_RKIND
+              nHeII = n_HeIIa(i, j, k)*NiUnits/4.0_RKIND
+              nHeIII = max(nHe - nHeI - nHeII, 0.0_RKIND)
               ne = nHII + 0.25_RKIND*nHeII + 0.5_RKIND*nHeIII
 
               ! opacity
@@ -897,7 +899,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               ! [Hui & Gnedin, 1997: RI^B_{HII}]
               !   (still need this because table holds case A coefficient!)
               k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)/ &
-                   (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(2.242_RKIND)
+                   (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(2.242_RKIND)
 
               ! compute Hydrogen photoionization rate
               G_HI = c*Er/hp*IsEsHInu/IsE
@@ -915,19 +917,19 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
               !    Bremsstrahlung (1)
               Lambda = ne/rho &
                        *(ceHI*nHI &
-                         + ceHeI*nHeII*ne/4._RKIND &
-                         + ceHeII*nHeII/4._RKIND &
+                         + ceHeI*nHeII*ne/4.0_RKIND &
+                         + ceHeII*nHeII/4.0_RKIND &
                          + ciHI*nHI &
-                         + ciHeI*nHeI/4._RKIND &
-                         + ciHeII*nHeII/4._RKIND &
-                         + ciHeIS*nHeII*ne/4._RKIND &
+                         + ciHeI*nHeI/4.0_RKIND &
+                         + ciHeII*nHeII/4.0_RKIND &
+                         + ciHeIS*nHeII*ne/4.0_RKIND &
                          + reHII*nHII &
-                         + reHeII1*nHeII/4._RKIND &
-                         + reHeII2*nHeII/4._RKIND &
-                         + reHeIII*nHeIII/4._RKIND &
+                         + reHeII1*nHeII/4.0_RKIND &
+                         + reHeII2*nHeII/4.0_RKIND &
+                         + reHeIII*nHeIII/4.0_RKIND &
                          + Comp1*(T - Comp2) &
                          + Comp_xray*(T - Comp_temp) &
-                         + brem*(nHII + nHeII/4._RKIND + nHeIII) &
+                         + brem*(nHII + nHeII/4.0_RKIND + nHeIII) &
                          )
 
               ! compute fluid heating rate
@@ -935,12 +937,12 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
               ! compute emissivity
               ! [WE HAVE NO FORMULA FOR ETA IN CASE-B CASE!!]
-              eta = 0._RKIND
+              eta = 0.0_RKIND
 
               ! put it all together
               rhs_ec(i, j, k) = (src_ec(i, j, k) + rhs_ec(i, j, k) &
-                                 + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-              rhs_Er(i, j, k) = (src_Er(i, j, k) + 4._RKIND*pi*eta &
+                                 + G - Lambda - 2.0_RKIND*afac*ec)/ecUnits
+              rhs_Er(i, j, k) = (src_Er(i, j, k) + 4.0_RKIND*pi*eta &
                                  - (afac*grey + c*kappaE)*Er)/ErUnits
               rhs_HI(i, j, k) = (src_HI(i, j, k) + k2*ne*nHII &
                                  - nHI*(k1*ne + G_HI))/NiUnits
@@ -957,16 +959,15 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
       end if  ! AnalyticChem
 
     else
-      write (0, *) 'gFLDProblem_LocRHS: illegal Nchem =', Nchem, ' for model =', Model
+      write (error_unit, *) "gFLDProblem_LocRHS: illegal Nchem =", Nchem, " for model =", Model
     end if  ! Nchem
 
     !==================================================
   else
 
-    write (0, *) 'gFLDProblem_LocRHS: Model =', Model, ' undefined!'
+    write (error_unit, *) "gFLDProblem_LocRHS: Model =", Model, " undefined!"
 
-  end if ! Model
+  end if  ! Model
 
-  return
 end subroutine gFLDProblem_LocalRHS
 !=======================================================================

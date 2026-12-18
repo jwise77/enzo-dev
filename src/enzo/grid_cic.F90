@@ -53,22 +53,23 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !
 !  argument declarations
 !
-  INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, ihydro, &
+  INTG_PREC, intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, ihydro, &
     refine1, refine2, refine3, sstart1, sstart2, sstart3, &
     send1, send2, send3
-  R_PREC source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3), &
-    rfield(sdim1, sdim2, sdim3), &
-    velx(sdim1, sdim2, sdim3), vely(sdim1, sdim2, sdim3), &
-    velz(sdim1, sdim2, sdim3), dt, delx, dely, delz, &
-    offset1, offset2, offset3
+  R_PREC, intent(in) :: source(sdim1, sdim2, sdim3)
+  R_PREC, intent(out) :: dest(ddim1, ddim2, ddim3)
+  R_PREC, intent(in) :: rfield(sdim1, sdim2, sdim3)
+  R_PREC, intent(in) :: velx(sdim1, sdim2, sdim3), vely(sdim1, sdim2, sdim3), &
+    velz(sdim1, sdim2, sdim3)
+  R_PREC, intent(in) :: dt, delx, dely, delz, offset1, offset2, offset3
 !
 !  locals
 !
-  INTG_PREC i, j, k, i1, j1, k1
-  R_PREC fact1, fact2, fact3, x, y, z, dx, dy, dz, weight, mass, &
+  INTG_PREC :: i, j, k, i1, j1, k1
+  R_PREC :: fact1, fact2, fact3, x, y, z, dx, dy, dz, weight, mass, &
     coef1, coef2, coef3, shift1, shift2, shift3, &
-    start1, start2, start3, half, edge1, edge2, edge3, temp1
-  parameter(half=0.5001_RKIND)
+    start1, start2, start3, edge1, edge2, edge3, temp1
+  R_PREC, parameter :: half = 0.5001_RKIND
   R_PREC, dimension(:, :, :, :), allocatable :: temp
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -84,17 +85,17 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 
 !!$omp parallel do private(i,j,n) schedule(static)
   do k = 1, ddim3
-    dest(:, :, k) = 0._RKIND
-    temp(:, :, k, :) = 0._RKIND
+    dest(:, :, k) = 0.0_RKIND
+    temp(:, :, k, :) = 0.0_RKIND
   end do
 !!$omp end parallel do
 
 !
 !     Precompute some things
 !
-  fact1 = 1._RKIND/real(refine1, RKIND)
-  fact2 = 1._RKIND/real(refine2, RKIND)
-  fact3 = 1._RKIND/real(refine3, RKIND)
+  fact1 = 1.0_RKIND/real(refine1, RKIND)
+  fact2 = 1.0_RKIND/real(refine2, RKIND)
+  fact3 = 1.0_RKIND/real(refine3, RKIND)
 !
   coef1 = dt/delx*fact1
   if (ndim .gt. 1) coef2 = dt/dely*fact2
@@ -123,12 +124,12 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
       x = min(max((start1 + i)*fact1, half), edge1)
       i1 = int(x + 0.5_RKIND, IKIND)
       dx = real(i1, RKIND) + 0.5_RKIND - x
-      mass = (1._RKIND - rfield(i, 1, 1))*weight*source(i, 1, 1)
+      mass = (1.0_RKIND - rfield(i, 1, 1))*weight*source(i, 1, 1)
 
       temp(i1, 1, 1, 1) = temp(i1, 1, 1, 1) + &
                           mass*dx
       temp(i1 + 1, 1, 1, 1) = temp(i1 + 1, 1, 1, 1) + &
-                              mass*(1._RKIND - dx)
+                              mass*(1.0_RKIND - dx)
 !
       temp1 = velx(i, 1, 1)*mass
       if (ihydro .eq. 2) temp1 = &
@@ -136,7 +137,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
       temp(i1, 1, 1, 2) = temp(i1, 1, 1, 2) + &
                           temp1*dx
       temp(i1 + 1, 1, 1, 2) = temp(i1 + 1, 1, 1, 2) + &
-                              temp1*(1._RKIND - dx)
+                              temp1*(1.0_RKIND - dx)
     end do
 !
 !    Use velocity and mass field to generate mass field advanced by dt
@@ -148,7 +149,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
       dx = real(i1, RKIND) + 0.5_RKIND - x
       mass = temp(i, 1, 1, 1)
       dest(i1, 1, 1) = dest(i1, 1, 1) + mass*dx
-      dest(i1 + 1, 1, 1) = dest(i1 + 1, 1, 1) + mass*(1._RKIND - dx)
+      dest(i1 + 1, 1, 1) = dest(i1 + 1, 1, 1) + mass*(1.0_RKIND - dx)
     end do
   end if
 !
@@ -167,16 +168,16 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         x = min(max((start1 + i)*fact1, half), edge1)
         i1 = int(x + 0.5_RKIND, IKIND)
         dx = real(i1, RKIND) + 0.5_RKIND - x
-        mass = (1._RKIND - rfield(i, j, 1))*weight*source(i, j, 1)
+        mass = (1.0_RKIND - rfield(i, j, 1))*weight*source(i, j, 1)
 !
         temp(i1, j1, 1, 1) = temp(i1, j1, 1, 1) + &
                              mass*dx*dy
         temp(i1 + 1, j1, 1, 1) = temp(i1 + 1, j1, 1, 1) + &
-                                 mass*(1._RKIND - dx)*dy
+                                 mass*(1.0_RKIND - dx)*dy
         temp(i1, j1 + 1, 1, 1) = temp(i1, j1 + 1, 1, 1) + &
-                                 mass*dx*(1._RKIND - dy)
+                                 mass*dx*(1.0_RKIND - dy)
         temp(i1 + 1, j1 + 1, 1, 1) = temp(i1 + 1, j1 + 1, 1, 1) + &
-                                     mass*(1._RKIND - dx)*(1._RKIND - dy)
+                                     mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)
 !
         temp1 = velx(i, j, 1)*mass
         if (ihydro .eq. 2) temp1 = &
@@ -184,11 +185,11 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         temp(i1, j1, 1, 2) = temp(i1, j1, 1, 2) + &
                              temp1*dx*dy
         temp(i1 + 1, j1, 1, 2) = temp(i1 + 1, j1, 1, 2) + &
-                                 temp1*(1._RKIND - dx)*dy
+                                 temp1*(1.0_RKIND - dx)*dy
         temp(i1, j1 + 1, 1, 2) = temp(i1, j1 + 1, 1, 2) + &
-                                 temp1*dx*(1._RKIND - dy)
+                                 temp1*dx*(1.0_RKIND - dy)
         temp(i1 + 1, j1 + 1, 1, 2) = temp(i1 + 1, j1 + 1, 1, 2) + &
-                                     temp1*(1._RKIND - dx)*(1._RKIND - dy)
+                                     temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)
 !
         temp1 = vely(i, j, 1)*mass
         if (ihydro .eq. 2) temp1 = &
@@ -196,11 +197,11 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         temp(i1, j1, 1, 3) = temp(i1, j1, 1, 3) + &
                              temp1*dx*dy
         temp(i1 + 1, j1, 1, 3) = temp(i1 + 1, j1, 1, 3) + &
-                                 temp1*(1._RKIND - dx)*dy
+                                 temp1*(1.0_RKIND - dx)*dy
         temp(i1, j1 + 1, 1, 3) = temp(i1, j1 + 1, 1, 3) + &
-                                 temp1*dx*(1._RKIND - dy)
+                                 temp1*dx*(1.0_RKIND - dy)
         temp(i1 + 1, j1 + 1, 1, 3) = temp(i1 + 1, j1 + 1, 1, 3) + &
-                                     temp1*(1._RKIND - dx)*(1._RKIND - dy)
+                                     temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)
 
       end do
     end do
@@ -223,11 +224,11 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         dest(i1, j1, 1) = dest(i1, j1, 1) + &
                           mass*dx*dy
         dest(i1 + 1, j1, 1) = dest(i1 + 1, j1, 1) + &
-                              mass*(1._RKIND - dx)*dy
+                              mass*(1.0_RKIND - dx)*dy
         dest(i1, j1 + 1, 1) = dest(i1, j1 + 1, 1) + &
-                              mass*dx*(1._RKIND - dy)
+                              mass*dx*(1.0_RKIND - dy)
         dest(i1 + 1, j1 + 1, 1) = dest(i1 + 1, j1 + 1, 1) + &
-                                  mass*(1._RKIND - dx)*(1._RKIND - dy)
+                                  mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)
       end do
     end do
   end if
@@ -263,24 +264,24 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           x = min(max((start1 + i)*fact1, half), edge1)
           i1 = int(x + 0.5_RKIND, IKIND)
           dx = real(i1, RKIND) + 0.5_RKIND - x
-          mass = (1._RKIND - rfield(i, j, k))*weight*source(i, j, k)
+          mass = (1.0_RKIND - rfield(i, j, k))*weight*source(i, j, k)
           !
           temp(i1, j1, k1, 1) = temp(i1, j1, k1, 1) + &
                                 mass*dx*dy*dz
           temp(i1 + 1, j1, k1, 1) = temp(i1 + 1, j1, k1, 1) + &
-                                    mass*(1._RKIND - dx)*dy*dz
+                                    mass*(1.0_RKIND - dx)*dy*dz
           temp(i1, j1 + 1, k1, 1) = temp(i1, j1 + 1, k1, 1) + &
-                                    mass*dx*(1._RKIND - dy)*dz
+                                    mass*dx*(1.0_RKIND - dy)*dz
           temp(i1 + 1, j1 + 1, k1, 1) = temp(i1 + 1, j1 + 1, k1, 1) + &
-                                        mass*(1._RKIND - dx)*(1._RKIND - dy)*dz
+                                        mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz
           temp(i1, j1, k1 + 1, 1) = temp(i1, j1, k1 + 1, 1) + &
-                                    mass*dx*dy*(1._RKIND - dz)
+                                    mass*dx*dy*(1.0_RKIND - dz)
           temp(i1 + 1, j1, k1 + 1, 1) = temp(i1 + 1, j1, k1 + 1, 1) + &
-                                        mass*(1._RKIND - dx)*dy*(1._RKIND - dz)
+                                        mass*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz)
           temp(i1, j1 + 1, k1 + 1, 1) = temp(i1, j1 + 1, k1 + 1, 1) + &
-                                        mass*dx*(1._RKIND - dy)*(1._RKIND - dz)
+                                        mass*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           temp(i1 + 1, j1 + 1, k1 + 1, 1) = temp(i1 + 1, j1 + 1, k1 + 1, 1) + &
-                                            mass*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+                                            mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
           temp1 = velx(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
@@ -288,19 +289,19 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1, j1, k1, 2) = temp(i1, j1, k1, 2) + &
                                 temp1*dx*dy*dz
           temp(i1 + 1, j1, k1, 2) = temp(i1 + 1, j1, k1, 2) + &
-                                    temp1*(1._RKIND - dx)*dy*dz
+                                    temp1*(1.0_RKIND - dx)*dy*dz
           temp(i1, j1 + 1, k1, 2) = temp(i1, j1 + 1, k1, 2) + &
-                                    temp1*dx*(1._RKIND - dy)*dz
+                                    temp1*dx*(1.0_RKIND - dy)*dz
           temp(i1 + 1, j1 + 1, k1, 2) = temp(i1 + 1, j1 + 1, k1, 2) + &
-                                        temp1*(1._RKIND - dx)*(1._RKIND - dy)*dz
+                                        temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz
           temp(i1, j1, k1 + 1, 2) = temp(i1, j1, k1 + 1, 2) + &
-                                    temp1*dx*dy*(1._RKIND - dz)
+                                    temp1*dx*dy*(1.0_RKIND - dz)
           temp(i1 + 1, j1, k1 + 1, 2) = temp(i1 + 1, j1, k1 + 1, 2) + &
-                                        temp1*(1._RKIND - dx)*dy*(1._RKIND - dz)
+                                        temp1*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz)
           temp(i1, j1 + 1, k1 + 1, 2) = temp(i1, j1 + 1, k1 + 1, 2) + &
-                                        temp1*dx*(1._RKIND - dy)*(1._RKIND - dz)
+                                        temp1*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           temp(i1 + 1, j1 + 1, k1 + 1, 2) = temp(i1 + 1, j1 + 1, k1 + 1, 2) + &
-                                            temp1*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+                                            temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
           temp1 = vely(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
@@ -308,19 +309,19 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1, j1, k1, 3) = temp(i1, j1, k1, 3) + &
                                 temp1*dx*dy*dz
           temp(i1 + 1, j1, k1, 3) = temp(i1 + 1, j1, k1, 3) + &
-                                    temp1*(1._RKIND - dx)*dy*dz
+                                    temp1*(1.0_RKIND - dx)*dy*dz
           temp(i1, j1 + 1, k1, 3) = temp(i1, j1 + 1, k1, 3) + &
-                                    temp1*dx*(1._RKIND - dy)*dz
+                                    temp1*dx*(1.0_RKIND - dy)*dz
           temp(i1 + 1, j1 + 1, k1, 3) = temp(i1 + 1, j1 + 1, k1, 3) + &
-                                        temp1*(1._RKIND - dx)*(1._RKIND - dy)*dz
+                                        temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz
           temp(i1, j1, k1 + 1, 3) = temp(i1, j1, k1 + 1, 3) + &
-                                    temp1*dx*dy*(1._RKIND - dz)
+                                    temp1*dx*dy*(1.0_RKIND - dz)
           temp(i1 + 1, j1, k1 + 1, 3) = temp(i1 + 1, j1, k1 + 1, 3) + &
-                                        temp1*(1._RKIND - dx)*dy*(1._RKIND - dz)
+                                        temp1*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz)
           temp(i1, j1 + 1, k1 + 1, 3) = temp(i1, j1 + 1, k1 + 1, 3) + &
-                                        temp1*dx*(1._RKIND - dy)*(1._RKIND - dz)
+                                        temp1*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           temp(i1 + 1, j1 + 1, k1 + 1, 3) = temp(i1 + 1, j1 + 1, k1 + 1, 3) + &
-                                            temp1*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+                                            temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           !
           temp1 = velz(i, j, k)*mass
           if (ihydro .eq. 2) temp1 = &
@@ -328,19 +329,19 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           temp(i1, j1, k1, 4) = temp(i1, j1, k1, 4) + &
                                 temp1*dx*dy*dz
           temp(i1 + 1, j1, k1, 4) = temp(i1 + 1, j1, k1, 4) + &
-                                    temp1*(1._RKIND - dx)*dy*dz
+                                    temp1*(1.0_RKIND - dx)*dy*dz
           temp(i1, j1 + 1, k1, 4) = temp(i1, j1 + 1, k1, 4) + &
-                                    temp1*dx*(1._RKIND - dy)*dz
+                                    temp1*dx*(1.0_RKIND - dy)*dz
           temp(i1 + 1, j1 + 1, k1, 4) = temp(i1 + 1, j1 + 1, k1, 4) + &
-                                        temp1*(1._RKIND - dx)*(1._RKIND - dy)*dz
+                                        temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz
           temp(i1, j1, k1 + 1, 4) = temp(i1, j1, k1 + 1, 4) + &
-                                    temp1*dx*dy*(1._RKIND - dz)
+                                    temp1*dx*dy*(1.0_RKIND - dz)
           temp(i1 + 1, j1, k1 + 1, 4) = temp(i1 + 1, j1, k1 + 1, 4) + &
-                                        temp1*(1._RKIND - dx)*dy*(1._RKIND - dz)
+                                        temp1*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz)
           temp(i1, j1 + 1, k1 + 1, 4) = temp(i1, j1 + 1, k1 + 1, 4) + &
-                                        temp1*dx*(1._RKIND - dy)*(1._RKIND - dz)
+                                        temp1*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           temp(i1 + 1, j1 + 1, k1 + 1, 4) = temp(i1 + 1, j1 + 1, k1 + 1, 4) + &
-                                            temp1*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+                                            temp1*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
         end do
       end do
     end do
@@ -386,19 +387,19 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           dest(i1, j1, k1) = dest(i1, j1, k1) + &
                              mass*dx*dy*dz
           dest(i1 + 1, j1, k1) = dest(i1 + 1, j1, k1) + &
-                                 mass*(1._RKIND - dx)*dy*dz
+                                 mass*(1.0_RKIND - dx)*dy*dz
           dest(i1, j1 + 1, k1) = dest(i1, j1 + 1, k1) + &
-                                 mass*dx*(1._RKIND - dy)*dz
+                                 mass*dx*(1.0_RKIND - dy)*dz
           dest(i1 + 1, j1 + 1, k1) = dest(i1 + 1, j1 + 1, k1) + &
-                                     mass*(1._RKIND - dx)*(1._RKIND - dy)*dz
+                                     mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz
           dest(i1, j1, k1 + 1) = dest(i1, j1, k1 + 1) + &
-                                 mass*dx*dy*(1._RKIND - dz)
+                                 mass*dx*dy*(1.0_RKIND - dz)
           dest(i1 + 1, j1, k1 + 1) = dest(i1 + 1, j1, k1 + 1) + &
-                                     mass*(1._RKIND - dx)*dy*(1._RKIND - dz)
+                                     mass*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz)
           dest(i1, j1 + 1, k1 + 1) = dest(i1, j1 + 1, k1 + 1) + &
-                                     mass*dx*(1._RKIND - dy)*(1._RKIND - dz)
+                                     mass*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz)
           dest(i1 + 1, j1 + 1, k1 + 1) = dest(i1 + 1, j1 + 1, k1 + 1) + &
-                                         mass*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+                                         mass*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
         end do
       end do
     end do
@@ -411,7 +412,6 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
   end if
   deallocate (temp)
 
-  return
 end subroutine dep_grid_cic
 
 !=======================================================================
@@ -457,24 +457,25 @@ subroutine int_grid_cic(source, dest, ndim, &
 !
 !  argument declarations
 !
-  INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, &
+  INTG_PREC, intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, &
     refine1, refine2, refine3
-  R_PREC source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3), &
-    start1, start2, start3
+  R_PREC, intent(in) :: source(sdim1, sdim2, sdim3)
+  R_PREC, intent(out) :: dest(ddim1, ddim2, ddim3)
+  R_PREC, intent(in) :: start1, start2, start3
 !
 !  locals
 !
-  INTG_PREC i, j, k, i1, j1, k1
-  R_PREC fact1, fact2, fact3, x, y, z, dx, dy, dz
+  INTG_PREC :: i, j, k, i1, j1, k1
+  R_PREC :: fact1, fact2, fact3, x, y, z, dx, dy, dz
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
 !
 !     Precompute some things
 !
-  fact1 = 1._RKIND/real(refine1, RKIND)
-  fact2 = 1._RKIND/real(refine2, RKIND)
-  fact3 = 1._RKIND/real(refine3, RKIND)
+  fact1 = 1.0_RKIND/real(refine1, RKIND)
+  fact2 = 1.0_RKIND/real(refine2, RKIND)
+  fact3 = 1.0_RKIND/real(refine3, RKIND)
 !
 !     a) 1D
 !
@@ -484,7 +485,7 @@ subroutine int_grid_cic(source, dest, ndim, &
       i1 = int(x + 0.5_RKIND, IKIND)
       dx = real(i1, RKIND) + 0.5_RKIND - x
       dest(i, 1, 1) = source(i1, 1, 1)*dx + &
-                      source(i1 + 1, 1, 1)*(1._RKIND - dx)
+                      source(i1 + 1, 1, 1)*(1.0_RKIND - dx)
     end do
   end if
 !
@@ -500,9 +501,9 @@ subroutine int_grid_cic(source, dest, ndim, &
         i1 = int(x + 0.5_RKIND, IKIND)
         dx = real(i1, RKIND) + 0.5_RKIND - x
         dest(i, j, 1) = source(i1, j1, 1)*dx*dy + &
-                        source(i1 + 1, j1, 1)*(1._RKIND - dx)*dy + &
-                        source(i1, j1 + 1, 1)*dx*(1._RKIND - dy) + &
-                        source(i1 + 1, j1 + 1, 1)*(1._RKIND - dx)*(1._RKIND - dy)
+                        source(i1 + 1, j1, 1)*(1.0_RKIND - dx)*dy + &
+                        source(i1, j1 + 1, 1)*dx*(1.0_RKIND - dy) + &
+                        source(i1 + 1, j1 + 1, 1)*(1.0_RKIND - dx)*(1.0_RKIND - dy)
       end do
     end do
   end if
@@ -524,17 +525,16 @@ subroutine int_grid_cic(source, dest, ndim, &
           dx = real(i1, RKIND) + 0.5_RKIND - x
           dest(i, j, k) = &
             source(i1, j1, k1)*dx*dy*dz + &
-            source(i1 + 1, j1, k1)*(1._RKIND - dx)*dy*dz + &
-            source(i1, j1 + 1, k1)*dx*(1._RKIND - dy)*dz + &
-            source(i1 + 1, j1 + 1, k1)*(1._RKIND - dx)*(1._RKIND - dy)*dz + &
-            source(i1, j1, k1 + 1)*dx*dy*(1._RKIND - dz) + &
-            source(i1 + 1, j1, k1 + 1)*(1._RKIND - dx)*dy*(1._RKIND - dz) + &
-            source(i1, j1 + 1, k1 + 1)*dx*(1._RKIND - dy)*(1._RKIND - dz) + &
-            source(i1 + 1, j1 + 1, k1 + 1)*(1._RKIND - dx)*(1._RKIND - dy)*(1._RKIND - dz)
+            source(i1 + 1, j1, k1)*(1.0_RKIND - dx)*dy*dz + &
+            source(i1, j1 + 1, k1)*dx*(1.0_RKIND - dy)*dz + &
+            source(i1 + 1, j1 + 1, k1)*(1.0_RKIND - dx)*(1.0_RKIND - dy)*dz + &
+            source(i1, j1, k1 + 1)*dx*dy*(1.0_RKIND - dz) + &
+            source(i1 + 1, j1, k1 + 1)*(1.0_RKIND - dx)*dy*(1.0_RKIND - dz) + &
+            source(i1, j1 + 1, k1 + 1)*dx*(1.0_RKIND - dy)*(1.0_RKIND - dz) + &
+            source(i1 + 1, j1 + 1, k1 + 1)*(1.0_RKIND - dx)*(1.0_RKIND - dy)*(1.0_RKIND - dz)
         end do
       end do
     end do
   end if
 !
-  return
 end subroutine int_grid_cic

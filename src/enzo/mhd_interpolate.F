@@ -606,10 +606,6 @@ c     So there's a linear offset between the two.
           enddo
         enddo
 
-  900   format(11f15.8)
-  902   format(a1,i2,a,i2,a,i2,a)
-  901   format(a1,i2,a,i2,a,i2,a, 7f13.2)
-  903   format(5f7.2)
 
 
 c     when you get rid of this, get rid of NanLoo, too

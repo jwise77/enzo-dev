@@ -97,36 +97,32 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
-    strcpy(ofile, "u0_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 160, "u0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile, ns);
 
-    strcpy(ofile, "u_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 160, "u_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile, ns);
 
-    strcpy(ofile, "rhs0_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 160, "rhs0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing rhs0({}) to {}\n", ns, ofile);
     rhs0->writeall(ofile, ns);
 
-    strcpy(ofile, "rhs_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 160, "rhs_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile, ns);
 
     for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       enzo::format_to_buf(tmp_str2, 64, "{}", ns2);
-      strcpy(ofile, "Lblock_");
-      strcat(ofile, tmp_str);
-      strcat(ofile, tmp_str2);
-      strcat(ofile, ".vec");
+      enzo::copy_str(ofile, 160, "Lblock_");
+      enzo::append_str(ofile, 160, tmp_str);
+      enzo::append_str(ofile, 160, tmp_str2);
+      enzo::append_str(ofile, 160, ".vec");
       if (debug)
         enzo::print(stderr, "  writing Lblock({},{}) to {}\n", ns, ns2, ofile);
       (L[ns])->writeall(ofile, ns2);
@@ -150,13 +146,13 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "  Energy mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
 
-  strcpy(ofile, "opacityP");
-  strcat(ofile, ".vec");
+  enzo::copy_str(ofile, 160, "opacityP");
+  enzo::append_str(ofile, 160, ".vec");
   if (debug)
     enzo::print(stderr, "  writing Planck mean opacity to {}\n", ofile);
   Opacities.writeall(ofile, 0);
-  strcpy(ofile, "opacityE");
-  strcat(ofile, ".vec");
+  enzo::copy_str(ofile, 160, "opacityE");
+  enzo::append_str(ofile, 160, ".vec");
   if (debug)
     enzo::print(stderr, "  writing Energy mean opacity to {}\n", ofile);
   Opacities.writeall(ofile, 1);
@@ -169,8 +165,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
     if (debug)
       enzo::print(stderr, "  f({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
-    strcpy(ofile, "fu_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 160, "fu_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing f({}) to {}\n", ns, ofile);
     tmp3->writeall(ofile, ns);

@@ -396,6 +396,37 @@ Eint AddSGSSourceTerms(GridT *g, Real *BaryonField[], Real **dU, Eint Vel1Num, E
   return SUCCESS;
 }
 
+inline Real EvalBarotropicTotalEnergy(Real rho, Real v2, Real b2_over_rho, Eint eos_type) {
+  Real p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
+  EOS(p, rho, eint, h, cs, dpdrho, dpde, eos_type, 0);
+  return eint + static_cast<Real>(0.5) * v2 + static_cast<Real>(0.5) * b2_over_rho;
+}
+
+inline void SyncDualEnergyPrimitive(Real rho, Real etot, Real eint_advected, Real v2,
+                                    Real b2_over_rho, bool is_mhd, Real &eint_out, Real &etot_out,
+                                    Real &eint1_out, Real &p_out, Real &cs_out) {
+  Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
+  p_out = static_cast<Real>(0.0);
+  cs_out = static_cast<Real>(0.0);
+  const Real emin = (Gamma > static_cast<Real>(1.0))
+                        ? (SmallT / (Mu * (Gamma - static_cast<Real>(1.0))))
+                        : static_cast<Real>(0.0);
+  eint1_out = etot - static_cast<Real>(0.5) * v2 - static_cast<Real>(0.5) * b2_over_rho;
+  if (eint1_out > static_cast<Real>(0.0)) {
+    EOS(p_out, rho, eint1_out, h, cs_out, dpdrho, dpde, EOSType, 2);
+  }
+  Real eint = eint_advected;
+  const Real cs2 = cs_out * cs_out;
+  if (cs2 > DualEnergyFormalismEta1 * v2 &&
+      (!is_mhd || cs2 > DualEnergyFormalismEta1 * b2_over_rho) &&
+      eint1_out > static_cast<Real>(0.5) * eint) {
+    eint = eint1_out;
+  }
+  eint = enzo::max(eint, emin);
+  eint_out = eint;
+  etot_out = eint + static_cast<Real>(0.5) * v2 + static_cast<Real>(0.5) * b2_over_rho;
+}
+
 }  // namespace rk
 }  // namespace enzo
 

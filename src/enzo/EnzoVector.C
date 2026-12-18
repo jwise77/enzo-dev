@@ -383,11 +383,9 @@ Eint EnzoVector::write(const char *outfile, Eint species) const {
   }
 
   // append processor number to file name
-  char *filename = new char[strlen(outfile) + 7];
-  char *tmp_str = new char[6];
-  enzo::format_to_buf(tmp_str, 6, "{}", MyProcessorNumber);
-  strcpy(filename, outfile);
-  strcat(strcat(filename, "."), tmp_str);
+  const std::size_t filename_cap = std::strlen(outfile) + 32;
+  char *filename = new char[filename_cap];
+  enzo::format_to_buf(filename, filename_cap, "{}.{}", outfile, MyProcessorNumber);
   FILE *filePtr;
   filePtr = fopen(filename, "w");
   Eint x0len = Nx0 + Ng0l + Ng0r;
@@ -400,7 +398,6 @@ Eint EnzoVector::write(const char *outfile, Eint species) const {
         enzo::print(filePtr, "{} {} {} {:24.16g}\n", i + 1, j + 1, k + 1, data[species][idx]);
       }
   fclose(filePtr);
-  delete[] tmp_str;
   delete[] filename;
   return SUCCESS;
 }
@@ -413,11 +410,9 @@ Eint EnzoVector::writeall(const char *outfile, Eint species) const {
   }
 
   // append processor number to file name
-  char *filename = new char[strlen(outfile) + 7];
-  char *tmp_str = new char[6];
-  enzo::format_to_buf(tmp_str, 6, "{}", MyProcessorNumber);
-  strcpy(filename, outfile);
-  strcat(strcat(filename, "."), tmp_str);
+  const std::size_t filename_cap = std::strlen(outfile) + 32;
+  char *filename = new char[filename_cap];
+  enzo::format_to_buf(filename, filename_cap, "{}.{}", outfile, MyProcessorNumber);
   FILE *filePtr;
   filePtr = fopen(filename, "w");
   Eint x0len = Nx0 + Ng0l + Ng0r;
@@ -431,7 +426,6 @@ Eint EnzoVector::writeall(const char *outfile, Eint species) const {
         enzo::print(filePtr, "{} {} {} {:24.16g}\n", i + 1, j + 1, k + 1, data[species][idx]);
       }
   fclose(filePtr);
-  delete[] tmp_str;
   delete[] filename;
   return SUCCESS;
 }

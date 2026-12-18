@@ -56,7 +56,6 @@
           end do
         end do
 
-  666   continue
 
         return
       end

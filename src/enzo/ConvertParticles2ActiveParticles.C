@@ -78,11 +78,11 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    strcpy(DumpName, MetaData.DataDumpName);
+    enzo::copy_str(DumpName, MetaData.DataDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    strcpy(DumpName, MetaData.RestartDumpName);
+    enzo::copy_str(DumpName, MetaData.RestartDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    strcpy(DumpName, MetaData.RedshiftDumpName);
+    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
   } else
     ENZO_FAIL("Cannot determine output type.");
 
@@ -92,14 +92,14 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *
   NumberString[4] = '\0';
   DumpNumber = atoi(NumberString);
 
-  strcat(MetaData.GlobalDir, "/ActiveParticles");
+  enzo::append_str(MetaData.GlobalDir, MAX_LINE_LENGTH, "/ActiveParticles");
   Eint Masterarray[MAX_ACTIVE_PARTICLE_TYPES], RMasterarray[MAX_ACTIVE_PARTICLE_TYPES];
 
   char **active_particle_types;
   active_particle_types = new char *[MAX_ACTIVE_PARTICLE_TYPES];
   for (Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
     active_particle_types[i] = new char[MAX_LINE_LENGTH];
-    strcpy(active_particle_types[i], "");
+    enzo::copy_str(active_particle_types[i], MAX_LINE_LENGTH, "");
     Masterarray[i] = 0;
     RMasterarray[i] = 0;
   }
@@ -162,9 +162,9 @@ Eint ConvertParticles2ActiveParticles(char *ParameterFile, LevelHierarchyEntry *
   for (Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {
     if (RMasterarray[i]) {
       if (i == PARTICLE_TYPE_SINGLE_STAR)
-        strcpy(active_particle_types[i], "PopIII");
+        enzo::copy_str(active_particle_types[i], MAX_LINE_LENGTH, "PopIII");
       if (i == PARTICLE_TYPE_CLUSTER)
-        strcpy(active_particle_types[i], "CenOstriker");
+        enzo::copy_str(active_particle_types[i], MAX_LINE_LENGTH, "CenOstriker");
     }
   }
 
@@ -223,21 +223,21 @@ void CollectParticleTypes(char **active_particle_types, Eint global_active_parti
   Eint j = 0;
   for (Eint i = 0; i < global_active_particles; i++) {
     ap_types[j] = new char[MAX_LINE_LENGTH];
-    strcpy(ap_types[j], "");
+    enzo::copy_str(ap_types[j], MAX_LINE_LENGTH, "");
     j = j + 1;
   }
 
   j = 0;
   for (Eint i = 0; i < global_active_particles * my_gsize; i++) {
     ap_types2[j] = new char[MAX_LINE_LENGTH];
-    strcpy(ap_types2[j], "");
+    enzo::copy_str(ap_types2[j], MAX_LINE_LENGTH, "");
     j = j + 1;
   }
 
   j = 0;
   for (Eint i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++)
     if (strlen(active_particle_types[i]) > 0) {
-      strcpy(ap_types[j], active_particle_types[i]);
+      enzo::copy_str(ap_types[j], MAX_LINE_LENGTH, active_particle_types[i]);
       j = j + 1;
     }
 
@@ -259,7 +259,7 @@ void CollectParticleTypes(char **active_particle_types, Eint global_active_parti
           continue;
       }
       enzo::print("Populating array with {}\n", ap_types2[i]);
-      strcpy(active_particle_types[k++], ap_types2[i]);
+      enzo::copy_str(active_particle_types[k++], MAX_LINE_LENGTH, ap_types2[i]);
       // fprintf(stdout, "P%" ISYM ": Enabling particle type[%" ISYM "] =  %s\n", MyProcessorNumber, i, active_particle_types[i]); fflush(stdout);
       //MPI_Barrier(MPI_COMM_WORLD);
     }

@@ -322,8 +322,8 @@ int main(int argc, char *argv[]) {
     /* Set base name. */
 
     char AnalyzeBaseName[MAX_LINE_LENGTH];
-    strcpy(AnalyzeBaseName, argv[1]);
-    strcat(AnalyzeBaseName, "_analyze");
+    enzo::copy_str(AnalyzeBaseName, argv[1]);
+    enzo::append_str(AnalyzeBaseName, "_analyze");
 
     if (NumberOfCenters == 1)
       enzo::format_to_buf(Name, "{}", AnalyzeBaseName);
@@ -836,8 +836,8 @@ int main(int argc, char *argv[]) {
           return FAIL;
         }
 
-        strcpy(DiskImageName, Name);
-        strcat(DiskImageName, ".DiskImage");
+        enzo::copy_str(DiskImageName, Name);
+        enzo::append_str(DiskImageName, ".DiskImage");
 
         float *float_temp = new float[image_size];
         for (j = 0; j < nimages; j++) {
@@ -938,14 +938,14 @@ int main(int argc, char *argv[]) {
       for (i = 0; i < NUMBER_OF_FILES; i++) {
         ColumnNumber[i] = 3;
         FileName[i] = new char[MAX_LINE_LENGTH];
-        strcpy(FileName[i], Name);
+        enzo::copy_str(FileName[i], MAX_LINE_LENGTH, Name);
       }
-      strcat(FileName[1], ".Inertial");
-      strcat(FileName[2], ".Species");
-      strcat(FileName[3], ".DarkMatter");
-      strcat(FileName[4], ".StarParticles");
-      strcat(FileName[5], ".Disk");
-      strcat(FileName[6], ".Vertical");
+      enzo::append_str(FileName[1], MAX_LINE_LENGTH, ".Inertial");
+      enzo::append_str(FileName[2], MAX_LINE_LENGTH, ".Species");
+      enzo::append_str(FileName[3], MAX_LINE_LENGTH, ".DarkMatter");
+      enzo::append_str(FileName[4], MAX_LINE_LENGTH, ".StarParticles");
+      enzo::append_str(FileName[5], MAX_LINE_LENGTH, ".Disk");
+      enzo::append_str(FileName[6], MAX_LINE_LENGTH, ".Vertical");
 
       /* Open output files. */
 

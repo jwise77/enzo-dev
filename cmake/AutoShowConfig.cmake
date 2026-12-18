@@ -38,6 +38,10 @@ void auto_show_config(FILE *fp) {
    fprintf (fp,\"   CONFIG_IO  [io-{32,64}]                                   : ${ENZO_IO_PRECISION}\\n\");
    fprintf (fp,\"   CONFIG_USE_MPI  [ENZO_USE_MPI-{ON,OFF}]                   : ${ENZO_USE_MPI}\\n\");
    fprintf (fp,\"   CONFIG_OPENMP  [ENZO_USE_OPENMP-{ON,OFF}]                 : ${ENZO_USE_OPENMP}\\n\");
+   fprintf (fp,\"   CONFIG_OMP_OFFLOAD  [ENZO_OMP_OFFLOAD-{ON,OFF}]           : ${ENZO_OMP_OFFLOAD}\\n\");
+   fprintf (fp,\"   CONFIG_OMP_TARGET_BACKEND  [ENZO_OMP_TARGET_BACKEND]      : ${ENZO_OMP_TARGET_BACKEND}\\n\");
+   fprintf (fp,\"   CONFIG_OMP_TARGET_ARCH  [ENZO_OMP_TARGET_ARCH]            : ${ENZO_OMP_TARGET_ARCH}\\n\");
+   fprintf (fp,\"   CONFIG_OMP_UNIFIED_MEMORY  [ENZO_OMP_UNIFIED_MEMORY]      : ${ENZO_OMP_UNIFIED_MEMORY}\\n\");
    fprintf (fp,\"\\n\");
 }
 "

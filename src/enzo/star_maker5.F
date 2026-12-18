@@ -25,7 +25,7 @@ c
 c  written by:  Sam Skillman & Brian O'Shea
 c  date:  23 June 2006
 c    This algorithm is taken from Springel & Hernquist 2003,
-c	  MNRAS 339,289-311.
+c         MNRAS 339,289-311.
 c    All Equation numbers listed below are from their paper.
 c
 c  modified by: Robert harkness, August 12th 2006
@@ -144,7 +144,7 @@ c     Loop over all grids
         do k=1+ibuff,nz-ibuff
           do j=1+ibuff,ny-ibuff
             do i=1+ibuff,nx-ibuff
-c	       Only if this is the most refined cell at this location.
+c              Only if this is the most refined cell at this location.
               if(r(i,j,k) .ne. 0._RKIND) goto 10
 
 c             Only over-dense enough cells.
@@ -160,9 +160,9 @@ c         Don't consider this cell if it's not in the refinement region.
                 goto 10
               endif
 
-c	       Calculate star formation timescale
+c              Calculate star formation timescale
               tstar = 31556926._RKIND*mintdyn*(d(i,j,k)*dble(d1)/
-     &             shdens)**(-0.5_RKIND)			!Eq(21)
+     &             shdens)**(-0.5_RKIND)                        !Eq(21)
 
 
 c     note: minus sign is because 'coolrate' is actual backwards: when
@@ -172,12 +172,12 @@ c     it's defined in springel & Hernquist 2003, MNRAS, 339, 289, eqn. 16
      &             (beta*usn-(1._RKIND-beta)*1.5_RKIND*kboltz*
      &             temp(i,j,k)/ 0.6_RKIND/mass_h) !Eq(16)
 
-c	       Calculate the fraction of mass in cold clouds
+c              Calculate the fraction of mass in cold clouds
               if (y .le. 0._RKIND) then
                 x = 0._RKIND
               else
                 x = 1._RKIND + 1._RKIND/2._RKIND/y -
-     &               sqrt(1._RKIND/y + 1._RKIND/4._RKIND/y/y)	!Eq(18)
+     &               sqrt(1._RKIND/y + 1._RKIND/4._RKIND/y/y)   !Eq(18)
               endif
 
 c              Calculate total baryon mass in the cell
@@ -223,7 +223,7 @@ c ----------If a random number < pstar, create a star!----------------
                 wp(ii) = w(i,j,k)
               endif
 
-c	       Set metal Fraction
+c              Set metal Fraction
               if (imetal .eq. 1) then
                 metalf(ii) = metal(i,j,k)
               else
@@ -233,7 +233,7 @@ c	       Set metal Fraction
                 metalfSNIa(ii) = metalSNIa(i,j,k)
               endif
 
-c	       Remove mass from grid
+c              Remove mass from grid
               d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
 c
 c              Do not generate more star particles than available
@@ -368,9 +368,9 @@ c
             endif
 
 
-c	    Metal Feedback
+c           Metal Feedback
             metal(i,j,k) = metal(i,j,k) +
-     &            (1._RKIND-beta)*yield*mp(n)/d(i,j,k)		!Eq(40)
+     &            (1._RKIND-beta)*yield*mp(n)/d(i,j,k)          !Eq(40)
 
             energy = sqrtepssn*mp(n)/SolarMass/v1/v1/d(i,j,k)
             energy = energy*sqrtepssn    ! this is due to floating-point issues (BWO)

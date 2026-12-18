@@ -56,6 +56,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -68,8 +69,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy, dz
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
-  real*8 :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
-  R_PREC :: rhsentries(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
+  real(kind=real64), intent(inout) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
+  R_PREC, intent(inout) :: rhsentries(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                      1 - NGzl:Nz + NGzr)
 
 !--------------
 ! locals
@@ -95,9 +97,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       i = 0
       do k = 1, Nz, 1
         do j = 1, Ny, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i + 1, j, k)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -106,7 +108,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do k = 1, Nz, 1
         do j = 1, Ny, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(3, i, j, k)
-          matentries(3, i, j, k) = 0.d0
+          matentries(3, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -119,9 +121,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       i = Nx + 1
       do k = 1, Nz, 1
         do j = 1, Ny, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i - 1, j, k)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -130,7 +132,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do k = 1, Nz, 1
         do j = 1, Ny, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(5, i, j, k)
-          matentries(5, i, j, k) = 0.d0
+          matentries(5, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -143,9 +145,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       j = 0
       do k = 1, Nz, 1
         do i = 1, Nx, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i, j + 1, k)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -154,7 +156,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do k = 1, Nz, 1
         do i = 1, Nx, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(2, i, j, k)
-          matentries(2, i, j, k) = 0.d0
+          matentries(2, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -167,9 +169,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       j = Ny + 1
       do k = 1, Nz, 1
         do i = 1, Nx, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i, j - 1, k)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -178,7 +180,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do k = 1, Nz, 1
         do i = 1, Nx, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(6, i, j, k)
-          matentries(6, i, j, k) = 0.d0
+          matentries(6, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -191,9 +193,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       k = 0
       do j = 1, Ny, 1
         do i = 1, Nx, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i, j, k + 1)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -202,7 +204,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do j = 1, Ny, 1
         do i = 1, Nx, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(1, i, j, k)
-          matentries(1, i, j, k) = 0.d0
+          matentries(1, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -215,9 +217,9 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       k = Nz + 1
       do j = 1, Ny, 1
         do i = 1, Nx, 1
-          matentries(:, i, j, k) = 0.d0
+          matentries(:, i, j, k) = 0.0e0_real64
           matentries(4, i, j, k) = sum(abs(matentries(:, i, j, k - 1)))
-          rhsentries(i, j, k) = 0._RKIND
+          rhsentries(i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -226,7 +228,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
       do j = 1, Ny, 1
         do i = 1, Nx, 1
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(7, i, j, k)
-          matentries(7, i, j, k) = 0.d0
+          matentries(7, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -234,7 +236,6 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 
 !!$  write(*,*) 'Exiting gFLDProblem::SetNewtonBCs routine'
 
-  return
 end subroutine gFLDProblem_SetNewtonBCs_3D
 !=======================================================================
 
@@ -284,6 +285,7 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -295,8 +297,8 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
-  real*8 :: matentries(5, x0s:x0e, x1s:x1e)
-  R_PREC :: rhsentries(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr)
+  real(kind=real64), intent(inout) :: matentries(5, x0s:x0e, x1s:x1e)
+  R_PREC, intent(inout) :: rhsentries(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr)
 
 !--------------
 ! locals
@@ -320,16 +322,16 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
     if (BCxL == 1) then
       i = 0
       do j = 1, Ny, 1
-        matentries(:, i, j) = 0.d0
+        matentries(:, i, j) = 0.0e0_real64
         matentries(3, i, j) = sum(abs(matentries(:, i + 1, j)))
-        rhsentries(i, j) = 0._RKIND
+        rhsentries(i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCxL == 2) then
       i = 1
       do j = 1, Ny, 1
         matentries(3, i, j) = matentries(3, i, j) + matentries(2, i, j)
-        matentries(2, i, j) = 0.d0
+        matentries(2, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -340,16 +342,16 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
     if (BCxR == 1) then
       i = Nx + 1
       do j = 1, Ny, 1
-        matentries(:, i, j) = 0.d0
+        matentries(:, i, j) = 0.0e0_real64
         matentries(3, i, j) = sum(abs(matentries(:, i - 1, j)))
-        rhsentries(i, j) = 0._RKIND
+        rhsentries(i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCxR == 2) then
       i = Nx
       do j = 1, Ny, 1
         matentries(3, i, j) = matentries(3, i, j) + matentries(4, i, j)
-        matentries(4, i, j) = 0.d0
+        matentries(4, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -360,16 +362,16 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
     if (BCyL == 1) then
       j = 0
       do i = 1, Nx, 1
-        matentries(:, i, j) = 0.d0
+        matentries(:, i, j) = 0.0e0_real64
         matentries(3, i, j) = sum(abs(matentries(:, i, j + 1)))
-        rhsentries(i, j) = 0._RKIND
+        rhsentries(i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCyL == 2) then
       j = 1
       do i = 1, Nx, 1
         matentries(3, i, j) = matentries(3, i, j) + matentries(1, i, j)
-        matentries(1, i, j) = 0.d0
+        matentries(1, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -380,23 +382,22 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
     if (BCyR == 1) then
       j = Ny + 1
       do i = 1, Nx, 1
-        matentries(:, i, j) = 0.d0
+        matentries(:, i, j) = 0.0e0_real64
         matentries(3, i, j) = sum(abs(matentries(:, i, j - 1)))
-        rhsentries(i, j) = 0._RKIND
+        rhsentries(i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCyR == 2) then
       j = Ny
       do i = 1, Nx, 1
         matentries(3, i, j) = matentries(3, i, j) + matentries(5, i, j)
-        matentries(5, i, j) = 0.d0
+        matentries(5, i, j) = 0.0e0_real64
       end do
     end if
   end if
 
 !!$  write(*,*) 'Exiting gFLDProblem::SetNewtonBCs routine'
 
-  return
 end subroutine gFLDProblem_SetNewtonBCs_2D
 !=======================================================================
 
@@ -445,6 +446,7 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -455,8 +457,8 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
-  real*8 :: matentries(3, x0s:x0e)
-  R_PREC :: rhsentries(1 - NGxl:Nx + NGxr)
+  real(kind=real64), intent(inout) :: matentries(3, x0s:x0e)
+  R_PREC, intent(inout) :: rhsentries(1 - NGxl:Nx + NGxr)
 
 !--------------
 ! locals
@@ -477,14 +479,14 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
     ! Dirichlet
     if (BCxL == 1) then
       i = 0
-      matentries(:, i) = 0.d0
+      matentries(:, i) = 0.0e0_real64
       matentries(2, i) = sum(abs(matentries(:, i + 1)))
-      rhsentries(i) = 0._RKIND
+      rhsentries(i) = 0.0_RKIND
       ! Neumann
     else if (BCxL == 2) then
       i = 1
       matentries(2, i) = matentries(2, i) + matentries(1, i)
-      matentries(1, i) = 0.d0
+      matentries(1, i) = 0.0e0_real64
     end if
   end if
 
@@ -493,19 +495,18 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
     ! Dirichlet
     if (BCxR == 1) then
       i = Nx + 1
-      matentries(:, i) = 0.d0
+      matentries(:, i) = 0.0e0_real64
       matentries(2, i) = sum(abs(matentries(:, i - 1)))
-      rhsentries(i) = 0._RKIND
+      rhsentries(i) = 0.0_RKIND
       ! Neumann
     else if (BCxR == 2) then
       i = Nx
       matentries(2, i) = matentries(2, i) + matentries(3, i)
-      matentries(3, i) = 0.d0
+      matentries(3, i) = 0.0e0_real64
     end if
   end if
 
 !!$  write(*,*) 'Exiting gFLDProblem::SetNewtonBCs routine'
 
-  return
 end subroutine gFLDProblem_SetNewtonBCs_1D
 !=======================================================================

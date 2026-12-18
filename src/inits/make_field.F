@@ -167,6 +167,7 @@
 !                     (and then convert from Mpc to fraction of box).
 
               if (itype .ne. 0) then
+                kdir = 0._RKIND
                 if (itype .eq. 1) kdir = kx
                 if (itype .eq. 2) kdir = ky
                 if (itype .eq. 3) kdir = kz

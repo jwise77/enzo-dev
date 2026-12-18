@@ -505,6 +505,7 @@ c  permutation for square-free factors of n
         if(j .le. nn) go to 904
 c  determine the permutation cycles of length greater than 1
         j=0
+        k3=0
         go to 914
   910   k=kk
         kk=np(k)

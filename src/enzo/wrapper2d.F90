@@ -3,11 +3,12 @@
 
       subroutine wrapper2d(x, rank, n1, n2, n3, dir, method)
 
+        use, intrinsic :: iso_fortran_env, only: error_unit
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, dir
-        CMPLX_PREC :: x(n1, n2)
+        INTG_PREC, intent(in) :: rank, n1, n2, n3, dir
+        CMPLX_PREC, intent(inout) :: x(n1, n2)
         external :: method
 
         CMPLX_PREC, allocatable :: y(:, :)
@@ -15,12 +16,12 @@
         INTG_PREC :: i, j
 
         if (rank /= 2) then
-          write (0, *) '2D wrapper rank != 2'
+          write (error_unit, *) "2D wrapper rank != 2"
           ERROR_MESSAGE
         end if
 
         if (n3 /= 1) then
-          write (0, *) '2D wrapper dim3 > 1'
+          write (error_unit, *) "2D wrapper dim3 > 1"
           ERROR_MESSAGE
         end if
 
@@ -56,22 +57,18 @@
 
         deallocate (y)
 
-        return
-
-      end
+      end subroutine wrapper2d
 
       subroutine fftwrap2d(a, n, dir, method)
 
         implicit none
 #include "fortran_types.def"
 
-        CMPLX_PREC :: a(*)
-        INTG_PREC :: n(3)
-        INTG_PREC :: dir
+        CMPLX_PREC, intent(inout) :: a(*)
+        INTG_PREC, intent(in) :: n(3)
+        INTG_PREC, intent(in) :: dir
         external :: method
 
         call method(a, n(1), dir)
 
-        return
-
-      end
+      end subroutine fftwrap2d

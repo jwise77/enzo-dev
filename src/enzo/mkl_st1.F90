@@ -22,23 +22,24 @@
 
       subroutine mkl_st1(x, n1, idir)
 
+        use, intrinsic :: iso_fortran_env, only: error_unit, real64
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n1, idir
-        CMPLX_PREC :: x(n1)
+        INTG_PREC, intent(in) :: n1, idir
+        CMPLX_PREC, intent(inout) :: x(n1)
 
-        integer*8 :: power_of_2
+        integer(kind=8) :: power_of_2
 
         real*4 :: factor
         real*4 :: scale
         complex*8, allocatable :: wsave(:)
 
-        integer*4 :: isign, n
+        integer(kind=4) :: isign, n
 
         if (power_of_2(n1) .ne. 0) then
-          write (0, '("Non-power-of-2 in mkl_st1 call")')
-          stop 'BAD_FFT'
+          write (error_unit, '("Non-power-of-2 in mkl_st1 call")')
+          stop "BAD_FFT"
         end if
 
         n = n1
@@ -52,8 +53,7 @@
 
         deallocate (wsave)
 
-        return
-      end
+      end subroutine mkl_st1
 
 #endif
 
@@ -61,23 +61,24 @@
 
       subroutine mkl_st1(x, n1, idir)
 
+        use, intrinsic :: iso_fortran_env, only: error_unit, real64
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n1, idir
-        CMPLX_PREC :: x(n1)
+        INTG_PREC, intent(in) :: n1, idir
+        CMPLX_PREC, intent(inout) :: x(n1)
 
-        integer*8 :: power_of_2
+        integer(kind=8) :: power_of_2
 
-        real*8 :: factor
-        real*8 :: scale
+        real(kind=real64) :: factor
+        real(kind=real64) :: scale
         complex*16, allocatable :: wsave(:)
 
-        integer*4 :: isign, n
+        integer(kind=4) :: isign, n
 
         if (power_of_2(n1) .ne. 0) then
-          write (0, '("Non-power-of-2 in mkl_st1 call")')
-          stop 'BAD_FFT'
+          write (error_unit, '("Non-power-of-2 in mkl_st1 call")')
+          stop "BAD_FFT"
         end if
 
         n = n1
@@ -91,8 +92,7 @@
 
         deallocate (wsave)
 
-        return
-      end
+      end subroutine mkl_st1
 
 #endif
 
@@ -100,16 +100,16 @@
 
       subroutine mkl_st1(x, n1, idir)
 
+        use, intrinsic :: iso_fortran_env, only: error_unit
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n1, idir
-        CMPLX_PREC :: x(n1)
+        INTG_PREC, intent(in) :: n1, idir
+        CMPLX_PREC, intent(inout) :: x(n1)
 
-        write (0, '("MKL stride 1 FFT error")')
+        write (error_unit, '("MKL stride 1 FFT error")')
         ERROR_MESSAGE
 
-        return
-      end
+      end subroutine mkl_st1
 
 #endif

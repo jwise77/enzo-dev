@@ -874,11 +874,11 @@ static void printerror(int status) {
 }
 
 static void setCoordSysHP(char coordsys, char *coordsys9) {
-  strcpy(coordsys9, "C       ");
+  enzo::copy_str(coordsys9, "C       ");
   if (coordsys == 'G')
-    strcpy(coordsys9, "G       ");
+    enzo::copy_str(coordsys9, "G       ");
   else if (coordsys == 'E')
-    strcpy(coordsys9, "E       ");
+    enzo::copy_str(coordsys9, "E       ");
   else if ((coordsys != 'C') && (coordsys != 'Q'))
     enzo::print(stderr,
                 "{} ({}): System Cordinates are not "
@@ -982,7 +982,7 @@ void write_healpix_map(const float *signal, long nside, const char *filename, ch
                   &status);
   fits_write_key(fptr, TSTRING, "PIXTYPE", "HEALPIX", "HEALPIX Pixelisation", &status);
 
-  strcpy(order, nest ? "NESTED  " : "RING    ");
+  enzo::copy_str(order, nest ? "NESTED  " : "RING    ");
   fits_write_key(fptr, TSTRING, "ORDERING", order, "Pixel ordering scheme, either RING or NESTED",
                  &status);
   fits_write_key(fptr, TLONG, "NSIDE", &nside, "Resolution parameter for HEALPIX", &status);

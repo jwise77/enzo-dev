@@ -35,12 +35,13 @@ function(_enzo_compute_offload_flags backend out_cxx_flags out_link_flags)
                 list(APPEND _cxx "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
                 list(APPEND _lnk "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
             endif()
-            if (_clang_omptarget_libdir AND
-                (EXISTS "${_clang_omptarget_libdir}/libomptarget-nvptx-sm_61.bc" OR
-                 EXISTS "${_clang_omptarget_libdir}/libomptarget-nvptx-sm_80.bc"))
-                list(APPEND _cxx "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}")
-                list(APPEND _lnk "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}"
-                                 "-L${_clang_omptarget_libdir}")
+            if (_clang_omptarget_libdir)
+                file(GLOB _nvptx_bc "${_clang_omptarget_libdir}/libomptarget-nvptx-*.bc")
+                if (_nvptx_bc)
+                    list(APPEND _cxx "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}")
+                    list(APPEND _lnk "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}"
+                                     "-L${_clang_omptarget_libdir}")
+                endif()
             endif()
         elseif (backend STREQUAL "AMD")
             list(APPEND _cxx "-fopenmp-targets=amdgcn-amd-amdhsa")
@@ -49,11 +50,13 @@ function(_enzo_compute_offload_flags backend out_cxx_flags out_link_flags)
                 list(APPEND _cxx "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
                 list(APPEND _lnk "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
             endif()
-            if (_clang_omptarget_libdir AND
-                EXISTS "${_clang_omptarget_libdir}/libomptarget-amdgpu-gfx90a.bc")
-                list(APPEND _cxx "--libomptarget-amdgpu-bc-path=${_clang_omptarget_libdir}")
-                list(APPEND _lnk "--libomptarget-amdgpu-bc-path=${_clang_omptarget_libdir}"
-                                 "-L${_clang_omptarget_libdir}")
+            if (_clang_omptarget_libdir)
+                file(GLOB _amdgpu_bc "${_clang_omptarget_libdir}/libomptarget-amdgpu-*.bc")
+                if (_amdgpu_bc)
+                    list(APPEND _cxx "--libomptarget-amdgpu-bc-path=${_clang_omptarget_libdir}")
+                    list(APPEND _lnk "--libomptarget-amdgpu-bc-path=${_clang_omptarget_libdir}"
+                                     "-L${_clang_omptarget_libdir}")
+                endif()
             endif()
         elseif (backend STREQUAL "INTEL")
             list(APPEND _cxx "-fopenmp-targets=spir64")

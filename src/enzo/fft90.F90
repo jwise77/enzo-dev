@@ -164,16 +164,16 @@ contains
 
   function fft1d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension(size(array, 1)) :: ft
     !--- local arrays
     integer(fftintk), dimension(1) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -183,16 +183,16 @@ contains
 
   function fft2d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension(size(array, 1), size(array, 2)) :: ft
     !--- local arrays
     integer(fftintk), dimension(2) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -202,17 +202,17 @@ contains
 
   function fft3d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), &
       dimension(size(array, 1), size(array, 2), size(array, 3)) :: ft
     !--- local arrays
     integer(fftintk), dimension(3) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -222,17 +222,17 @@ contains
 
   function fft4d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :, :, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :, :, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension( &
       size(array, 1), size(array, 2), size(array, 3), size(array, 4)) :: ft
     !--- local arrays
     integer(fftintk), dimension(4) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -242,18 +242,18 @@ contains
 
   function fft5d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :, :, :, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :, :, :, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension( &
       size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
       size(array, 5)) :: ft
     !--- local arrays
     integer(fftintk), dimension(5) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -263,18 +263,18 @@ contains
 
   function fft6d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :, :, :, :, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :, :, :, :, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension( &
       size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
       size(array, 5), size(array, 6)) :: ft
     !--- local arrays
     integer(fftintk), dimension(6) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -284,18 +284,18 @@ contains
 
   function fft7d(array, dim, inv, stat) result(ft)
     !--- formal parameters
-    complex(fftkind), dimension(:, :, :, :, :, :, :), intent(IN) :: array
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(:, :, :, :, :, :, :), intent(in) :: array
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
+    !--- intrinsics used
+    intrinsic SIZE, SHAPE
     !--- function result
     complex(fftkind), dimension( &
       size(array, 1), size(array, 2), size(array, 3), size(array, 4), &
       size(array, 5), size(array, 6), size(array, 7)) :: ft
     !--- local arrays
     integer(fftintk), dimension(7) :: arrshape
-    !--- intrinsics used
-    intrinsic SIZE, SHAPE
 
     ft = array
     arrshape = shape(array)
@@ -305,11 +305,11 @@ contains
 
   subroutine fftn(array, shape, dim, inv, stat)
     !--- formal parameters
-    complex(fftkind), dimension(*), intent(INOUT) :: array
-    integer(fftintk), dimension(:), intent(IN) :: shape
-    integer(fftintk), dimension(:), intent(IN), optional :: dim
-    logical(fftlogk), intent(IN), optional :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    complex(fftkind), dimension(*), intent(inout) :: array
+    integer(fftintk), dimension(:), intent(in) :: shape
+    integer(fftintk), dimension(:), intent(in), optional :: dim
+    logical(fftlogk), intent(in), optional :: inv
+    integer(fftintk), intent(out), optional :: stat
     !--- local arrays
     integer(fftintk), dimension(size(shape)) :: d
     !--- local scalars
@@ -330,7 +330,7 @@ contains
       d(1:ndim) = dim(1:ndim)
     else
       ndim = size(d)
-      d = (/(i, i=1, size(d))/)
+      d = [(i, i=1, size(d))]
     end if
 
     ntotal = product(shape)
@@ -350,10 +350,10 @@ contains
 
   subroutine fftradix(array, ntotal, npass, nspan, inv, stat)
     !--- formal parameters
-    integer(fftintk), intent(IN) :: ntotal, npass, nspan
-    complex(fftkind), dimension(*), intent(INOUT) :: array
-    logical(fftlogk), intent(IN) :: inv
-    integer(fftintk), intent(OUT), optional :: stat
+    integer(fftintk), intent(in) :: ntotal, npass, nspan
+    complex(fftkind), dimension(*), intent(inout) :: array
+    logical(fftlogk), intent(in) :: inv
+    integer(fftintk), intent(out), optional :: stat
     !--- local arrays
     integer(fftintk), dimension(bit_size(0)) :: factor
     complex(fftkind), dimension(:), allocatable :: ctmp
@@ -363,6 +363,7 @@ contains
     integer(fftintk) :: ii, kspan, ispan
     integer(fftintk) :: j, jc, jf, jj, k, k1, k2, k3, k4, kk, kt, nn, ns, nt
     integer(fftintk) :: maxfactor, nfactor, nperm
+    character(len=256) :: alloc_errmsg
     real(fftkind) :: s60, c72, s72, pi2
     real(fftkind) :: radf
     real(fftkind) :: c1, c2, c3, cd, ak
@@ -392,7 +393,7 @@ contains
     nn = nt - 1
     jc = ns/npass
     radf = pi2*jc
-    pi2 = pi2*2.0_fftkind !-- use 2 PI from here on
+    pi2 = pi2*2.0_fftkind  !-- use 2 PI from here on
 
     call factorize
 
@@ -404,15 +405,23 @@ contains
     end if
 
     if (present(stat)) then
-      allocate (ctmp(maxfactor), sine(maxfactor), cosine(maxfactor), STAT=stat)
+      allocate (ctmp(maxfactor), stat=stat, errmsg=alloc_errmsg)
+      if (stat /= 0) return
+      allocate (sine(maxfactor), stat=stat, errmsg=alloc_errmsg)
+      if (stat /= 0) return
+      allocate (cosine(maxfactor), stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
       call transform
-      deallocate (sine, cosine, STAT=stat)
+      deallocate (sine, stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
-      allocate (perm(nperm), STAT=stat)
+      deallocate (cosine, stat=stat, errmsg=alloc_errmsg)
+      if (stat /= 0) return
+      allocate (perm(nperm), stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
       call permute
-      deallocate (perm, ctmp, STAT=stat)
+      deallocate (perm, stat=stat, errmsg=alloc_errmsg)
+      if (stat /= 0) return
+      deallocate (ctmp, stat=stat, errmsg=alloc_errmsg)
       if (stat /= 0) return
     else
       allocate (ctmp(maxfactor), sine(maxfactor), cosine(maxfactor))
@@ -478,7 +487,7 @@ contains
       end if
     end subroutine factorize
 
-    subroutine transform !-- compute fourier transform
+    subroutine transform  !-- compute fourier transform
       ii = 0
       jf = 0
       do
@@ -492,7 +501,7 @@ contains
         select case (factor(ii))
         case (2)
           !-- transform for factor of 2 (including rotation factor)
-          kspan = kspan/2; 
+          kspan = kspan/2
           k1 = kspan + 2
           do
             do
@@ -500,10 +509,10 @@ contains
               ck = array(k2)
               array(k2) = array(kk) - ck
               array(kk) = array(kk) + ck
-              kk = k2 + kspan; 
+              kk = k2 + kspan
               if (kk > nn) exit
             end do
-            kk = kk - nn; 
+            kk = kk - nn
             if (kk > jc) exit
           end do
           if (kk > kspan) return
@@ -538,7 +547,7 @@ contains
             if (kk > jc + jc) exit
           end do
 
-        case (4) !-- transform for factor of 4
+        case (4)  !-- transform for factor of 4
           ispan = kspan
           kspan = kspan/4
 
@@ -602,7 +611,7 @@ contains
           kspan = kspan/k
 
           select case (k)
-          case (3) !-- transform for factor of 3 (optional code)
+          case (3)  !-- transform for factor of 3 (optional code)
             do
               do
                 k1 = kk + kspan
@@ -621,7 +630,7 @@ contains
               if (kk > kspan) exit
             end do
 
-          case (5) !-- transform for factor of 5 (optional code)
+          case (5)  !-- transform for factor of 5 (optional code)
             c2 = c72*c72 - s72*s72
             s2 = 2.0_fftkind*c72*s72
             do
@@ -693,8 +702,8 @@ contains
                 k2 = kk + ispan
                 j = 1
                 do
-                  k1 = k1 + kspan; 
-                  k2 = k2 - kspan; 
+                  k1 = k1 + kspan
+                  k2 = k2 - kspan
                   jj = j
                   ck = cc
                   cj = (0.0_fftkind, 0.0_fftkind)
@@ -820,7 +829,7 @@ contains
               end do
               if (kk >= ns) exit
             end do
-            exit
+            exit permute_multi
           end do permute_multi
         else
           permute_single: do
@@ -849,7 +858,7 @@ contains
               end do
               if (kk >= ns) exit
             end do
-            exit
+            exit permute_single
           end do permute_single
         end if
         jc = k3
@@ -875,7 +884,7 @@ contains
         k2 = factor(kt)
         kk = factor(k)
         j = j + 1
-        if (j > nn) exit !-- exit infinite loop
+        if (j > nn) exit  !-- exit infinite loop
         jj = jj + kk
         do while (jj >= k2)
           jj = jj - k2
@@ -904,7 +913,7 @@ contains
           k3 = kk
         else
           perm(j) = -j
-          if (j == nn) exit !-- exit infinite loop
+          if (j == nn) exit  !-- exit infinite loop
         end if
       end do
       !--  reorder a and b, following the permutation cycles
@@ -912,7 +921,7 @@ contains
         j = k3 + 1
         nt = nt - ispan
         ii = nt - 1 + 1
-        if (nt < 0) exit !-- exit infinite loop
+        if (nt < 0) exit  !-- exit infinite loop
         do
           do
             j = j - 1
@@ -922,7 +931,7 @@ contains
           do
             kspan = jj
             if (jj > maxfactor) kspan = maxfactor
-            jj = jj - kspan; 
+            jj = jj - kspan
             k = perm(j)
             kk = jc*k + ii + jj
             k1 = kk + kspan
@@ -930,7 +939,7 @@ contains
             do
               k2 = k2 + 1
               ctmp(k2) = array(k1)
-              k1 = k1 - 1; 
+              k1 = k1 - 1
               if (k1 == kk) exit
             end do
             do
@@ -951,7 +960,7 @@ contains
             do
               k2 = k2 + 1
               array(k1) = ctmp(k2)
-              k1 = k1 - 1; 
+              k1 = k1 - 1
               if (k1 == kk) exit
             end do
             if (jj == 0) exit

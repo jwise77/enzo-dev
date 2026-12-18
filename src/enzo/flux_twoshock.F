@@ -383,6 +383,7 @@ c      Do the same for the gas energy if using the dual energy formalism
 c         (note that we do not include the source term)
 c      JHW (Jul 2010): Moved the source term to here.
 c
+          qc = 0._RKIND
           if (idual .eq. 1) then
             do i=i1, i2+1
               pcent(i) = max((gamma-1._RKIND)*geslice(i,j)*dslice(i,j),

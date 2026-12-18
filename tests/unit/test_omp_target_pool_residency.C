@@ -421,7 +421,7 @@ void TestResidencyAndDualExec() {
     REQUIRE(enzo::target::gpu_active());
     REQUIRE(enzo::device_pool::warmup_device());
 
-    if (!enzo::target::unified_memory_compiled()) {
+    {
       const std::size_t z_elems = 259;
       const std::size_t z_bytes = z_elems * sizeof(Real);
       std::vector<Real> h_zero_buf(z_elems, Real(42.0));

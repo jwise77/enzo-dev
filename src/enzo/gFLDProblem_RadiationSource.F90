@@ -99,16 +99,16 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
 !!$  write(*,*) '   EtaRadius = ',EtaRadius
 
   ! initialize output to have all zero values, flag to success
-  Ersrc = 0._RKIND
+  Ersrc = 0.0_RKIND
   ier = 1
 
   ! initialize constants
   pi = pi_val
-  dx = (x0R - x0L)/Nx                ! mesh spacing (comoving), x0 direction
-  dy = (x1R - x1L)/Ny                ! mesh spacing (comoving), x1 direction
-  dz = (x2R - x2L)/Nz                ! mesh spacing (comoving), x2 direction
-  dV = dx*dy*dz*(LenUnits)**3      ! cell volume (proper)
-  h_nu0 = 13.6_RKIND*ev2erg               ! ionization energy of HI [ergs]
+  dx = (x0R - x0L)/Nx  ! mesh spacing (comoving), x0 direction
+  dy = (x1R - x1L)/Ny  ! mesh spacing (comoving), x1 direction
+  dz = (x2R - x2L)/Nz  ! mesh spacing (comoving), x2 direction
+  dV = dx*dy*dz*(LenUnits)**3  ! cell volume (proper)
+  h_nu0 = 13.6_RKIND*ev2erg  ! ionization energy of HI [ergs]
 
   ! compute point source emissivity for various problems
 
@@ -117,7 +117,7 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
       (ProbType == 413) .or. (ProbType == 415)) then
 
     ! one-cell source
-    if (EtaRadius == 0._RKIND) then
+    if (EtaRadius == 0.0_RKIND) then
 
       ! compute eta factor for given ionization source
       etaconst = h_nu0*NGammaDot/dV
@@ -162,7 +162,7 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
     else
 
       ! compute eta factor for given ionization source
-      etaconst = h_nu0*NGammaDot/dV/8._RKIND/(EtaRadius**3)
+      etaconst = h_nu0*NGammaDot/dV/8.0_RKIND/(EtaRadius**3)
       ! (the differing factors arise due to monochromatic vs grey
       !  radiation energy densities, where the grey source has a
       !  T=1e5 blackbody spectrum)
@@ -197,13 +197,13 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
         end do
       end do
 
-    end if ! EtaRadius == 0
+    end if  ! EtaRadius == 0
 
     !   emissivity flux along x=0 wall (NGammaDot photons/s/cm^2)
   else if (ProbType == 412) then
 
     ! place ionization source along left wall (if on this subdomain)
-    if (x1L == 0._RKIND) then
+    if (x1L == 0.0_RKIND) then
 
       ! compute eta factor for given ionization source, and put on wall
       etaconst = h_nu0*NGammaDot/dy
@@ -218,7 +218,7 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
     end if
 
     !   point-source emissivity at center of every processor
-  elseif (ProbType == 414) then
+  else if (ProbType == 414) then
 
     ! compute eta factor for given ionization source
     etaconst = h_nu0*NGammaDot/dV
@@ -226,12 +226,11 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
     ! place ionization source in center of subdomain
     Ersrc(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
 
-  end if ! ProbType
+  end if  ! ProbType
 
 !!$  write(*,*) 'RadiationSource: individual source is ',etaconst
 !!$  etaconst = sum(Ersrc)
 !!$  write(*,*) 'RadiationSource: integrated source is ',etaconst
 
-  return
 end subroutine gFLDProblem_RadiationSource
 !=======================================================================

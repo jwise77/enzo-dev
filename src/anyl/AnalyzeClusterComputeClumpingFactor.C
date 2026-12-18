@@ -151,8 +151,8 @@ Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopG
 
   /* Compute and output clumping factors. */
 
-  strcpy(ClumpingName, Name);
-  strcat(ClumpingName, ".ClumpingFactor");
+  enzo::copy_str(ClumpingName, Name);
+  enzo::append_str(ClumpingName, ".ClumpingFactor");
   FILE *fptr = fopen(ClumpingName, "w");
   Real VolumeShell, Clump, MeanClump = 0, TotalMass = 0;
   enzo::print(

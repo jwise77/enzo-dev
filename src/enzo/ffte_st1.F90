@@ -3,8 +3,8 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n1, idir
-        CMPLX_PREC :: x(n1)
+        INTG_PREC, intent(in) :: n1, idir
+        CMPLX_PREC, intent(inout) :: x(n1)
 
         R_PREC :: factor
         R_PREC :: scale
@@ -32,5 +32,4 @@
 !       scale = factor
 !     end if
 
-        return
-      end
+      end subroutine ffte_st1

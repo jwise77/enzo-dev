@@ -2,17 +2,18 @@
 
       subroutine fortfft(x, rank, dim1, dim2, dim3, dir)
 
+        use, intrinsic :: iso_fortran_env, only: error_unit, real64
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, dim1, dim2, dim3, dir
-        CMPLX_PREC :: x(dim1, dim2, dim3)
+        INTG_PREC, intent(in) :: rank, dim1, dim2, dim3, dir
+        CMPLX_PREC, intent(inout) :: x(dim1, dim2, dim3)
 
         INTG_PREC :: method
 
         character(len=8) :: choice
 
-        real*8 :: t0, t1, t2, wall_clock
+        real(kind=real64) :: t0, t1, t2, wall_clock
 
 !      external :: cray_st1
         external :: acml_st1
@@ -94,19 +95,19 @@
             select case (choice)
 
             case default
-              write (0, '("No native 3D FFT - calling stride 1 FFT")')
+              write (error_unit, '("No native 3D FFT - calling stride 1 FFT")')
               method = 2
 
             case ("crayx1")
-              write (0, '("Cray X1 3D FFT")')
+              write (error_unit, '("Cray X1 3D FFT")')
               call cray_3d(x, rank, dim1, dim2, dim3, dir)
 
             case ("power")
-              write (0, '("IBM ESSL 3D FFT")')
+              write (error_unit, '("IBM ESSL 3D FFT")')
               call ibm_3d(x, rank, dim1, dim2, dim3, dir)
 
             case ("nr")
-              write (0, '("Numerical Recipes 3D FFT - power of 2 only")')
+              write (error_unit, '("Numerical Recipes 3D FFT - power of 2 only")')
               call nr_3d(x, rank, dim1, dim2, dim3, dir)
 
             end select
@@ -118,39 +119,39 @@
             select case (choice)
 
             case default
-              write (0, '("3D Stride 1 call to S90 FFT")')
+              write (error_unit, '("3D Stride 1 call to S90 FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("power")
-              write (0, '("3D Stride 1 call to IBM ESSL FFT")')
+              write (error_unit, '("3D Stride 1 call to IBM ESSL FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, ibm_st1)
 
             case ("altix")
-              write (0, '("3D Stride 1 call to ALTIX SCSL FFT")')
+              write (error_unit, '("3D Stride 1 call to ALTIX SCSL FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, sgi_st1)
 
             case ("acml")
-              write (0, '("3D Stride 1 call to ACML FFT")')
+              write (error_unit, '("3D Stride 1 call to ACML FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, acml_st1)
 
             case ("mkl")
-              write (0, '("3D Stride 1 call to MKL FFT")')
+              write (error_unit, '("3D Stride 1 call to MKL FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, mkl_st1)
 
             case ("ffte")
-              write (0, '("3D Stride 1 call to FFTE")')
+              write (error_unit, '("3D Stride 1 call to FFTE")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, ffte_st1)
 
             case ("s90")
-              write (0, '("3D Stride 1 call to S90 FFT")')
+              write (error_unit, '("3D Stride 1 call to S90 FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("s66")
-              write (0, '("3D Stride 1 call to S66 FFT")')
+              write (error_unit, '("3D Stride 1 call to S66 FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, s66_st1)
 
             case ("nr")
-              write (0, '("3D Stride 1 call to Numerical Recipes FFT")')
+              write (error_unit, '("3D Stride 1 call to Numerical Recipes FFT")')
               call wrapper3d(x, rank, dim1, dim2, dim3, dir, nr_st1)
 
             end select
@@ -166,19 +167,19 @@
             select case (choice)
 
             case default
-              write (0, '("No native 2D FFT - calling stride 1 FFT")')
+              write (error_unit, '("No native 2D FFT - calling stride 1 FFT")')
               method = 2
 
             case ("crayx1")
-              write (0, '("Cray X1 2D FFT")')
+              write (error_unit, '("Cray X1 2D FFT")')
               call cray_2d(x, rank, dim1, dim2, dim3, dir)
 
             case ("power")
-              write (0, '("IBM ESSL 2D FFT")')
+              write (error_unit, '("IBM ESSL 2D FFT")')
               call ibm_2d(x, rank, dim1, dim2, dim3, dir)
 
             case ("nr")
-              write (0, '("Numerical Recipes 2D FFT - power of 2 only")')
+              write (error_unit, '("Numerical Recipes 2D FFT - power of 2 only")')
               call nr_2d(x, rank, dim1, dim2, dim3, dir)
 
             end select
@@ -190,39 +191,39 @@
             select case (choice)
 
             case default
-              write (0, '("2D Stride 1 call to S90 FFT")')
+              write (error_unit, '("2D Stride 1 call to S90 FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("power")
-              write (0, '("2D Stride 1 call to IBM ESSL FFT")')
+              write (error_unit, '("2D Stride 1 call to IBM ESSL FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, ibm_st1)
 
             case ("altix")
-              write (0, '("2D Stride 1 call to ALTIX SCSL FFT")')
+              write (error_unit, '("2D Stride 1 call to ALTIX SCSL FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, sgi_st1)
 
             case ("acml")
-              write (0, '("2D Stride 1 call to ACML FFT")')
+              write (error_unit, '("2D Stride 1 call to ACML FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, acml_st1)
 
             case ("mkl")
-              write (0, '("2D Stride 1 call to MKL FFT")')
+              write (error_unit, '("2D Stride 1 call to MKL FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, mkl_st1)
 
             case ("ffte")
-              write (0, '("2D Stride 1 call to FFTE")')
+              write (error_unit, '("2D Stride 1 call to FFTE")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, ffte_st1)
 
             case ("s90")
-              write (0, '("2D Stride 1 call to S90 FFT")')
+              write (error_unit, '("2D Stride 1 call to S90 FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("s66")
-              write (0, '("2D Stride 1 call to S66 FFT")')
+              write (error_unit, '("2D Stride 1 call to S66 FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, s66_st1)
 
             case ("nr")
-              write (0, '("2D Stride 1 call to Numerical Recipes FFT")')
+              write (error_unit, '("2D Stride 1 call to Numerical Recipes FFT")')
               call wrapper2d(x, rank, dim1, dim2, dim3, dir, nr_st1)
 
             end select
@@ -238,19 +239,19 @@
             select case (choice)
 
             case default
-              write (0, '("No native 1D FFT - calling stride 1 FFT")')
+              write (error_unit, '("No native 1D FFT - calling stride 1 FFT")')
               method = 2
 
             case ("crayx1")
-              write (0, '("Cray X1 1D FFT")')
+              write (error_unit, '("Cray X1 1D FFT")')
               call cray_1d(x, rank, dim1, dim2, dim3, dir)
 
             case ("power")
-              write (0, '("IBM ESSL 1D FFT")')
+              write (error_unit, '("IBM ESSL 1D FFT")')
               call ibm_1d(x, rank, dim1, dim2, dim3, dir)
 
             case ("nr")
-              write (0, '("Numerical Recipes 1D FFT - power of 2 only")')
+              write (error_unit, '("Numerical Recipes 1D FFT - power of 2 only")')
               call nr_1d(x, rank, dim1, dim2, dim3, dir)
 
             end select
@@ -262,39 +263,39 @@
             select case (choice)
 
             case default
-              write (0, '("1D Stride 1 call to S90 FFT")')
+              write (error_unit, '("1D Stride 1 call to S90 FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("power")
-              write (0, '("1D Stride 1 call to IBM ESSL FFT")')
+              write (error_unit, '("1D Stride 1 call to IBM ESSL FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, ibm_st1)
 
             case ("altix")
-              write (0, '("1D Stride 1 call to ALTIX SCSL FFT")')
+              write (error_unit, '("1D Stride 1 call to ALTIX SCSL FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, sgi_st1)
 
             case ("acml")
-              write (0, '("1D Stride 1 call to ACML SCSL FFT")')
+              write (error_unit, '("1D Stride 1 call to ACML SCSL FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, acml_st1)
 
             case ("mkl")
-              write (0, '("1D Stride 1 call to MKL FFT")')
+              write (error_unit, '("1D Stride 1 call to MKL FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, mkl_st1)
 
             case ("ffte")
-              write (0, '("1D Stride 1 call to FFTE")')
+              write (error_unit, '("1D Stride 1 call to FFTE")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, ffte_st1)
 
             case ("s90")
-              write (0, '("1D Stride 1 call to S90 FFT")')
+              write (error_unit, '("1D Stride 1 call to S90 FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, s90_st1)
 
             case ("s66")
-              write (0, '("1D Stride 1 call to S66 FFT")')
+              write (error_unit, '("1D Stride 1 call to S66 FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, s66_st1)
 
             case ("nr")
-              write (0, '("1D Stride 1 call to Numerical Recipes FFT")')
+              write (error_unit, '("1D Stride 1 call to Numerical Recipes FFT")')
               call wrapper1d(x, rank, dim1, dim2, dim3, dir, nr_st1)
 
             end select
@@ -305,7 +306,6 @@
 
         t2 = wall_clock()
 
-        write (0, '("FFT time = ",f10.6)') t2 - t1
+        write (error_unit, '("FFT time = ",f10.6)') t2 - t1
 
-        return
-      end
+      end subroutine fortfft

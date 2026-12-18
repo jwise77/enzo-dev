@@ -17,6 +17,7 @@ http://www.sns.ias.edu/~eisenste/hop/hop_doc.html */
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include "EnzoFormat.h"
 #include <ctype.h>
 #include <assert.h>
 #include <stddef.h>
@@ -70,7 +71,7 @@ void hop_main(KD kd) {
   bMerge = 3;
   bSym = 1;
   bTopHat = 0;
-  strcpy(achFile, "output_hop");
+  enzo::copy_str(achFile, "output_hop");
   /*	for (j=0;j<3;++j) fPeriod[j] = HUGE; */
   for (j = 0; j < 3; ++j)
     fPeriod[j] = 1.0;
@@ -147,8 +148,8 @@ void hop_main(KD kd) {
   kdOrder(kd);
   INFORM("Writing Output...\n");
   if (bDensity & 2) {
-    strcpy(ach, achFile);
-    strcat(ach, ".den");
+    enzo::copy_str(ach, achFile);
+    enzo::append_str(ach, ".den");
     fp = fopen(ach, "w");
     assert(fp != NULL);
     binOutDensity(smx, fp);
@@ -156,8 +157,8 @@ void hop_main(KD kd) {
   }
 
   if (bMerge & 2) {
-    strcpy(ach, achFile);
-    strcat(ach, ".gbound");
+    enzo::copy_str(ach, achFile);
+    enzo::append_str(ach, ".gbound");
     fp = fopen(ach, "w");
     assert(fp != NULL);
     smx->nSmooth = nSmooth; /* Restore this for output */
@@ -168,8 +169,8 @@ void hop_main(KD kd) {
     free(smx->hash);
 
   if (bGroup & 2) {
-    strcpy(ach, achFile);
-    strcat(ach, ".hop");
+    enzo::copy_str(ach, achFile);
+    enzo::append_str(ach, ".hop");
     fp = fopen(ach, "w");
     assert(fp != NULL);
     binOutHop(smx, fp);

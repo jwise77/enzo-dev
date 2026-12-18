@@ -38,10 +38,10 @@ Eint TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]) {
 
   /* Open output file. */
 
-  strcpy(name, TGOutputFileName);
+  enzo::copy_str(name, TGOutputFileName);
   if (NumberOfProcessors > 1) {
     enzo::format_to_buf(proc, "{:04d}", MyProcessorNumber);
-    strcat(name, proc);
+    enzo::append_str(name, proc);
   }
   if ((fptr = fopen(name, "w")) == NULL) {
     enzo::print(stderr, "TestGravityCheckResults:\n  Error opening file {}.\n", name);

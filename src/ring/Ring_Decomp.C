@@ -169,7 +169,7 @@ int main(int argc, char *argv[]) {
   mode = 0;
 
   if (argc == 4) {
-    strcpy(s1, "pv");
+    enzo::copy_str(s1, "pv");
     i = strcmp(argin, s1);
     if (i == 0) {
       mode = 1;
@@ -184,7 +184,7 @@ int main(int argc, char *argv[]) {
   }
 
   if (argc == 5) {
-    strcpy(s1, "pvm");
+    enzo::copy_str(s1, "pvm");
     i = strcmp(argin, s1);
     if (i == 0) {
       mode = 2;
@@ -199,7 +199,7 @@ int main(int argc, char *argv[]) {
       }
     }
 
-    strcpy(s1, "pvt");
+    enzo::copy_str(s1, "pvt");
     i = strcmp(argin, s1);
     if (i == 0) {
       mode = 3;
@@ -216,7 +216,7 @@ int main(int argc, char *argv[]) {
   }
 
   if (argc == 6) {
-    strcpy(s1, "pvmt");
+    enzo::copy_str(s1, "pvmt");
     i = strcmp(argin, s1);
     if (i == 0) {
       mode = 4;
@@ -233,7 +233,7 @@ int main(int argc, char *argv[]) {
       }
     }
 
-    strcpy(s1, "pvtm");
+    enzo::copy_str(s1, "pvtm");
     i = strcmp(argin, s1);
     if (i == 0) {
       mode = 4;
@@ -290,49 +290,49 @@ int main(int argc, char *argv[]) {
   if (fln - ext > 0) {
     lex = strlen(strstr(PPin, "."));
     Extension = new char[MAX_LINE_LENGTH];
-    strcpy(Extension, strstr(PPin, "."));
+    enzo::copy_str(Extension, MAX_LINE_LENGTH, strstr(PPin, "."));
     lex = strlen(Extension);
   }
 
   enzo::format_to_buf(pid, "{:04d}", jcpu);
 
   char *pgname = new char[MAX_LINE_LENGTH];
-  strcpy(pgname, "PGlog");
-  strcat(pgname, pid);
+  enzo::copy_str(pgname, MAX_LINE_LENGTH, "PGlog");
+  enzo::append_str(pgname, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(pgname, Extension);
+    enzo::append_str(pgname, MAX_LINE_LENGTH, Extension);
 
   log = fopen(pgname, "a");
 
   char *PPos = new char[MAX_LINE_LENGTH];
-  strcpy(PPos, "PPos");
-  strcat(PPos, pid);
+  enzo::copy_str(PPos, MAX_LINE_LENGTH, "PPos");
+  enzo::append_str(PPos, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(PPos, Extension);
+    enzo::append_str(PPos, MAX_LINE_LENGTH, Extension);
 
   char *PVel = new char[MAX_LINE_LENGTH];
-  strcpy(PVel, "PVel");
-  strcat(PVel, pid);
+  enzo::copy_str(PVel, MAX_LINE_LENGTH, "PVel");
+  enzo::append_str(PVel, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(PVel, Extension);
+    enzo::append_str(PVel, MAX_LINE_LENGTH, Extension);
 
   char *PPro = new char[MAX_LINE_LENGTH];
-  strcpy(PPro, "PPro");
-  strcat(PPro, pid);
+  enzo::copy_str(PPro, MAX_LINE_LENGTH, "PPro");
+  enzo::append_str(PPro, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(PPro, Extension);
+    enzo::append_str(PPro, MAX_LINE_LENGTH, Extension);
 
   char *PMass = new char[MAX_LINE_LENGTH];
-  strcpy(PMass, "PMass");
-  strcat(PMass, pid);
+  enzo::copy_str(PMass, MAX_LINE_LENGTH, "PMass");
+  enzo::append_str(PMass, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(PMass, Extension);
+    enzo::append_str(PMass, MAX_LINE_LENGTH, Extension);
 
   char *PType = new char[MAX_LINE_LENGTH];
-  strcpy(PType, "PType");
-  strcat(PType, pid);
+  enzo::copy_str(PType, MAX_LINE_LENGTH, "PType");
+  enzo::append_str(PType, MAX_LINE_LENGTH, pid);
   if (lex > 0)
-    strcat(PType, Extension);
+    enzo::append_str(PType, MAX_LINE_LENGTH, Extension);
 
   mem_type_id = enzo::hdf5_mem_type<double>();
   file_type_id = enzo::hdf5_file_type<double>();

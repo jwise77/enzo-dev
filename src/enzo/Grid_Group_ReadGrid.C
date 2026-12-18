@@ -230,7 +230,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
   // if HDF5 Hierarchy file, then copy DataFilename (read in
   // Grid::ReadHierarchyInformationHDF5.C) to procfilename
   if (HierarchyFileInputFormat % 2 == 0) {
-    strcpy(procfilename, DataFilename);
+    enzo::copy_str(procfilename, DataFilename);
   }
 
   Eint ii = sizeof(io_type);
@@ -277,13 +277,13 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
   enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
 
-  strcpy(name, "/Grid");
-  strcat(name, id);
+  enzo::copy_str(name, "/Grid");
+  enzo::append_str(name, id);
 
   if (NumberOfBaryonFields > 0 && ReadData && !ReadParticlesOnly &&
       (MyProcessorNumber == ProcessorNumber)) {
-    strcpy(logname, procfilename);
-    strcat(logname, ".in_log");
+    enzo::copy_str(logname, procfilename);
+    enzo::append_str(logname, ".in_log");
     if (io_log)
       log_fptr = fopen(logname, "a");
 
@@ -594,8 +594,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
     /* Open file if not already done (note: particle name must = grid name). */
 
     if (NumberOfBaryonFields == 0 || ReadParticlesOnly) {
-      strcpy(logname, procfilename);
-      strcat(logname, ".in_log");
+      enzo::copy_str(logname, procfilename);
+      enzo::append_str(logname, ".in_log");
       if (io_log)
         log_fptr = fopen(logname, "a");
 

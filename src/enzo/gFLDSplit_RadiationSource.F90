@@ -51,6 +51,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -71,10 +72,12 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
   !--------------
   ! locals
   INTG_PREC :: i, j, k
-  R_PREC :: pi, h_nu0, h_nu1, h_nu2, etaconst, specconst, factor, etaloc(3)
+  R_PREC :: pi, h_nu0, h_nu1, h_nu2, etaconst, specconst, factor
+  R_PREC :: etaloc(3)
   R_PREC :: dx, dy, dz, dV, cellXl, cellXr, cellYl, cellYr, cellZl, cellZr
-  R_PREC :: cellXc, cellYc, cellZc, ECenter(3), ERadius
-  real*8 :: NGDot
+  R_PREC :: cellXc, cellYc, cellZc, ERadius
+  R_PREC :: ECenter(3)
+  real(kind=real64) :: NGDot
 
 !=======================================================================
 
@@ -84,18 +87,18 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
 !!$  write(*,*) '   EtaCenter = ',EtaCenter
 
   ! initialize output to have all zero values, flag to success
-  Ersrc = 0._RKIND
+  Ersrc = 0.0_RKIND
   ier = 1
 
   ! initialize constants
   pi = pi_val
-  dx = (x0R - x0L)/Nx                ! mesh spacing (comoving), x0 direction
-  dy = (x1R - x1L)/Ny                ! mesh spacing (comoving), x1 direction
-  dz = (x2R - x2L)/Nz                ! mesh spacing (comoving), x2 direction
-  dV = dx*dy*dz*(LenUnits)**3      ! cell volume (proper)
-  h_nu0 = 13.6_RKIND*ev2erg           ! ionization energy of HI [ergs]
-  h_nu1 = 24.6_RKIND*ev2erg           ! ionization energy of HeI [ergs]
-  h_nu2 = 54.4_RKIND*ev2erg           ! ionization energy of HeII [ergs]
+  dx = (x0R - x0L)/Nx  ! mesh spacing (comoving), x0 direction
+  dy = (x1R - x1L)/Ny  ! mesh spacing (comoving), x1 direction
+  dz = (x2R - x2L)/Nz  ! mesh spacing (comoving), x2 direction
+  dV = dx*dy*dz*(LenUnits)**3  ! cell volume (proper)
+  h_nu0 = 13.6_RKIND*ev2erg  ! ionization energy of HI [ergs]
+  h_nu1 = 24.6_RKIND*ev2erg  ! ionization energy of HeI [ergs]
+  h_nu2 = 54.4_RKIND*ev2erg  ! ionization energy of HeII [ergs]
 
   ! scaling factor for relevant spectrum
   !   = (int_{nu0}^{infty} chi(nu) dnu) / (int_{0}^{infty} chi(nu)*(nu0/nu) dnu)
@@ -103,18 +106,18 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
   if (ESpectrum == 1) then
     ! T=10^5 blackbody
     specconst = 1.52877652583602_RKIND
-  elseif (ESpectrum == 0) then
+  else if (ESpectrum == 0) then
     ! power law: chi(nu)=0 for nu<nu0, chi(nu) = (nu/nu0)^(-1.5) otherwise
-    specconst = 1._RKIND
-  elseif (ESpectrum == -3) then
+    specconst = 1.0_RKIND
+  else if (ESpectrum == -3) then
     ! monochromatic at nu=nu2
     specconst = h_nu2/h_nu0
-  elseif (ESpectrum == -2) then
+  else if (ESpectrum == -2) then
     ! monochromatic at nu=nu1
     specconst = h_nu1/h_nu0
   else
     ! monochromatic at nu=nu0
-    specconst = 1._RKIND
+    specconst = 1.0_RKIND
   end if
 
   ! compute emissivity for various problems
@@ -124,7 +127,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
       (ProbType == 413) .or. (ProbType == 415)) then
 
     ! one-cell source
-    if (EtaRadius == 0._RKIND) then
+    if (EtaRadius == 0.0_RKIND) then
 
       ! compute eta factor for given ionization source
       etaconst = h_nu0*NGammaDot*specconst/dV
@@ -162,7 +165,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     else
 
       ! compute eta factor for given ionization source
-      etaconst = h_nu0*NGammaDot*specconst/dV/8._RKIND/(EtaRadius**3)
+      etaconst = h_nu0*NGammaDot*specconst/dV/8.0_RKIND/(EtaRadius**3)
 
       ! place ionization source in center of domain
       do k = 1, Nz, 1
@@ -191,7 +194,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
         end do
       end do
 
-    end if ! EtaRadius == 0
+    end if  ! EtaRadius == 0
 
     !   emissivity flux along x=0 wall (NGammaDot photons/s/cm^2)
   else if (ProbType == 412) then
@@ -214,26 +217,26 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     ECenter(2) = 3.3_RKIND
     ECenter(3) = 3.3_RKIND
     ERadius = 1.0_RKIND
-    NGDot = 3.d51
+    NGDot = 3.0e51_real64
 
     ! compute eta factor for given ionization source
-    etaconst = h_nu0*NGDot*specconst/dV/8.d0/(ERadius**3)
+    etaconst = h_nu0*NGDot*specconst/dV/8.0e0_real64/(ERadius**3)
 
     ! place ionization source at specified location
     do k = 1, Nz, 1
 
       ! z-center (comoving) for this cell
-      cellZc = x2L + (k - 0.5d0)*dz
+      cellZc = x2L + (k - 0.5e0_real64)*dz
 
       do j = 1, Ny, 1
 
         ! y-center (comoving) for this cell
-        cellYc = x1L + (j - 0.5d0)*dy
+        cellYc = x1L + (j - 0.5e0_real64)*dy
 
         do i = 1, Nx, 1
 
           ! x-center (comoving) for this cell
-          cellXc = x0L + (i - 0.5d0)*dx
+          cellXc = x0L + (i - 0.5e0_real64)*dx
 
           ! see if cell is within source region
           if ((abs(cellXc - ECenter(1)) < ERadius*dx) .and. &
@@ -247,7 +250,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     end do
 
     !   point-source emissivity at center of every processor
-  elseif (ProbType == 414) then
+  else if (ProbType == 414) then
 
     ! compute eta factor for given ionization source
     etaconst = h_nu0*NGammaDot*specconst/dV
@@ -256,16 +259,16 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     Ersrc(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
 
     !   homogeneous emissivity field w/ strength hnu0*NGammaDot/dV
-  elseif (ProbType == 416) then
+  else if (ProbType == 416) then
 
     ! place ionization source in center of subdomain
     Ersrc = h_nu0*NGammaDot*specconst/dV
 
     !   Iliev et al., test #4 (multiple sources in a cosmological medium)
-  elseif (ProbType == 417) then
+  else if (ProbType == 417) then
 
     ! place sources based on grid indices
-    factor = 1.d52*h_nu0*specconst*4.0_RKIND*pi/dV
+    factor = 1.0e52_real64*h_nu0*specconst*4.0_RKIND*pi/dV
     Ersrc(69, 87, 88) = 0.646477039572334_RKIND*factor
     Ersrc(68, 120, 103) = 0.687331910809231_RKIND*factor
     Ersrc(61, 79, 65) = 0.720977691827869_RKIND*factor
@@ -284,21 +287,21 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     Ersrc(81, 97, 114) = 7.96921044127083_RKIND*factor
 
     !   Consolidated HII region with two sources
-  elseif (ProbType == 418) then
+  else if (ProbType == 418) then
 
     ! compute eta factor for given ionization source (8 cells touch)
-    etaconst = h_nu0*NGammaDot*specconst/dV/8.d0
+    etaconst = h_nu0*NGammaDot*specconst/dV/8.0e0_real64
 
     ! place first ionization source
-    etaloc(1) = 0.4d0  ! code units
-    etaloc(2) = 0.d0
-    etaloc(3) = 0.d0
+    etaloc(1) = 0.4e0_real64  ! code units
+    etaloc(2) = 0.0e0_real64
+    etaloc(3) = 0.0e0_real64
     do k = 1, Nz
-      cellZc = x2L + (k - 0.5d0)*dz
+      cellZc = x2L + (k - 0.5e0_real64)*dz
       do j = 1, Ny
-        cellYc = x1L + (j - 0.5d0)*dy
+        cellYc = x1L + (j - 0.5e0_real64)*dy
         do i = 1, Nx, 1
-          cellXc = x0L + (i - 0.5d0)*dx
+          cellXc = x0L + (i - 0.5e0_real64)*dx
           if ((abs(cellXc - etaloc(1)) < EtaRadius*dx) .and. &
               (abs(cellYc - etaloc(2)) < EtaRadius*dy) .and. &
               (abs(cellZc - etaloc(3)) < EtaRadius*dz)) then
@@ -309,15 +312,15 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     end do
 
     ! place second ionization source
-    etaloc(1) = -0.4d0
-    etaloc(2) = 0.d0
-    etaloc(3) = 0.d0
+    etaloc(1) = -0.4e0_real64
+    etaloc(2) = 0.0e0_real64
+    etaloc(3) = 0.0e0_real64
     do k = 1, Nz
-      cellZc = x2L + (k - 0.5d0)*dz
+      cellZc = x2L + (k - 0.5e0_real64)*dz
       do j = 1, Ny
-        cellYc = x1L + (j - 0.5d0)*dy
+        cellYc = x1L + (j - 0.5e0_real64)*dy
         do i = 1, Nx, 1
-          cellXc = x0L + (i - 0.5d0)*dx
+          cellXc = x0L + (i - 0.5e0_real64)*dx
           if ((abs(cellXc - etaloc(1)) < EtaRadius*dx) .and. &
               (abs(cellYc - etaloc(2)) < EtaRadius*dy) .and. &
               (abs(cellZc - etaloc(3)) < EtaRadius*dz)) then
@@ -327,12 +330,11 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
       end do
     end do
 
-  end if ! ProbType
+  end if  ! ProbType
 
 !!$  write(*,*) 'RadiationSource: individual source is ',etaconst
 !!$  etaconst = sum(Ersrc)
 !!$  write(*,*) 'RadiationSource: integrated source is ',etaconst
 
-  return
 end subroutine gFLDSplit_RadiationSource
 !=======================================================================

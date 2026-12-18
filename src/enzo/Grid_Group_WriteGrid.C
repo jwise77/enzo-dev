@@ -220,23 +220,23 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
   enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
 
   char *groupfilename = new char[MAX_LINE_LENGTH];
-  strcpy(groupfilename, base_name);
-  strcat(groupfilename, ".cpu");
-  strcat(groupfilename, pid);
+  enzo::copy_str(groupfilename, base_name);
+  enzo::append_str(groupfilename, ".cpu");
+  enzo::append_str(groupfilename, pid);
 
   char *procfilename = new char[MAX_LINE_LENGTH];
-  strcpy(procfilename, base_name);
-  strcat(procfilename, ".cpu");
-  strcat(procfilename, gpid);
+  enzo::copy_str(procfilename, base_name);
+  enzo::append_str(procfilename, ".cpu");
+  enzo::append_str(procfilename, gpid);
 
   char *name = new char[MAX_LINE_LENGTH];
-  strcpy(name, "/Grid");
-  strcat(name, id);
+  enzo::copy_str(name, "/Grid");
+  enzo::append_str(name, id);
 
   if (MyProcessorNumber == ProcessorNumber) {
     char *logname = new char[MAX_LINE_LENGTH];
-    strcpy(logname, groupfilename);
-    strcat(logname, ".log");
+    enzo::copy_str(logname, groupfilename);
+    enzo::append_str(logname, ".log");
     if (io_log)
       log_fptr = fopen(logname, "a");
     delete[] logname;

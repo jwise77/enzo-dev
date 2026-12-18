@@ -181,8 +181,8 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
       delete[] buffer2;
     }
 
-    strcpy(logname, hdfname);
-    strcat(logname, ".log");
+    enzo::copy_str(logname, MAX_NAME_LENGTH, hdfname);
+    enzo::append_str(logname, MAX_NAME_LENGTH, ".log");
     if (io_log)
       log_fptr = fopen(logname, "a");
     delete[] logname;
@@ -251,8 +251,8 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
         dname2[0] = '\0';
 
         enzo::format_to_buf(nfile, 16, "{}", dim);
-        strcat(strcat(strcat(dname1, dname_type), "."), nfile);
-        strcat(strcat(strcat(dname2, dname_value), "."), nfile);
+        enzo::format_to_buf(dname1, MAX_NAME_LENGTH, "{}.{}", dname_type, nfile);
+        enzo::format_to_buf(dname2, MAX_NAME_LENGTH, "{}.{}", dname_value, nfile);
 
         mem_size = size;
         file_size = mem_size * 2 * NumberOfBaryonFields;

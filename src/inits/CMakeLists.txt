@@ -18,7 +18,7 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     set_source_files_properties(select_fft.F90 fft90.F90
         PROPERTIES COMPILE_FLAGS "-fno-second-underscore -std=legacy")
     set_source_files_properties(ffte4X.F
-        PROPERTIES COMPILE_FLAGS "-w")
+        PROPERTIES COMPILE_FLAGS "${ENZO_FORTRAN_ALLOW_MISMATCH_FLAG} -w")
 endif()
 
 if (ENZO_USE_HDF4)

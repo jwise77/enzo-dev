@@ -9,7 +9,7 @@
 !
 !=======================================================================
 
-function gFLD_limiter(E1, E2, k1, k2, nUn, lUn, dxi)
+function gFLD_limiter(E1, E2, k1, k2, nUn, lUn, dxi) result(Dlim)
 !=======================================================================
 !  written by: Daniel R. Reynolds
 !  date:       February 2013
@@ -17,24 +17,25 @@ function gFLD_limiter(E1, E2, k1, k2, nUn, lUn, dxi)
 !
 !  PURPOSE: Computes the flux limiter at a given face
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
   R_PREC, intent(in) :: E1, E2, k1, k2, nUn, lUn, dxi
-  real*8 :: Eavg, kap, R, Emin, Rmin, Dmax
-  real*8 :: gFLD_limiter
+  real(kind=real64) :: Eavg, kap, R, Emin, Rmin, Dmax
+  real(kind=real64) :: Dlim
 
   ! set limiter bounds
-  Rmin = 1.d-2/lUn
-  Rmin = min(Rmin, 1.d-20)    ! 1st is astro/cosmo, 2nd is lab frame
-  Emin = 1.d-30
-  Dmax = 1.d-2*c_light*lUn
-  Dmax = max(Dmax, 1.d20)     ! 1st is astro/cosmo, 2nd is lab frame
+  Rmin = 1.0e-2_real64/lUn
+  Rmin = min(Rmin, 1.0e-20_real64)  ! 1st is astro/cosmo, 2nd is lab frame
+  Emin = 1.0e-30_real64
+  Dmax = 1.0e-2_real64*c_light*lUn
+  Dmax = max(Dmax, 1.0e20_real64)  ! 1st is astro/cosmo, 2nd is lab frame
 
   ! compute limiter
-  Eavg = max((E1 + E2)*0.5d0, Emin)
-  kap = 2.d0*k1*k2/(k1 + k2)*nUn        ! harmonic mean
+  Eavg = max((E1 + E2)*0.5e0_real64, Emin)
+  kap = 2.0e0_real64*k1*k2/(k1 + k2)*nUn  ! harmonic mean
   R = max(dxi*abs(E1 - E2)/Eavg, Rmin)
-  gFLD_limiter = min(c_light/sqrt(9.d0*kap*kap + R*R), Dmax)
+  Dlim = min(c_light/sqrt(9.0e0_real64*kap*kap + R*R), Dmax)
 
 end function gFLD_limiter
 !=======================================================================
@@ -115,6 +116,7 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
 
@@ -128,8 +130,8 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
   R_PREC, intent(in) :: dt, theta, dx, dy, dz
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, intent(in) :: E0(*), E(*), Temp(*), Temp0(*), kappa(*), src(*)
-  real*8, intent(out) :: matentries(*)
-  real*8, intent(out) :: rhsentries(*)
+  real(kind=real64), intent(out) :: matentries(*)
+  real(kind=real64), intent(out) :: rhsentries(*)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
@@ -145,7 +147,7 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
                                  Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, xlface, xrface, &
                                  ylface, yrface, zlface, zrface, ier)
 
-  elseif (rank == 2) then
+  else if (rank == 2) then
 
     call gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
                                  E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
@@ -153,7 +155,7 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
                                  BCXr, BCYl, BCYr, x0s, x0e, x1s, x1e, Nx, Ny, NGxl, NGxr, NGyl, &
                                  NGyr, xlface, xrface, ylface, yrface, ier)
 
-  elseif (rank == 1) then
+  else if (rank == 1) then
 
     call gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
                                  E, Temp, Temp0, kappa, src, dt, a, a0, adot, adot0, ESpectrum, &
@@ -161,7 +163,7 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
                                  x0s, x0e, Nx, NGxl, NGxr, xlface, xrface, ier)
 
   else
-    write (0, *) 'gFLDSplit_SetupSystem error: illegal rank =', rank
+    write (error_unit, *) "gFLDSplit_SetupSystem error: illegal rank =", rank
   end if
 
 end subroutine gFLDSplit_SetupSystem
@@ -180,6 +182,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
 !
 !  PURPOSE: 3D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -194,8 +197,8 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
     :: E0, E, kappa, src, Temp, Temp0
-  real*8, intent(out) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
-  real*8, intent(out) :: rhsentries(x0s:x0e, x1s:x1e, x2s:x2e)
+  real(kind=real64), intent(out) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
+  real(kind=real64), intent(out) :: rhsentries(x0s:x0e, x1s:x1e, x2s:x2e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
@@ -203,44 +206,44 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
   ! locals
   INTG_PREC :: i, j, k
   R_PREC :: dxi, dxi0, dyi, dyi0, dzi, dzi0
-  real*8 :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
-  real*8 :: dxfac, dyfac, dzfac, dxfac0, dyfac0, dzfac0
-  real*8 :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
-  real*8 :: D_yl, D0_yl, D_yr, D0_yr, E0d_yl, E0d_yr, Ed_yl, Ed_yr
-  real*8 :: D_zl, D0_zl, D_zr, D0_zr, E0d_zl, E0d_zr, Ed_zl, Ed_zr
-  real*8, external :: gFLD_limiter
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
+  real(kind=real64) :: dxfac, dyfac, dzfac, dxfac0, dyfac0, dzfac0
+  real(kind=real64) :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
+  real(kind=real64) :: D_yl, D0_yl, D_yr, D0_yr, E0d_yl, E0d_yr, Ed_yl, Ed_yr
+  real(kind=real64) :: D_zl, D0_zl, D_zr, D0_zr, E0d_zl, E0d_zr, Ed_zl, Ed_zr
+  real(kind=real64), external :: gFLD_limiter
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  matentries = 0._RKIND
-  rhsentries = 0._RKIND
-  rhsnorm = 0._RKIND
+  matentries = 0.0_RKIND
+  rhsentries = 0.0_RKIND
+  rhsnorm = 0.0_RKIND
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta         ! time step conversion factor
-  dtfac0 = dt*(1._RKIND - theta)  ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0_RKIND - theta)  ! time step conversion factor
   if (ESpectrum == -1) then
-    afac = 0._RKIND
-    afac0 = 0._RKIND
+    afac = 0.0_RKIND
+    afac0 = 0.0_RKIND
   else
-    afac = adot/a         ! expansion factor (new time)
-    afac0 = adot0/a0       ! expansion factor (old time)
+    afac = adot/a  ! expansion factor (new time)
+    afac0 = adot0/a0  ! expansion factor (old time)
   end if
-  dxi = 1._RKIND/dx/lUn
-  dyi = 1._RKIND/dy/lUn
-  dzi = 1._RKIND/dz/lUn
-  dxi0 = 1._RKIND/dx/lUn0
-  dyi0 = 1._RKIND/dy/lUn0
-  dzi0 = 1._RKIND/dz/lUn0
+  dxi = 1.0_RKIND/dx/lUn
+  dyi = 1.0_RKIND/dy/lUn
+  dzi = 1.0_RKIND/dz/lUn
+  dxi0 = 1.0_RKIND/dx/lUn0
+  dyi0 = 1.0_RKIND/dy/lUn0
+  dzi0 = 1.0_RKIND/dz/lUn0
   dxfac = dtfac*dxi*dxi
   dyfac = dtfac*dyi*dyi
   dzfac = dtfac*dzi*dzi
   dxfac0 = dtfac0*dxi0*dxi0
   dyfac0 = dtfac0*dyi0*dyi0
   dzfac0 = dtfac0*dzi0*dzi0
-  StBz = 5.6704e-5_RKIND   ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
 
   ! iterate over the active domain
   do k = 1, Nz, 1
@@ -312,28 +315,29 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         kap0 = kappa(i, j, k)*nUn0
 
         ! black-body radiation in this cell (if applicable; otherwise Temp=0)
-        eta = 4._RKIND*kap*StBz*Temp(i, j, k)**4
-        eta0 = 4._RKIND*kap0*StBz*Temp0(i, j, k)**4
+        eta = 4.0_RKIND*kap*StBz*Temp(i, j, k)**4
+        eta0 = 4.0_RKIND*kap0*StBz*Temp0(i, j, k)**4
 
         ! set the matrix entries.  Note: the diffusive component
         ! need not be rescaled, since scaling and chain rule cancel
-        matentries(1, i, j, k) = -dzfac*D_zl         ! z-left
-        matentries(2, i, j, k) = -dyfac*D_yl         ! y-left
-        matentries(3, i, j, k) = -dxfac*D_xl         ! x-left
-        matentries(4, i, j, k) = 1._RKIND + dtfac*(afac + c_light*kap) &   ! self
+        matentries(1, i, j, k) = -dzfac*D_zl  ! z-left
+        matentries(2, i, j, k) = -dyfac*D_yl  ! y-left
+        matentries(3, i, j, k) = -dxfac*D_xl  ! x-left
+        matentries(4, i, j, k) = 1.0_RKIND + dtfac*(afac + c_light*kap) &  ! self
                                  + dxfac*(D_xl + D_xr) + dyfac*(D_yl + D_yr) + dzfac*(D_zl + D_zr)
-        matentries(5, i, j, k) = -dxfac*D_xr         ! x-right
-        matentries(6, i, j, k) = -dyfac*D_yr         ! y-right
-        matentries(7, i, j, k) = -dzfac*D_zr         ! z-right
+        matentries(5, i, j, k) = -dxfac*D_xr  ! x-right
+        matentries(6, i, j, k) = -dyfac*D_yr  ! y-right
+        matentries(7, i, j, k) = -dzfac*D_zr  ! z-right
 
         ! set the rhs entries
         rhsentries(i, j, k) = dtfac/rUn*(eta + src(i, j, k)) &
                               + dtfac0/rUn0*(eta0 + src(i, j, k)) &
-                              - (1._RKIND + dtfac*(afac + c_light*kap))*E(i, j, k) &
+                              - (1.0_RKIND + dtfac*(afac + c_light*kap))*E(i, j, k) &
                               + dxfac*(D_xr*Ed_xr - D_xl*Ed_xl) &
                               + dyfac*(D_yr*Ed_yr - D_yl*Ed_yl) &
                               + dzfac*(D_zr*Ed_zr - D_zl*Ed_zl) &
-                              + (1._RKIND - dtfac0*(afac0 + c_light*kap0))*E0(i, j, k) &
+                              + (1.0_RKIND - dtfac0*(afac0 + c_light*kap0)) &
+                              *E0(i, j, k) &
                               + dxfac0*(D0_xr*E0d_xr - D0_xl*E0d_xl) &
                               + dyfac0*(D0_yr*E0d_yr - D0_yl*E0d_yl) &
                               + dzfac0*(D0_zr*E0d_zr - D0_zl*E0d_zl)
@@ -351,7 +355,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       k = x2s
       do j = 1, Ny
         do i = 1, Nx
-          matentries(1, i, j, k) = 0._RKIND
+          matentries(1, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -360,7 +364,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do j = 1, Ny
         do i = 1, Nx
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(1, i, j, k)
-          matentries(1, i, j, k) = 0._RKIND
+          matentries(1, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
@@ -373,7 +377,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       j = x1s
       do k = 1, Nz
         do i = 1, Nx
-          matentries(2, i, j, k) = 0._RKIND
+          matentries(2, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -382,7 +386,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do k = 1, Nz
         do i = 1, Nx
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(2, i, j, k)
-          matentries(2, i, j, k) = 0._RKIND
+          matentries(2, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
@@ -395,7 +399,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       i = x0s
       do k = 1, Nz
         do j = 1, Ny
-          matentries(3, i, j, k) = 0._RKIND
+          matentries(3, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -404,7 +408,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do k = 1, Nz
         do j = 1, Ny
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(3, i, j, k)
-          matentries(3, i, j, k) = 0._RKIND
+          matentries(3, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
@@ -417,7 +421,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       i = x0e
       do k = 1, Nz
         do j = 1, Ny
-          matentries(5, i, j, k) = 0._RKIND
+          matentries(5, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -426,7 +430,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do k = 1, Nz
         do j = 1, Ny
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(5, i, j, k)
-          matentries(5, i, j, k) = 0._RKIND
+          matentries(5, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
@@ -439,7 +443,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       j = x1e
       do k = 1, Nz
         do i = 1, Nx
-          matentries(6, i, j, k) = 0._RKIND
+          matentries(6, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -448,7 +452,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do k = 1, Nz
         do i = 1, Nx
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(6, i, j, k)
-          matentries(6, i, j, k) = 0._RKIND
+          matentries(6, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
@@ -461,7 +465,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       k = x2e
       do j = 1, Ny
         do i = 1, Nx
-          matentries(7, i, j, k) = 0._RKIND
+          matentries(7, i, j, k) = 0.0_RKIND
         end do
       end do
       ! Neumann
@@ -470,13 +474,12 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
       do j = 1, Ny
         do i = 1, Nx
           matentries(4, i, j, k) = matentries(4, i, j, k) + matentries(7, i, j, k)
-          matentries(7, i, j, k) = 0._RKIND
+          matentries(7, i, j, k) = 0.0_RKIND
         end do
       end do
     end if
   end if
 
-  return
 end subroutine gFLDSplit_SetupSystem3D
 !=======================================================================
 
@@ -492,6 +495,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
 !
 !  PURPOSE: 2D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -505,8 +509,8 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr), intent(in) &
     :: E0, E, src, kappa, Temp, Temp0
-  real*8, intent(out) :: matentries(5, x0s:x0e, x1s:x1e)
-  real*8, intent(out) :: rhsentries(x0s:x0e, x1s:x1e)
+  real(kind=real64), intent(out) :: matentries(5, x0s:x0e, x1s:x1e)
+  real(kind=real64), intent(out) :: rhsentries(x0s:x0e, x1s:x1e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
@@ -514,39 +518,39 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
   ! locals
   INTG_PREC :: i, j
   R_PREC :: dxi, dxi0, dyi, dyi0
-  real*8 :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
-  real*8 :: dxfac, dyfac, dxfac0, dyfac0
-  real*8 :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
-  real*8 :: D_yl, D0_yl, D_yr, D0_yr, E0d_yl, E0d_yr, Ed_yl, Ed_yr
-  real*8, external :: gFLD_limiter
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
+  real(kind=real64) :: dxfac, dyfac, dxfac0, dyfac0
+  real(kind=real64) :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
+  real(kind=real64) :: D_yl, D0_yl, D_yr, D0_yr, E0d_yl, E0d_yr, Ed_yl, Ed_yr
+  real(kind=real64), external :: gFLD_limiter
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  matentries = 0._RKIND
-  rhsentries = 0._RKIND
-  rhsnorm = 0._RKIND
+  matentries = 0.0_RKIND
+  rhsentries = 0.0_RKIND
+  rhsnorm = 0.0_RKIND
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta         ! time step conversion factor
-  dtfac0 = dt*(1._RKIND - theta)  ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0_RKIND - theta)  ! time step conversion factor
   if (ESpectrum == -1) then
-    afac = 0._RKIND
-    afac0 = 0._RKIND
+    afac = 0.0_RKIND
+    afac0 = 0.0_RKIND
   else
-    afac = adot/a         ! expansion factor (new time)
-    afac0 = adot0/a0       ! expansion factor (old time)
+    afac = adot/a  ! expansion factor (new time)
+    afac0 = adot0/a0  ! expansion factor (old time)
   end if
-  dxi = 1._RKIND/dx/lUn
-  dyi = 1._RKIND/dy/lUn
-  dxi0 = 1._RKIND/dx/lUn0
-  dyi0 = 1._RKIND/dy/lUn0
+  dxi = 1.0_RKIND/dx/lUn
+  dyi = 1.0_RKIND/dy/lUn
+  dxi0 = 1.0_RKIND/dx/lUn0
+  dyi0 = 1.0_RKIND/dy/lUn0
   dxfac = dtfac*dxi*dxi
   dyfac = dtfac*dyi*dyi
   dxfac0 = dtfac0*dxi0*dxi0
   dyfac0 = dtfac0*dyi0*dyi0
-  StBz = 5.6704e-5_RKIND   ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
 
   ! iterate over the active domain
   do j = 1, Ny, 1
@@ -597,25 +601,25 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       kap0 = kappa(i, j)*nUn0
 
       ! black-body radiation in this cell (if applicable)
-      eta = 4._RKIND*kap*StBz*Temp(i, j)**4
-      eta0 = 4._RKIND*kap0*StBz*Temp0(i, j)**4
+      eta = 4.0_RKIND*kap*StBz*Temp(i, j)**4
+      eta0 = 4.0_RKIND*kap0*StBz*Temp0(i, j)**4
 
       ! set the matrix entries.  Note: the diffusive component
       ! need not be rescaled, since scaling and chain rule cancel
-      matentries(1, i, j) = -dyfac*D_yl         ! y-left
-      matentries(2, i, j) = -dxfac*D_xl         ! x-left
-      matentries(3, i, j) = 1._RKIND + dtfac*(afac + c_light*kap) &
-                            + dxfac*(D_xl + D_xr) + dyfac*(D_yl + D_yr)      ! self
-      matentries(4, i, j) = -dxfac*D_xr         ! x-right
-      matentries(5, i, j) = -dyfac*D_yr         ! y-right
+      matentries(1, i, j) = -dyfac*D_yl  ! y-left
+      matentries(2, i, j) = -dxfac*D_xl  ! x-left
+      matentries(3, i, j) = 1.0_RKIND + dtfac*(afac + c_light*kap) &
+                            + dxfac*(D_xl + D_xr) + dyfac*(D_yl + D_yr)  ! self
+      matentries(4, i, j) = -dxfac*D_xr  ! x-right
+      matentries(5, i, j) = -dyfac*D_yr  ! y-right
 
       ! set the rhs entries
       rhsentries(i, j) = dtfac/rUn*(eta + src(i, j)) &
                          + dtfac0/rUn0*(eta0 + src(i, j)) &
-                         - (1._RKIND + dtfac*(afac + c_light*kap))*E(i, j) &
+                         - (1.0_RKIND + dtfac*(afac + c_light*kap))*E(i, j) &
                          + dxfac*(D_xr*Ed_xr - D_xl*Ed_xl) &
                          + dyfac*(D_yr*Ed_yr - D_yl*Ed_yl) &
-                         + (1._RKIND - dtfac0*(afac0 + c_light*kap0))*E0(i, j) &
+                         + (1.0_RKIND - dtfac0*(afac0 + c_light*kap0))*E0(i, j) &
                          + dxfac0*(D0_xr*E0d_xr - D0_xl*E0d_xl) &
                          + dyfac0*(D0_yr*E0d_yr - D0_yl*E0d_yl)
       rhsnorm = rhsnorm + rhsentries(i, j)**2
@@ -630,14 +634,14 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
     if (BCYl == 1) then
       j = x1s
       do i = 1, Nx
-        matentries(1, i, j) = 0._RKIND
+        matentries(1, i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCYl == 2) then
       j = x1s
       do i = 1, Nx
         matentries(3, i, j) = matentries(3, i, j) + matentries(1, i, j)
-        matentries(1, i, j) = 0._RKIND
+        matentries(1, i, j) = 0.0_RKIND
       end do
     end if
   end if
@@ -648,14 +652,14 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
     if (BCXl == 1) then
       i = x0s
       do j = 1, Ny
-        matentries(2, i, j) = 0._RKIND
+        matentries(2, i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCXl == 2) then
       i = x0s
       do j = 1, Ny
         matentries(3, i, j) = matentries(3, i, j) + matentries(2, i, j)
-        matentries(2, i, j) = 0._RKIND
+        matentries(2, i, j) = 0.0_RKIND
       end do
     end if
   end if
@@ -666,14 +670,14 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
     if (BCXr == 1) then
       i = x0e
       do j = 1, Ny
-        matentries(4, i, j) = 0._RKIND
+        matentries(4, i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCXr == 2) then
       i = x0e
       do j = 1, Ny
         matentries(3, i, j) = matentries(3, i, j) + matentries(4, i, j)
-        matentries(4, i, j) = 0._RKIND
+        matentries(4, i, j) = 0.0_RKIND
       end do
     end if
   end if
@@ -684,19 +688,18 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
     if (BCYr == 1) then
       j = x1e
       do i = 1, Nx
-        matentries(5, i, j) = 0._RKIND
+        matentries(5, i, j) = 0.0_RKIND
       end do
       ! Neumann
     else if (BCYr == 2) then
       j = x1e
       do i = 1, Nx
         matentries(3, i, j) = matentries(3, i, j) + matentries(5, i, j)
-        matentries(5, i, j) = 0._RKIND
+        matentries(5, i, j) = 0.0_RKIND
       end do
     end if
   end if
 
-  return
 end subroutine gFLDSplit_SetupSystem2D
 !=======================================================================
 
@@ -711,6 +714,7 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
 !
 !  PURPOSE: 1D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -722,8 +726,8 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
   R_PREC, intent(in) :: dt, theta, dx
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr), intent(in) :: E0, E, src, kappa, Temp, Temp0
-  real*8, intent(out) :: matentries(3, x0s:x0e)
-  real*8, intent(out) :: rhsentries(x0s:x0e)
+  real(kind=real64), intent(out) :: matentries(3, x0s:x0e)
+  real(kind=real64), intent(out) :: rhsentries(x0s:x0e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
@@ -731,34 +735,34 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
   ! locals
   INTG_PREC :: i
   R_PREC :: dxi, dxi0
-  real*8 :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
-  real*8 :: dxfac, dxfac0
-  real*8 :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
-  real*8, external :: gFLD_limiter
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
+  real(kind=real64) :: dxfac, dxfac0
+  real(kind=real64) :: D_xl, D0_xl, D_xr, D0_xr, E0d_xl, E0d_xr, Ed_xl, Ed_xr
+  real(kind=real64), external :: gFLD_limiter
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  matentries = 0._RKIND
-  rhsentries = 0._RKIND
-  rhsnorm = 0._RKIND
+  matentries = 0.0_RKIND
+  rhsentries = 0.0_RKIND
+  rhsnorm = 0.0_RKIND
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta         ! time step conversion factor
-  dtfac0 = dt*(1._RKIND - theta)  ! time step conversion factor
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0_RKIND - theta)  ! time step conversion factor
   if (ESpectrum == -1) then
-    afac = 0._RKIND
-    afac0 = 0._RKIND
+    afac = 0.0_RKIND
+    afac0 = 0.0_RKIND
   else
-    afac = adot/a         ! expansion factor (new time)
-    afac0 = adot0/a0       ! expansion factor (old time)
+    afac = adot/a  ! expansion factor (new time)
+    afac0 = adot0/a0  ! expansion factor (old time)
   end if
-  dxi = 1._RKIND/dx/lUn
-  dxi0 = 1._RKIND/dx/lUn0
+  dxi = 1.0_RKIND/dx/lUn
+  dxi0 = 1.0_RKIND/dx/lUn0
   dxfac = dtfac*dxi*dxi
   dxfac0 = dtfac0*dxi0*dxi0
-  StBz = 5.6704e-5_RKIND   ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
 
   ! iterate over the active domain
   do i = 1, Nx, 1
@@ -784,22 +788,22 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
     kap0 = kappa(i)*nUn0
 
     ! black-body radiation in this cell (if applicable)
-    eta = 4._RKIND*kap*StBz*Temp(i)**4
-    eta0 = 4._RKIND*kap0*StBz*Temp0(i)**4
+    eta = 4.0_RKIND*kap*StBz*Temp(i)**4
+    eta0 = 4.0_RKIND*kap0*StBz*Temp0(i)**4
 
     ! set the matrix entries.  Note: the diffusive component
     ! need not be rescaled, since scaling and chain rule cancel
-    matentries(1, i) = -dxfac*D_xl            ! x-left
-    matentries(2, i) = 1._RKIND + dtfac*(afac + c_light*kap) &  ! self
+    matentries(1, i) = -dxfac*D_xl  ! x-left
+    matentries(2, i) = 1.0_RKIND + dtfac*(afac + c_light*kap) &  ! self
                        + dxfac*(D_xl + D_xr)
-    matentries(3, i) = -dxfac*D_xr            ! x-right
+    matentries(3, i) = -dxfac*D_xr  ! x-right
 
     ! set the rhs entries
     rhsentries(i) = dtfac/rUn*(eta + src(i)) &
                     + dtfac0/rUn0*(eta0 + src(i)) &
-                    - (1._RKIND + dtfac*(afac + c_light*kap))*E(i) &
+                    - (1.0_RKIND + dtfac*(afac + c_light*kap))*E(i) &
                     + dxfac*(D_xr*Ed_xr - D_xl*Ed_xl) &
-                    + (1._RKIND - dtfac0*(afac0 + c_light*kap0))*E0(i) &
+                    + (1.0_RKIND - dtfac0*(afac0 + c_light*kap0))*E0(i) &
                     + dxfac0*(D0_xr*E0d_xr - D0_xl*E0d_xl)
     rhsnorm = rhsnorm + rhsentries(i)**2
 
@@ -811,12 +815,12 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
     ! Dirichlet
     if (BCXl == 1) then
       i = x0s
-      matentries(1, i) = 0._RKIND
+      matentries(1, i) = 0.0_RKIND
       ! Neumann
     else if (BCXl == 2) then
       i = x0s
       matentries(2, i) = matentries(2, i) + matentries(1, i)
-      matentries(1, i) = 0._RKIND
+      matentries(1, i) = 0.0_RKIND
     end if
   end if
 
@@ -825,15 +829,14 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
     ! Dirichlet
     if (BCXr == 1) then
       i = x0e
-      matentries(3, i) = 0._RKIND
+      matentries(3, i) = 0.0_RKIND
       ! Neumann
     else if (BCXr == 2) then
       i = x0e
       matentries(2, i) = matentries(2, i) + matentries(3, i)
-      matentries(3, i) = 0._RKIND
+      matentries(3, i) = 0.0_RKIND
     end if
   end if
 
-  return
 end subroutine gFLDSplit_SetupSystem1D
 !=======================================================================

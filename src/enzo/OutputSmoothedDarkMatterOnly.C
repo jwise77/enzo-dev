@@ -55,11 +55,11 @@ Eint OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *Leve
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
-    strcpy(DumpName, MetaData.DataDumpName);
+    enzo::copy_str(DumpName, MetaData.DataDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RestartDumpName))) {
-    strcpy(DumpName, MetaData.RestartDumpName);
+    enzo::copy_str(DumpName, MetaData.RestartDumpName);
   } else if ((cptr = strstr(ParameterFile, MetaData.RedshiftDumpName))) {
-    strcpy(DumpName, MetaData.RedshiftDumpName);
+    enzo::copy_str(DumpName, MetaData.RedshiftDumpName);
   } else
     ENZO_FAIL("Cannot determine output type.");
 

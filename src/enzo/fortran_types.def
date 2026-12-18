@@ -9,8 +9,8 @@
 #define P_PREC real(kind=8)
       integer, parameter :: PKIND = 8
 #elif defined(CONFIG_PFLOAT_16)
-#define tiny 1.0e-35_PKIND
-#define huge 1.0e+35_PKIND
+#define tiny 1.0e-20_PKIND
+#define huge 1.0e+20_PKIND
 #define P_PREC real(kind=8)
       integer, parameter :: PKIND = 8
 #endif

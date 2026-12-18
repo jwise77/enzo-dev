@@ -351,6 +351,7 @@ c
 c     Finally absorb dt/dx into fluxes.  Advected quantities (including
 c     the gas energy) are only multiplied by dt.
 c
+          qc = 0._RKIND
           do i = i1,i2+1
             qc = dt/dx(i)
             df(i,j) = qc*df(i,j)

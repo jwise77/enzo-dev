@@ -188,15 +188,15 @@ int main(int argc, char **argv) {
                                counters)) {
       char value[20];
       if (counters[iy] == "*") {
-        sprintf(value, "*");
+        std::snprintf(value, sizeof(value), "*");
       } else {
         double y = atof(counters[iy].c_str());
         if (operation == "scale")
-          sprintf(value, "%g", a * y);
+          std::snprintf(value, sizeof(value), "%g", a * y);
         if (operation == "offset")
-          sprintf(value, "%g", a + y);
+          std::snprintf(value, sizeof(value), "%g", a + y);
         if (operation == "invscale")
-          sprintf(value, "%g", a / y);
+          std::snprintf(value, sizeof(value), "%g", a / y);
       }
 
       counters.push_back(value);
@@ -234,18 +234,18 @@ int main(int argc, char **argv) {
     while (jb_read_next_record(fp, Attribute_names.size(), Counter_names.size() - 1, augregion,
                                counters)) {
       if (counters[ix] == "*" || counters[iy] == "*") {
-        sprintf(svalue, "*");
+        std::snprintf(svalue, sizeof(svalue), "*");
       } else {
         double x = atof(counters[ix].c_str());
         double y = atof(counters[iy].c_str());
         if (operation == "add" || operation == "+")
-          sprintf(svalue, "%g", y + x);
+          std::snprintf(svalue, sizeof(svalue), "%g", y + x);
         if (operation == "sub" || operation == "-")
-          sprintf(svalue, "%g", y - x);
+          std::snprintf(svalue, sizeof(svalue), "%g", y - x);
         if (operation == "mul" || operation == "*")
-          sprintf(svalue, "%g", y * x);
+          std::snprintf(svalue, sizeof(svalue), "%g", y * x);
         if (operation == "div" || operation == "/")
-          sprintf(svalue, "%g", y / x);
+          std::snprintf(svalue, sizeof(svalue), "%g", y / x);
       }
 
       counters.push_back(svalue);
@@ -379,7 +379,7 @@ int main(int argc, char **argv) {
 
         // Store the values
 
-        sprintf(svalue, "%g", value);
+        std::snprintf(svalue, sizeof(svalue), "%g", value);
         for (int i = istart; i < iend; i++) {
           augregion = aug_regions[i]->original;
           Records[augregion].push_back(svalue);
@@ -402,7 +402,7 @@ int main(int argc, char **argv) {
         // First value z(0) is y(0)
 
         augregion = aug_regions[istart]->original;
-        sprintf(svalue, "%g", value);
+        std::snprintf(svalue, sizeof(svalue), "%g", value);
         Records[augregion].push_back(svalue);
         for (int i = istart + 1; i < iend; i++) {
           y = aug_regions[i]->y;
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
 
           // store value
           augregion = aug_regions[i]->original;
-          sprintf(svalue, "%g", value);
+          std::snprintf(svalue, sizeof(svalue), "%g", value);
           Records[augregion].push_back(svalue);
           yprev = y;
           xprev = x;
@@ -470,7 +470,7 @@ int main(int argc, char **argv) {
             value = aug_regions[i_first]->y;
           for (int i = istart; i < iend; i++) {
             augregion = aug_regions[i]->original;
-            sprintf(svalue, "%g", value);
+            std::snprintf(svalue, sizeof(svalue), "%g", value);
             Records[augregion].push_back(svalue);
           }
         } else {
@@ -515,7 +515,7 @@ int main(int argc, char **argv) {
               }
             }
             augregion = aug_regions[i]->original;
-            sprintf(svalue, "%g", value);
+            std::snprintf(svalue, sizeof(svalue), "%g", value);
             Records[augregion].push_back(svalue);
           }
         }

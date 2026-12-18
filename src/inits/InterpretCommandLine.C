@@ -41,8 +41,10 @@ Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, char *Parameter
 
         case 's':
           if (--argc > 0) {
-            *SubGridParameterFile = new char[strlen(argv[1]) + 1];
-            strcpy(*SubGridParameterFile, *++argv);
+            const char *sub_arg = *++argv;
+            const std::size_t sub_cap = std::strlen(sub_arg) + 1;
+            *SubGridParameterFile = new char[sub_cap];
+            enzo::copy_str(*SubGridParameterFile, sub_cap, sub_arg);
             while (*(argv[0] + 1))
               ++argv[0];
           } else {

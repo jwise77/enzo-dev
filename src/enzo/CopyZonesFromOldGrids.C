@@ -172,44 +172,45 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                                                  static_cast<Eint>(gpu_pairs.size()));
         }
       } else {
-      std::vector<CopyTask> tasks;
-      tasks.reserve(dest_list.size() * 4);
-      for (grid *dst : dest_list) {
-        const auto &srcs = local_by_dest[dst];
-        const Eint nbf = dst->ReturnNumberOfBaryonFields();
-        const Eint gsz = dst->GetGridSize();
-        if (nbf <= 0)
-          continue;
-        if (gsz >= 16384 && nbf > 2) {
-          const Eint chunk = (gsz >= 65536) ? 2 : 5;
-          for (Eint fs = 0; fs < nbf; fs += chunk) {
-            const Eint fe = enzo::min(fs + chunk, nbf);
-            tasks.push_back({dst, &srcs, fs, fe,
-                             static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
+        std::vector<CopyTask> tasks;
+        tasks.reserve(dest_list.size() * 4);
+        for (grid *dst : dest_list) {
+          const auto &srcs = local_by_dest[dst];
+          const Eint nbf = dst->ReturnNumberOfBaryonFields();
+          const Eint gsz = dst->GetGridSize();
+          if (nbf <= 0)
+            continue;
+          if (gsz >= 16384 && nbf > 2) {
+            const Eint chunk = (gsz >= 65536) ? 2 : 5;
+            for (Eint fs = 0; fs < nbf; fs += chunk) {
+              const Eint fe = enzo::min(fs + chunk, nbf);
+              tasks.push_back(
+                  {dst, &srcs, fs, fe,
+                   static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
+            }
+          } else {
+            tasks.push_back({dst, &srcs, 0, nbf,
+                             static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
           }
-        } else {
-          tasks.push_back({dst, &srcs, 0, nbf,
-                           static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
         }
-      }
-      const Eint ntasks = static_cast<Eint>(tasks.size());
-      if (ntasks > 1) {
-        std::sort(tasks.begin(), tasks.end(),
-                  [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
-      }
+        const Eint ntasks = static_cast<Eint>(tasks.size());
+        if (ntasks > 1) {
+          std::sort(tasks.begin(), tasks.end(),
+                    [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
+        }
 #ifdef _OPENMP
 #pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
 #endif
-      for (Eint ti = 0; ti < ntasks; ti++) {
-        grid *dst = tasks[ti].dst;
-        const auto &srcs = *(tasks[ti].srcs);
-        const Eint fs = tasks[ti].f_start;
-        const Eint fe = tasks[ti].f_end;
-        FLOAT LocalZero[] = {0, 0, 0};
-        for (grid *src : srcs) {
-          dst->CopyZonesFromGridFields(src, LocalZero, fs, fe);
+        for (Eint ti = 0; ti < ntasks; ti++) {
+          grid *dst = tasks[ti].dst;
+          const auto &srcs = *(tasks[ti].srcs);
+          const Eint fs = tasks[ti].f_start;
+          const Eint fe = tasks[ti].f_end;
+          FLOAT LocalZero[] = {0, 0, 0};
+          for (grid *src : srcs) {
+            dst->CopyZonesFromGridFields(src, LocalZero, fs, fe);
+          }
         }
-      }
       }
 
 #ifdef _OPENMP

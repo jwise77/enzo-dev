@@ -113,6 +113,7 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
 
@@ -135,13 +136,15 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, LenUnits, &
     ErUnits, ecUnits, NiUnits, ecScale
   R_PREC, intent(in), &
-    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) &
+    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+              1 - NGzl:Nz + NGzr) &
     :: Era, eca, n_HIa, n_HeIa, n_HeIIa, eha, rhoa, vx, vy, vz
   R_PREC, intent(in), dimension(NTempBins) :: k1Tb, k2Tb, k3Tb, k4Tb, &
     k5Tb, k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, &
     ciHeIITb, reHIITb, reHeII1Tb, reHeII2Tb, reHeIIITb, bremTb
   R_PREC, intent(out), &
-    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+    dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+              1 - NGzl:Nz + NGzr) :: &
     Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, Erjac_HeII, &
     ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
     HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, &
@@ -160,27 +163,27 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   ! check that chemistry constants make sense
   if ((Nchem /= 0) .and. (Nchem /= 1) .and. (Nchem /= 3)) then
-    write (*, *) 'Chemistry ERROR: illegal value, Nchem = ', Nchem, &
-      ',  Nchem must be one of {0, 1, 3}.  Returning!'
+    write (*, *) "Chemistry ERROR: illegal value, Nchem = ", Nchem, &
+      ",  Nchem must be one of {0, 1, 3}.  Returning!"
     ier = 0
     return
   end if
-  if ((HFrac < 0._RKIND) .or. (HFrac > 1._RKIND)) then
-    write (*, *) 'Chemistry ERROR: illegal value, HFrac = ', HFrac, &
-      ',  value must be in the inteval [0,1].  Returning!'
+  if ((HFrac < 0.0_RKIND) .or. (HFrac > 1.0_RKIND)) then
+    write (*, *) "Chemistry ERROR: illegal value, HFrac = ", HFrac, &
+      ",  value must be in the inteval [0,1].  Returning!"
     ier = 0
     return
   end if
 
   ! set shortcut values
   aval = a*aunits
-  dxi2 = 0.5_RKIND*a/(dx*LenUnits)   ! convert to proper units during transition
+  dxi2 = 0.5_RKIND*a/(dx*LenUnits)  ! convert to proper units during transition
   dyi2 = 0.5_RKIND*a/(dy*LenUnits)
   dzi2 = 0.5_RKIND*a/(dz*LenUnits)
 
   !  First compute correction-based adjustments alone
   !  (as these involve derivatives, use loop for appropriate dimension)
-  ecjac_ec = 0._RKIND
+  ecjac_ec = 0.0_RKIND
 !!$  if (Ny == 1) then
 !!$     do k=1,Nz,1
 !!$        do j=1,Ny,1
@@ -246,7 +249,7 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 !!$  endif
 
   ! call Model-specific local Jacobian routine
-  if (Model == 10) then    ! standard Zeus-like model
+  if (Model == 10) then  ! standard Zeus-like model
 
     call gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
                                 time, Era, eca, eha, rhoa, vx, vy, vz, Nchem, Model, ESpectrum, &
@@ -254,7 +257,7 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                 EmC0, EmC1, EmC2, EmC3, EmC4, gamma, DenUnits, VelUnits, &
                               ErUnits, ecUnits, Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, ier)
 
-  else if (Model == 4) then   ! isothermal case-B Hydrogen recombination
+  else if (Model == 4) then  ! isothermal case-B Hydrogen recombination
 
     call gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
                                ecjac_ec, ecjac_HI, HIjac_Er, HIjac_ec, HIjac_HI, time, Era, &
@@ -264,14 +267,14 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                ErUnits, ecUnits, NiUnits, ecScale, Nx, Ny, Nz, NGxl, NGxr, &
                                NGyl, NGyr, NGzl, NGzr, ier)
 
-  else if (Model == 5) then   ! isothermal point-source emissivity
+  else if (Model == 5) then  ! isothermal point-source emissivity
 
     call gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
                                ecjac_ec, ecjac_HI, HIjac_Er, HIjac_ec, HIjac_HI, Era, n_HIa, &
                                Nchem, Model, ESpectrum, IsE, IsEsHI, a, adot, ErUnits, NiUnits, &
                                Nx, Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, ier)
 
-  else if (Model == 2) then   ! case-A cosmological problems, with emissivity
+  else if (Model == 2) then  ! case-A cosmological problems, with emissivity
 
     call gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                Erjac_HeII, ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
@@ -287,7 +290,7 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                piHeII, aUnits, DenUnits, VelUnits, ErUnits, ecUnits, NiUnits, Nx, &
                                Ny, Nz, NGxl, NGxr, NGyl, NGyr, NGzl, NGzr, ier)
 
-  else if (Model == 1) then   ! case-B cosmological problems
+  else if (Model == 1) then  ! case-B cosmological problems
 
     call gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                Erjac_HeII, ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
@@ -306,11 +309,10 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     !  we have not yet implemented analytical Jacobians for other models
   else
 
-    write (0, *) 'gFLDProblem_LocalJac: Model =', Model, ' not yet implemented!'
+    write (error_unit, *) "gFLDProblem_LocalJac: Model =", Model, " not yet implemented!"
 
-  end if ! Model
+  end if  ! Model
 
-  return
 end subroutine gFLDProblem_LocalJac
 !=======================================================================
 
@@ -407,6 +409,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
 
@@ -424,12 +427,14 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   R_PREC, intent(in) :: TempStart, TempEnd, piHI, piHeI, piHeII
   R_PREC, intent(in) :: CompA, Comp_xray, Comp_temp
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, ErUnits, ecUnits, NiUnits
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(in) :: &
     Era, eca, n_HIa, n_HeIa, n_HeIIa, eha, rhoa, vx, vy, vz
   R_PREC, dimension(NTempBins), intent(in) :: k1Tb, k2Tb, k3Tb, k4Tb, &
     k5Tb, k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, &
     ciHeIITb, reHIITb, reHeII1Tb, reHeII2Tb, reHeIIITb, bremTb
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(out) :: &
     Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, Erjac_HeII, &
     ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
     HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, &
@@ -469,79 +474,79 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   ier = 1
 
   ! initialize outputs to have all zero values
-  Erjac_Er = 0._RKIND
-  Erjac_ec = 0._RKIND
-  ecjac_Er = 0._RKIND
+  Erjac_Er = 0.0_RKIND
+  Erjac_ec = 0.0_RKIND
+  ecjac_Er = 0.0_RKIND
   if (Nchem == 1) then
-    Erjac_HI = 0._RKIND
+    Erjac_HI = 0.0_RKIND
 
-    ecjac_HI = 0._RKIND
+    ecjac_HI = 0.0_RKIND
 
-    HIjac_Er = 0._RKIND
-    HIjac_ec = 0._RKIND
-    HIjac_HI = 0._RKIND
+    HIjac_Er = 0.0_RKIND
+    HIjac_ec = 0.0_RKIND
+    HIjac_HI = 0.0_RKIND
   end if
   if (Nchem == 3) then
-    Erjac_HI = 0._RKIND
-    Erjac_HeI = 0._RKIND
-    Erjac_HeII = 0._RKIND
+    Erjac_HI = 0.0_RKIND
+    Erjac_HeI = 0.0_RKIND
+    Erjac_HeII = 0.0_RKIND
 
-    ecjac_HI = 0._RKIND
-    ecjac_HeI = 0._RKIND
-    ecjac_HeII = 0._RKIND
+    ecjac_HI = 0.0_RKIND
+    ecjac_HeI = 0.0_RKIND
+    ecjac_HeII = 0.0_RKIND
 
-    HIjac_Er = 0._RKIND
-    HIjac_ec = 0._RKIND
-    HIjac_HI = 0._RKIND
-    HIjac_HeI = 0._RKIND
-    HIjac_HeII = 0._RKIND
+    HIjac_Er = 0.0_RKIND
+    HIjac_ec = 0.0_RKIND
+    HIjac_HI = 0.0_RKIND
+    HIjac_HeI = 0.0_RKIND
+    HIjac_HeII = 0.0_RKIND
 
-    HeIjac_Er = 0._RKIND
-    HeIjac_ec = 0._RKIND
-    HeIjac_HI = 0._RKIND
-    HeIjac_HeI = 0._RKIND
-    HeIjac_HeII = 0._RKIND
+    HeIjac_Er = 0.0_RKIND
+    HeIjac_ec = 0.0_RKIND
+    HeIjac_HI = 0.0_RKIND
+    HeIjac_HeI = 0.0_RKIND
+    HeIjac_HeII = 0.0_RKIND
 
-    HeIIjac_Er = 0._RKIND
-    HeIIjac_ec = 0._RKIND
-    HeIIjac_HI = 0._RKIND
-    HeIIjac_HeI = 0._RKIND
-    HeIIjac_HeII = 0._RKIND
+    HeIIjac_Er = 0.0_RKIND
+    HeIIjac_ec = 0.0_RKIND
+    HeIIjac_HI = 0.0_RKIND
+    HeIIjac_HeI = 0.0_RKIND
+    HeIIjac_HeII = 0.0_RKIND
   end if
 
   ! initialize constants
   aval = a*aunits
   pi = pi_val
-  afac = adot/a                ! adot/a
-  mp = mass_h                  ! mass of a proton [g]
-  c = c_light                 ! speed of light    [cm/s]
-  hp = hplanck                 ! Planck's constant [ergs*s]
-  kb = kboltz                  ! boltzmann constant [erg/K]
-  StBz = 5.6704e-5_RKIND      ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  min_temp = 1.d-1             ! minimum temperature [K]
-  nu0_HI = 13.6*ev2erg/hp      ! ionization frequency of HI
-  nu0_HeI = 24.6*ev2erg/hp     ! ionization frequency of HeI
-  nu0_HeII = 54.4*ev2erg/hp    ! ionization frequency of HeII
-  zr = 1._RKIND/aval - 1._RKIND        ! cosmological redshift
-  if (aval .ne. 1._RKIND) then        ! Compton cooling coefficients
-    Comp1 = CompA*(1._RKIND + zr)**4
-    Comp2 = 2.73_RKIND*(1._RKIND + zr)
+  afac = adot/a  ! adot/a
+  mp = mass_h  ! mass of a proton [g]
+  c = c_light  ! speed of light    [cm/s]
+  hp = hplanck  ! Planck's constant [ergs*s]
+  kb = kboltz  ! boltzmann constant [erg/K]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  min_temp = 1.0e-1_real64  ! minimum temperature [K]
+  nu0_HI = 13.6_RKIND*ev2erg/hp  ! ionization frequency of HI
+  nu0_HeI = 24.6_RKIND*ev2erg/hp  ! ionization frequency of HeI
+  nu0_HeII = 54.4_RKIND*ev2erg/hp  ! ionization frequency of HeII
+  zr = 1.0_RKIND/aval - 1.0_RKIND  ! cosmological redshift
+  if (aval .ne. 1.0_RKIND) then  ! Compton cooling coefficients
+    Comp1 = CompA*(1.0_RKIND + zr)**4
+    Comp2 = 2.73_RKIND*(1.0_RKIND + zr)
   else
-    Comp1 = 0._RKIND
-    Comp2 = 0._RKIND
+    Comp1 = 0.0_RKIND
+    Comp2 = 0.0_RKIND
   end if
   if (DualEnergy == 1) then
-    KEconst = 0._RKIND
+    KEconst = 0.0_RKIND
   else
     KEconst = 0.5_RKIND
   end if
-  grey = 1._RKIND
-  if (ESpectrum == -1) grey = 0._RKIND
+  grey = 1.0_RKIND
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   !   lookup table constants
   lTempS = log(TempStart)
   lTempE = log(TempEnd)
-  dlTemp = (lTempE - lTempS)/(1._RKIND*NTempBins - 1._RKIND)
+  dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
   ! set shortcut values
   HIconst = c*(IsEsHI - nu0_HI*IsEsHInu)/IsE
@@ -549,7 +554,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   HeIIconst = c*(IsEsHeII - nu0_HeII*IsEsHeIInu)/IsE
 
   if (Model /= 1) then
-    write (0, *) 'gFLDProblem_LocalJac1: incorrect Model =', Model
+    write (error_unit, *) "gFLDProblem_LocalJac1: incorrect Model =", Model
     return
   end if
 
@@ -566,7 +571,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           rho = rhoa(i, j, k)*DenUnits
           nHI = n_HIa(i, j, k)*NiUnits
           nH = Hfrac*rho/mp
-          nHII = max(nH - nHI, 0._RKIND)
+          nHII = max(nH - nHI, 0.0_RKIND)
           ne = nHII
           dnHI_dHI = NiUnits
           dnHII_dHI = -dnHI_dHI
@@ -579,10 +584,10 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           mol_weight = rho/mp/(nHI + nHII + ne)
           dmu_dHI = -rho/mp*(dnHI_dHI + dnHII_dHI + dne_dHI) &
                     /(nHI + nHII + ne)**2
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
           T = max(T, min_temp)
-          dT_dec = ecUnits*(gamma - 1._RKIND)*mol_weight*mp/kb
-          dT_dHI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHI
+          dT_dec = ecUnits*(gamma - 1.0_RKIND)*mol_weight*mp/kb
+          dT_dHI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHI
           lamT = 3.15614e5_RKIND/T
           dlamT_dT = -3.15614e5_RKIND/T/T
 
@@ -593,7 +598,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
           Tfac = (lTemp - Tl)/(Tr - Tl)
-          Tfac2 = 1._RKIND/(Tr - Tl)/T
+          Tfac2 = 1.0_RKIND/(Tr - Tl)/T
           k1 = k1Tb(Tidx) + (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac
           dk1_dT = (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac2
           ceHI = ceHITb(Tidx) + (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac
@@ -613,12 +618,12 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           ! [Hui & Gnedin, 1997: RI^B_{HII}]
           !   (still need this because table holds case A coefficient!)
           k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)* &
-               (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
+               (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
           dk2_dT = 2.753e-14_RKIND*dlamT_dT*sqrt(lamT)*( &
-                   1.5_RKIND*(1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND) &
+                   1.5_RKIND*(1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND) &
                    - lamT*(2.242_RKIND*0.407_RKIND/2.74_RKIND)* &
                    (lamT/2.74_RKIND)**(-0.593_RKIND)* &
-                   (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-3.242_RKIND))
+                   (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-3.242_RKIND))
 
           ! compute Hydrogen photoionization rate & derivs
           G_HI = c*Er/hp*IsEsHInu/IsE
@@ -653,16 +658,16 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! compute emissivity
           ! [WE HAVE NO FORMULA FOR ETA IN CASE-B CASE!!]
-          eta = 0._RKIND
-          deta_dec = 0._RKIND
-          deta_dHI = 0._RKIND
+          eta = 0.0_RKIND
+          deta_dec = 0.0_RKIND
+          deta_dHI = 0.0_RKIND
 
           ! put it all together
           !   rhs_Er = (src_Er + 4._RKIND*pi*eta
           !            - (afac*grey + c*kappaE)*Er)/ErUnits
           Erjac_Er(i, j, k) = -afac*grey - c*kappaE
-          Erjac_ec(i, j, k) = 4._RKIND*pi*deta_dec/ErUnits
-          Erjac_HI(i, j, k) = (4._RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
+          Erjac_ec(i, j, k) = 4.0_RKIND*pi*deta_dec/ErUnits
+          Erjac_HI(i, j, k) = (4.0_RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
 
           !   rhs_HI = (src_HI + k2*ne*nHII - nHI*(k1*ne + G_HI))/NiUnits
           HIjac_Er(i, j, k) = -nHI*dGHI_dEr/NiUnits
@@ -672,7 +677,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                - nHI*(dk1_dT*dT_dHI*ne + k1*dne_dHI))/NiUnits
 
           !   rhs_ec = (src_ec + G - Lambda - 2*afac*ec)/ecUnits
-          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2._RKIND*afac*ecUnits &
+          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2.0_RKIND*afac*ecUnits &
                                - dLambda_dec)/ecUnits
           ecjac_Er(i, j, k) = dG_dEr/ecUnits
           ecjac_HI(i, j, k) = (dG_dHI - dLambda_dHI)/ecUnits
@@ -695,16 +700,16 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           rho = rhoa(i, j, k)*DenUnits
           nHI = n_HIa(i, j, k)*NiUnits
           nH = Hfrac*rho/mp
-          nHII = max(nH - nHI, 0._RKIND)
-          nHe = (1._RKIND - HFrac)*rho/4._RKIND/mp
-          nHeI = n_HeIa(i, j, k)*NiUnits/4._RKIND
-          nHeII = n_HeIIa(i, j, k)*NiUnits/4._RKIND
-          nHeIII = max(nHe - nHeI - nHeII, 0._RKIND)
+          nHII = max(nH - nHI, 0.0_RKIND)
+          nHe = (1.0_RKIND - HFrac)*rho/4.0_RKIND/mp
+          nHeI = n_HeIa(i, j, k)*NiUnits/4.0_RKIND
+          nHeII = n_HeIIa(i, j, k)*NiUnits/4.0_RKIND
+          nHeIII = max(nHe - nHeI - nHeII, 0.0_RKIND)
           ne = nHII + 0.25_RKIND*nHeII + 0.5_RKIND*nHeIII
           dnHI_dHI = NiUnits
           dnHII_dHI = -dnHI_dHI
-          dnHeI_dHeI = NiUnits/4._RKIND
-          dnHeII_dHeII = NiUnits/4._RKIND
+          dnHeI_dHeI = NiUnits/4.0_RKIND
+          dnHeII_dHeII = NiUnits/4.0_RKIND
           dnHeIII_dHeI = -dnHeI_dHeI
           dnHeIII_dHeII = -dnHeII_dHeII
           dne_dHI = dnHII_dHI
@@ -721,12 +726,12 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                      *(0.25_RKIND*(dnHeI_dHeI + dnHeIII_dHeI) + dne_dHeI)
           dmu_dHeII = -rho/mp/(0.25_RKIND*(nHeI + nHeII + nHeIII) + nHI + nHII + ne)**2 &
                       *(0.25_RKIND*(dnHeII_dHeII + dnHeIII_dHeII) + dne_dHeII)
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
           T = max(T, min_temp)
-          dT_dec = ecUnits*(gamma - 1._RKIND)*mol_weight*mp/kb
-          dT_dHI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHI
-          dT_dHeI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHeI
-          dT_dHeII = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHeII
+          dT_dec = ecUnits*(gamma - 1.0_RKIND)*mol_weight*mp/kb
+          dT_dHI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHI
+          dT_dHeI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHeI
+          dT_dHeII = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHeII
           lamT = 3.15614e5_RKIND/T
           dlamT_dT = -3.15614e5_RKIND/T/T
 
@@ -737,7 +742,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
           Tfac = (lTemp - Tl)/(Tr - Tl)
-          Tfac2 = 1._RKIND/(Tr - Tl)/T
+          Tfac2 = 1.0_RKIND/(Tr - Tl)/T
           k1 = k1Tb(Tidx) + (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac
           dk1_dT = (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac2
           k2 = k2Tb(Tidx) + (k2Tb(Tidxp) - k2Tb(Tidx))*Tfac
@@ -785,12 +790,12 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           ! [Hui & Gnedin, 1997: RI^B_{HII}]
           !   (still need this because table holds case A coefficient!)
           k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)* &
-               (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
+               (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
           dk2_dT = 2.753e-14_RKIND*dlamT_dT*sqrt(lamT)*( &
-                   1.5_RKIND*(1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND) &
+                   1.5_RKIND*(1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND) &
                    - lamT*(2.242_RKIND*0.407_RKIND/2.74_RKIND)* &
                    (lamT/2.74_RKIND)**(-0.593_RKIND)* &
-                   (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-3.242_RKIND))
+                   (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-3.242_RKIND))
 
           ! compute Hydrogen photoionization rate & derivs
           G_HI = c*Er/hp*IsEsHInu/IsE
@@ -818,52 +823,52 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           dLambda_dec = ne/rho*dT_dec*(dceHI_dT*nHI + dciHI_dT*nHI &
                                        + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                           + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                          + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                       + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                          + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                       + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                        + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))
           dLambda_dHI = ne/rho*( &
                         (ceHI + ciHI)*dnHI_dHI + (reHII + brem)*dnHII_dHI + &
                         dT_dHI*(dceHI_dT*nHI + dciHI_dT*nHI &
                                 + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                    + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                   + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                   + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                 + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                         dne_dHI/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                      + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                        + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                     + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                        + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                     + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                      + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                      + brem*(nHII + nHeIII))
           dLambda_dHeI = ne/rho*( &
-                         +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4._RKIND &
+                         +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4.0_RKIND &
                          + brem*dnHeIII_dHeI + &
                          dT_dHeI*(dceHI_dT*nHI + dciHI_dT*nHI &
                                   + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                      + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                     + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                  + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                     + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                  + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                   + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                          dne_dHeI/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                        + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                          + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                       + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                          + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                       + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                        + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                        + brem*(nHII + nHeIII))
           dLambda_dHeII = ne/rho*( &
                           +(ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                            + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4._RKIND &
-                          + (reHeIII/4._RKIND + brem)*dnHeIII_dHeII + &
+                            + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4.0_RKIND &
+                          + (reHeIII/4.0_RKIND + brem)*dnHeIII_dHeII + &
                           dT_dHeII*(dceHI_dT*nHI + dciHI_dT*nHI &
                                     + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                        + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                       + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                    + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                       + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                    + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                     + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                           dne_dHeII/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                          + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                            + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                         + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                            + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                         + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                          + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                          + brem*(nHII + nHeIII))
 
@@ -876,23 +881,23 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! compute emissivity
           ! [WE HAVE NO FORMULA FOR ETA IN CASE-B CASE!!]
-          eta = 0._RKIND
-          deta_dec = 0._RKIND
-          deta_dHI = 0._RKIND
-          deta_dHeI = 0._RKIND
-          deta_dHeII = 0._RKIND
+          eta = 0.0_RKIND
+          deta_dec = 0.0_RKIND
+          deta_dHI = 0.0_RKIND
+          deta_dHeI = 0.0_RKIND
+          deta_dHeII = 0.0_RKIND
 
           ! put it all together
           !   rhs_Er = (src_Er + 4._RKIND*pi*eta
           !             - (afac*grey + c*kappaE)*Er)/ErUnits
           Erjac_Er(i, j, k) = -(afac*grey + c*kappaE)
-          Erjac_ec(i, j, k) = (4._RKIND*pi*deta_dec)/ErUnits
-          Erjac_HI(i, j, k) = (4._RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
-          Erjac_HeI(i, j, k) = (4._RKIND*pi*deta_dHeI - c*Er*dkappaE_dHeI)/ErUnits
-          Erjac_HeII(i, j, k) = (4._RKIND*pi*deta_dHeII - c*Er*dkappaE_dHeII)/ErUnits
+          Erjac_ec(i, j, k) = (4.0_RKIND*pi*deta_dec)/ErUnits
+          Erjac_HI(i, j, k) = (4.0_RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
+          Erjac_HeI(i, j, k) = (4.0_RKIND*pi*deta_dHeI - c*Er*dkappaE_dHeI)/ErUnits
+          Erjac_HeII(i, j, k) = (4.0_RKIND*pi*deta_dHeII - c*Er*dkappaE_dHeII)/ErUnits
 
           !   rhs_ec = (src_ec + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-          ecjac_ec(i, j, k) = (ecJac_ec(i, j, k) - 2._RKIND*afac*ecUnits &
+          ecjac_ec(i, j, k) = (ecJac_ec(i, j, k) - 2.0_RKIND*afac*ecUnits &
                                - dLambda_dec)/ecUnits
           ecjac_Er(i, j, k) = dG_dEr/ecUnits
           ecjac_HI(i, j, k) = (dG_dHI - dLambda_dHI)/ecUnits
@@ -927,7 +932,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           ! rhs_HeII = (src_HeII + nHeI*G_HeI - nHeII*G_HeII
           !            + ne*(k3*nHeI + k6*nHeIII
           !                  - k4*nHeII + k5*nHeII))/NiUnits
-          HeIIjac_Er(i, j, k) = -nHeII*dGHeII_dEr*4._RKIND/NiUnits
+          HeIIjac_Er(i, j, k) = -nHeII*dGHeII_dEr*4.0_RKIND/NiUnits
           HeIIjac_ec(i, j, k) = ne*(nHeI*dk3_dT + nHeIII*dk6_dT &
                                     - nHeII*dk4_dT + nHeII*dk5_dT)*dT_dec/NiUnits
           HeIIjac_HI(i, j, k) = (ne*(nHeI*dk3_dT + nHeIII*dk6_dT &
@@ -952,10 +957,9 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     end do
 
   else
-    write (0, *) 'gFLDProblem_LocalJac1: illegal Nchem =', Nchem
+    write (error_unit, *) "gFLDProblem_LocalJac1: illegal Nchem =", Nchem
   end if  ! Nchem
 
-  return
 end subroutine gFLDProblem_LocalJac1
 !=======================================================================
 
@@ -1052,6 +1056,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -1069,12 +1074,14 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   R_PREC, intent(in) :: TempStart, TempEnd, piHI, piHeI, piHeII
   R_PREC, intent(in) :: CompA, Comp_xray, Comp_temp
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, ErUnits, ecUnits, NiUnits
-  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+  R_PREC, intent(in), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                1 - NGzl:Nz + NGzr) :: &
     Era, eca, n_HIa, n_HeIa, n_HeIIa, eha, rhoa, vx, vy, vz
   R_PREC, intent(in), dimension(NTempBins) :: k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
     k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, &
     ciHeIITb, reHIITb, reHeII1Tb, reHeII2Tb, reHeIIITb, bremTb
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(out) :: &
     Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, Erjac_HeII, &
     ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI, ecjac_HeII, &
     HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, &
@@ -1113,89 +1120,89 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
   ier = 1
 
   ! initialize outputs to have all zero values
-  Erjac_Er = 0._RKIND
-  Erjac_ec = 0._RKIND
-  ecjac_Er = 0._RKIND
+  Erjac_Er = 0.0_RKIND
+  Erjac_ec = 0.0_RKIND
+  ecjac_Er = 0.0_RKIND
   if (Nchem == 1) then
-    Erjac_HI = 0._RKIND
+    Erjac_HI = 0.0_RKIND
 
-    ecjac_HI = 0._RKIND
+    ecjac_HI = 0.0_RKIND
 
-    HIjac_Er = 0._RKIND
-    HIjac_ec = 0._RKIND
-    HIjac_HI = 0._RKIND
+    HIjac_Er = 0.0_RKIND
+    HIjac_ec = 0.0_RKIND
+    HIjac_HI = 0.0_RKIND
   end if
   if (Nchem == 3) then
-    Erjac_HI = 0._RKIND
-    Erjac_HeI = 0._RKIND
-    Erjac_HeII = 0._RKIND
+    Erjac_HI = 0.0_RKIND
+    Erjac_HeI = 0.0_RKIND
+    Erjac_HeII = 0.0_RKIND
 
-    ecjac_HI = 0._RKIND
-    ecjac_HeI = 0._RKIND
-    ecjac_HeII = 0._RKIND
+    ecjac_HI = 0.0_RKIND
+    ecjac_HeI = 0.0_RKIND
+    ecjac_HeII = 0.0_RKIND
 
-    HIjac_Er = 0._RKIND
-    HIjac_ec = 0._RKIND
-    HIjac_HI = 0._RKIND
-    HIjac_HeI = 0._RKIND
-    HIjac_HeII = 0._RKIND
+    HIjac_Er = 0.0_RKIND
+    HIjac_ec = 0.0_RKIND
+    HIjac_HI = 0.0_RKIND
+    HIjac_HeI = 0.0_RKIND
+    HIjac_HeII = 0.0_RKIND
 
-    HeIjac_Er = 0._RKIND
-    HeIjac_ec = 0._RKIND
-    HeIjac_HI = 0._RKIND
-    HeIjac_HeI = 0._RKIND
-    HeIjac_HeII = 0._RKIND
+    HeIjac_Er = 0.0_RKIND
+    HeIjac_ec = 0.0_RKIND
+    HeIjac_HI = 0.0_RKIND
+    HeIjac_HeI = 0.0_RKIND
+    HeIjac_HeII = 0.0_RKIND
 
-    HeIIjac_Er = 0._RKIND
-    HeIIjac_ec = 0._RKIND
-    HeIIjac_HI = 0._RKIND
-    HeIIjac_HeI = 0._RKIND
-    HeIIjac_HeII = 0._RKIND
+    HeIIjac_Er = 0.0_RKIND
+    HeIIjac_ec = 0.0_RKIND
+    HeIIjac_HI = 0.0_RKIND
+    HeIIjac_HeI = 0.0_RKIND
+    HeIIjac_HeII = 0.0_RKIND
   end if
 
   ! initialize constants
   aval = a*aunits
   pi = pi_val
-  afac = adot/a                ! adot/a
-  mp = mass_h                  ! mass of a proton [g]
-  c = c_light                 ! speed of light    [cm/s]
-  hp = hplanck                 ! Planck's constant [ergs*s]
-  kb = kboltz                  ! boltzmann constant [erg/K]
-  StBz = 5.6704e-5_RKIND      ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  min_temp = 0.1_RKIND         ! minimum temperature [K]
-  alpha = -0.4910454_RKIND     ! exponent in emissivity fitting
-  beta = 2.17748887e-24_RKIND ! scaling in emissivity fitting
-  nu0_HI = 13.6*ev2erg/hp      ! ionization frequency of HI
-  nu0_HeI = 24.6*ev2erg/hp     ! ionization frequency of HeI
-  nu0_HeII = 54.4*ev2erg/hp    ! ionization frequency of HeII
-  zr = 1._RKIND/aval - 1._RKIND        ! cosmological redshift
-  if (aval .ne. 1._RKIND) then        ! Compton cooling coefficients
-    Comp1 = CompA*(1._RKIND + zr)**4
-    Comp2 = 2.73_RKIND*(1._RKIND + zr)
+  afac = adot/a  ! adot/a
+  mp = mass_h  ! mass of a proton [g]
+  c = c_light  ! speed of light    [cm/s]
+  hp = hplanck  ! Planck's constant [ergs*s]
+  kb = kboltz  ! boltzmann constant [erg/K]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  min_temp = 0.1_RKIND  ! minimum temperature [K]
+  alpha = -0.4910454_RKIND  ! exponent in emissivity fitting
+  beta = 2.17748887e-24_RKIND  ! scaling in emissivity fitting
+  nu0_HI = 13.6_RKIND*ev2erg/hp  ! ionization frequency of HI
+  nu0_HeI = 24.6_RKIND*ev2erg/hp  ! ionization frequency of HeI
+  nu0_HeII = 54.4_RKIND*ev2erg/hp  ! ionization frequency of HeII
+  zr = 1.0_RKIND/aval - 1.0_RKIND  ! cosmological redshift
+  if (aval .ne. 1.0_RKIND) then  ! Compton cooling coefficients
+    Comp1 = CompA*(1.0_RKIND + zr)**4
+    Comp2 = 2.73_RKIND*(1.0_RKIND + zr)
   else
-    Comp1 = 0._RKIND
-    Comp2 = 0._RKIND
+    Comp1 = 0.0_RKIND
+    Comp2 = 0.0_RKIND
   end if
   if (DualEnergy == 1) then
-    KEconst = 0._RKIND
+    KEconst = 0.0_RKIND
   else
     KEconst = 0.5_RKIND
   end if
-  grey = 1._RKIND
-  if (ESpectrum == -1) grey = 0._RKIND
+  grey = 1.0_RKIND
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   !   lookup table constants
   lTempS = log(TempStart)
   lTempE = log(TempEnd)
-  dlTemp = (lTempE - lTempS)/(1._RKIND*NTempBins - 1._RKIND)
+  dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
   ! set shortcut values
-  HIconst = c*(IsEsHI - nu0_HI*IsEsHInu)/IsE     ! matches RadHydro Document
+  HIconst = c*(IsEsHI - nu0_HI*IsEsHInu)/IsE  ! matches RadHydro Document
   HeIconst = c*(IsEsHeI - nu0_HeI*IsEsHeInu)/IsE
   HeIIconst = c*(IsEsHeII - nu0_HeII*IsEsHeIInu)/IsE
 
   if (Model /= 2) then
-    write (0, *) 'gFLDProblem_LocalJac2: incorrect Model =', Model
+    write (error_unit, *) "gFLDProblem_LocalJac2: incorrect Model =", Model
   end if
 
   ! Hydrogen only case
@@ -1211,7 +1218,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           rho = rhoa(i, j, k)*DenUnits
           nHI = n_HIa(i, j, k)*NiUnits
           nH = Hfrac*rho/mp
-          nHII = max(nH - nHI, 0._RKIND)
+          nHII = max(nH - nHI, 0.0_RKIND)
           ne = nHII
           dnHI_dHI = NiUnits
           dnHII_dHI = -dnHI_dHI
@@ -1224,10 +1231,10 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           mol_weight = rho/mp/(nHI + nHII + ne)
           dmu_dHI = -rho/mp*(dnHI_dHI + dnHII_dHI + dne_dHI) &
                     /(nHI + nHII + ne)**2
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
           T = max(T, min_temp)
-          dT_dec = ecUnits*(gamma - 1._RKIND)*mol_weight*mp/kb
-          dT_dHI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHI
+          dT_dec = ecUnits*(gamma - 1.0_RKIND)*mol_weight*mp/kb
+          dT_dHI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHI
 
           ! look up rates, derivatives
           lTemp = min(max(log(T), lTempS), lTempE)
@@ -1236,9 +1243,11 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
           Tfac = (lTemp - Tl)/(Tr - Tl)
-          Tfac2 = 1._RKIND/(Tr - Tl)/T
+          Tfac2 = 1.0_RKIND/(Tr - Tl)/T
           k1 = k1Tb(Tidx) + (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac
           dk1_dT = (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac2
+          k2 = k2Tb(Tidx) + (k2Tb(Tidxp) - k2Tb(Tidx))*Tfac
+          dk2_dT = (k2Tb(Tidxp) - k2Tb(Tidx))*Tfac2
           ceHI = ceHITb(Tidx) + (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac
           dceHI_dT = (ceHITb(Tidxp) - ceHITb(Tidx))*Tfac2
           ciHI = ciHITb(Tidx) + (ciHITb(Tidxp) - ciHITb(Tidx))*Tfac
@@ -1285,16 +1294,16 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! compute emissivity
           eta = nHII*ne*beta*T**alpha
-          deta_dec = dT_dec*alpha*nHII*ne*beta*T**(alpha - 1._RKIND)
-          deta_dHI = dT_dHI*alpha*nHII*ne*beta*T**(alpha - 1._RKIND) &
+          deta_dec = dT_dec*alpha*nHII*ne*beta*T**(alpha - 1.0_RKIND)
+          deta_dHI = dT_dHI*alpha*nHII*ne*beta*T**(alpha - 1.0_RKIND) &
                      + (dnHII_dHI*ne + nHII*dne_dHI)*beta*T**alpha
 
           ! put it all together
           !   rhs_Er = (src_Er + 4._RKIND*pi*eta
           !            - (afac*grey + c*kappaE)*Er)/ErUnits
           Erjac_Er(i, j, k) = -(afac*grey + c*kappaE)
-          Erjac_ec(i, j, k) = (4._RKIND*pi*deta_dec)/ErUnits
-          Erjac_HI(i, j, k) = (4._RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
+          Erjac_ec(i, j, k) = (4.0_RKIND*pi*deta_dec)/ErUnits
+          Erjac_HI(i, j, k) = (4.0_RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
 
           !   rhs_HI = (src_HI + k2*ne*nHII - nHI*(k1*ne + G_HI))/NiUnits
           HIjac_Er(i, j, k) = -nHI*dGHI_dEr/NiUnits
@@ -1304,7 +1313,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                                - nHI*dk1_dT*dT_dHI*ne - dnHI_dHI*G_HI)/NiUnits
 
           !   rhs_ec = (src_ec + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2._RKIND*afac*ecUnits &
+          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2.0_RKIND*afac*ecUnits &
                                - dLambda_dec)/ecUnits
           ecjac_Er(i, j, k) = dG_dEr/ecUnits
           ecjac_HI(i, j, k) = (dG_dHI - dLambda_dHI)/ecUnits
@@ -1327,16 +1336,16 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           rho = rhoa(i, j, k)*DenUnits
           nHI = n_HIa(i, j, k)*NiUnits
           nH = Hfrac*rho/mp
-          nHII = max(nH - nHI, 0._RKIND)
-          nHe = (1._RKIND - HFrac)*rho/4._RKIND/mp
-          nHeI = n_HeIa(i, j, k)*NiUnits/4._RKIND
-          nHeII = n_HeIIa(i, j, k)*NiUnits/4._RKIND
-          nHeIII = max(nHe - nHeI - nHeII, 0._RKIND)
+          nHII = max(nH - nHI, 0.0_RKIND)
+          nHe = (1.0_RKIND - HFrac)*rho/4.0_RKIND/mp
+          nHeI = n_HeIa(i, j, k)*NiUnits/4.0_RKIND
+          nHeII = n_HeIIa(i, j, k)*NiUnits/4.0_RKIND
+          nHeIII = max(nHe - nHeI - nHeII, 0.0_RKIND)
           ne = nHII + 0.25_RKIND*nHeII + 0.5_RKIND*nHeIII
           dnHI_dHI = NiUnits
           dnHII_dHI = -dnHI_dHI
-          dnHeI_dHeI = NiUnits/4._RKIND
-          dnHeII_dHeII = NiUnits/4._RKIND
+          dnHeI_dHeI = NiUnits/4.0_RKIND
+          dnHeII_dHeII = NiUnits/4.0_RKIND
           dnHeIII_dHeI = -dnHeI_dHeI
           dnHeIII_dHeII = -dnHeII_dHeII
           dne_dHI = dnHII_dHI
@@ -1353,12 +1362,12 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
                      *(0.25_RKIND*(dnHeI_dHeI + dnHeIII_dHeI) + dne_dHeI)
           dmu_dHeII = -rho/mp/(0.25_RKIND*(nHeI + nHeII + nHeIII) + nHI + nHII + ne)**2 &
                       *(0.25_RKIND*(dnHeII_dHeII + dnHeIII_dHeII) + dne_dHeII)
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
           T = max(T, min_temp)
-          dT_dec = ecUnits*(gamma - 1._RKIND)*mol_weight*mp/kb
-          dT_dHI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHI
-          dT_dHeI = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHeI
-          dT_dHeII = (gamma - 1._RKIND)*mp*eint/kb*dmu_dHeII
+          dT_dec = ecUnits*(gamma - 1.0_RKIND)*mol_weight*mp/kb
+          dT_dHI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHI
+          dT_dHeI = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHeI
+          dT_dHeII = (gamma - 1.0_RKIND)*mp*eint/kb*dmu_dHeII
 
           ! look up rates
           lTemp = min(max(log(T), lTempS), lTempE)
@@ -1367,7 +1376,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
           Tfac = (lTemp - Tl)/(Tr - Tl)
-          Tfac2 = 1._RKIND/(Tr - Tl)/T
+          Tfac2 = 1.0_RKIND/(Tr - Tl)/T
           k1 = k1Tb(Tidx) + (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac
           dk1_dT = (k1Tb(Tidxp) - k1Tb(Tidx))*Tfac2
           k2 = k2Tb(Tidx) + (k2Tb(Tidxp) - k2Tb(Tidx))*Tfac
@@ -1437,52 +1446,52 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
           dLambda_dec = ne/rho*dT_dec*(dceHI_dT*nHI + dciHI_dT*nHI &
                                        + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                           + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                          + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                       + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                          + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                       + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                        + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))
           dLambda_dHI = ne/rho*( &
                         (ceHI + ciHI)*dnHI_dHI + (reHII + brem)*dnHII_dHI + &
                         dT_dHI*(dceHI_dT*nHI + dciHI_dT*nHI &
                                 + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                    + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                   + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                   + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                 + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                         dne_dHI/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                      + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                        + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                     + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                        + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                     + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                      + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                      + brem*(nHII + nHeIII))
           dLambda_dHeI = ne/rho*( &
-                         +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4._RKIND &
+                         +(ciHeI*dnHeI_dHeI + reHeIII*dnHeIII_dHeI)/4.0_RKIND &
                          + brem*dnHeIII_dHeI + &
                          dT_dHeI*(dceHI_dT*nHI + dciHI_dT*nHI &
                                   + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                      + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                     + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                  + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                     + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                  + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                   + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                          dne_dHeI/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                        + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                          + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                       + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                          + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                       + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                        + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                        + brem*(nHII + nHeIII))
           dLambda_dHeII = ne/rho*( &
                           +(ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                            + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4._RKIND &
-                          + (reHeIII/4._RKIND + brem)*dnHeIII_dHeII + &
+                            + reHeII1 + reHeII2 + brem)*dnHeII_dHeII/4.0_RKIND &
+                          + (reHeIII/4.0_RKIND + brem)*dnHeIII_dHeII + &
                           dT_dHeII*(dceHI_dT*nHI + dciHI_dT*nHI &
                                     + (dceHeI_dT*ne + dciHeIS_dT*ne + dceHeII_dT &
                                        + dciHeII_dT + dreHeII1_dT + dreHeII2_dT &
-                                       + dbrem_dT)*nHeII/4._RKIND + dciHeI_dT*nHeI/4._RKIND &
-                                    + dreHeIII_dT*nHeIII/4._RKIND + dreHII_dT*nHII &
+                                       + dbrem_dT)*nHeII/4.0_RKIND + dciHeI_dT*nHeI/4.0_RKIND &
+                                    + dreHeIII_dT*nHeIII/4.0_RKIND + dreHII_dT*nHII &
                                     + Comp1 + Comp_xray + dbrem_dT*(nHII + nHeIII))) + &
                           dne_dHeII/rho*(ceHI*nHI + reHII*nHII + ciHI*nHI &
                                          + (ceHeI*ne + ciHeIS*ne + ceHeII + ciHeII &
-                                            + reHeII1 + reHeII2 + brem)*nHeII/4._RKIND &
-                                         + (reHeIII*nHeIII + ciHeI*nHeI)/4._RKIND &
+                                            + reHeII1 + reHeII2 + brem)*nHeII/4.0_RKIND &
+                                         + (reHeIII*nHeIII + ciHeI*nHeI)/4.0_RKIND &
                                          + Comp1*(T - Comp2) + Comp_xray*(T - Comp_temp) &
                                          + brem*(nHII + nHeIII))
 
@@ -1495,22 +1504,22 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! compute emissivity
           ! [WE HAVE NO FORMULA FOR ETA IN MULTISPECIES CASE!!]
-          eta = 0._RKIND
-          deta_dec = 0._RKIND
-          deta_dHI = 0._RKIND
-          deta_dHeI = 0._RKIND
-          deta_dHeII = 0._RKIND
+          eta = 0.0_RKIND
+          deta_dec = 0.0_RKIND
+          deta_dHI = 0.0_RKIND
+          deta_dHeI = 0.0_RKIND
+          deta_dHeII = 0.0_RKIND
 
           ! put it all together
           !   rhs_Er = (src_Er + 4._RKIND*pi*eta - (afac*grey + c*kappaE)*Er)/ErUnits
           Erjac_Er(i, j, k) = -(afac*grey + c*kappaE)
-          Erjac_ec(i, j, k) = (4._RKIND*pi*deta_dec)/ErUnits
-          Erjac_HI(i, j, k) = (4._RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
-          Erjac_HeI(i, j, k) = (4._RKIND*pi*deta_dHeI - c*Er*dkappaE_dHeI)/ErUnits
-          Erjac_HeII(i, j, k) = (4._RKIND*pi*deta_dHeII - c*Er*dkappaE_dHeII)/ErUnits
+          Erjac_ec(i, j, k) = (4.0_RKIND*pi*deta_dec)/ErUnits
+          Erjac_HI(i, j, k) = (4.0_RKIND*pi*deta_dHI - c*Er*dkappaE_dHI)/ErUnits
+          Erjac_HeI(i, j, k) = (4.0_RKIND*pi*deta_dHeI - c*Er*dkappaE_dHeI)/ErUnits
+          Erjac_HeII(i, j, k) = (4.0_RKIND*pi*deta_dHeII - c*Er*dkappaE_dHeII)/ErUnits
 
           !   rhs_ec = (src_ec + G - Lambda - 2._RKIND*afac*ec)/ecUnits
-          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2._RKIND*afac*ecUnits &
+          ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2.0_RKIND*afac*ecUnits &
                                - dLambda_dec)/ecUnits
           ecjac_Er(i, j, k) = dG_dEr/ecUnits
           ecjac_HI(i, j, k) = (dG_dHI - dLambda_dHI)/ecUnits
@@ -1567,10 +1576,9 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
     end do
 
   else
-    write (0, *) 'gFLDProblem_LocalJac2: illegal Nchem =', Nchem
+    write (error_unit, *) "gFLDProblem_LocalJac2: illegal Nchem =", Nchem
   end if  ! Nchem
 
-  return
 end subroutine gFLDProblem_LocalJac2
 !=======================================================================
 
@@ -1638,6 +1646,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -1653,10 +1662,12 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   R_PREC, intent(in) :: time, HFrac, gamma, IsE, IsEsHI, IsEsHInu
   R_PREC, intent(in) :: TempStart, TempEnd
   R_PREC, intent(in) :: DenUnits, VelUnits, ErUnits, ecUnits, NiUnits, ecScale
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(in) :: &
     Era, eca, n_HIa, eha, rhoa, vx, vy, vz
   R_PREC, intent(in), dimension(NTempBins) :: k1Tb, k2Tb
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(out) :: &
     Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, ecjac_ec, ecjac_HI, &
     HIjac_Er, HIjac_ec, HIjac_HI
 
@@ -1676,49 +1687,49 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   ier = 1
 
   if (Model /= 4) then
-    write (0, *) 'gFLDProblem_LocalJac4: illegal Model =', Model
+    write (error_unit, *) "gFLDProblem_LocalJac4: illegal Model =", Model
   end if
 
   ! ensure that we're running with proper chemistry
   if (Nchem /= 1) then
-    write (0, *) 'gFLDProblem_LocalJac4: Nchem = ', Nchem, ' and Model =', &
-      Model, ' do not match!'
+    write (error_unit, *) "gFLDProblem_LocalJac4: Nchem = ", Nchem, " and Model =", &
+      Model, " do not match!"
     return
   end if
 
   ! initialize outputs to have all zero values
-  Erjac_Er = 0._RKIND
-  Erjac_ec = 0._RKIND
-  Erjac_HI = 0._RKIND
+  Erjac_Er = 0.0_RKIND
+  Erjac_ec = 0.0_RKIND
+  Erjac_HI = 0.0_RKIND
 
-  ecjac_Er = 0._RKIND
-  ecjac_HI = 0._RKIND
+  ecjac_Er = 0.0_RKIND
+  ecjac_HI = 0.0_RKIND
 
-  HIjac_Er = 0._RKIND
-  HIjac_ec = 0._RKIND
-  HIjac_HI = 0._RKIND
+  HIjac_Er = 0.0_RKIND
+  HIjac_ec = 0.0_RKIND
+  HIjac_HI = 0.0_RKIND
 
   ! initialize constants
-  afac = adot/a        ! adot/a
-  mp = mass_h          ! mass of a proton [g]
-  c = c_light         ! speed of light [cm/s]
-  hp = hplanck         ! Planck's constant [ergs*s]
-  kb = kboltz          ! boltzmann constant [erg/K]
+  afac = adot/a  ! adot/a
+  mp = mass_h  ! mass of a proton [g]
+  c = c_light  ! speed of light [cm/s]
+  hp = hplanck  ! Planck's constant [ergs*s]
+  kb = kboltz  ! boltzmann constant [erg/K]
   StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  min_temp = 0.1_RKIND     ! minimum temperature [K]
-  mol_weight = 0.6_RKIND   ! mean molecular mass
+  min_temp = 0.1_RKIND  ! minimum temperature [K]
+  mol_weight = 0.6_RKIND  ! mean molecular mass
   if (DualEnergy == 1) then
-    KEconst = 0._RKIND
+    KEconst = 0.0_RKIND
   else
     KEconst = 0.5_RKIND
   end if
-  grey = 1._RKIND
-  if (ESpectrum == -1) grey = 0._RKIND
+  grey = 1.0_RKIND
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   !   lookup table constants
   lTempS = log(TempStart)
   lTempE = log(TempEnd)
-  dlTemp = (lTempE - lTempS)/(1._RKIND*NTempBins - 1._RKIND)
+  dlTemp = (lTempE - lTempS)/(1.0_RKIND*NTempBins - 1.0_RKIND)
 
   do k = 1, Nz, 1
     do j = 1, Ny, 1
@@ -1730,7 +1741,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
         rho = rhoa(i, j, k)*DenUnits
         nHI = n_HIa(i, j, k)*NiUnits
         nH = Hfrac*rho/mp
-        nHII = max(nH - nHI, 0._RKIND)
+        nHII = max(nH - nHI, 0.0_RKIND)
         ne = nHII
         dnHI_dHI = NiUnits
         dnHII_dHI = -dnHI_dHI
@@ -1738,10 +1749,10 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
         ! compute temperature and shortcuts
         !*** For Model 4 with cosmology, the temperature is held in ecScale ***!
-        if (adot == 0._RKIND) then
+        if (adot == 0.0_RKIND) then
           eint = eca(i, j, k)*ecUnits + VelUnits*VelUnits*(eha(i, j, k) &
                                        - KEconst*(vx(i, j, k)**2 + vy(i, j, k)**2 + vz(i, j, k)**2))
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
           T = max(T, min_temp)
         else
           T = ecScale
@@ -1765,7 +1776,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
         ! [Hui & Gnedin, 1997: RI^B_{HII}]
         !   (still need this because table holds case A coefficient!)
         k2 = 2.753e-14_RKIND*lamT**(1.5_RKIND)* &
-             (1._RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
+             (1.0_RKIND + (lamT/2.74_RKIND)**(0.407_RKIND))**(-2.242_RKIND)
 
         ! compute Hydrogen photoionization rate & derivs
         G_HI = c*Er/hp*IsEsHInu/IsE
@@ -1774,24 +1785,23 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
         ! put it all together
         !   rhs_Er = -(afac*grey + c*kappaE)*Er/ErUnits
         Erjac_Er(i, j, k) = -afac*grey - c*kappaE
-        Erjac_ec(i, j, k) = 0._RKIND
+        Erjac_ec(i, j, k) = 0.0_RKIND
         Erjac_HI(i, j, k) = -c*Er*dkappaE_dHI/ErUnits
 
         !   rhs_HI = (k2*ne*nHII - nHI*(k1*ne + G_HI))/NiUnits
         HIjac_Er(i, j, k) = -nHI*dGHI_dEr/NiUnits
-        HIjac_ec(i, j, k) = 0._RKIND
+        HIjac_ec(i, j, k) = 0.0_RKIND
         HIjac_HI(i, j, k) = (k2*dne_dHI*nHII + k2*ne*dnHII_dHI &
                              - dnHI_dHI*(k1*ne + G_HI) - nHI*k1*dne_dHI)/NiUnits
 
-        ecjac_ec(i, j, k) = 0._RKIND
-        ecjac_Er(i, j, k) = 0._RKIND
-        ecjac_HI(i, j, k) = 0._RKIND
+        ecjac_ec(i, j, k) = 0.0_RKIND
+        ecjac_Er(i, j, k) = 0.0_RKIND
+        ecjac_HI(i, j, k) = 0.0_RKIND
 
       end do
     end do
   end do
 
-  return
 end subroutine gFLDProblem_LocalJac4
 !=======================================================================
 
@@ -1841,6 +1851,7 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -1854,9 +1865,11 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: ErUnits, NiUnits
   R_PREC, intent(in) :: IsE, IsEsHI
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(in) :: &
     Era, n_HIa
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(out) :: &
     Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, ecjac_ec, ecjac_HI, &
     HIjac_Er, HIjac_ec, HIjac_HI
 
@@ -1872,31 +1885,31 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   ! ensure that we're running with proper chemistry
   if (Nchem /= 1) then
-    write (0, *) 'gFLDProblem_LocalJac5: Nchem = ', Nchem, ' and Model =', &
-      Model, ' do not match!'
+    write (error_unit, *) "gFLDProblem_LocalJac5: Nchem = ", Nchem, " and Model =", &
+      Model, " do not match!"
     return
   end if
 
   ! initialize outputs to have all zero values
-  Erjac_Er = 0._RKIND
-  Erjac_ec = 0._RKIND
-  Erjac_HI = 0._RKIND
+  Erjac_Er = 0.0_RKIND
+  Erjac_ec = 0.0_RKIND
+  Erjac_HI = 0.0_RKIND
 
-  ecjac_Er = 0._RKIND
-  ecjac_HI = 0._RKIND
+  ecjac_Er = 0.0_RKIND
+  ecjac_HI = 0.0_RKIND
 
-  HIjac_Er = 0._RKIND
-  HIjac_ec = 0._RKIND
-  HIjac_HI = 0._RKIND
+  HIjac_Er = 0.0_RKIND
+  HIjac_ec = 0.0_RKIND
+  HIjac_HI = 0.0_RKIND
 
   ! initialize constants
-  c = c_light         ! speed of light [cm/s]
-  afac = adot/a        ! adot/a
-  grey = 1._RKIND
-  if (ESpectrum == -1) grey = 0._RKIND
+  c = c_light  ! speed of light [cm/s]
+  afac = adot/a  ! adot/a
+  grey = 1.0_RKIND
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   if (Model /= 5) then
-    write (0, *) 'gFLDProblem_LocalJac5: illegal Model =', Model
+    write (error_unit, *) "gFLDProblem_LocalJac5: illegal Model =", Model
   end if
 
   do k = 1, Nz, 1
@@ -1914,22 +1927,21 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
         ! put it all together
         ! rhs_Er = -(afac*grey + c*kappaE)*Er/ErUnits
         Erjac_Er(i, j, k) = -afac*grey - c*kappaE
-        Erjac_ec(i, j, k) = 0._RKIND
-        Erjac_HI(i, j, k) = 0._RKIND
+        Erjac_ec(i, j, k) = 0.0_RKIND
+        Erjac_HI(i, j, k) = 0.0_RKIND
 
-        HIjac_Er(i, j, k) = 0._RKIND
-        HIjac_ec(i, j, k) = 0._RKIND
-        HIjac_HI(i, j, k) = 0._RKIND
+        HIjac_Er(i, j, k) = 0.0_RKIND
+        HIjac_ec(i, j, k) = 0.0_RKIND
+        HIjac_HI(i, j, k) = 0.0_RKIND
 
-        ecjac_ec(i, j, k) = 0._RKIND
-        ecjac_Er(i, j, k) = 0._RKIND
-        ecjac_HI(i, j, k) = 0._RKIND
+        ecjac_ec(i, j, k) = 0.0_RKIND
+        ecjac_Er(i, j, k) = 0.0_RKIND
+        ecjac_HI(i, j, k) = 0.0_RKIND
 
       end do
     end do
   end do
 
-  return
 end subroutine gFLDProblem_LocalJac5
 !=======================================================================
 
@@ -1988,6 +2000,7 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -2003,9 +2016,11 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
   R_PREC, intent(in) :: PmC0, PmC1, PmC2, PmC3, PmC4
   R_PREC, intent(in) :: EmC0, EmC1, EmC2, EmC3, EmC4
   R_PREC, intent(in) :: DenUnits, VelUnits, ErUnits, ecUnits
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(in) :: &
     Era, eca, eha, rhoa, vx, vy, vz
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) :: &
+  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                    1 - NGzl:Nz + NGzr), intent(out) :: &
     Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec
 
   !--------------
@@ -2022,44 +2037,45 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
   ier = 1
 
   ! initialize outputs to have all zero values
-  Erjac_Er = 0._RKIND
-  Erjac_ec = 0._RKIND
-  ecjac_Er = 0._RKIND
+  Erjac_Er = 0.0_RKIND
+  Erjac_ec = 0.0_RKIND
+  ecjac_Er = 0.0_RKIND
 
   ! initialize constants
   pi = pi_val
-  afac = adot/a                      ! adot/a
-  mp = mass_h                        ! mass of a proton [g]
-  c = c_light                       ! speed of light    [cm/s]
-  hp = hplanck                       ! Planck's constant [ergs*s]
-  kb = kboltz                        ! boltzmann constant [erg/K]
-  rc = 7.56e-15_RKIND                ! radiation constant [erg/cm^3/K^4]
-  StBz = 5.6704e-5_RKIND            ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  min_temp = 0.1_RKIND               ! minimum temperature [K]
+  afac = adot/a  ! adot/a
+  mp = mass_h  ! mass of a proton [g]
+  c = c_light  ! speed of light    [cm/s]
+  hp = hplanck  ! Planck's constant [ergs*s]
+  kb = kboltz  ! boltzmann constant [erg/K]
+  rc = 7.56e-15_RKIND  ! radiation constant [erg/cm^3/K^4]
+  StBz = 5.6704e-5_RKIND  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  min_temp = 0.1_RKIND  ! minimum temperature [K]
   Cv = 2.218056e12_RKIND*kb/ev2erg  ! used for problem 205
   if (ProbType == 405) then
-    mol_weight = ev2erg/(gamma - 1._RKIND)/2.218056e12_RKIND/mp  ! mean molecular mass
+    ! mean molecular mass
+    mol_weight = ev2erg/(gamma - 1.0_RKIND)/2.218056e12_RKIND/mp
   else if (ProbType == 404) then
     mol_weight = 0.5_RKIND
   else
-    mol_weight = 0.6_RKIND   ! mean molecular mass
+    mol_weight = 0.6_RKIND  ! mean molecular mass
   end if
   if (DualEnergy == 1) then
-    KEconst = 0._RKIND
+    KEconst = 0.0_RKIND
   else
     KEconst = 0.5_RKIND
   end if
-  grey = 1._RKIND
-  if (ESpectrum == -1) grey = 0._RKIND
+  grey = 1.0_RKIND
+  if (ESpectrum == -1) grey = 0.0_RKIND
 
   if (Model /= 10) then
-    write (0, *) 'gFLDProblem_LocalJac10: illegal Model =', Model
+    write (error_unit, *) "gFLDProblem_LocalJac10: illegal Model =", Model
   end if
 
   ! ensure that we're running without chemistry
   if (Nchem /= 0) then
-    write (0, *) 'gFLDProblem_LocalJac10: Nchem = ', Nchem, ' and Model =', &
-      Model, ' do not match!'
+    write (error_unit, *) "gFLDProblem_LocalJac10: Nchem = ", Nchem, " and Model =", &
+      Model, " do not match!"
     return
   end if
 
@@ -2077,8 +2093,8 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
         eint = eca(i, j, k)*ecUnits + VelUnits*VelUnits*(eha(i, j, k) &
                                        - KEconst*(vx(i, j, k)**2 + vy(i, j, k)**2 + vz(i, j, k)**2))
         if (ProbType /= 405) then
-          T = (gamma - 1._RKIND)*mol_weight*mp*eint/kb
-          dT_dec = ecUnits*(gamma - 1._RKIND)*mol_weight*mp/kb
+          T = (gamma - 1.0_RKIND)*mol_weight*mp*eint/kb
+          dT_dec = ecUnits*(gamma - 1.0_RKIND)*mol_weight*mp/kb
         else
           T = eint/Cv
           dT_dec = ecUnits/Cv
@@ -2090,29 +2106,28 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
         kappaP = PmC0*(rho/PmC1)**PmC2*(T/PmC3)**PmC4
         kappaE = EmC0*(rho/EmC1)**EmC2*(T/EmC3)**EmC4
         dkappaP_dec = PmC0*PmC4*(rho/PmC1)**PmC2 &
-                      *(T/PmC3)**(PmC4 - 1._RKIND)*dT_dec/PmC3
+                      *(T/PmC3)**(PmC4 - 1.0_RKIND)*dT_dec/PmC3
         dkappaE_dec = EmC0*EmC4*(rho/EmC1)**EmC2 &
-                      *(T/EmC3)**(EmC4 - 1._RKIND)*dT_dec/EmC3
+                      *(T/EmC3)**(EmC4 - 1.0_RKIND)*dT_dec/EmC3
 
         ! compute emissivity and derivatives
         eta = kappaP*StBz/pi*T**4
         deta_dec = StBz/pi*T**4*dkappaP_dec &
-                   + 4._RKIND*kappaP*StBz/pi*T**3*dT_dec
+                   + 4.0_RKIND*kappaP*StBz/pi*T**3*dT_dec
 
         ! put it all together
         !   rhs_ec = (-2._RKIND*afac*ec + (c*kappaE*Er - 4._RKIND*pi*eta)/rho)/ecUnits
-        ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2._RKIND*afac*ecUnits &
-                             + (c*Er*dkappaE_dec - 4._RKIND*pi*deta_dec)/rho)/ecUnits
+        ecjac_ec(i, j, k) = (ecjac_ec(i, j, k) - 2.0_RKIND*afac*ecUnits &
+                             + (c*Er*dkappaE_dec - 4.0_RKIND*pi*deta_dec)/rho)/ecUnits
         ecjac_Er(i, j, k) = c*kappaE/rho*ErUnits/ecUnits
 
         !   rhs_Er = (4._RKIND*pi*eta - (afac*grey + c*kappaE)*Er)/ErUnits
         Erjac_Er(i, j, k) = -(afac*grey + c*kappaE)
-        Erjac_ec(i, j, k) = (4._RKIND*pi*deta_dec - c*Er*dkappaE_dec)/ErUnits
+        Erjac_ec(i, j, k) = (4.0_RKIND*pi*deta_dec - c*Er*dkappaE_dec)/ErUnits
 
       end do
     end do
   end do
 
-  return
 end subroutine gFLDProblem_LocalJac10
 !=======================================================================

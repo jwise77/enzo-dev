@@ -72,8 +72,8 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
   char *logname = new char[MAX_NAME_LENGTH];
-  strcpy(logname, "GRlog.");
-  strcat(logname, pid);
+  enzo::copy_str(logname, MAX_NAME_LENGTH, "GRlog.");
+  enzo::append_str(logname, MAX_NAME_LENGTH, pid);
 
   if (io_log)
     log_fptr = fopen(logname, "a");

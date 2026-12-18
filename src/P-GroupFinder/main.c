@@ -107,8 +107,8 @@ int main(int argc, char **argv) {
     exit(1);
   }
 
-  strcpy(path, argv[1]);
-  strcpy(basename, argv[2]);
+  enzo::copy_str(path, argv[1]);
+  enzo::copy_str(basename, argv[2]);
   Snapshot = atoi(argv[3]);
   formatType = atoi(argv[4]);
 

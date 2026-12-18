@@ -185,7 +185,7 @@ class enzo_timer {
   // Get a level section_performance by level
   section_performance *get_level(int level) {
     char level_name[256];
-    sprintf(level_name, "Level_%02d", level);
+    std::snprintf(level_name, sizeof(level_name), "Level_%02d", level);
     return get(level_name);
   }
 

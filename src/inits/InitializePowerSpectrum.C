@@ -25,15 +25,16 @@
 
 // function prototypes
 
-extern "C" void FORTRAN_NAME(qromo)(FLOAT (*func)(FLOAT *), FLOAT *a, FLOAT *b, FLOAT *ss,
-                                    void (*choose)());
-extern "C" void FORTRAN_NAME(midpnt)();
-extern "C" void FORTRAN_NAME(midinf)();
-extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in, FLOAT *zri_in,
-                                         FLOAT *hub_in);
-extern "C" FLOAT FORTRAN_NAME(calc_growth)(FLOAT *z);
-FLOAT ps_tophat(FLOAT *kptnr);
-FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species);
+extern "C" void FORTRAN_NAME(midpnt)(Real (*func)(Real *), Real *a, Real *b, Real *s, Eint *n);
+extern "C" void FORTRAN_NAME(midinf)(Real (*func)(Real *), Real *a, Real *b, Real *s, Eint *n);
+extern "C" void FORTRAN_NAME(qromo)(Real (*func)(Real *), Real *a, Real *b, Real *ss,
+                                    void (*choose)(Real (*)(Real *), Real *, Real *, Real *,
+                                                   Eint *));
+extern "C" void FORTRAN_NAME(set_common)(Real *lam0_in, Real *omega0_in, Real *zri_in,
+                                         Real *hub_in);
+extern "C" Real FORTRAN_NAME(calc_growth)(Real *z);
+Real ps_tophat(Real *kptnr);
+Real EvaluatePowerSpectrum(Real k, Eint Species);
 
 Eint InitializePowerSpectrum() {
   // Set amplitude based on sigma8

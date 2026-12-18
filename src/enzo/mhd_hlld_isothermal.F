@@ -17,7 +17,7 @@ c     --- /dcc
         R_PREC Uhll(7),Fhll(7)
         R_PREC FL(7),FR(7)
         R_PREC SL,SR,SL_rot,SR_rot
-        R_PREC cf,ca		! fast and Alfven velocities
+        R_PREC cf,ca            ! fast and Alfven velocities
         R_PREC rho,Bx,By,Bz,BB
         R_PREC u_L,v_L,w_L,u_R,v_R,w_R
         R_PREC ptL, ptR

@@ -118,9 +118,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
     this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
     enzo::format_to_buf(id, 16, "{:04d}", grid_id);
 
-    strcpy(LogName, base_name);
-    strcat(LogName, ".cubelog");
-    strcat(LogName, id);
+    enzo::copy_str(LogName, base_name);
+    enzo::append_str(LogName, ".cubelog");
+    enzo::append_str(LogName, id);
 
     if (io_log) {
       log_fptr = fopen(LogName, "a");
@@ -238,10 +238,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         // strcpy(GlueFile, base_name);
         // strcat(GlueFile, ".Density");
 
-        strcpy(FieldName, DataLabel[field]);
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".");
-        strcat(GlueFile, DataLabel[field]);
+        enzo::copy_str(FieldName, DataLabel[field]);
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".");
+        enzo::append_str(GlueFile, DataLabel[field]);
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", FieldName);
@@ -408,9 +408,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
     if (output_cube > -1) {
       if (ComovingCoordinates) {
-        strcpy(FieldName, "Temperature");
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".Temperature");
+        enzo::copy_str(FieldName, "Temperature");
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".Temperature");
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", FieldName);
@@ -609,9 +609,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           //          GravitatingMassFieldParticlesCellSize);
         }
 
-        strcpy(FieldName, "Dark_Matter_Density");
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".Dark_Matter_Density");
+        enzo::copy_str(FieldName, "Dark_Matter_Density");
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".Dark_Matter_Density");
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", FieldName);
@@ -809,10 +809,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
           m_size = TCount;
 
-          strcpy(PartName, ParticlePositionLabel[dim]);
-          strcpy(GlueFile, base_name);
-          strcat(GlueFile, ".");
-          strcat(GlueFile, ParticlePositionLabel[dim]);
+          enzo::copy_str(PartName, ParticlePositionLabel[dim]);
+          enzo::copy_str(GlueFile, base_name);
+          enzo::append_str(GlueFile, ".");
+          enzo::append_str(GlueFile, ParticlePositionLabel[dim]);
 
           if (io_log)
             enzo::print(log_fptr, "Field name = {}\n", PartName);
@@ -947,10 +947,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           for (i = 0; i < NumberOfParticles; i++)
             temp[i] = float(ParticleVelocity[dim][i]);
 
-          strcpy(PartName, ParticleVelocityLabel[dim]);
-          strcpy(GlueFile, base_name);
-          strcat(GlueFile, ".");
-          strcat(GlueFile, ParticleVelocityLabel[dim]);
+          enzo::copy_str(PartName, ParticleVelocityLabel[dim]);
+          enzo::copy_str(GlueFile, base_name);
+          enzo::append_str(GlueFile, ".");
+          enzo::append_str(GlueFile, ParticleVelocityLabel[dim]);
 
           if (io_log)
             enzo::print(log_fptr, "Field name = {}\n", PartName);
@@ -1078,9 +1078,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         for (i = 0; i < NumberOfParticles; i++)
           temp[i] = float(ParticleMass[i]);
 
-        strcpy(PartName, "particle_mass");
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".particle_mass");
+        enzo::copy_str(PartName, "particle_mass");
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".particle_mass");
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", PartName);
@@ -1207,9 +1207,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         for (i = 0; i < NumberOfParticles; i++)
           tempint[i] = ParticleNumber[i];
 
-        strcpy(PartName, "particle_index");
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".particle_index");
+        enzo::copy_str(PartName, "particle_index");
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".particle_index");
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", PartName);
@@ -1335,9 +1335,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         for (i = 0; i < NumberOfParticles; i++)
           tempint[i] = ParticleType[i];
 
-        strcpy(PartName, "particle_type");
-        strcpy(GlueFile, base_name);
-        strcat(GlueFile, ".particle_type");
+        enzo::copy_str(PartName, "particle_type");
+        enzo::copy_str(GlueFile, base_name);
+        enzo::append_str(GlueFile, ".particle_type");
 
         if (io_log)
           enzo::print(log_fptr, "Field name = {}\n", PartName);
@@ -1467,10 +1467,10 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           for (i = 0; i < NumberOfParticles; i++)
             temp[i] = float(ParticleAttribute[j][i]);
 
-          strcpy(PartName, ParticleAttributeLabel[j]);
-          strcpy(GlueFile, base_name);
-          strcat(GlueFile, ".");
-          strcat(GlueFile, ParticleAttributeLabel[j]);
+          enzo::copy_str(PartName, ParticleAttributeLabel[j]);
+          enzo::copy_str(GlueFile, base_name);
+          enzo::append_str(GlueFile, ".");
+          enzo::append_str(GlueFile, ParticleAttributeLabel[j]);
 
           if (io_log)
             enzo::print(log_fptr, "Field name = {}\n", PartName);

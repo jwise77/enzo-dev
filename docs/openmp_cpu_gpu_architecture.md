@@ -110,7 +110,7 @@ A codebase audit reveals two legacy patterns in Enzo that would corrupt the heap
    - `src/enzo/Grid_RadiationComputeDensities.C`
 2. **Whole-grid or individual-slot `delete[] BaryonField[f]` / `OldBaryonField[f]` sites**:
    - Whole-grid teardown: `src/enzo/Grid_destructor.C`, `src/enzo/Grid_CleanUp.C`, `src/enzo/Grid_DeleteBaryonFields.C`, `src/enzo/Grid_DeleteAllFields.C`, `src/enzo/Grid_DeleteAllButParticles.C`
-   - Individual field removal/replacement: `src/enzo/Grid_MHDCTEnergyToggle.C`, `src/enzo/Grid_DeleteObsoleteFields.C`, `src/enzo/Grid_DeleteEmissivity.C`, `src/enzo/Grid_InterpolateRadiationFromParent.C`, `src/enzo/TemperatureFieldToolsForComptonHeating.C`, `src/enzo/TemperatureFieldToolsH2Shielding.C`, `src/enzo/ProblemType_Python.C`
+   - Individual field removal/replacement: `src/enzo/Grid_MHDCTEnergyToggle.C`, `src/enzo/Grid_DeleteObsoleteFields.C`, `src/enzo/Grid_DeleteEmissivity.C`, `src/enzo/Grid_InterpolateRadiationFromParent.C`, `src/enzo/TemperatureFieldToolsForComptonHeating.C`, `src/enzo/TemperatureFieldToolsH2Shielding.C`
    - Temporary communication / projection / interpolation grids: `src/enzo/Grid_CommunicationSendRegion.C`, `src/enzo/Grid_ProjectSolutionToParentGrid.C`, `src/enzo/Grid_MHD_CID.C`, `src/enzo/Grid_WriteGridInterpolate.C`, `src/enzo/Grid_Group_WriteGridInterpolate.C`, `src/enzo/Grid_WriteCubeInterpolate.C`, `src/enzo/Grid_WriteNewMovieData.C`
 
 **Safe Ownership Rule**:

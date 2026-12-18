@@ -715,6 +715,8 @@ if __name__ == "__main__":
     # the path to the executable we're testing
     exe_path = os.path.join(options.repository, "bin/enzo")
     if not os.path.exists(exe_path):
+        exe_path = os.path.join(options.repository, "build/bin/enzo")
+    if not os.path.exists(exe_path):
         exe_path = os.path.join(options.repository, "src/enzo/enzo.exe")
 
     # If strict is set, then use it to set tolerance and bitwise 

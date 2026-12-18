@@ -42,7 +42,7 @@ Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
           }
         }
         if (present == true) {
-          strcpy(ActiveParticleType[ptype], "PopIII");
+          enzo::copy_str(ActiveParticleType[ptype], MAX_LINE_LENGTH, "PopIII");
           SetActiveParticleTypeCounts(ptype, numtypes);
         }
         break;
@@ -57,7 +57,7 @@ Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
           }
         }
         if (present == true) {
-          strcpy(ActiveParticleType[ptype], "CenOstriker");
+          enzo::copy_str(ActiveParticleType[ptype], MAX_LINE_LENGTH, "CenOstriker");
           SetActiveParticleTypeCounts(ptype, numtypes);
         }
         break;

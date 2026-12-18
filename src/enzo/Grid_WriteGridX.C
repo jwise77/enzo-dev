@@ -124,14 +124,14 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
   }
 
   char *name = new char[MAX_NAME_LENGTH];
-  strcpy(name, base_name);
-  strcat(name, id);
+  enzo::copy_str(name, MAX_NAME_LENGTH, base_name);
+  enzo::append_str(name, MAX_NAME_LENGTH, id);
 
   if (MyProcessorNumber == ProcessorNumber) {
     char *logname = new char[MAX_NAME_LENGTH];
-    strcpy(logname, base_name);
-    strcat(logname, id);
-    strcat(logname, ".log");
+    enzo::copy_str(logname, MAX_NAME_LENGTH, base_name);
+    enzo::append_str(logname, MAX_NAME_LENGTH, id);
+    enzo::append_str(logname, MAX_NAME_LENGTH, ".log");
     if (io_log)
       log_fptr = fopen(logname, "a");
     delete[] logname;

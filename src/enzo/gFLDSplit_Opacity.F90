@@ -56,6 +56,7 @@ subroutine gFLDSplit_Opacity(kappaE, time, rho, n_HI, n_HeI, n_HeII, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
 #include "fortran_types.def"
 
@@ -87,16 +88,16 @@ subroutine gFLDSplit_Opacity(kappaE, time, rho, n_HI, n_HeI, n_HeII, &
 !!$  write(*,*) 'Entering gFLDSplit::Opacity routine'
 
   ! initialize outputs to zero, flag to success
-  kappaE = 0._RKIND
+  kappaE = 0.0_RKIND
   ier = 1
 
   ! set shortcut values
-  mp = mass_h                    ! mass of a proton [g]
+  mp = mass_h  ! mass of a proton [g]
 
   ! compute opacity shortcuts
   HIconst = IsEsHI/IsE
-  HeIconst = IsEsHeI/IsE/4._RKIND
-  HeIIconst = IsEsHeII/IsE/4._RKIND
+  HeIconst = IsEsHeI/IsE/4.0_RKIND
+  HeIIconst = IsEsHeII/IsE/4.0_RKIND
 
   ! compute opacity over domain depending on number of chemical species
 
@@ -137,14 +138,12 @@ subroutine gFLDSplit_Opacity(kappaE, time, rho, n_HI, n_HeI, n_HeII, &
       end do
 
     else
-      write (0, *) 'gFLDSplit_Opacity ERROR: illegal Nchem =', Nchem, &
-        ', Model =', Model, ' requires Nchem = {1, 3}'
+      write (error_unit, *) "gFLDSplit_Opacity ERROR: illegal Nchem =", Nchem, &
+        ", Model =", Model, " requires Nchem = {1, 3}"
       ier = 0
     end if
 
   end if  ! Model
-
-  return
 
 end subroutine gFLDSplit_Opacity
 !=======================================================================

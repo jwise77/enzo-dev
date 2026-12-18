@@ -93,8 +93,8 @@ Eint grid::ZeusSolver(Real *gamma, Eint igamfield, Eint nhy, Real dx[], Real dy[
                       fluxes *SubgridFluxes[], Eint NumberOfColours, Eint colnum[], Eint bottom,
                       Real minsupecoef) {
   if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
-                        enzo::target::AccessMode::kReadOnly);
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
   }
   /*  Locals */
 

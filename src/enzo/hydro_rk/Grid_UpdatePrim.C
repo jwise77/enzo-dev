@@ -59,7 +59,7 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
 
   Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old,
       eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2, D_new, S1_new, S2_new,
-      S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0;
+      S3_new, Tau_new, cs = 0.0, Eint_new = 0.0;
 
   n = 0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -126,8 +126,7 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
         v2 = vx * vx + vy * vy + vz * vz;
         // If using polytropic EOS, calcuate etot using density
         if (EOSType > 0) {
-          EOS(p, D_new, eint, h, cs, dpdrho, dpde, EOSType, 0);
-          etot = eint + 0.5 * v2;
+          etot = enzo::rk::EvalBarotropicTotalEnergy(D_new, v2, static_cast<Real>(0.0), EOSType);
         }
 
         if (etot < 0 && EOSType == 0) {
@@ -151,23 +150,12 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
 
         if (DualEnergyFormalism) {
           v2 = vx * vx + vy * vy + vz * vz;
-          eint = Eint_new / D_new;
-          Real eint_du = eint;
-          Real eint1 = etot - 0.5 * v2;
-          Real emin = SmallT / (Mu * (Gamma - 1.0));
-          //float emin = 4.0*0.48999*D_new*pow(CellWidth[0][0],2)/(Gamma*(Gamma-1.0));
-
-          if (eint1 > 0) {
-            EOS(p, D_new, eint1, h, cs, dpdrho, dpde, EOSType, 2);
-          } else {
-            cs = 0.0;
-          }
-          if (cs * cs > DualEnergyFormalismEta1 * v2 && eint1 > 0.5 * eint) {
-            eint = eint1;
-          }
-          eint = enzo::max(eint, emin);
+          const Real eint_du = Eint_new / D_new;
+          Real eint1 = 0.0, etot_synced = etot;
+          enzo::rk::SyncDualEnergyPrimitive(D_new, etot, eint_du, v2, static_cast<Real>(0.0), false,
+                                            eint, etot_synced, eint1, p, cs);
           BaryonField[GENum][igrid] = eint;
-          BaryonField[TENum][igrid] = eint + 0.5 * v2;
+          BaryonField[TENum][igrid] = etot_synced;
 
           if (eint < 0.0) {
             enzo::print(

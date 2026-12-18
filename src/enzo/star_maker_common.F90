@@ -10,6 +10,7 @@
 !=======================================================================
 
 subroutine sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod, dvx, dvy, dvz, div)
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -32,6 +33,7 @@ end subroutine sm_vel_div
 !-----------------------------------------------------------------------
 
 subroutine sm_hopkins_selfbound(dvx, dvy, dvz, div, rho_cell, d1, x1, v1, dx, imethod, alpha)
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -71,7 +73,8 @@ subroutine sm_tdyn_and_jeans(rho_b, rho_dm, temp_cell, dx, d1, x1, t1, tdyn, bma
   bmass = rho_b*real(d1, kind=real64)*real(x1*dx, kind=real64)**3/SolarMass
   isosndsp2 = sndspdC*temp_cell
   jeanmass = pi_val/(6.0_RKIND*sqrt(rho_b*real(d1, kind=real64)))* &
-             real(pi_val*isosndsp2/GravConst, kind=real64)**1.5_RKIND/SolarMass
+             real(pi_val*isosndsp2/GravConst, kind=real64)**1.5_RKIND &
+             /SolarMass
 end subroutine sm_tdyn_and_jeans
 
 !-----------------------------------------------------------------------

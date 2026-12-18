@@ -3,8 +3,8 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC :: n, dir
-        R_PREC :: a(2*n)
+        INTG_PREC, intent(in) :: n, dir
+        R_PREC, intent(inout) :: a(2*n)
         INTG_PREC :: i
 
         if (dir == -1) then
@@ -19,5 +19,4 @@
           end do
         end if
 
-        return
-      end
+      end subroutine s66_st1

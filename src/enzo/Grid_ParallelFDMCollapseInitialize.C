@@ -69,8 +69,8 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
   char *logname = new char[MAX_NAME_LENGTH];
-  strcpy(logname, "TSlog.");
-  strcat(logname, pid);
+  enzo::copy_str(logname, MAX_NAME_LENGTH, "TSlog.");
+  enzo::append_str(logname, MAX_NAME_LENGTH, pid);
 
   if (io_log) {
     log_fptr = fopen(logname, "a");

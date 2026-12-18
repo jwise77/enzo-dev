@@ -135,18 +135,18 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
   enzo::format_to_buf(gpid, "{:04d}", ProcessorNumber);
 
   char *groupfilename = new char[MAX_LINE_LENGTH];
-  strcpy(groupfilename, base_name);
-  strcat(groupfilename, ".cpu");
-  strcat(groupfilename, pid);
+  enzo::copy_str(groupfilename, MAX_LINE_LENGTH, base_name);
+  enzo::append_str(groupfilename, MAX_LINE_LENGTH, ".cpu");
+  enzo::append_str(groupfilename, MAX_LINE_LENGTH, pid);
 
   char *procfilename = new char[MAX_LINE_LENGTH];
-  strcpy(procfilename, base_name);
-  strcat(procfilename, ".cpu");
-  strcat(procfilename, gpid);
+  enzo::copy_str(procfilename, MAX_LINE_LENGTH, base_name);
+  enzo::append_str(procfilename, MAX_LINE_LENGTH, ".cpu");
+  enzo::append_str(procfilename, MAX_LINE_LENGTH, gpid);
 
   char *name = new char[MAX_LINE_LENGTH];
-  strcpy(name, "/Grid");
-  strcat(name, id);
+  enzo::copy_str(name, MAX_LINE_LENGTH, "/Grid");
+  enzo::append_str(name, MAX_LINE_LENGTH, id);
 
   if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0) {
     enzo::print(fptr, "Task              = {}\n", ProcessorNumber);
@@ -607,7 +607,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
         /* Copy active part of field into grid */
 
-        hsize_t *dm_dims;
+        hsize_t *dm_dims = FullOutDims;
         if (CopyOnlyActive == TRUE) {
           dm_dims = OutDims;
           for (dim = 0; dim < GridRank; dim++) {
@@ -619,7 +619,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
                            GravitatingMassFieldParticlesCellSize) -
                 1;
           }
-        } else if (CopyOnlyActive == FALSE) {
+        } else {
           dm_dims = FullOutDims;
           FLOAT CellRightEdge;
           for (dim = 0; dim < GridRank; dim++) {

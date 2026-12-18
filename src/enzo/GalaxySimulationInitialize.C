@@ -172,7 +172,7 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
         enzo::read_param(line, "GalaxySimulationEquilibrateChem", GalaxySimulationEquilibrateChem);
     if (enzo::read_param_str(line, "GalaxySimulationEquilibriumFile", filename_holder,
                              MAX_LINE_LENGTH) == 1) {
-      strcpy(GalaxySimulationEquilibriumFile, filename_holder);
+      enzo::copy_str(GalaxySimulationEquilibriumFile, filename_holder);
       ret++;
     }
     ret += enzo::read_param(line, "GalaxySimulationGasHalo", GalaxySimulationGasHalo);

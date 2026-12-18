@@ -128,7 +128,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if (Coordinate == Cylindrical) {
-    Real rho, etot, eint, vx, vy, vz, v2, h, cs, p, dpdrho, dpde, Bx, By, Bz, B2;
+    Real rho, eint, vx, vy, vz, h, cs, p, dpdrho, dpde, Bx, By, Bz;
     FLOAT x, dtxinv;
     Eint n = 0, igrid;
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -144,14 +144,10 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
           Bx = BaryonField[B1Num][igrid];
           By = BaryonField[B2Num][igrid];
           Bz = BaryonField[B3Num][igrid];
-          if (DualEnergyFormalism) {
-            eint = BaryonField[GENum][igrid];
-          } else {
-            etot = BaryonField[TENum][igrid];
-            v2 = vx * vx + vy * vy + vz * vz;
-            B2 = Bx * Bx + By * By + Bz * Bz;
-            eint = etot - 0.5 * v2 - 0.5 * B2 / rho;
-          }
+          eint = enzo::eos::extract_internal_energy(
+              BaryonField[TENum][igrid],
+              DualEnergyFormalism ? BaryonField[GENum][igrid] : static_cast<Real>(0.0), rho, vx, vy,
+              vz, Bx, By, Bz, DualEnergyFormalism != 0, true);
 
           EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
 

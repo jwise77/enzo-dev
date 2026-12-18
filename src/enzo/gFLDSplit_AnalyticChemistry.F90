@@ -25,6 +25,7 @@ subroutine gFLDSplit_AnalyticChemistry(Er, ec, HI, HeI, HeII, Er0, ec0, &
 !  PURPOSE: Driver to call the correct routine depending on 'model'
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -89,13 +90,12 @@ subroutine gFLDSplit_AnalyticChemistry(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
   else
 
-    write (*, *) 'gFLDSplit_AnalyticChemistry: cannot process Model =', Model
-    write (*, *) '  returning with an error'
+    write (*, *) "gFLDSplit_AnalyticChemistry: cannot process Model =", Model
+    write (*, *) "  returning with an error"
 
   end if
 
   ! exit subroutine
-  return
 
 end subroutine gFLDSplit_AnalyticChemistry
 !=======================================================================
@@ -174,6 +174,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -204,13 +205,13 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 !--------------
 ! locals
   INTG_PREC :: i, j, k, l, sweeps, sweeps2
-  real*8 :: zr, Comp1, Comp2, CompX, CompT, KEconst, eint, gam
-  real*8 :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
-  real*8 :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn
-  real*8 :: res_Er, res_ec, res_HI, res_HeI, res_HeII, aval, dadt
-  real*8 :: Ernew, ecnew, HInew, HeInew, HeIInew, change, lam, lam2, FPtol
-  real*8 :: Erold, ecold, HIold, HeIold, HeIIold
-  real*8 :: rhoval, ecsrc, HIsrc, HeIsrc, HeIIsrc
+  real(kind=real64) :: zr, Comp1, Comp2, CompX, CompT, KEconst, eint, gam
+  real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
+  real(kind=real64) :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn
+  real(kind=real64) :: res_Er, res_ec, res_HI, res_HeI, res_HeII, aval, dadt
+  real(kind=real64) :: Ernew, ecnew, HInew, HeInew, HeIInew, change, lam, lam2, FPtol
+  real(kind=real64) :: Erold, ecold, HIold, HeIold, HeIIold
+  real(kind=real64) :: rhoval, ecsrc, HIsrc, HeIsrc, HeIIsrc
 
 !=======================================================================
 
@@ -220,8 +221,8 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   ! we only have this enabled for Model 1 (case B HII recomb rate),
   ! with chemistry
   if ((Nchem == 0) .or. (Model /= 1)) then
-    write (*, *) 'AnalyticChemistry1 ERROR: only implemented for Model 1 w/ chem', &
-      'called with Model =', Model, ' and Nchem = ', Nchem
+    write (*, *) "AnalyticChemistry1 ERROR: only implemented for Model 1 w/ chem", &
+      "called with Model =", Model, " and Nchem = ", Nchem
     ier = 0
     return
   end if
@@ -230,7 +231,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   gam = gamma
   HydFrac = HFrac
   deltat = dt
-  deltax = 1.d0   ! send in a dummy value since we aren't using radiation
+  deltax = 1.0e0_real64  ! send in a dummy value since we aren't using radiation
   int1 = IsE
   int2 = IsEsHI
   int3 = IsEsHInu
@@ -250,24 +251,24 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   nUn = NiUnits
   aval = a
   dadt = adot
-  Comp1 = 0.d0
-  Comp2 = 0.d0
+  Comp1 = 0.0e0_real64
+  Comp2 = 0.0e0_real64
   CompX = CompXray
   CompT = CompTemp
-  zr = 1.d0/(a*aUnits) - 1.d0
-  if (a*aUnits /= 1.d0) then
-    Comp1 = CompA*(1.d0 + zr)**4
-    Comp2 = 2.73d0*(1.d0 + zr)
+  zr = 1.0e0_real64/(a*aUnits) - 1.0e0_real64
+  if (a*aUnits /= 1.0e0_real64) then
+    Comp1 = CompA*(1.0e0_real64 + zr)**4
+    Comp2 = 2.73e0_real64*(1.0e0_real64 + zr)
   end if
-  KEconst = 0.5d0
-  if (DualEnergy == 1) KEconst = 0.d0
+  KEconst = 0.5e0_real64
+  if (DualEnergy == 1) KEconst = 0.0e0_real64
 
   ! set fixed-point iteration parameters
-  FPtol = 1.0d-8
+  FPtol = 1.0e-8_real64
   sweeps = 50
   sweeps2 = 10000
-  lam = 1.d0
-  lam2 = 0.1d0
+  lam = 1.0e0_real64
+  lam2 = 0.1e0_real64
 
   ! perform iteration based on chemistry
 
@@ -294,9 +295,9 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
             ! call the local residual routine
             call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                               res_HeI, res_HeII, Ernew, ecnew, 0.d0, 0.d0, 0.d0, &
-                                           Erold, ecold, 0.d0, 0.d0, 0.d0, deltat, deltax, rhoval, &
-                                               eint, 0.d0, ecsrc, 0.d0, 0.d0, 0.d0, gam, HydFrac, &
+                        res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
+                   Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
+                eint, 0.0e0_real64, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
                                            Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
@@ -324,9 +325,9 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
               ! call the local residual routine
               call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                                res_HeI, res_HeII, Ernew, ecnew, 0.d0, 0.d0, 0.d0, &
-                                           Erold, ecold, 0.d0, 0.d0, 0.d0, deltat, deltax, rhoval, &
-                                                eint, 0.d0, ecsrc, 0.d0, 0.d0, 0.d0, gam, HydFrac, &
+                        res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
+                   Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
+                eint, 0.0e0_real64, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
                                            Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
@@ -356,7 +357,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
     end do
 
     !    Hydrogen chemistry
-  elseif (Nchem == 1) then
+  else if (Nchem == 1) then
 
     ! iterate over the domain
     do k = 1, Nz
@@ -381,9 +382,9 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
             ! call the local residual routine
             call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.d0, 0.d0, &
-                                          Erold, ecold, HIold, 0.d0, 0.d0, deltat, deltax, rhoval, &
-                                               eint, 0.d0, ecsrc, HIsrc, 0.d0, 0.d0, gam, HydFrac, &
+                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
+                          Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
+                       eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
                                            Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
@@ -412,9 +413,9 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
               ! call the local residual routine
               call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.d0, 0.d0, &
-                                          Erold, ecold, HIold, 0.d0, 0.d0, deltat, deltax, rhoval, &
-                                               eint, 0.d0, ecsrc, HIsrc, 0.d0, 0.d0, gam, HydFrac, &
+                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
+                          Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
+                       eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
                                            Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
@@ -479,7 +480,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
             call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
-                                           rhoval, eint, 0.d0, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
+                                   rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
                                          HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
                                                CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -515,7 +516,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
               call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
-                                           rhoval, eint, 0.d0, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
+                                   rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
                                          HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
                                                  CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -556,7 +557,6 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
   end if
 
   ! exit subroutine
-  return
 
 end subroutine gFLDSplit_AnalyticChemistry1
 !=======================================================================
@@ -629,6 +629,7 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -651,10 +652,10 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 !--------------
 ! locals
   INTG_PREC :: i, j, k, Tidx, Tidxp
-  real*8 :: KEconst, eint, HydFrac, deltat, int1, int2, int3
-  real*8 :: dUn, rUn, nUn, res_Er, res_HI, aval, dadt, Ernew, HInew
-  real*8 :: Erold, HIold, rhoval, HIsrc, T, lamT, lTemp
-  real*8 :: lTempS, lTempE, dlTemp, Tl, Tr, Tfac, k1, k2
+  real(kind=real64) :: KEconst, eint, HydFrac, deltat, int1, int2, int3
+  real(kind=real64) :: dUn, rUn, nUn, res_Er, res_HI, aval, dadt, Ernew, HInew
+  real(kind=real64) :: Erold, HIold, rhoval, HIsrc, T, lamT, lTemp
+  real(kind=real64) :: lTempS, lTempE, dlTemp, Tl, Tr, Tfac, k1, k2
 
 !=======================================================================
 
@@ -664,8 +665,8 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
   ! we only have this enabled for Model 1 (case B HII recomb rate),
   ! with chemistry
   if ((Nchem /= 1) .or. (Model /= 4)) then
-    write (*, *) 'AnalyticChemistry4 ERROR: only implemented for Nchem = 1', &
-      'called with Model =', Model, ' and Nchem = ', Nchem
+    write (*, *) "AnalyticChemistry4 ERROR: only implemented for Nchem = 1", &
+      "called with Model =", Model, " and Nchem = ", Nchem
     ier = 0
     return
   end if
@@ -681,17 +682,17 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
   nUn = NiUnits
   aval = a
   dadt = adot
-  KEconst = 0.5d0
-  if (DualEnergy == 1) KEconst = 0.d0
+  KEconst = 0.5e0_real64
+  if (DualEnergy == 1) KEconst = 0.0e0_real64
 
   ! first compute the fixed temperature (isothermal model)
   T = ecScale
 
   ! now compute the Hydrogen reaction rates
-  lamT = 3.15614d5/T
+  lamT = 3.15614e5_real64/T
   lTempS = log(TempStart)
   lTempE = log(TempEnd)
-  dlTemp = (lTempE - lTempS)/(1.d0*NTempBins - 1.d0)
+  dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
   lTemp = min(max(log(T), lTempS), lTempE)
   Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
   Tidxp = Tidx + 1
@@ -703,8 +704,8 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
   ! compute case B Hydrogen recombination coefficient
   ! [Hui & Gnedin, 1997: RI^B_{HII}]
   !   (still need this because table holds case A coefficient!)
-  k2 = 2.753d-14*lamT**(1.5d0)* &
-       (1.d0 + (lamT/2.74d0)**(0.407d0))**(-2.242d0)
+  k2 = 2.753e-14_real64*lamT**(1.5e0_real64)* &
+       (1.0e0_real64 + (lamT/2.74e0_real64)**(0.407e0_real64))**(-2.242e0_real64)
 
   ! iterate over the domain
   do k = 1, Nz
@@ -721,7 +722,7 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 
         ! call the local residual routine
         call gFLDProblem_AnalyticLocResid4(res_Er, res_HI, Ernew, HInew, &
-                                      Erold, HIold, deltat, rhoval, 0.d0, HIsrc, HydFrac, 0_IKIND, &
+                              Erold, HIold, deltat, rhoval, 0.0e0_real64, HIsrc, HydFrac, 0_IKIND, &
                                            aval, dadt, int1, int2, int3, k1, k2, dUn, rUn, nUn, ier)
 
         ! check the error flag
@@ -735,7 +736,6 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
   end do
 
   ! exit subroutine
-  return
 
 end subroutine gFLDSplit_AnalyticChemistry4
 !=======================================================================
@@ -784,6 +784,7 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -805,9 +806,9 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 !--------------
 ! locals
   INTG_PREC :: i, j, k, l
-  real*8 :: zr, KEconst, eint, gam, deltat, aUn, dUn, vUn, lUn, tUn, rUn
-  real*8 :: eUn, nUn, kap, res_Er, res_ec, aval, dadt, Ernew, ecnew
-  real*8 :: Erold, ecold, rhoval, ecsrc
+  real(kind=real64) :: zr, KEconst, eint, gam, deltat, aUn, dUn, vUn, lUn, tUn, rUn
+  real(kind=real64) :: eUn, nUn, kap, res_Er, res_ec, aval, dadt, Ernew, ecnew
+  real(kind=real64) :: Erold, ecold, rhoval, ecsrc
 
 !=======================================================================
 
@@ -829,8 +830,8 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
   nUn = NiUnits
   aval = a
   dadt = adot
-  KEconst = 0.5d0
-  if (DualEnergy == 1) KEconst = 0.d0
+  KEconst = 0.5e0_real64
+  if (DualEnergy == 1) KEconst = 0.0e0_real64
 
   ! iterate over the domain
   do k = 1, Nz
@@ -850,7 +851,7 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 
         ! call the local residual routine
         call gFLDProblem_AnalyticLTEResid(res_Er, res_ec, Ernew, &
-                                          ecnew, Erold, ecold, deltat, rhoval, eint, 0.d0, &
+                                          ecnew, Erold, ecold, deltat, rhoval, eint, 0.0e0_real64, &
                                           ecsrc, kap, gam, Model, PType, 0_IKIND, aval, dadt, aUn, &
                                           dUn, lUn, tUn, rUn, eUn, nUn, ier)
 
@@ -865,7 +866,6 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
   end do
 
   ! exit subroutine
-  return
 
 end subroutine gFLDSplit_AnalyticChemistry10
 !=======================================================================
@@ -946,6 +946,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -965,7 +966,8 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
     IsEsHeII, IsEsHeIInu
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
     :: vx, vy, vz, rho, eh, src_Er, src_ec, src_HI, src_HeI, src_HeII
-  R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
+  R_PREC, intent(inout), dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, &
+                                   1 - NGzl:Nz + NGzr) :: &
     ec, Er, HI, HeI, HeII
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr) :: &
     ecres, HIres, HeIres, HeIIres
@@ -977,15 +979,15 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 !--------------
 ! locals
   INTG_PREC :: ijk, i, j, k, l, l2, sweeps, sweeps2, lmax, lmin, lsum, Tidx, Tidxp
-  real*8 :: chmin, chmax, chsum, eint, gam
-  real*8 :: FPtol, lam, lam2, change, zr, Comp1, Comp2, CompX, CompT, KEconst
-  real*8 :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
-  real*8 :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn, rhoval
-  real*8 :: res_Er, res_ec, res_HI, res_HeI, res_HeII, aval, dadt
-  real*8 :: Ernew, ecnew, HInew, HeInew, HeIInew
-  real*8 :: Erold, ecold, HIold, HeIold, HeIIold
-  real*8 :: Ersrc, ecsrc, HIsrc, HeIsrc, HeIIsrc
-  real*8 :: T, lamT, lTemp, lTempS, lTempE, dlTemp, Tl, Tr, Tfac, k1, k2
+  real(kind=real64) :: chmin, chmax, chsum, eint, gam
+  real(kind=real64) :: FPtol, lam, lam2, change, zr, Comp1, Comp2, CompX, CompT, KEconst
+  real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
+  real(kind=real64) :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn, rhoval
+  real(kind=real64) :: res_Er, res_ec, res_HI, res_HeI, res_HeII, aval, dadt
+  real(kind=real64) :: Ernew, ecnew, HInew, HeInew, HeIInew
+  real(kind=real64) :: Erold, ecold, HIold, HeIold, HeIIold
+  real(kind=real64) :: Ersrc, ecsrc, HIsrc, HeIsrc, HeIIsrc
+  real(kind=real64) :: T, lamT, lTemp, lTempS, lTempE, dlTemp, Tl, Tr, Tfac, k1, k2
 
 !=======================================================================
 
@@ -995,8 +997,8 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   ! we only have this enabled for Models 1 & 4 (case B HII recomb rate),
   ! with chemistry
   if ((Nchem == 0) .or. ((Model /= 1) .and. (Model /= 4))) then
-    write (*, *) 'AnalyticInitGuess ERROR: only implemented for Models 1 & 4', &
-      ' w/ chem, called with Model =', Model, ' and Nchem = ', Nchem
+    write (*, *) "AnalyticInitGuess ERROR: only implemented for Models 1 & 4", &
+      " w/ chem, called with Model =", Model, " and Nchem = ", Nchem
     ier = 0
     return
   end if
@@ -1005,7 +1007,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   gam = gamma
   HydFrac = HFrac
   deltat = dt
-  deltax = (dx*dy*dz)**(1.d0/3.d0)
+  deltax = (dx*dy*dz)**(1.0e0_real64/3.0e0_real64)
   int1 = IsE
   int2 = IsEsHI
   int3 = IsEsHInu
@@ -1025,24 +1027,24 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   nUn = NiUnits
   aval = a
   dadt = adot
-  Comp1 = 0.d0
-  Comp2 = 0.d0
+  Comp1 = 0.0e0_real64
+  Comp2 = 0.0e0_real64
   CompX = CompXray
   CompT = CompTemp
-  zr = 1.d0/(a*aUnits) - 1.d0
-  if (a*aUnits /= 1.d0) then
-    Comp1 = CompA*(1.d0 + zr)**4
-    Comp2 = 2.73d0*(1.d0 + zr)
+  zr = 1.0e0_real64/(a*aUnits) - 1.0e0_real64
+  if (a*aUnits /= 1.0e0_real64) then
+    Comp1 = CompA*(1.0e0_real64 + zr)**4
+    Comp2 = 2.73e0_real64*(1.0e0_real64 + zr)
   end if
-  KEconst = 0.5d0
-  if (DualEnergy == 1) KEconst = 0.d0
+  KEconst = 0.5e0_real64
+  if (DualEnergy == 1) KEconst = 0.0e0_real64
 
   ! set some parameters for the Gauss-Seidel iteration
-  FPtol = 1.0d-8
+  FPtol = 1.0e-8_real64
   sweeps = 50
   sweeps2 = 10000
-  lam = 1.d0
-  lam2 = 0.1d0
+  lam = 1.0e0_real64
+  lam2 = 0.1e0_real64
 
   ! perform method based on chemistry/model
 
@@ -1052,10 +1054,10 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
     T = ecScale
 
     ! now compute the Hydrogen reaction rates
-    lamT = 3.15614d5/T
+    lamT = 3.15614e5_real64/T
     lTempS = log(TempStart)
     lTempE = log(TempEnd)
-    dlTemp = (lTempE - lTempS)/(1.d0*NTempBins - 1.d0)
+    dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
     lTemp = min(max(log(T), lTempS), lTempE)
     Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
     Tidxp = Tidx + 1
@@ -1067,8 +1069,8 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
     ! compute case B Hydrogen recombination coefficient
     ! [Hui & Gnedin, 1997: RI^B_{HII}]
     !   (still need this because table holds case A coefficient!)
-    k2 = 2.753d-14*lamT**(1.5d0)* &
-         (1.d0 + (lamT/2.74d0)**(0.407d0))**(-2.242d0)
+    k2 = 2.753e-14_real64*lamT**(1.5e0_real64)* &
+         (1.0e0_real64 + (lamT/2.74e0_real64)**(0.407e0_real64))**(-2.242e0_real64)
 
     ! iterate over the domain
     do k = 1, Nz
@@ -1141,7 +1143,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
       end do
     end do
 
-  else     ! model /= 4
+  else  ! model /= 4
 
     !    no chemistry
     if (Nchem == 0) then
@@ -1167,9 +1169,9 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
               ! call the local residual routine
               call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                                res_HeI, res_HeII, Ernew, ecnew, 0.d0, 0.d0, 0.d0, &
-                                                 Erold, ecold, 0.d0, 0.d0, 0.d0, deltat, deltax, &
-                                                rhoval, eint, Ersrc, ecsrc, 0.d0, 0.d0, 0.d0, gam, &
+                        res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
+                           Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, &
+                        rhoval, eint, Ersrc, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, &
                                               HydFrac, Model, ESpectrum, aval, dadt, Comp1, Comp2, &
                                            CompX, CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -1199,9 +1201,9 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
                 ! call the local residual routine
                 call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                                res_HeI, res_HeII, Ernew, ecnew, 0.d0, 0.d0, 0.d0, &
-                                                   Erold, ecold, 0.d0, 0.d0, 0.d0, deltat, deltax, &
-                                                rhoval, eint, Ersrc, ecsrc, 0.d0, 0.d0, 0.d0, gam, &
+                        res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
+                           Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, &
+                        rhoval, eint, Ersrc, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, &
                                               HydFrac, Model, ESpectrum, aval, dadt, Comp1, Comp2, &
                                            CompX, CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -1264,9 +1266,9 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
               ! call the local residual routine
               call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.d0, 0.d0, &
-                                                 Erold, ecold, HIold, 0.d0, 0.d0, deltat, deltax, &
-                                               rhoval, eint, Ersrc, ecsrc, HIsrc, 0.d0, 0.d0, gam, &
+                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
+                                  Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, &
+                               rhoval, eint, Ersrc, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, &
                                               HydFrac, Model, ESpectrum, aval, dadt, Comp1, Comp2, &
                                            CompX, CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -1298,9 +1300,9 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
                 ! call the local residual routine
                 call gFLDProblem_AnalyticLocResid1(res_Er, res_ec, res_HI, &
-                                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.d0, 0.d0, &
-                                                  Erold, ecold, HIold, 0.d0, 0.d0, deltat, deltax, &
-                                               rhoval, eint, Ersrc, ecsrc, HIsrc, 0.d0, 0.d0, gam, &
+                               res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
+                                  Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, &
+                               rhoval, eint, Ersrc, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, &
                                               HydFrac, Model, ESpectrum, aval, dadt, Comp1, Comp2, &
                                            CompX, CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
@@ -1457,7 +1459,6 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
   end if  ! model
 
   ! exit subroutine
-  return
 
 end subroutine gFLDSplit_AnalyticInitGuess
 !=======================================================================
@@ -1506,6 +1507,7 @@ subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
   !  LOCALS:
   !
   !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -1513,68 +1515,68 @@ subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
   ! argument declarations
   INTG_PREC, intent(in) :: Model, PType, ESpectrum
   INTG_PREC, intent(out) :: ier
-  real*8, intent(in) :: a, adot
-  real*8, intent(in) :: dt, gamma, kappa
-  real*8, intent(in) :: DenUnits, TimeUnits, LenUnits, &
-                        ErUnits, ecUnits, aUnits, NiUnits
-  real*8, intent(in) :: Er, ec, Er0, ec0, rho, eint, src_Er, src_ec
-  real*8, intent(out) :: Erres, ecres
+  real(kind=real64), intent(in) :: a, adot
+  real(kind=real64), intent(in) :: dt, gamma, kappa
+  real(kind=real64), intent(in) :: DenUnits, TimeUnits, LenUnits, &
+                                   ErUnits, ecUnits, aUnits, NiUnits
+  real(kind=real64), intent(in) :: Er, ec, Er0, ec0, rho, eint, src_Er, src_ec
+  real(kind=real64), intent(out) :: Erres, ecres
 
   !--------------
   ! locals
-  real*8 :: afac, StBz, c, kb, mp, min_temp, min_rad, grey, eta
-  real*8 :: ecval, Erval, rhoval, Eranal, ecanal
-  real*8 :: T, P1, Q1, P2, Q2
+  real(kind=real64) :: afac, StBz, c, kb, mp, min_temp, min_rad, grey, eta
+  real(kind=real64) :: ecval, Erval, rhoval, Eranal, ecanal
+  real(kind=real64) :: T, P1, Q1, P2, Q2
 
   !=======================================================================
 
   ! initialize outputs to have all zero values, flag to success
   ier = 1
-  ecres = 0.d0
-  Erres = 0.d0
+  ecres = 0.0e0_real64
+  Erres = 0.0e0_real64
 
   ! initialize constants
   afac = adot/a
-  StBz = 5.6704d-5            ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
-  c = c_light                 ! speed of light [cm/s]
-  kb = kboltz                  ! boltzmann constant [erg/K]
-  mp = mass_h                  ! Mass of a proton [g]
-  min_temp = 1.d0              ! minimum temperature [K]
-  min_rad = 0.d0              ! minimum radiation density [ergs/cm^3]
-  grey = 1.d0                  ! grey vs monochromatic coeff for eqns
-  if (ESpectrum == -1) grey = 0.d0
+  StBz = 5.6704e-5_real64  ! Stefan-Boltzmann constant [ergs/(s cm^2 K^4)]
+  c = c_light  ! speed of light [cm/s]
+  kb = kboltz  ! boltzmann constant [erg/K]
+  mp = mass_h  ! Mass of a proton [g]
+  min_temp = 1.0e0_real64  ! minimum temperature [K]
+  min_rad = 0.0e0_real64  ! minimum radiation density [ergs/cm^3]
+  grey = 1.0e0_real64  ! grey vs monochromatic coeff for eqns
+  if (ESpectrum == -1) grey = 0.0e0_real64
 
   ! get shortcut values time-centered variables
-  Erval = (Er0 + Er)*0.5d0*ErUnits
-  ecval = (ec0 + ec)*0.5d0*ecUnits
+  Erval = (Er0 + Er)*0.5e0_real64*ErUnits
+  ecval = (ec0 + ec)*0.5e0_real64*ecUnits
   rhoval = rho*DenUnits
 
   ! compute temperature and ODE terms
-  if (PType == 405) then   ! Lowrie & Edwards radiating shock
-    T = (eint + ecval)/2.218056d12/kb*ev2erg
+  if (PType == 405) then  ! Lowrie & Edwards radiating shock
+    T = (eint + ecval)/2.218056e12_real64/kb*ev2erg
   else
     if (PType == 404) then
-      T = (gamma - 1.0)*0.5d0*mp*(eint + ecval)/kb
+      T = (gamma - 1.0_RKIND)*0.5e0_real64*mp*(eint + ecval)/kb
     else
-      T = (gamma - 1.0)*0.6d0*mp*(eint + ecval)/kb
+      T = (gamma - 1.0_RKIND)*0.6e0_real64*mp*(eint + ecval)/kb
     end if
   end if
   T = max(T, min_temp)
-  eta = 4.d0*kappa*NiUnits*StBz*T**4
+  eta = 4.0e0_real64*kappa*NiUnits*StBz*T**4
 
   ! compute radiation ODE rates
   P1 = grey*afac + c*kappa*NiUnits
   Q1 = (src_Er + eta)/ErUnits
 
   ! compute gas ODE rates
-  P2 = 2.d0*afac
+  P2 = 2.0e0_real64*afac
   Q2 = (src_ec + (c*kappa*NiUnits*Erval - eta)/rhoval)/ecUnits
 
   ! compute quasi-steady-state solution for Er, place in Eranal
-  if (abs(P1) < 1.0d-14) then
+  if (abs(P1) < 1.0e-14_real64) then
     Eranal = Er0 + Q1*dt
   else
-    if (P1*dt > 7.0d2) then
+    if (P1*dt > 7.0e2_real64) then
       Eranal = Q1/P1
     else
       Eranal = (Er0 - Q1/P1)*exp(-P1*dt) + Q1/P1
@@ -1582,10 +1584,10 @@ subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
   end if
 
   ! compute quasi-steady-state solution for ec, place in ecanal
-  if (abs(P2) < 1.0d-14) then
+  if (abs(P2) < 1.0e-14_real64) then
     ecanal = ec0 + Q2*dt
   else
-    if (P2*dt > 7.0d2) then
+    if (P2*dt > 7.0e2_real64) then
       ecanal = Q2/P2
     else
       ecanal = (ec0 - Q2/P2)*exp(-P2*dt) + Q2/P2
@@ -1603,22 +1605,21 @@ subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
   ! check some things
   !    this statement checks if Eranal = NaN
   if (Eranal /= Eranal) then
-    print *, 'NaN encountered in AnalyticLTEResid (Er)!!'
-    print '(2(A,es12.5))', '   P =', P1, ', Q =', Q1
+    print *, "NaN encountered in AnalyticLTEResid (Er)!!"
+    print "(2(A,es12.5))", "   P =", P1, ", Q =", Q1
     ier = 0
     return
   end if
 
   !    this statement checks if ecanal = NaN
   if (ecanal /= ecanal) then
-    print *, 'NaN encountered in AnalyticLTEResid (ec)!!'
-    print '(2(A,es12.5))', '   P =', P2, ', Q =', Q2
+    print *, "NaN encountered in AnalyticLTEResid (ec)!!"
+    print "(2(A,es12.5))", "   P =", P2, ", Q =", Q2
     ier = 0
     return
   end if
 
   ! exit subroutine
-  return
 
 end subroutine gFLDProblem_AnalyticLTEResid
 !=======================================================================

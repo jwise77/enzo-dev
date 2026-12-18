@@ -3,7 +3,7 @@
 #include "error.def"
 
 !=======================================================================
-!/////////////////////  SUBROUTINE SOLVE_RATE  \\\\\\\\\\\\\\\\\\\\\\\\\
+!=====================  SUBROUTINE SOLVE_RATE  =========================
 
   subroutine solve_rate_cool( &
     d, e, ge, u, v, w, de, &
@@ -123,6 +123,7 @@
 !
 !-----------------------------------------------------------------------
 
+    use, intrinsic :: iso_fortran_env, only: error_unit, real64, output_unit
     implicit none
 #include "fortran_types.def"
 
@@ -186,17 +187,14 @@
 
 !  Parameters
 
-    INTG_PREC :: itmax
-    parameter(itmax=10000)
+    INTG_PREC, parameter :: itmax = 10000
 
 #ifdef CONFIG_BFLOAT_4
-    R_PREC :: tolerance
-    parameter(tolerance=1.e-5_RKIND)
+    R_PREC, parameter :: tolerance = 1.0e-5_RKIND
 #endif
 
 #ifdef CONFIG_BFLOAT_8
-    R_PREC :: tolerance
-    parameter(tolerance=1.e-10_RKIND)
+    R_PREC, parameter :: tolerance = 1.0e-10_RKIND
 #endif
 
 !  Locals
@@ -205,9 +203,9 @@
 !$  INTG_PREC, external :: enzo_omp_inner_threads
     INTG_PREC :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
     R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, dx_cgs
-    real*8 :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
-    real*8 :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
-              eqt1, eqt2, eqtdef, dheq, heq, dlogtem
+    real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
+    real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
+                         eqt1, eqt2, eqtdef, dheq, heq, dlogtem
 
     !  row temporaries
 
@@ -231,7 +229,7 @@
 
     !  Cooling/heating row locals
 
-    real*8, dimension(:), allocatable :: &
+    real(kind=real64), dimension(:), allocatable :: &
       ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, reHII, &
       reHeII1, reHeII2, reHeIII, brem, edot, cieco
     R_PREC, dimension(:), allocatable :: &
@@ -253,13 +251,13 @@
 
     dom = urho*(aye**3)/mass_h
     tbase1 = utim
-    xbase1 = uxyz/(aye*uaye)    ! uxyz is [x]*a      = [x]*[a]*a'        '
+    xbase1 = uxyz/(aye*uaye)  ! uxyz is [x]*a      = [x]*[a]*a'        '
     dx_cgs = dx*xbase1
-    dbase1 = urho*(aye*uaye)**3 ! urho is [dens]/a^3 = [dens]/([a]*a')^3 '
+    dbase1 = urho*(aye*uaye)**3  ! urho is [dens]/a^3 = [dens]/([a]*a')^3 '
     coolunit = (uaye**5*xbase1**2*mass_h**2)/(tbase1**3*dbase1)
     uvel = uxyz/utim
 !      chunit = (7.17775e-12_RKIND)/(2._RKIND*uvel*uvel*mh)   ! 4.5 eV per H2 formed
-    chunit = (ev2erg)/(2._RKIND*uvel*uvel*mass_h)   ! 1 eV per H2 formed
+    chunit = (ev2erg)/(2.0_RKIND*uvel*uvel*mass_h)  ! 1 eV per H2 formed
 
     dlogtem = (log(temend) - log(temstart))/real(nratec - 1, RKIND)
 
@@ -399,7 +397,7 @@
 
       if (iradcoupled .eq. 1 .and. iradstep .eq. 1) then
         do i = is + 1, ie + 1
-          if (kphHI(i, j, k) .gt. 0._RKIND) then
+          if (kphHI(i, j, k) .gt. 0.0_RKIND) then
             itmask(i) = .true.
           else
             itmask(i) = .false.
@@ -430,7 +428,7 @@
 !        Set time elapsed to zero for each cell in 1D section
 
       do i = is + 1, ie + 1
-        ttot(i) = 0._RKIND
+        ttot(i) = 0.0_RKIND
       end do
 
 !        ------------------ Loop over subcycles ----------------
@@ -519,17 +517,19 @@
           if (itmask(i)) then
 !              Bound from below to prevent numerical errors
 
-            if (abs(dedot(i)) .lt. tiny) &
+            if (abs(dedot(i)) .lt. tiny) then
               dedot(i) = min(tiny, de(i, j, k))
-            if (abs(HIdot(i)) .lt. tiny) &
+            end if
+            if (abs(HIdot(i)) .lt. tiny) then
               HIdot(i) = min(tiny, HI(i, j, k))
+            end if
 
 !              If the net rate is almost perfectly balanced then set
 !                  it to zero (since it is zero to available precision)
 
             if (min(abs(k1(i)*de(i, j, k)*HI(i, j, k)), &
                     abs(k2(i)*HII(i, j, k)*de(i, j, k)))/ &
-                max(abs(dedot(i)), abs(HIdot(i))) .gt. 1.e6_RKIND) then
+                max(abs(dedot(i)), abs(HIdot(i))) .gt. 1.0e6_RKIND) then
               dedot(i) = tiny
               HIdot(i) = tiny
             end if
@@ -552,9 +552,9 @@
                           abs(0.1_RKIND*HI(i, j, k)/HIdot(i)), &
                           dt - ttot(i), 0.5_RKIND*dt)
 
-            if (d(i, j, k)*dom .gt. 1.e8_RKIND .and. edot(i) .gt. 0._RKIND .and. &
+            if (d(i, j, k)*dom .gt. 1.0e8_RKIND .and. edot(i) .gt. 0.0_RKIND .and. &
                 ispecies .gt. 1 .and. (iradtrans .eq. 0 .or. &
-                                       (iradtrans .eq. 1 .and. kphHI(i, j, k) .lt. 0._RKIND))) then
+                                       (iradtrans .eq. 1 .and. kphHI(i, j, k) .lt. 0.0_RKIND))) then
               ! Equilibrium value for H is:
               !  H = (-1.0 / (4*k22)) * (k13 - sqrt(8 k13 k22 rho + k13^2))
               ! We now want this to change by 10% or less, but we're only
@@ -572,8 +572,8 @@
                        (k22a(indixe(i) + 1) - k22a(indixe(i)))*eqtdef
               eqk132 = k13a(indixe(i)) + &
                        (k13a(indixe(i) + 1) - k13a(indixe(i)))*eqtdef
-              heq2 = (-1._RKIND/(4._RKIND*eqk222))*(eqk132 - &
-                                      sqrt(8._RKIND*eqk132*eqk222*fh*d(i, j, k) + eqk132**2._RKIND))
+              heq2 = (-1.0_RKIND/(4.0_RKIND*eqk222))*(eqk132 - &
+                                    sqrt(8.0_RKIND*eqk132*eqk222*fh*d(i, j, k) + eqk132**2.0_RKIND))
 
               eqt1 = max(log(tgas(i)) - 0.1_RKIND*dlogtem, t1(i))
               eqtdef = (eqt1 - t1(i))/(t2(i) - t1(i))
@@ -581,16 +581,16 @@
                        (k22a(indixe(i) + 1) - k22a(indixe(i)))*eqtdef
               eqk131 = k13a(indixe(i)) + &
                        (k13a(indixe(i) + 1) - k13a(indixe(i)))*eqtdef
-              heq1 = (-1._RKIND/(4._RKIND*eqk221))*(eqk131 - &
-                                      sqrt(8._RKIND*eqk131*eqk221*fh*d(i, j, k) + eqk131**2._RKIND))
+              heq1 = (-1.0_RKIND/(4.0_RKIND*eqk221))*(eqk131 - &
+                                    sqrt(8.0_RKIND*eqk131*eqk221*fh*d(i, j, k) + eqk131**2.0_RKIND))
 
               dheq = (abs(heq2 - heq1)/(exp(eqt2) - exp(eqt1))) &
                      *(tgas(i)/p2d(i))*edot(i)
-              heq = (-1._RKIND/(4._RKIND*k22(i)))*(k13(i) - &
-                                      sqrt(8._RKIND*k13(i)*k22(i)*fh*d(i, j, k) + k13(i)**2._RKIND))
+              heq = (-1.0_RKIND/(4.0_RKIND*k22(i)))*(k13(i) - &
+                                    sqrt(8.0_RKIND*k13(i)*k22(i)*fh*d(i, j, k) + k13(i)**2.0_RKIND))
               !write(0,*) heq2, heq1, eqt2, eqt1, tgas(i), p2d(i),
 !     &                     edot(i)
-              if (d(i, j, k)*dom .gt. 1.e18_RKIND .and. i .eq. 4) write (0, *) &
+              if (d(i, j, k)*dom .gt. 1.0e18_RKIND .and. i .eq. 4) write (error_unit, *) &
                 HI(i, j, k)/heq, edot(i), tgas(i)
               dtit(i) = min(dtit(i), 0.1_RKIND*heq/dheq)
             end if
@@ -601,8 +601,8 @@
 !              Output some debugging information if required
 !#ifndef _OPENMP
 !$omp critical
-            if (dtit(i)/dt .gt. 1.e-2_RKIND .and. iter .gt. 800 .and. &
-                abs((dt - ttot(i))/dt) .gt. 1.e-3_RKIND) then
+            if (dtit(i)/dt .gt. 1.0e-2_RKIND .and. iter .gt. 800 .and. &
+                abs((dt - ttot(i))/dt) .gt. 1.0e-3_RKIND) then
               write (4, 1000) iter, i, j, k, dtit(i), &
                 ttot(i), dt, de(i, j, k), dedot(i), HI(i, j, k), HIdot(i), &
                 tgas(i), dedot_prev(i), HIdot_prev(i)
@@ -614,17 +614,17 @@
                 -k7(i)*de(i, j, k)*HI(i, j, k), &
                 -k8(i)*HM(i, j, k)*HI(i, j, k), &
                 -k9(i)*HII(i, j, k)*HI(i, j, k), &
-                -k10(i)*H2II(i, j, k)*HI(i, j, k)/2._RKIND, &
-                -2._RKIND*k22(i)*HI(i, j, k)**2*HI(i, j, k), &
+                -k10(i)*H2II(i, j, k)*HI(i, j, k)/2.0_RKIND, &
+                -2.0_RKIND*k22(i)*HI(i, j, k)**2*HI(i, j, k), &
                 +k2(i)*HII(i, j, k)*de(i, j, k), &
-                +2._RKIND*k13(i)*HI(i, j, k)*H2I(i, j, k)/2._RKIND, &
-                +k11(i)*HII(i, j, k)*H2I(i, j, k)/2._RKIND, &
-                +2._RKIND*k12(i)*de(i, j, k)*H2I(i, j, k)/2._RKIND, &
+                +2.0_RKIND*k13(i)*HI(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
+                +k11(i)*HII(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
+                +2.0_RKIND*k12(i)*de(i, j, k)*H2I(i, j, k)/2.0_RKIND, &
                 +k14(i)*HM(i, j, k)*de(i, j, k), &
                 +k15(i)*HM(i, j, k)*HI(i, j, k), &
-                +2._RKIND*k16(i)*HM(i, j, k)*HII(i, j, k), &
-                +2._RKIND*k18(i)*H2II(i, j, k)*de(i, j, k)/2._RKIND, &
-                +k19(i)*H2II(i, j, k)*HM(i, j, k)/2._RKIND
+                +2.0_RKIND*k16(i)*HM(i, j, k)*HII(i, j, k), &
+                +2.0_RKIND*k18(i)*H2II(i, j, k)*de(i, j, k)/2.0_RKIND, &
+                +k19(i)*H2II(i, j, k)*HM(i, j, k)/2.0_RKIND
             end if
 !$omp end critical
 !#endif /* _OPENMP */
@@ -632,10 +632,10 @@
 1000        format(i5, 3(i3, 1x), 1p, 11(e11.3))
 1100        format(1p, 20(e11.3))
 #endif /* WRITE_COOLING_DEBUG */
-          else               ! itmask
+          else  ! itmask
             dtit(i) = dt
           end if
-        end do               ! end loop over i
+        end do  ! end loop over i
 
 !           Compute maximum timestep for cooling/heating
 
@@ -645,7 +645,7 @@
 !              (the gamma used here is the right one even for H2 since p2d
 !               is calculated with this gamma).
 
-            energy = max(p2d(i)/(gamma - 1._RKIND), tiny)
+            energy = max(p2d(i)/(gamma - 1.0_RKIND), tiny)
 
 !              This is an alternate energy calculation, based directly on
 !              the code's specific energy field, which differs from the above
@@ -659,8 +659,9 @@
 !              If the temperature is at the bottom of the temperature look-up
 !              table and edot < 0, then shut off the cooling.
 
-            if (tgas(i) .le. 1.01_RKIND*temstart .and. edot(i) .lt. 0._RKIND) &
+            if (tgas(i) .le. 1.01_RKIND*temstart .and. edot(i) .lt. 0.0_RKIND) then
               edot(i) = tiny
+            end if
             if (abs(edot(i)) .lt. tiny) edot(i) = tiny
 !
 !              Compute timestep for 10% change
@@ -673,9 +674,9 @@
                           dt - ttot(i), dtit(i))
 !              endif
 
-            if (dtit(i) .ne. dtit(i)) then !#####
+            if (dtit(i) .ne. dtit(i)) then  !#####
 !$omp critical
-              write (6, *) 'HUGE dtit :: ', energy, edot(i), dtit(i), &
+              write (output_unit, *) "HUGE dtit :: ", energy, edot(i), dtit(i), &
                 dt, ttot(i), abs(0.1_RKIND*energy/edot(i)), &
                 real(abs(0.1_RKIND*energy/edot(i)), RKIND)
 !$omp end critical
@@ -683,11 +684,11 @@
 
 #define NO_FORTRAN_DEBUG
 #ifdef FORTRAN_DEBUG
-            if (ge(i, j, k) .le. 0._RKIND .and. idual .eq. 1) &
-              write (6, *) 'a', ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
+            if (ge(i, j, k) .le. 0.0_RKIND .and. idual .eq. 1) &
+              write (output_unit, *) "a", ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
             if (idual .eq. 1 .and. &
-                ge(i, j, k) + edot(i)/d(i, j, k)*dtit(i) .le. 0._RKIND) &
-              write (6, *) i, j, k, iter, ge(i, j, k), edot(i), tgas(i), &
+                ge(i, j, k) + edot(i)/d(i, j, k)*dtit(i) .le. 0.0_RKIND) &
+              write (output_unit, *) i, j, k, iter, ge(i, j, k), edot(i), tgas(i), &
               energy, de(i, j, k), ttot(i), d(i, j, k), e(i, j, k)
 #endif /* FORTRAN_DEBUG */
 
@@ -696,17 +697,17 @@
 
 !#ifndef _OPENMP
 !$omp critical
-            if (((dtit(i)/dt .lt. 1.e-2_RKIND .and. iter .gt. 800) &
+            if (((dtit(i)/dt .lt. 1.0e-2_RKIND .and. iter .gt. 800) &
                  .or. iter .gt. itmax - 100) .and. &
-                abs((dt - ttot(i))/dt) .gt. 1.e-3_RKIND) &
+                abs((dt - ttot(i))/dt) .gt. 1.0e-3_RKIND) &
               write (3, 2000) i, j, k, iter, ge(i, j, k), edot(i), tgas(i), &
               energy, de(i, j, k), ttot(i), d(i, j, k), e(i, j, k), dtit(i)
 !$omp end critical
 !#endif /* _OPENMP */
 2000        format(4(i4, 1x), 1p, 10(e14.3))
 #endif /* WRITE_COOLING_DEBUG */
-          end if   ! itmask
-        end do   ! end loop over i
+          end if  ! itmask
+        end do  ! end loop over i
 
 !           Update total and gas energy
 
@@ -730,11 +731,11 @@
 !                 if (ge(i,j,k) .le. tiny) ge(i,j,k) = (energy +
 !     &              edot(i)*dtit(i))/d(i,j,k)
 #ifdef WRITE_COOLING_DEBUG
-              if (ge(i, j, k) .le. 0._RKIND) write (3, *) &
-                'a', ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
+              if (ge(i, j, k) .le. 0.0_RKIND) write (3, *) &
+                "a", ge(i, j, k), energy, d(i, j, k), e(i, j, k), iter
 #endif /* WRITE_COOLING_DEBUG */
             end if
-          end if               ! itmask
+          end if  ! itmask
         end do
 
 !           Solve rate equations with one linearly implicit Gauss-Seidel
@@ -767,7 +768,7 @@
 
 !           If all cells are done (on this slice), then exit
 
-        if (abs(dt - ttmin) .lt. tolerance*dt) go to 9999
+        if (abs(dt - ttmin) .lt. tolerance*dt) goto 9999
 
 !           Next subcycle iteration
 
@@ -779,21 +780,21 @@
 
       if (iter .gt. itmax) then
 !$omp critical
-        write (0, *) 'inside if statement solve rate cool:', is, ie
-        write (6, *) 'MULTI_COOL iter > ', itmax, ' at j,k =', j, k
-        write (0, *) 'FATAL error (2) in MULTI_COOL'
-        write (0, '(" dt = ",1pe10.3," ttmin = ",1pe10.3)') dt, ttmin
-        write (0, '((16(1pe8.1)))') (dtit(i), i=is + 1, ie + 1)
-        write (0, '((16(1pe8.1)))') (ttot(i), i=is + 1, ie + 1)
-        write (0, '((16(1pe8.1)))') (edot(i), i=is + 1, ie + 1)
-        write (0, '((16(l3)))') (itmask(i), i=is + 1, ie + 1)
+        write (error_unit, *) "inside if statement solve rate cool:", is, ie
+        write (output_unit, *) "MULTI_COOL iter > ", itmax, " at j,k =", j, k
+        write (error_unit, *) "FATAL error (2) in MULTI_COOL"
+        write (error_unit, '(" dt = ",1pe10.3," ttmin = ",1pe10.3)') dt, ttmin
+        write (error_unit, "((16(1pe8.1)))") (dtit(i), i=is + 1, ie + 1)
+        write (error_unit, "((16(1pe8.1)))") (ttot(i), i=is + 1, ie + 1)
+        write (error_unit, "((16(1pe8.1)))") (edot(i), i=is + 1, ie + 1)
+        write (error_unit, "((16(l3)))") (itmask(i), i=is + 1, ie + 1)
         WARNING_MESSAGE
 !$omp end critical
       end if
 
       if (iter .gt. itmax/2_IKIND) then
 !$omp critical
-        write (6, *) 'MULTI_COOL iter,j,k =', iter, j, k
+        write (output_unit, *) "MULTI_COOL iter,j,k =", iter, j, k
 !$omp end critical
       end if
 !
@@ -908,5 +909,4 @@
                          d, is, ie, js, je, ks, ke, &
                          in, jn, kn, imax, ispecies, imetal, fh, dtoh)
 
-    return
   end subroutine solve_rate_cool

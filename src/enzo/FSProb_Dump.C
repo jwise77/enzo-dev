@@ -52,7 +52,7 @@ Eint FSProb::Dump(EnzoVector *ucur) {
   }
 
   char *ofile = new char[12];
-  strcpy(ofile, "Ef.vec");
+  enzo::copy_str(ofile, 12, "Ef.vec");
   if (debug)
     enzo::print(stderr, "  writing FS radiation to {}\n", ofile);
   sol->writeall(ofile, 0);

@@ -74,10 +74,10 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
   enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
 
-  strcpy(AmiraFileName, NewMovieName);
-  strcat(AmiraFileName, fileID);
-  strcat(AmiraFileName, pid);
-  strcat(AmiraFileName, ".hdf5");
+  enzo::copy_str(AmiraFileName, 80, NewMovieName);
+  enzo::append_str(AmiraFileName, 80, fileID);
+  enzo::append_str(AmiraFileName, 80, pid);
+  enzo::append_str(AmiraFileName, 80, ".hdf5");
 
   Eint field;
   Eint nFields = 0;
@@ -91,9 +91,9 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
     FieldNames[field] = new char[64];
 
     if (MovieDataField[field] != TEMPERATURE_FIELD)
-      strcpy(FieldNames[field], DataLabel[MovieDataField[field]]);
+      enzo::copy_str(FieldNames[field], 64, DataLabel[MovieDataField[field]]);
     else
-      strcpy(FieldNames[field], "Temperature");
+      enzo::copy_str(FieldNames[field], 64, "Temperature");
   }
 
   if (Movie3DVolumes > 0) {
@@ -110,11 +110,11 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
     if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
         NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
       char *AmiraParticleFileName = new char[80];
-      strcpy(AmiraParticleFileName, NewMovieName);
-      strcat(AmiraParticleFileName, "Particle");
-      strcat(AmiraParticleFileName, fileID);
-      strcat(AmiraParticleFileName, pid);
-      strcat(AmiraParticleFileName, ".hdf5");
+      enzo::copy_str(AmiraParticleFileName, 80, NewMovieName);
+      enzo::append_str(AmiraParticleFileName, 80, "Particle");
+      enzo::append_str(AmiraParticleFileName, 80, fileID);
+      enzo::append_str(AmiraParticleFileName, 80, pid);
+      enzo::append_str(AmiraParticleFileName, 80, ".hdf5");
 
       MetaData.AmiraGrid.AMRHDF5CreateSeparateParticles(
           AmiraParticleFileName, (NewMovieParticleOn > 0), NumberOfParticleAttributes, error);

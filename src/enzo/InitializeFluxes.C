@@ -36,7 +36,8 @@ void ensure_flux_host_slab(fluxes *Fluxes) {
   }
   const Eint rank = Fluxes->FluxRank;
   const Eint nfields = Fluxes->FluxNumFields;
-  Fluxes->FluxHostSlab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(Fluxes->FluxSlabBytes));
+  Fluxes->FluxHostSlab =
+      static_cast<Real *>(enzo::device_pool::alloc_host_slab(Fluxes->FluxSlabBytes));
   for (Eint dim = 0; dim < rank; ++dim) {
     const std::size_t fsz = static_cast<std::size_t>(Fluxes->FluxFaceSize[dim]);
     for (Eint field = 0; field < nfields; ++field) {

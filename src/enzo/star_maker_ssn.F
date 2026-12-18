@@ -908,7 +908,6 @@ c          thermal energy in the host zone
 c
 c
 c
-   10       continue
           endif !! End of check to see if this is a star particle
 c
   100     continue
@@ -916,7 +915,6 @@ c
         enddo
 c
 c      write(6,*) 'star_feedback7: end'
-  200   continue
 
         return
       end

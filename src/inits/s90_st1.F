@@ -1,7 +1,7 @@
 #include "../enzo/fortran.def"
       subroutine s90_st1( a, n, dir )
 
-        use singleton
+        use singleton, only: fftintk, fftkind, fftlogk, fftn
 
         implicit none
 #include "../enzo/fortran_types.def"

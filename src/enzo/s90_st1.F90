@@ -1,13 +1,13 @@
 #include "fortran.def"
       subroutine s90_st1(a, n, dir)
 
-        use singleton
+        use singleton, only: fftintk, fftkind, fftlogk, fftn
 
         implicit none
 #include "fortran_types.def"
 
-        integer(fftintk) :: n, dir
-        complex(fftkind) :: a(n)
+        integer(fftintk), intent(in) :: n, dir
+        complex(fftkind), intent(inout) :: a(n)
 
         integer(fftintk) :: i
         integer(fftintk) :: sn(1)
@@ -26,5 +26,4 @@
           end do
         end if
 
-        return
-      end
+      end subroutine s90_st1

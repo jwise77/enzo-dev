@@ -1106,14 +1106,14 @@ c
 *
 *              Compute block row of U.
 *
-              CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', JB,
+              CALL UTRSM( 'L', 'L', 'N', 'U', JB,
      $                    N-J-JB+1_IKIND, ONE, A(J,J), LDA, A(J,J+JB),
      $                    LDA )
               IF( J+JB.LE.M ) THEN
 *
 *                 Update trailing submatrix.
 *
-                CALL UGEMM( 'No transpose', 'No transpose',
+                CALL UGEMM( 'N', 'N',
      $                      M-J-JB+1_IKIND, N-J-JB+1_IKIND, JB, -ONE,
      $                      A(J+JB,J), LDA, A(J,J+JB), LDA, ONE,
      $                      A(J+JB,J+JB), LDA )
@@ -1250,12 +1250,12 @@ c
 *
 *        Solve L*X = B, overwriting B with X.
 *
-          CALL UTRSM( 'Left', 'Lower', 'No transpose', 'Unit', N, NRHS,
+          CALL UTRSM( 'L', 'L', 'N', 'U', N, NRHS,
      $                ONE, A, LDA, B, LDB )
 *
 *        Solve U*X = B, overwriting B with X.
 *
-          CALL UTRSM( 'Left', 'Upper', 'No transpose', 'Non-unit', N,
+          CALL UTRSM( 'L', 'U', 'N', 'N', N,
      $                NRHS, ONE, A, LDA, B, LDB )
         ELSE
 *
@@ -1263,12 +1263,12 @@ c
 *
 *        Solve U'*X = B, overwriting B with X.
 *
-          CALL UTRSM( 'Left', 'Upper', 'Transpose', 'Non-unit', N, NRHS,
+          CALL UTRSM( 'L', 'U', 'T', 'N', N, NRHS,
      $                ONE, A, LDA, B, LDB )
 *
 *        Solve L'*X = B, overwriting B with X.
 *
-          CALL UTRSM( 'Left', 'Lower', 'Transpose', 'Unit', N, NRHS, ONE,
+          CALL UTRSM( 'L', 'L', 'T', 'U', N, NRHS, ONE,
      $                A, LDA, B, LDB )
 *
 *        Apply row interchanges to the solution vectors.

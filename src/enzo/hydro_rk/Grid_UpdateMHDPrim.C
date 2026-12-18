@@ -66,9 +66,8 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
 
   Real rho_old, vx_old, vy_old, vz_old, etot_old, Tau_old,
       eint_old = 0.0, rho, vx, vy, vz, etot, Tau, eint = 0.0, p = 0.0, v2 = 0.0, D_new, S1_new,
-      S2_new, S3_new, Tau_new, h, cs, dpdrho, dpde, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By,
-      Bz, Bx_new, By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0,
-      ECR_new = 0.0;
+      S2_new, S3_new, Tau_new, cs = 0.0, Eint_new = 0.0, Bx_old, By_old, Bz_old, Bx, By, Bz, Bx_new,
+      By_new, Bz_new, Phi_old, Phi, Phi_new, B2, ecr_old = 0.0, ecr = 0.0, ECR_new = 0.0;
 
   Real rhou, lenu, tempu, tu, velu;
   GetUnits(&rhou, &lenu, &tempu, &tu, &velu, Time);
@@ -170,10 +169,9 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
 
         // if using polytropic EOS, calculate etot directly from density
         if (EOSType > 0) {
-          EOS(p, D_new, eint, h, cs, dpdrho, dpde, EOSType, 0);
           v2 = vx * vx + vy * vy + vz * vz;
           B2 = Bx_new * Bx_new + By_new * By_new + Bz_new * Bz_new;
-          etot = eint + 0.5 * v2 + 0.5 * B2 / D_new;
+          etot = enzo::rk::EvalBarotropicTotalEnergy(D_new, v2, B2 / D_new, EOSType);
         }
 
         BaryonField[DensNum][igrid] = D_new;
@@ -191,22 +189,12 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
         if (DualEnergyFormalism) {
           v2 = vx * vx + vy * vy + vz * vz;
           B2 = Bx_new * Bx_new + By_new * By_new + Bz_new * Bz_new;
-          eint = Eint_new / D_new;
-          Real emin = SmallT / (Mu * (Gamma - 1.0));
-
-          Real eint1 = etot - 0.5 * v2 - 0.5 * B2 / D_new;
-          if (eint1 > 0) {
-            EOS(p, D_new, eint1, h, cs, dpdrho, dpde, EOSType, 2);
-          } else {
-            cs = 0.0;
-          }
-          if (cs * cs > DualEnergyFormalismEta1 * v2 &&
-              cs * cs > DualEnergyFormalismEta1 * B2 / D_new && eint1 > 0.5 * eint) {
-            eint = eint1;
-          }
-          eint = enzo::max(eint, emin);
+          const Real eint_du = Eint_new / D_new;
+          Real eint1 = 0.0, etot_synced = etot;
+          enzo::rk::SyncDualEnergyPrimitive(D_new, etot, eint_du, v2, B2 / D_new, true, eint,
+                                            etot_synced, eint1, p, cs);
           BaryonField[GENum][igrid] = eint;
-          BaryonField[TENum][igrid] = eint + 0.5 * v2 + 0.5 * B2 / D_new;
+          BaryonField[TENum][igrid] = etot_synced;
 
           if (ProblemType == 251) {
             //    BaryonField[DensNum][igrid] = 1;

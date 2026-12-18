@@ -72,19 +72,17 @@ Eint gFLDSplit::Dump(EnzoVector *ucur) {
       enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
   }
 
-  char *ofile = new char[12];
+  char *ofile = new char[64];
   char *tmp_str = new char[64];
   for (Eint ns = 0; ns <= Nchem + 1; ns++) {
     enzo::format_to_buf(tmp_str, 64, "{}", ns);
 
-    strcpy(ofile, "u0_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 64, "u0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile, ns);
 
-    strcpy(ofile, "u_");
-    strcat(strcat(ofile, tmp_str), ".vec");
+    enzo::format_to_buf(ofile, 64, "u_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile, ns);

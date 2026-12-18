@@ -115,7 +115,7 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 #endif
 
   // store the original parameter file name, in case we need it later
-  strcpy(PrevParameterFileName, name);
+  enzo::copy_str(PrevParameterFileName, name);
 
   char pid[MAX_TASK_TAG_SIZE];
 
@@ -136,8 +136,8 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 
   /* WS: Read random forcing data */
   if (DrivenFlowProfile) {
-    strcpy(forcingname, name);
-    strcat(forcingname, ForcingSuffix);
+    enzo::copy_str(forcingname, name);
+    enzo::append_str(forcingname, ForcingSuffix);
     if (debug)
       enzo::print("Group_ReadAllData: reading file {}.\n", forcingname);
     if (Forcing.ReadSpectrum(forcingname) == FAIL) {
@@ -146,8 +146,8 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
     }
 
     /* Load state of RNG */
-    strcpy(mtname, name);
-    strcat(mtname, MTSuffix);
+    enzo::copy_str(mtname, name);
+    enzo::append_str(mtname, MTSuffix);
     if (debug)
       enzo::print("Group_ReadAllData: reading file {}.\n", mtname);
     if (mt_read(mtname) == FAIL) {
@@ -182,9 +182,9 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
-  strcpy(groupfilename, name);
-  strcat(groupfilename, CPUSuffix);
-  strcat(groupfilename, pid);
+  enzo::copy_str(groupfilename, name);
+  enzo::append_str(groupfilename, CPUSuffix);
+  enzo::append_str(groupfilename, pid);
 
   /* Read Boundary condition info. */
   Eint BRerr = 0;
@@ -208,14 +208,14 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
     }
   }
 
-  strcat(MetaData.BoundaryConditionName, hdfsuffix);
+  enzo::append_str(MetaData.BoundaryConditionName, MAX_LINE_LENGTH, hdfsuffix);
   if (fptr != NULL)
     fclose(fptr);
 
   /* Create the memory map name */
 
-  strcpy(memorymapname, name);
-  strcat(memorymapname, MemoryMapSuffix);
+  enzo::copy_str(memorymapname, name);
+  enzo::append_str(memorymapname, MemoryMapSuffix);
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
   /* Read the memory map */
@@ -248,8 +248,8 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 
   /* Create hierarchy name and grid base name. */
 
-  strcpy(hierarchyname, name);
-  strcat(hierarchyname, HierarchySuffix);
+  enzo::copy_str(hierarchyname, name);
+  enzo::append_str(hierarchyname, HierarchySuffix);
 
   //  if (HierarchyFileInputFormat == 0) {
   if (HierarchyFileInputFormat % 2 == 0) {
@@ -479,8 +479,8 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
   if ((RadiationFieldType >= 10 && RadiationFieldType <= 11) ||
       (RadiationData.RadiationShield == TRUE && RadiationFieldType != 12)) {
     FILE *Radfptr;
-    strcpy(radiationname, name);
-    strcat(radiationname, RadiationSuffix);
+    enzo::copy_str(radiationname, name);
+    enzo::append_str(radiationname, RadiationSuffix);
     if ((Radfptr = fopen(radiationname, "r")) == NULL) {
       ENZO_VFAIL("Error opening radiation file {}.\n", name)
     }

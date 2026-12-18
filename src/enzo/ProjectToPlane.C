@@ -336,8 +336,8 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
     enzo::print("Writing projected planes to {}.\n", ProjectionFileName);
 
   char *logname = new char[MAX_NAME_LENGTH];
-  strcpy(logname, ProjectionFileName);
-  strcat(logname, ".log");
+  enzo::copy_str(logname, MAX_NAME_LENGTH, ProjectionFileName);
+  enzo::append_str(logname, MAX_NAME_LENGTH, ".log");
   log_fptr = fopen(logname, "a");
   delete[] logname;
 

@@ -83,6 +83,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 !  LOCALS:
 !
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: error_unit, real64
   implicit none
 #include "fortran_types.def"
 
@@ -96,8 +97,8 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   R_PREC, intent(in) :: kappa_c, dt, theta, dx, dy, dz
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, intent(in) :: E(*), E0(*), eta(*), kappa_arr(*)
-  real*8, intent(out) :: mat(*)
-  real*8, intent(out) :: rhs(*)
+  real(kind=real64), intent(out) :: mat(*)
+  real(kind=real64), intent(out) :: rhs(*)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
@@ -113,7 +114,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                               NGyl, NGyr, NGzl, NGzr, xlface, xrface, ylface, yrface, zlface, &
                               zrface, ier)
 
-  elseif (rank == 2) then
+  else if (rank == 2) then
 
     call FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                               kappa_arr, kappa_c, eta, dt, a, a0, adot, adot0, theta, lUn, &
@@ -121,7 +122,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                               x0e, x1s, x1e, Nx, Ny, NGxl, NGxr, NGyl, NGyr, xlface, xrface, &
                               ylface, yrface, ier)
 
-  elseif (rank == 1) then
+  else if (rank == 1) then
 
     call FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                               kappa_arr, kappa_c, eta, dt, a, a0, adot, adot0, theta, lUn, &
@@ -129,7 +130,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
                               NGxr, xlface, xrface, ier)
 
   else
-    write (0, *) 'FSProb_SetupSystem error: illegal rank =', rank
+    write (error_unit, *) "FSProb_SetupSystem error: illegal rank =", rank
   end if
 
 end subroutine FSProb_SetupSystem
@@ -147,6 +148,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 !
 !  PURPOSE: 3D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -161,40 +163,41 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
     :: E, E0, eta, kappa
-  real*8, intent(out) :: mat(7, x0s:x0e, x1s:x1e, x2s:x2e)
-  real*8, intent(out) :: rhs(x0s:x0e, x1s:x1e, x2s:x2e)
+  real(kind=real64), intent(out) :: mat(7, x0s:x0e, x1s:x1e, x2s:x2e)
+  real(kind=real64), intent(out) :: rhs(x0s:x0e, x1s:x1e, x2s:x2e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
   !--------------
   ! locals
   INTG_PREC :: i, j, k
-  real*8 :: dtfac, dtfac0, kap, kap0, eps, mu
-  real*8 :: c, dxi, dxi0, dyi, dyi0, dzi, dzi0
-  real*8 :: afac, afac0, Edir(3), Emax, delta_nU
-  real*8 :: E0d_x, Ed_x, E0d_y, Ed_y, E0d_z, Ed_z
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
+  real(kind=real64) :: c, dxi, dxi0, dyi, dyi0, dzi, dzi0
+  real(kind=real64) :: afac, afac0, Emax, delta_nU
+  real(kind=real64) :: Edir(3)
+  real(kind=real64) :: E0d_x, Ed_x, E0d_y, Ed_y, E0d_z, Ed_z
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  mat = 0.d0
-  rhs = 0.d0
+  mat = 0.0e0_real64
+  rhs = 0.0e0_real64
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta          ! time step conversion factor
-  dtfac0 = dt*(1.d0 - theta)   ! time step conversion factor
-  afac = adot/a            ! expansion factor (new time)
-  afac0 = adot0/a0          ! expansion factor (old time)
-  c = c_light           ! speed of light [cm/s]
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
+  afac = adot/a  ! expansion factor (new time)
+  afac0 = adot0/a0  ! expansion factor (old time)
+  c = c_light  ! speed of light [cm/s]
   dxi = a/dx/lUn
   dyi = a/dy/lUn
   dzi = a/dz/lUn
   dxi0 = a0/dx/lUn0
   dyi0 = a0/dy/lUn0
   dzi0 = a0/dz/lUn0
-  eps = 1.d-12
-  mu = 1.d-2/(dxi + dyi + dzi) ! artificial viscosity (multiplied by c)
+  eps = 1.0e-12_real64
+  mu = 1.0e-2_real64/(dxi + dyi + dzi)  ! artificial viscosity (multiplied by c)
   delta_nU = nUn0/nUn
 
   ! iterate over the active domain
@@ -205,10 +208,10 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
         ! compute direction of radiation propagation,
         ! correcting for case of zero gradients (need a
         ! a nonzero in each direction for MG solver)
-        Edir = (/(E0(i + 1, j, k) - E0(i - 1, j, k))*0.5d0, &
-                 (E0(i, j + 1, k) - E0(i, j - 1, k))*0.5d0, &
-                 (E0(i, j, k + 1) - E0(i, j, k - 1))*0.5d0/)/abs(E0(i, j, k))
-        Emax = max(maxval(abs(Edir)), eps*1.0e-3)
+        Edir = [(E0(i + 1, j, k) - E0(i - 1, j, k))*0.5e0_real64, &
+                (E0(i, j + 1, k) - E0(i, j - 1, k))*0.5e0_real64, &
+                (E0(i, j, k + 1) - E0(i, j, k - 1))*0.5e0_real64]/abs(E0(i, j, k))
+        Emax = max(maxval(abs(Edir)), eps*1.0e-3_real64)
         Edir(1) = sign(max(abs(Edir(1)), eps*Emax), Edir(1))
         Edir(2) = sign(max(abs(Edir(2)), eps*Emax), Edir(2))
         Edir(3) = sign(max(abs(Edir(3)), eps*Emax), Edir(3))
@@ -226,70 +229,70 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
         mat(1, i, j, k) = -dtfac*c*mu*dzi*dzi
         mat(2, i, j, k) = -dtfac*c*mu*dyi*dyi
         mat(3, i, j, k) = -dtfac*c*mu*dxi*dxi
-        mat(4, i, j, k) = 1.d0 + dtfac*(afac + kap + c*mu*2.d0* &
-                                        (dxi*dxi + dyi*dyi + dzi*dzi))
+        mat(4, i, j, k) = 1.0e0_real64 + dtfac*(afac + kap + c*mu*2.0e0_real64* &
+                                                (dxi*dxi + dyi*dyi + dzi*dzi))
         mat(5, i, j, k) = -dtfac*c*mu*dxi*dxi
         mat(6, i, j, k) = -dtfac*c*mu*dyi*dyi
         mat(7, i, j, k) = -dtfac*c*mu*dzi*dzi
         rhs(i, j, k) = (dtfac/rUn + dtfac0/rUn0)*eta(i, j, k) &
-                       + (1.d0 - dtfac0*(afac0 + kap0))*E0(i, j, k) &
-                       - (1.d0 + dtfac*(afac + kap))*E(i, j, k)
+                       + (1.0e0_real64 - dtfac0*(afac0 + kap0))*E0(i, j, k) &
+                       - (1.0e0_real64 + dtfac*(afac + kap))*E(i, j, k)
 
         !--------------
         ! z-directional differencing
         !    compute direction of radiation propagation
         !    and gradients of old E and guess
-        if (Edir(3) < 0.d0) then     ! left
+        if (Edir(3) < 0.0e0_real64) then  ! left
           E0d_z = Edir(3)*(E0(i, j, k) - E0(i, j, k - 1))*dzi0
           Ed_z = Edir(3)*(E(i, j, k) - E(i, j, k - 1))*dzi
           mat(1, i, j, k) = mat(1, i, j, k) + Edir(3)*dtfac*c*dzi
           mat(4, i, j, k) = mat(4, i, j, k) - Edir(3)*dtfac*c*dzi
-        else                         ! right
+        else  ! right
           E0d_z = Edir(3)*(E0(i, j, k + 1) - E0(i, j, k))*dzi0
           Ed_z = Edir(3)*(E(i, j, k + 1) - E(i, j, k))*dzi
           mat(7, i, j, k) = mat(7, i, j, k) - Edir(3)*dtfac*c*dzi
           mat(4, i, j, k) = mat(4, i, j, k) + Edir(3)*dtfac*c*dzi
         end if
-        E0d_z = E0d_z + mu*(E0(i, j, k + 1) - 2.d0*E0(i, j, k) + E0(i, j, k - 1))*dzi0*dzi0
-        Ed_z = Ed_z + mu*(E(i, j, k + 1) - 2.d0*E(i, j, k) + E(i, j, k - 1))*dzi*dzi
+        E0d_z = E0d_z + mu*(E0(i, j, k + 1) - 2.0e0_real64*E0(i, j, k) + E0(i, j, k - 1))*dzi0*dzi0
+        Ed_z = Ed_z + mu*(E(i, j, k + 1) - 2.0e0_real64*E(i, j, k) + E(i, j, k - 1))*dzi*dzi
         rhs(i, j, k) = rhs(i, j, k) + c*dtfac0*E0d_z + c*dtfac*Ed_z
 
         !--------------
         ! y-directional differencing
         !    compute direction of radiation propagation
         !    and gradients of old E and guess
-        if (Edir(2) < 0.d0) then     ! left
+        if (Edir(2) < 0.0e0_real64) then  ! left
           E0d_y = Edir(2)*(E0(i, j, k) - E0(i, j - 1, k))*dyi0
           Ed_y = Edir(2)*(E(i, j, k) - E(i, j - 1, k))*dyi
           mat(2, i, j, k) = mat(2, i, j, k) + Edir(2)*dtfac*c*dyi
           mat(4, i, j, k) = mat(4, i, j, k) - Edir(2)*dtfac*c*dyi
-        else                         ! right
+        else  ! right
           E0d_y = Edir(2)*(E0(i, j + 1, k) - E0(i, j, k))*dyi0
           Ed_y = Edir(2)*(E(i, j + 1, k) - E(i, j, k))*dyi
           mat(6, i, j, k) = mat(6, i, j, k) - Edir(2)*dtfac*c*dyi
           mat(4, i, j, k) = mat(4, i, j, k) + Edir(2)*dtfac*c*dyi
         end if
-        E0d_y = E0d_y + mu*(E0(i, j + 1, k) - 2.d0*E0(i, j, k) + E0(i, j - 1, k))*dyi0*dyi0
-        Ed_y = Ed_y + mu*(E(i, j + 1, k) - 2.d0*E(i, j, k) + E(i, j - 1, k))*dyi*dyi
+        E0d_y = E0d_y + mu*(E0(i, j + 1, k) - 2.0e0_real64*E0(i, j, k) + E0(i, j - 1, k))*dyi0*dyi0
+        Ed_y = Ed_y + mu*(E(i, j + 1, k) - 2.0e0_real64*E(i, j, k) + E(i, j - 1, k))*dyi*dyi
         rhs(i, j, k) = rhs(i, j, k) + c*dtfac0*E0d_y + c*dtfac*Ed_y
 
         !--------------
         ! x-directional differencing
         !    compute direction of radiation propagation
         !    and gradients of old E and guess
-        if (Edir(1) < 0.d0) then     ! left
+        if (Edir(1) < 0.0e0_real64) then  ! left
           E0d_x = Edir(1)*(E0(i, j, k) - E0(i - 1, j, k))*dxi0
           Ed_x = Edir(1)*(E(i, j, k) - E(i - 1, j, k))*dxi
           mat(3, i, j, k) = mat(3, i, j, k) + Edir(1)*dtfac*c*dxi
           mat(4, i, j, k) = mat(4, i, j, k) - Edir(1)*dtfac*c*dxi
-        else                         ! right
+        else  ! right
           E0d_x = Edir(1)*(E0(i + 1, j, k) - E0(i, j, k))*dxi0
           Ed_x = Edir(1)*(E(i + 1, j, k) - E(i, j, k))*dxi
           mat(5, i, j, k) = mat(5, i, j, k) - Edir(1)*dtfac*c*dxi
           mat(4, i, j, k) = mat(4, i, j, k) + Edir(1)*dtfac*c*dxi
         end if
-        E0d_x = E0d_x + mu*(E0(i + 1, j, k) - 2.d0*E0(i, j, k) + E0(i - 1, j, k))*dxi0*dxi0
-        Ed_x = Ed_x + mu*(E(i + 1, j, k) - 2.d0*E(i, j, k) + E(i - 1, j, k))*dxi*dxi
+        E0d_x = E0d_x + mu*(E0(i + 1, j, k) - 2.0e0_real64*E0(i, j, k) + E0(i - 1, j, k))*dxi0*dxi0
+        Ed_x = Ed_x + mu*(E(i + 1, j, k) - 2.0e0_real64*E(i, j, k) + E(i - 1, j, k))*dxi*dxi
         rhs(i, j, k) = rhs(i, j, k) + c*dtfac0*E0d_x + c*dtfac*Ed_x
 
       end do
@@ -304,9 +307,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       k = x2s
       do j = 1, Ny
         do i = 1, Nx
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -315,7 +318,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do j = 1, Ny
         do i = 1, Nx
           mat(4, i, j, k) = mat(4, i, j, k) + mat(1, i, j, k)
-          mat(1, i, j, k) = 0.d0
+          mat(1, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -328,9 +331,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       j = x1s
       do k = 1, Nz
         do i = 1, Nx
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -339,7 +342,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do k = 1, Nz
         do i = 1, Nx
           mat(4, i, j, k) = mat(4, i, j, k) + mat(2, i, j, k)
-          mat(2, i, j, k) = 0.d0
+          mat(2, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -352,9 +355,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       i = x0s
       do k = 1, Nz
         do j = 1, Ny
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -363,7 +366,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do k = 1, Nz
         do j = 1, Ny
           mat(4, i, j, k) = mat(4, i, j, k) + mat(3, i, j, k)
-          mat(3, i, j, k) = 0.d0
+          mat(3, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -376,9 +379,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       i = x0e
       do k = 1, Nz
         do j = 1, Ny
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -387,7 +390,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do k = 1, Nz
         do j = 1, Ny
           mat(4, i, j, k) = mat(4, i, j, k) + mat(5, i, j, k)
-          mat(5, i, j, k) = 0.d0
+          mat(5, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -400,9 +403,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       j = x1e
       do k = 1, Nz
         do i = 1, Nx
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -411,7 +414,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do k = 1, Nz
         do i = 1, Nx
           mat(4, i, j, k) = mat(4, i, j, k) + mat(6, i, j, k)
-          mat(6, i, j, k) = 0.d0
+          mat(6, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -424,9 +427,9 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       k = x2e
       do j = 1, Ny
         do i = 1, Nx
-          mat(:, i, j, k) = 0.d0
-          mat(4, i, j, k) = 1.d0
-          rhs(i, j, k) = 0.d0
+          mat(:, i, j, k) = 0.0e0_real64
+          mat(4, i, j, k) = 1.0e0_real64
+          rhs(i, j, k) = 0.0e0_real64
         end do
       end do
       ! Neumann
@@ -435,7 +438,7 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       do j = 1, Ny
         do i = 1, Nx
           mat(4, i, j, k) = mat(4, i, j, k) + mat(7, i, j, k)
-          mat(7, i, j, k) = 0.d0
+          mat(7, i, j, k) = 0.0e0_real64
         end do
       end do
     end if
@@ -443,7 +446,6 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
   rhsnorm = sum(rhs*rhs)
 
-  return
 end subroutine FSProb_SetupSystem3D
 !=======================================================================
 
@@ -458,6 +460,7 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 !
 !  PURPOSE: 2D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -470,38 +473,39 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   R_PREC, intent(in) :: kappa_c, dt, theta, dx, dy
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr), intent(in) :: E, E0, eta, kappa
-  real*8, intent(out) :: mat(5, x0s:x0e, x1s:x1e)
-  real*8, intent(out) :: rhs(x0s:x0e, x1s:x1e)
+  real(kind=real64), intent(out) :: mat(5, x0s:x0e, x1s:x1e)
+  real(kind=real64), intent(out) :: rhs(x0s:x0e, x1s:x1e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
   !--------------
   ! locals
   INTG_PREC :: i, j
-  real*8 :: dtfac, dtfac0, kap, kap0, eps, mu
-  real*8 :: c, dxi, dxi0, dyi, dyi0
-  real*8 :: afac, afac0, Edir(2), Emax, delta_nU
-  real*8 :: E0d_x, Ed_x, E0d_y, Ed_y
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
+  real(kind=real64) :: c, dxi, dxi0, dyi, dyi0
+  real(kind=real64) :: afac, afac0, Emax, delta_nU
+  real(kind=real64) :: Edir(2)
+  real(kind=real64) :: E0d_x, Ed_x, E0d_y, Ed_y
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  mat = 0.d0
-  rhs = 0.d0
+  mat = 0.0e0_real64
+  rhs = 0.0e0_real64
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta          ! time step conversion factor
-  dtfac0 = dt*(1.d0 - theta)   ! time step conversion factor
-  afac = adot/a            ! expansion factor (new time)
-  afac0 = adot0/a0          ! expansion factor (old time)
-  c = c_light           ! speed of light [cm/s]
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
+  afac = adot/a  ! expansion factor (new time)
+  afac0 = adot0/a0  ! expansion factor (old time)
+  c = c_light  ! speed of light [cm/s]
   dxi = a/dx/lUn
   dyi = a/dy/lUn
   dxi0 = a0/dx/lUn0
   dyi0 = a0/dy/lUn0
-  eps = 1.d-12
-  mu = 1.d-2/(dxi + dyi)   ! artificial viscosity (multiplied by c)
+  eps = 1.0e-12_real64
+  mu = 1.0e-2_real64/(dxi + dyi)  ! artificial viscosity (multiplied by c)
   delta_nU = nUn0/nUn
 
   ! iterate over the active domain
@@ -511,9 +515,9 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       ! compute direction of radiation propagation,
       ! correcting for case of zero gradients (need at least
       ! a bit of diffusion in each direction for MG solver)
-      Edir = (/(E0(i + 1, j) - E0(i - 1, j))*0.5d0*dxi, &
-               (E0(i, j + 1) - E0(i, j - 1))*0.5d0*dyi/)/abs(E0(i, j))
-      Emax = max(maxval(abs(Edir)), eps*1.0e-3)
+      Edir = [(E0(i + 1, j) - E0(i - 1, j))*0.5e0_real64*dxi, &
+              (E0(i, j + 1) - E0(i, j - 1))*0.5e0_real64*dyi]/abs(E0(i, j))
+      Emax = max(maxval(abs(Edir)), eps*1.0e-3_real64)
       Edir(1) = sign(max(abs(Edir(1)), eps*Emax), Edir(1))
       Edir(2) = sign(max(abs(Edir(2)), eps*Emax), Edir(2))
       Edir = Edir/sqrt(Edir(1)**2 + Edir(2)**2)
@@ -529,50 +533,50 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       ! initialize matrix/rhs at this point
       mat(1, i, j) = -dtfac*c*mu*dyi*dyi
       mat(2, i, j) = -dtfac*c*mu*dxi*dxi
-      mat(3, i, j) = 1.d0 + dtfac*(afac + kap &
-                                   + c*mu*2.d0*(dxi*dxi + dyi*dyi))
+      mat(3, i, j) = 1.0e0_real64 + dtfac*(afac + kap &
+                                           + c*mu*2.0e0_real64*(dxi*dxi + dyi*dyi))
       mat(4, i, j) = -dtfac*c*mu*dxi*dxi
       mat(5, i, j) = -dtfac*c*mu*dyi*dyi
       rhs(i, j) = (dtfac/rUn + dtfac0/rUn0)*eta(i, j) &
-                  + (1.d0 - dtfac0*(afac0 + kap0))*E0(i, j) &
-                  - (1.d0 + dtfac*(afac + kap))*E(i, j)
+                  + (1.0e0_real64 - dtfac0*(afac0 + kap0))*E0(i, j) &
+                  - (1.0e0_real64 + dtfac*(afac + kap))*E(i, j)
 
       !--------------
       ! y-directional differencing
       !    compute direction of radiation propagation
       !    and gradients of old E and guess
-      if (Edir(2) < 0.d0) then     ! left
+      if (Edir(2) < 0.0e0_real64) then  ! left
         E0d_y = Edir(2)*(E0(i, j) - E0(i, j - 1))*dyi0
         Ed_y = Edir(2)*(E(i, j) - E(i, j - 1))*dyi
         mat(1, i, j) = mat(1, i, j) + Edir(2)*dtfac*c*dyi
         mat(3, i, j) = mat(3, i, j) - Edir(2)*dtfac*c*dyi
-      else                         ! right
+      else  ! right
         E0d_y = Edir(2)*(E0(i, j + 1) - E0(i, j))*dyi0
         Ed_y = Edir(2)*(E(i, j + 1) - E(i, j))*dyi
         mat(5, i, j) = mat(5, i, j) - Edir(2)*dtfac*c*dyi
         mat(3, i, j) = mat(3, i, j) + Edir(2)*dtfac*c*dyi
       end if
-      E0d_y = E0d_y + mu*(E0(i, j + 1) - 2.d0*E0(i, j) + E0(i, j - 1))*dyi0*dyi0
-      Ed_y = Ed_y + mu*(E(i, j + 1) - 2.d0*E(i, j) + E(i, j - 1))*dyi*dyi
+      E0d_y = E0d_y + mu*(E0(i, j + 1) - 2.0e0_real64*E0(i, j) + E0(i, j - 1))*dyi0*dyi0
+      Ed_y = Ed_y + mu*(E(i, j + 1) - 2.0e0_real64*E(i, j) + E(i, j - 1))*dyi*dyi
       rhs(i, j) = rhs(i, j) + c*dtfac0*E0d_y + c*dtfac*Ed_y
 
       !--------------
       ! x-directional differencing
       !    compute direction of radiation propagation
       !    and gradients of old E and guess
-      if (Edir(1) < 0.d0) then     ! left
+      if (Edir(1) < 0.0e0_real64) then  ! left
         E0d_x = Edir(1)*(E0(i, j) - E0(i - 1, j))*dxi0
         Ed_x = Edir(1)*(E(i, j) - E(i - 1, j))*dxi
         mat(2, i, j) = mat(2, i, j) + Edir(1)*dtfac*c*dxi
         mat(3, i, j) = mat(3, i, j) - Edir(1)*dtfac*c*dxi
-      else                         ! right
+      else  ! right
         E0d_x = Edir(1)*(E0(i + 1, j) - E0(i, j))*dxi0
         Ed_x = Edir(1)*(E(i + 1, j) - E(i, j))*dxi
         mat(4, i, j) = mat(4, i, j) - Edir(1)*dtfac*c*dxi
         mat(3, i, j) = mat(3, i, j) + Edir(1)*dtfac*c*dxi
       end if
-      E0d_x = E0d_x + mu*(E0(i + 1, j) - 2.d0*E0(i, j) + E0(i - 1, j))*dxi0*dxi0
-      Ed_x = Ed_x + mu*(E(i + 1, j) - 2.d0*E(i, j) + E(i - 1, j))*dxi*dxi
+      E0d_x = E0d_x + mu*(E0(i + 1, j) - 2.0e0_real64*E0(i, j) + E0(i - 1, j))*dxi0*dxi0
+      Ed_x = Ed_x + mu*(E(i + 1, j) - 2.0e0_real64*E(i, j) + E(i - 1, j))*dxi*dxi
       rhs(i, j) = rhs(i, j) + c*dtfac0*E0d_x + c*dtfac*Ed_x
 
     end do
@@ -585,16 +589,16 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     if (BCYl == 1) then
       j = x1s
       do i = 1, Nx
-        mat(:, i, j) = 0.d0
-        mat(3, i, j) = 1.d0
-        rhs(i, j) = 0.d0
+        mat(:, i, j) = 0.0e0_real64
+        mat(3, i, j) = 1.0e0_real64
+        rhs(i, j) = 0.0e0_real64
       end do
       ! Neumann
     else if (BCYl == 2) then
       j = x1s
       do i = 1, Nx
         mat(3, i, j) = mat(3, i, j) + mat(1, i, j)
-        mat(1, i, j) = 0.d0
+        mat(1, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -605,16 +609,16 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     if (BCXl == 1) then
       i = x0s
       do j = 1, Ny
-        mat(:, i, j) = 0.d0
-        mat(3, i, j) = 1.d0
-        rhs(i, j) = 0.d0
+        mat(:, i, j) = 0.0e0_real64
+        mat(3, i, j) = 1.0e0_real64
+        rhs(i, j) = 0.0e0_real64
       end do
       ! Neumann
     else if (BCXl == 2) then
       i = x0s
       do j = 1, Ny
         mat(3, i, j) = mat(3, i, j) + mat(2, i, j)
-        mat(2, i, j) = 0.d0
+        mat(2, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -625,16 +629,16 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     if (BCXr == 1) then
       i = x0e
       do j = 1, Ny
-        mat(:, i, j) = 0.d0
-        mat(3, i, j) = 1.d0
-        rhs(i, j) = 0.d0
+        mat(:, i, j) = 0.0e0_real64
+        mat(3, i, j) = 1.0e0_real64
+        rhs(i, j) = 0.0e0_real64
       end do
       ! Neumann
     else if (BCXr == 2) then
       i = x0e
       do j = 1, Ny
         mat(3, i, j) = mat(3, i, j) + mat(4, i, j)
-        mat(4, i, j) = 0.d0
+        mat(4, i, j) = 0.0e0_real64
       end do
     end if
   end if
@@ -645,23 +649,22 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     if (BCYr == 1) then
       j = x1e
       do i = 1, Nx
-        mat(:, i, j) = 0.d0
-        mat(3, i, j) = 1.d0
-        rhs(i, j) = 0.d0
+        mat(:, i, j) = 0.0e0_real64
+        mat(3, i, j) = 1.0e0_real64
+        rhs(i, j) = 0.0e0_real64
       end do
       ! Neumann
     else if (BCYr == 2) then
       j = x1e
       do i = 1, Nx
         mat(3, i, j) = mat(3, i, j) + mat(5, i, j)
-        mat(5, i, j) = 0.d0
+        mat(5, i, j) = 0.0e0_real64
       end do
     end if
   end if
 
   rhsnorm = sum(rhs*rhs)
 
-  return
 end subroutine FSProb_SetupSystem2D
 !=======================================================================
 
@@ -676,6 +679,7 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 !
 !  PURPOSE: 1D version of the routine
 !=======================================================================
+  use, intrinsic :: iso_fortran_env, only: real64
   implicit none
 #include "fortran_types.def"
 
@@ -687,38 +691,38 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   R_PREC, intent(in) :: kappa_c, dt, theta, dx
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
   R_PREC, dimension(1 - NGxl:Nx + NGxr), intent(in) :: E, E0, eta, kappa
-  real*8, intent(out) :: mat(3, x0s:x0e)
-  real*8, intent(out) :: rhs(x0s:x0e)
+  real(kind=real64), intent(out) :: mat(3, x0s:x0e)
+  real(kind=real64), intent(out) :: rhs(x0s:x0e)
   R_PREC, intent(out) :: rhsnorm
   INTG_PREC, intent(out) :: ier
 
   !--------------
   ! locals
   INTG_PREC :: i
-  real*8 :: dtfac, dtfac0, kap, kap0, eps, mu
-  real*8 :: c, dxi, dxi0
-  real*8 :: afac, afac0, Edir, delta_nU, ONE
-  real*8 :: E0d_x, Ed_x
+  real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
+  real(kind=real64) :: c, dxi, dxi0
+  real(kind=real64) :: afac, afac0, Edir, delta_nU, ONE
+  real(kind=real64) :: E0d_x, Ed_x
 
 !=======================================================================
 
   ! initialize outputs to zero, flag to success
-  mat = 0.d0
-  rhs = 0.d0
+  mat = 0.0e0_real64
+  rhs = 0.0e0_real64
   ier = 1
 
   ! set shortcut values
-  dtfac = dt*theta          ! time step conversion factor
-  dtfac0 = dt*(1.d0 - theta)   ! time step conversion factor
-  afac = adot/a            ! expansion factor (new time)
-  afac0 = adot0/a0          ! expansion factor (old time)
-  c = c_light           ! speed of light [cm/s]
+  dtfac = dt*theta  ! time step conversion factor
+  dtfac0 = dt*(1.0e0_real64 - theta)  ! time step conversion factor
+  afac = adot/a  ! expansion factor (new time)
+  afac0 = adot0/a0  ! expansion factor (old time)
+  c = c_light  ! speed of light [cm/s]
   dxi = a/dx/lUn
   dxi0 = a0/dx/lUn0
-  eps = 1.d-12
-  mu = 1.d-2/dxi         ! artificial viscosity (multiplied by c)
+  eps = 1.0e-12_real64
+  mu = 1.0e-2_real64/dxi  ! artificial viscosity (multiplied by c)
   delta_nU = nUn0/nUn
-  ONE = 1.d0
+  ONE = 1.0e0_real64
 
   ! iterate over the active domain
   do i = 1, Nx, 1
@@ -726,7 +730,7 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     ! compute direction of radiation propagation,
     ! correcting for case of zero gradients (need at least
     ! a bit of diffusion in each direction for MG solver)
-    Edir = (E0(i + 1) - E0(i - 1))*0.5d0*dxi/abs(E0(i))
+    Edir = (E0(i + 1) - E0(i - 1))*0.5e0_real64*dxi/abs(E0(i))
     Edir = sign(ONE, Edir)
 
     ! compute the cell-centered opacity
@@ -739,30 +743,30 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
     ! initialize matrix/rhs at this point
     mat(1, i) = -dtfac*c*mu*dxi*dxi
-    mat(2, i) = 1.d0 + dtfac*(afac + kap &
-                              + c*mu*2.d0*dxi*dxi)
+    mat(2, i) = 1.0e0_real64 + dtfac*(afac + kap &
+                                      + c*mu*2.0e0_real64*dxi*dxi)
     mat(3, i) = -dtfac*c*mu*dxi*dxi
     rhs(i) = (dtfac/rUn + dtfac0/rUn0)*eta(i) &
-             + (1.d0 - dtfac0*(afac0 + kap0))*E0(i) &
-             - (1.d0 + dtfac*(afac + kap))*E(i)
+             + (1.0e0_real64 - dtfac0*(afac0 + kap0))*E0(i) &
+             - (1.0e0_real64 + dtfac*(afac + kap))*E(i)
 
     !--------------
     ! x-directional differencing
     !    compute direction of radiation propagation
     !    and gradients of old E and guess
-    if (Edir < 0.d0) then     ! left
+    if (Edir < 0.0e0_real64) then  ! left
       E0d_x = Edir*(E0(i) - E0(i - 1))*dxi0
       Ed_x = Edir*(E(i) - E(i - 1))*dxi
       mat(1, i) = mat(1, i) + Edir*dtfac*c*dxi
       mat(2, i) = mat(2, i) - Edir*dtfac*c*dxi
-    else                         ! right
+    else  ! right
       E0d_x = Edir*(E0(i + 1) - E0(i))*dxi0
       Ed_x = Edir*(E(i + 1) - E(i))*dxi
       mat(3, i) = mat(3, i) - Edir*dtfac*c*dxi
       mat(2, i) = mat(2, i) + Edir*dtfac*c*dxi
     end if
-    E0d_x = E0d_x + mu*(E0(i + 1) - 2.d0*E0(i) + E0(i - 1))*dxi0*dxi0
-    Ed_x = Ed_x + mu*(E(i + 1) - 2.d0*E(i) + E(i - 1))*dxi*dxi
+    E0d_x = E0d_x + mu*(E0(i + 1) - 2.0e0_real64*E0(i) + E0(i - 1))*dxi0*dxi0
+    Ed_x = Ed_x + mu*(E(i + 1) - 2.0e0_real64*E(i) + E(i - 1))*dxi*dxi
     rhs(i) = rhs(i) + c*dtfac0*E0d_x + c*dtfac*Ed_x
 
   end do
@@ -773,14 +777,14 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     ! Dirichlet
     if (BCXl == 1) then
       i = x0s
-      mat(:, i) = 0.d0
-      mat(2, i) = 1.d0
-      rhs(i) = 0.d0
+      mat(:, i) = 0.0e0_real64
+      mat(2, i) = 1.0e0_real64
+      rhs(i) = 0.0e0_real64
       ! Neumann
     else if (BCXl == 2) then
       i = x0s
       mat(2, i) = mat(2, i) + mat(1, i)
-      mat(1, i) = 0.d0
+      mat(1, i) = 0.0e0_real64
     end if
   end if
 
@@ -789,19 +793,18 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     ! Dirichlet
     if (BCXr == 1) then
       i = x0e
-      mat(:, i) = 0.d0
-      mat(2, i) = 1.d0
-      rhs(i) = 0.d0
+      mat(:, i) = 0.0e0_real64
+      mat(2, i) = 1.0e0_real64
+      rhs(i) = 0.0e0_real64
       ! Neumann
     else if (BCXr == 2) then
       i = x0e
       mat(2, i) = mat(2, i) + mat(3, i)
-      mat(3, i) = 0.d0
+      mat(3, i) = 0.0e0_real64
     end if
   end if
 
   rhsnorm = sum(rhs*rhs)
 
-  return
 end subroutine FSProb_SetupSystem1D
 !=======================================================================

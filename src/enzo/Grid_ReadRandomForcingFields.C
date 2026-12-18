@@ -128,7 +128,7 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
   }
 
   if (HierarchyFileInputFormat % 2 == 0) {
-    strcpy(name, DataFilename);
+    enzo::copy_str(name, MAX_NAME_LENGTH, DataFilename);
   }
 
   /* this wont work if file prefix contains anoter ".grid" and/or
@@ -153,8 +153,8 @@ Eint grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
 
   if (MyProcessorNumber == ProcessorNumber) {
     char *logname = new char[MAX_NAME_LENGTH];
-    strcpy(logname, name);
-    strcat(logname, ".hdf.log");
+    enzo::copy_str(logname, MAX_NAME_LENGTH, name);
+    enzo::append_str(logname, MAX_NAME_LENGTH, ".hdf.log");
     if (io_log)
       log_fptr = fopen(logname, "a");
     if (io_log)

@@ -7,7 +7,7 @@ objs = [line.strip().split(".")[0]
 
 # Make.config.assemble also adds:
 
-objs += ["enzo", "ProblemType_Python", "lcaperf", "python_bridge/problemtype_handler"]
+objs += ["enzo"]
 
 uncompiled = []
 for fn in itertools.chain(*(glob.glob("*.%s" % ext) for ext in exts)):
