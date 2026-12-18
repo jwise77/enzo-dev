@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoScratchPool.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
@@ -33,6 +34,9 @@
 /********************* PROTOTYPES *********************/
 
 Real gasdev();
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
+                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed,
+                          bool normalize);
 
 // Used to compute Bonner-Ebert density profile
 double BE(double r);
@@ -60,23 +64,33 @@ Eint grid::CollapseTestInitializeGrid(
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
     Real SphereMetallicity[MAX_SPHERES], FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Real SphereFracKeplerianRot[MAX_SPHERES],
-    Real SphereTurbulence[MAX_SPHERES], Real SphereDispersion[MAX_SPHERES],
-    Real SphereCutOff[MAX_SPHERES], Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES],
-    Eint SphereNumShells[MAX_SPHERES], Eint SphereType[MAX_SPHERES],
-    Eint SphereConstantPressure[MAX_SPHERES], Eint SphereSmoothSurface[MAX_SPHERES],
-    Real SphereSmoothRadius[MAX_SPHERES], Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES],
-    Real SphereHeIII[MAX_SPHERES], Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles,
-    Real ParticleMeanDensity, Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour,
-    Eint SphereUseMetals, Real InitialTemperature, Real InitialDensity, Eint level,
-    Real CollapseTestInitialFractionHII, Real CollapseTestInitialFractionHeII,
-    Real CollapseTestInitialFractionHeIII, Real CollapseTestInitialFractionHM,
-    Real CollapseTestInitialFractionH2I, Real CollapseTestInitialFractionH2II) {
+    Eint SphereTurbulenceType, Real SphereTurbulence[MAX_SPHERES],
+    Real SphereDispersion[MAX_SPHERES], Real SphereCutOff[MAX_SPHERES],
+    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], Eint SphereNumShells[MAX_SPHERES],
+    Eint SphereType[MAX_SPHERES], Eint SphereConstantPressure[MAX_SPHERES],
+    Eint SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
+    Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES],
+    Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles, Real ParticleMeanDensity,
+    Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour, Eint SphereUseMetals,
+    Real InitialTemperature, Real InitialDensity, Eint level, Real CollapseTestInitialFractionHII,
+    Real CollapseTestInitialFractionHeII, Real CollapseTestInitialFractionHeIII,
+    Real CollapseTestInitialFractionHM, Real CollapseTestInitialFractionH2I,
+    Real CollapseTestInitialFractionH2II) {
   /* declarations */
 
   Eint dim, i, j, k, m, sphere;
+  Eint ActiveDim[MAX_DIMENSION] = {0, 0, 0};
   Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
   Real xdist, ydist, zdist;
+
+  constexpr Eint kTurbulenceSeed = 191105;
+  enzo::ScratchScope turb_scratch;
+  Real *TurbulenceVelocity[MAX_DIMENSION] = {NULL, NULL, NULL};
+
+  for (dim = 0; dim < GridRank; dim++) {
+    ActiveDim[dim] = this->GetActiveDimension(dim);
+  }
 
   /* create fields */
 
@@ -111,7 +125,7 @@ Eint grid::CollapseTestInitializeGrid(
   /* Set various units. */
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
-      CriticalDensity = 1, BoxLength = 1, mu = 0.6;
+      CriticalDensity = 1, BoxLength = 1, mu = Mu;
 
   FLOAT a, dadt, ExpansionFactor = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
@@ -267,6 +281,14 @@ Eint grid::CollapseTestInitializeGrid(
                       enzo::full_prec(SphereRadius[sphere]));
           break;
 
+        case 2:
+          SphereMass = 4 * pi * enzo::pow((SphereRadius[sphere] * LengthUnits), 3) *
+                       (SphereDensity[sphere] * DensityUnits);
+          enzo::print("mass = {:g}, lunit = {:g}, dunit = {:g}, rho = {:g}, r = {}\n", SphereMass,
+                      LengthUnits, DensityUnits, SphereDensity[sphere],
+                      enzo::full_prec(SphereRadius[sphere]));
+          break;
+
         case 3:
           SphereMass = m200 * SolarMass;
           break;
@@ -358,6 +380,17 @@ Eint grid::CollapseTestInitializeGrid(
                       InnerScaleHeight);
           break;
 
+        case 12:
+          mu = Mu;
+          SphereMass = (4.0 * M_PI / 3.0) * enzo::pow((SphereRadius[sphere] * LengthUnits), 3) *
+                       (SphereDensity[sphere] * DensityUnits);
+          if (debug) {
+            enzo::print("{}: Burkert-Bodenheimer sphere mass = {:g}, rho = {:g}, r = {}\n",
+                        __FUNCTION__, SphereMass, SphereDensity[sphere],
+                        enzo::full_prec(SphereRadius[sphere]));
+          }
+          break;
+
       }  // ENDSWITCH SphereType
 
       enzo::print("\nSphere Mass (M_sun): {:f}\n", SphereMass / SolarMass);
@@ -381,6 +414,24 @@ Eint grid::CollapseTestInitializeGrid(
       enzo::print("\nVelocitySound (cm s^-1): {:g}\n", VelocitySound[sphere] * VelocityUnits);
 
     }  // ENDFOR sphere
+
+    /* Initialize power-spectrum turbulent velocity field once if requested */
+    bool SphereTurbulenceExists = (NumberOfSpheres > 0);
+    for (sphere = 0; sphere < NumberOfSpheres; sphere++)
+      SphereTurbulenceExists &= (SphereTurbulence[sphere] > Real(0.0));
+    if (SphereTurbulenceType == 1 && SphereTurbulenceExists && TurbulenceVelocity[0] == NULL) {
+      const Eint slope = 4;
+      const Real k1 = 5.0;
+      const Real k2 = 8.0;
+      const Real dk = 1.0;
+      const Eint activesize = this->GetActiveSize();
+      for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        TurbulenceVelocity[dim] =
+            turb_scratch.alloc_zeroed<Real>(static_cast<std::size_t>(activesize));
+      }
+      Turbulence_Generator(TurbulenceVelocity, ActiveDim[0], ActiveDim[1], ActiveDim[2], slope, k1,
+                           k2, dk, CellLeftEdge, CellWidth, kTurbulenceSeed, true);
+    }
 
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)
@@ -467,12 +518,25 @@ Eint grid::CollapseTestInitializeGrid(
               } else {
                 RotVelocity[0] = RotVelocity[1] = RotVelocity[2] = 0;
               }
-              Velocity[0] += SphereTurbulence[sphere] *
-                             Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
-              Velocity[1] += SphereTurbulence[sphere] *
-                             Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
-              Velocity[2] += SphereTurbulence[sphere] *
-                             Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
+              if (SphereTurbulenceType == 0) {
+                Velocity[0] += SphereTurbulence[sphere] *
+                               Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
+                Velocity[1] += SphereTurbulence[sphere] *
+                               Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
+                Velocity[2] += SphereTurbulence[sphere] *
+                               Maxwellian(VelocitySound[sphere], VelocityUnits, mu, Gamma);
+              } else if (SphereTurbulenceType == 1 && TurbulenceVelocity[0] != NULL) {
+                if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
+                    j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
+                  const Eint igrid = (i - GridStartIndex[0]) +
+                                     (j - GridStartIndex[1]) * ActiveDim[0] +
+                                     (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1];
+                  for (dim = 0; dim < GridRank; dim++) {
+                    Velocity[dim] += VelocitySound[sphere] * SphereTurbulence[sphere] *
+                                     TurbulenceVelocity[dim][igrid];
+                  }
+                }
+              }
               m = 0;
 
               /* If collapsing uniform sphere, add radial velocity (see
@@ -675,6 +739,15 @@ Eint grid::CollapseTestInitializeGrid(
                 Velocity[1] += radial_velocity * ypos / r;
                 Velocity[2] += radial_velocity * zpos / r;
               }  // end stellar wind
+
+              /* 12) Burkert-Bodenheimer (1993) m=2 perturbed uniform sphere */
+              if (SphereType[sphere] == 12) {
+                const FLOAT r_xy2 = xpos * xpos + ypos * ypos;
+                const FLOAT cos2phi =
+                    (r_xy2 > FLOAT(0.0)) ? ((xpos * xpos - ypos * ypos) / r_xy2) : FLOAT(1.0);
+                const Real m2mode = Real(1.0) + Real(0.1) * static_cast<Real>(cos2phi);
+                dens1 = SphereDensity[sphere] * m2mode;
+              }
 
               /* If the density is larger than the background (or the previous
 		 sphere), then set the velocity. */

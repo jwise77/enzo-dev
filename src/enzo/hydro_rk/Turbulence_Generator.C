@@ -20,7 +20,8 @@ extern Eint NumberOfGhostZones;
 double Gaussian(double cs);
 
 void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed)
+                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed,
+                          bool normalize)
 /* 
       vel[3][ActiveSize]
       size: the grid dimension
@@ -111,5 +112,30 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
     }
   }
 
+  /* Normalize to have an rms of unity to scale later */
+  if (normalize) {
+    const Eint size = dim0 * dim1 * dim2;
+    double v_rms2 = 0.0;
+    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+      for (Eint n = 0; n < size; n++) {
+        v_rms2 += static_cast<double>(vel[dim][n]) * static_cast<double>(vel[dim][n]);
+      }
+    }
+    const Real v_rms = static_cast<Real>(std::sqrt(v_rms2 / static_cast<double>(size)));
+    if (v_rms > Real(0.0)) {
+      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (Eint n = 0; n < size; n++) {
+          vel[dim][n] /= v_rms;
+        }
+      }
+    }
+  }
+
   return;
+}
+
+void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
+                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed) {
+  Turbulence_Generator(vel, dim0, dim1, dim2, ind, kmin, kmax, dk, LeftEdge, CellWidth, seed,
+                       false);
 }

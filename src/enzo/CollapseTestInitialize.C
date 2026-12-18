@@ -63,6 +63,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Eint CollapseTestWind = FALSE;
   Real CollapseTestInitialTemperature = 1000;
   Real CollapseTestInitialDensity = 1.0;
+  Eint CollapseTestTurbulenceType = 0;
   Real CollapseTestSphereDensity[MAX_SPHERES], CollapseTestSphereTemperature[MAX_SPHERES],
       CollapseTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
       CollapseTestUniformVelocity[MAX_DIMENSION], CollapseTestFracKeplerianRot[MAX_SPHERES],
@@ -128,6 +129,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     ret += enzo::read_param(line, "CollapseTestWind", CollapseTestWind);
     ret += enzo::read_param(line, "CollapseTestInitialTemperature", CollapseTestInitialTemperature);
     ret += enzo::read_param(line, "CollapseTestInitialDensity", CollapseTestInitialDensity);
+    ret += enzo::read_param(line, "CollapseTestTurbulenceType", CollapseTestTurbulenceType);
     ret +=
         enzo::read_param_array(line, "CollapseTestUniformVelocity", CollapseTestUniformVelocity, 3);
     ret += enzo::read_param_indexed(line, "CollapseTestSphereType", CollapseTestSphereType);
@@ -196,9 +198,9 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
           CollapseTestNumberOfSpheres, CollapseTestSphereRadius, CollapseTestSphereCoreRadius,
           CollapseTestSphereDensity, CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
           CollapseTestSpherePosition, CollapseTestSphereVelocity, CollapseTestFracKeplerianRot,
-          CollapseTestSphereTurbulence, CollapseTestSphereDispersion, CollapseTestSphereCutOff,
-          CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
-          CollapseTestSphereType, CollapseTestSphereConstantPressure,
+          CollapseTestTurbulenceType, CollapseTestSphereTurbulence, CollapseTestSphereDispersion,
+          CollapseTestSphereCutOff, CollapseTestSphereAng1, CollapseTestSphereAng2,
+          CollapseTestSphereNumShells, CollapseTestSphereType, CollapseTestSphereConstantPressure,
           CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
           CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
           CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction, CollapseTestUseParticles,
@@ -292,19 +294,20 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                       CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
                       CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
                       CollapseTestSpherePosition, CollapseTestSphereVelocity,
-                      CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-                      CollapseTestSphereDispersion, CollapseTestSphereCutOff,
-                      CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
-                      CollapseTestSphereType, CollapseTestSphereConstantPressure,
-                      CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
-                      CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
-                      CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
-                      CollapseTestUseParticles, CollapseTestParticleMeanDensity,
-                      CollapseTestUniformVelocity, CollapseTestUseColour, CollapseTestUseMetals,
-                      CollapseTestInitialTemperature, CollapseTestInitialDensity, lev - 1,
-                      CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
-                      CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
-                      CollapseTestInitialFractionH2I, CollapseTestInitialFractionH2II) == FAIL) {
+                      CollapseTestFracKeplerianRot, CollapseTestTurbulenceType,
+                      CollapseTestSphereTurbulence, CollapseTestSphereDispersion,
+                      CollapseTestSphereCutOff, CollapseTestSphereAng1, CollapseTestSphereAng2,
+                      CollapseTestSphereNumShells, CollapseTestSphereType,
+                      CollapseTestSphereConstantPressure, CollapseTestSphereSmoothSurface,
+                      CollapseTestSphereSmoothRadius, CollapseTestSphereHIIFraction,
+                      CollapseTestSphereHeIIFraction, CollapseTestSphereHeIIIFraction,
+                      CollapseTestSphereH2IFraction, CollapseTestUseParticles,
+                      CollapseTestParticleMeanDensity, CollapseTestUniformVelocity,
+                      CollapseTestUseColour, CollapseTestUseMetals, CollapseTestInitialTemperature,
+                      CollapseTestInitialDensity, lev - 1, CollapseTestInitialFractionHII,
+                      CollapseTestInitialFractionHeII, CollapseTestInitialFractionHeIII,
+                      CollapseTestInitialFractionHM, CollapseTestInitialFractionH2I,
+                      CollapseTestInitialFractionH2II) == FAIL) {
                 ENZO_FAIL("Error in CollapseTestInitializeGrid.");
               }
 
@@ -322,15 +325,16 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                         CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
                         CollapseTestSphereTemperature, CollapseTestSphereMetallicity,
                         CollapseTestSpherePosition, CollapseTestSphereVelocity,
-                        CollapseTestFracKeplerianRot, CollapseTestSphereTurbulence,
-                        CollapseTestSphereDispersion, CollapseTestSphereCutOff,
-                        CollapseTestSphereAng1, CollapseTestSphereAng2, CollapseTestSphereNumShells,
-                        CollapseTestSphereType, CollapseTestSphereConstantPressure,
-                        CollapseTestSphereSmoothSurface, CollapseTestSphereSmoothRadius,
-                        CollapseTestSphereHIIFraction, CollapseTestSphereHeIIFraction,
-                        CollapseTestSphereHeIIIFraction, CollapseTestSphereH2IFraction,
-                        CollapseTestUseParticles, CollapseTestParticleMeanDensity,
-                        CollapseTestUniformVelocity, CollapseTestUseColour, CollapseTestUseMetals,
+                        CollapseTestFracKeplerianRot, CollapseTestTurbulenceType,
+                        CollapseTestSphereTurbulence, CollapseTestSphereDispersion,
+                        CollapseTestSphereCutOff, CollapseTestSphereAng1, CollapseTestSphereAng2,
+                        CollapseTestSphereNumShells, CollapseTestSphereType,
+                        CollapseTestSphereConstantPressure, CollapseTestSphereSmoothSurface,
+                        CollapseTestSphereSmoothRadius, CollapseTestSphereHIIFraction,
+                        CollapseTestSphereHeIIFraction, CollapseTestSphereHeIIIFraction,
+                        CollapseTestSphereH2IFraction, CollapseTestUseParticles,
+                        CollapseTestParticleMeanDensity, CollapseTestUniformVelocity,
+                        CollapseTestUseColour, CollapseTestUseMetals,
                         CollapseTestInitialTemperature, CollapseTestInitialDensity, child_level,
                         CollapseTestInitialFractionHII, CollapseTestInitialFractionHeII,
                         CollapseTestInitialFractionHeIII, CollapseTestInitialFractionHM,
@@ -416,6 +420,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "CollapseTestWind               = {}\n", CollapseTestWind);
     enzo::print(Outfptr, "CollapseTestInitialTemperature = {:f}\n", CollapseTestInitialTemperature);
     enzo::print(Outfptr, "CollapseTestInitialDensity     = {:f}\n", CollapseTestInitialDensity);
+    enzo::print(Outfptr, "CollapseTestTurbulenceType     = {}\n", CollapseTestTurbulenceType);
     enzo::print(Outfptr, "CollapseTestUniformVelocity    = {:f} {:f} {:f}\n",
                 CollapseTestUniformVelocity[0], CollapseTestUniformVelocity[1],
                 CollapseTestUniformVelocity[2]);

@@ -29,7 +29,9 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "ActiveParticle.h"
 #include "EnzoProblemInitHelpers.h"
+#include "phys_constants.h"
 
 Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData, Real *Initialdt) {
@@ -44,11 +46,15 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   Real TestStarParticleDensity = 1.0;
   Real TestStarParticleEnergy = 1.0;
+  Real TestStarParticleTemperature = FLOAT_UNDEFINED;
   Real TestStarParticleVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
   Real TestStarParticleBField[3] = {0.0, 0.0, 0.0};
   Real TestStarParticleStarMass = 100.0;
+  Eint TestStarParticleUseSmartStar = 0;
+  Real TestStarParticleSmartStarAge = 0.0;  // Myr
+  Eint TestStarParticleIsothermalSphere = 0;
   Eint TestProblemUseMetallicityField = 1;
   Real TestProblemInitialMetallicityFraction = 2e-3;  // 0.1 Zsun
 
@@ -65,11 +71,16 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
     ret += enzo::read_param(line, "TestStarParticleDensity", TestStarParticleDensity);
     ret += enzo::read_param(line, "TestStarParticleEnergy", TestStarParticleEnergy);
+    ret += enzo::read_param(line, "TestStarParticleTemperature", TestStarParticleTemperature);
     ret += enzo::read_param(line, "TestStarParticleStarMass", TestStarParticleStarMass);
     ret += enzo::read_param_array(line, "TestStarParticleStarVelocity",
                                   TestStarParticleStarVelocity, 3);
     ret += enzo::read_param_array(line, "TestStarParticleStarPosition",
                                   TestStarParticleStarPosition, 3);
+    ret += enzo::read_param(line, "TestStarParticleUseSmartStar", TestStarParticleUseSmartStar);
+    ret += enzo::read_param(line, "TestStarParticleSmartStarAge", TestStarParticleSmartStarAge);
+    ret += enzo::read_param(line, "TestStarParticleIsothermalSphere",
+                            TestStarParticleIsothermalSphere);
     ret += enzo::init::ReadTestProblemChemistryParam(line);
 
     /* if the line is suspicious, issue a warning */
@@ -79,6 +90,31 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   }  // end input from parameter file
 
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, 0.0);
+
+  if (TestStarParticleUseSmartStar) {
+    bool already_enabled = false;
+    for (Eint ap_idx = 0; ap_idx < EnabledActiveParticlesCount; ap_idx++) {
+      if (EnabledActiveParticles[ap_idx]->GetEnabledParticleName() == "SmartStar") {
+        already_enabled = true;
+        break;
+      }
+    }
+    if (!already_enabled) {
+      char ss_name[] = "SmartStar";
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stdout, "Enabling active particle type {}\n", ss_name);
+      }
+      EnableActiveParticleType(ss_name);
+    }
+    ActiveParticleDensityThreshold = huge_number;  // effectively turn off formation
+  }
+
+  if (TestStarParticleTemperature > Real(0.0)) {
+    TestStarParticleEnergy = TestStarParticleTemperature / TemperatureUnits / ((Gamma - 1.0) * Mu);
+  }
+
   /* set up uniform grid as of before explosion */
 
   if (TopGrid.GridData->InitializeUniformGrid(TestStarParticleDensity, TestStarParticleEnergy,
@@ -86,9 +122,10 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
                                               TestStarParticleBField) == FAIL)
     ENZO_FAIL("Error in InitializeUniformGrid.");
 
-  if (TopGrid.GridData->TestStarParticleInitializeGrid(TestStarParticleStarMass, Initialdt,
-                                                       TestStarParticleStarVelocity,
-                                                       TestStarParticleStarPosition) == FAIL)
+  if (TopGrid.GridData->TestStarParticleInitializeGrid(
+          TestStarParticleStarMass, Initialdt, TestStarParticleStarVelocity,
+          TestStarParticleStarPosition, TestStarParticleIsothermalSphere,
+          TestStarParticleUseSmartStar, TestStarParticleSmartStarAge) == FAIL)
     ENZO_FAIL("Error in TestStarParticleInitializeGrid.\n");
 
   /* set up field names and units */
@@ -100,12 +137,20 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(Outfptr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
     enzo::print(Outfptr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
+    enzo::print(Outfptr, "TestStarParticleTemperature = {:f}\n", TestStarParticleTemperature);
     enzo::print(Outfptr, "MetallicityField_Fraction = {:f}\n",
                 TestProblemData.MetallicityField_Fraction);
+    enzo::print(Outfptr, "TestStarParticleUseSmartStar = {}\n", TestStarParticleUseSmartStar);
+    enzo::print(Outfptr, "TestStarParticleSmartStarAge = {:f}\n", TestStarParticleSmartStarAge);
+    enzo::print(Outfptr, "TestStarParticleIsothermalSphere = {}\n",
+                TestStarParticleIsothermalSphere);
   }
 
   enzo::print(stderr, "TestStarParticleDensity = {:f}\n", TestStarParticleDensity);
   enzo::print(stderr, "TestStarParticleEnergy = {:f}\n", TestStarParticleEnergy);
+  enzo::print(stderr, "TestStarParticleTemperature = {:f}\n", TestStarParticleTemperature);
+  enzo::print(stderr, "TestStarParticleUseSmartStar = {}\n", TestStarParticleUseSmartStar);
+  enzo::print(stderr, "TestStarParticleSmartStarAge = {:f}\n", TestStarParticleSmartStarAge);
   enzo::print(stderr, "MetallicityField_Fraction = {:f}\n",
               TestProblemData.MetallicityField_Fraction);
 

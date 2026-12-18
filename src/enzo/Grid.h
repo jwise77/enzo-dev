@@ -2139,7 +2139,10 @@ iveParticles;
   /* Star Particle test: initialize particle */
   Eint TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
                                       FLOAT TestStarParticleStarVelocity[],
-                                      FLOAT TestStarParticleStarPosition[]);
+                                      FLOAT TestStarParticleStarPosition[],
+                                      Eint TestStarParticleIsothermalSphere = 0,
+                                      Eint TestStarParticleUseSmartStar = 0,
+                                      Real TestStarParticleSmartStarAge = 0.0);
 
   /* Gravity Test: initialize grid. */
 
@@ -2206,17 +2209,18 @@ iveParticles;
       Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
       Real SphereMetallicity[MAX_SPHERES], FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
       Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Real SphereFracKeplarianRot[MAX_SPHERES],
-      Real SphereTurbulence[MAX_SPHERES], Real SphereDispersion[MAX_SPHERES],
-      Real SphereCutOff[MAX_SPHERES], Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES],
-      Eint SphereNumShells[MAX_SPHERES], Eint SphereType[MAX_SPHERES],
-      Eint SphereConstantPressure[MAX_SPHERES], Eint SphereSmoothSurface[MAX_SPHERES],
-      Real SphereSmoothRadius[MAX_SPHERES], Real SphereHII[MAX_SPHERES],
-      Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES], Real SphereH2I[MAX_SPHERES],
-      Eint SphereUseParticles, Real ParticleMeanDensity, Real UniformVelocity[MAX_DIMENSION],
-      Eint SphereUseColour, Eint SphereUseMetals, Real InitialTemperature, Real InitialDensity,
-      Eint level, Real CollapseTestInitialFractionHII, Real CollapseTestInitialFractionHeII,
-      Real CollapseTestInitialFractionHeIII, Real CollapseTestInitialFractionHM,
-      Real CollapseTestInitialFractionH2I, Real CollapseTestInitialFractionH2II);
+      Eint SphereTurbulenceType, Real SphereTurbulence[MAX_SPHERES],
+      Real SphereDispersion[MAX_SPHERES], Real SphereCutOff[MAX_SPHERES],
+      Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], Eint SphereNumShells[MAX_SPHERES],
+      Eint SphereType[MAX_SPHERES], Eint SphereConstantPressure[MAX_SPHERES],
+      Eint SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
+      Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES],
+      Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles, Real ParticleMeanDensity,
+      Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour, Eint SphereUseMetals,
+      Real InitialTemperature, Real InitialDensity, Eint level, Real CollapseTestInitialFractionHII,
+      Real CollapseTestInitialFractionHeII, Real CollapseTestInitialFractionHeIII,
+      Real CollapseTestInitialFractionHM, Real CollapseTestInitialFractionH2I,
+      Real CollapseTestInitialFractionH2II);
 
   /* Cluster: initialize grid. */
 
