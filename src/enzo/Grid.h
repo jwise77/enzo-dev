@@ -2573,6 +2573,7 @@ iveParticles;
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
+  std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);
   void StageBaryonSubsetToHost(const Eint *field_indices, Eint count);
   void CommitBaryonSubsetFromHost(const Eint *field_indices, Eint count);
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {

@@ -197,6 +197,29 @@ class GridDeviceState {
     }
   }
 
+  std::size_t evict_to_host(target::FieldGroupIndex idx, void *h_slab, std::size_t active_bytes,
+                            Eint level = 0, bool discard_device = false) {
+    const std::size_t s = slot(idx);
+    if (!target::gpu_active() || target::unified_memory_compiled() || d_ptr_[s] == nullptr) {
+      return 0;
+    }
+    if (!discard_device && !is_host_valid(idx) && is_device_valid(idx) && h_slab != nullptr &&
+        active_bytes > 0) {
+      device_pool::memcpy_d2h(h_slab, d_ptr_[s], active_bytes, level, idx);
+    }
+    const std::size_t freed = d_bytes_[s];
+    device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+    d_ptr_[s] = nullptr;
+    d_bytes_[s] = 0;
+    if (discard_device) {
+      state_[s] =
+          (h_slab != nullptr) ? target::Residency::kHostValid : target::Residency::kUnallocated;
+    } else if (state_[s] != target::Residency::kUnallocated) {
+      state_[s] = target::Residency::kHostValid;
+    }
+    return freed;
+  }
+
  private:
   static constexpr std::size_t slot(target::FieldGroupIndex idx) noexcept {
     return static_cast<std::size_t>(idx);

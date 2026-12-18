@@ -78,6 +78,7 @@
 #endif
 
 #include <stdlib.h>
+#include <cstdlib>
 #include <stdio.h>
 #include <unistd.h>
 #include <math.h>
@@ -379,6 +380,62 @@ static Eint StaticLevelZero = 0;
 #endif
 
 extern Eint RK2SecondStepBaryonDeposit;
+
+/* Evict inactive OldBaryonField / OldAccel device slabs for a level to free GPU VRAM
+   while keeping host mirrors lossless (or discarding when the level's subcycle loop ends). */
+static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], Eint target_level,
+                                        bool discard_device, std::size_t min_level_bytes) {
+  if (target_level < 0 || target_level >= MAX_DEPTH_OF_HIERARCHY ||
+      LevelArray[target_level] == NULL || !enzo::target::gpu_active() ||
+      enzo::target::unified_memory_compiled()) {
+    return;
+  }
+  static const int evict_mode = []() noexcept -> int {
+    const char *env = std::getenv("ENZO_EVICT_INACTIVE_OLD_FIELDS");
+    if (env == nullptr || env[0] == '\0') {
+      return 1;  // auto (evict when level's OldBaryon/OldAccel VRAM >= min_level_bytes)
+    }
+    if (env[0] == '0') {
+      return 0;  // disabled
+    }
+    if (env[0] == '2') {
+      return 2;  // forced regardless of level size
+    }
+    return 1;
+  }();
+  if (evict_mode == 0) {
+    return;
+  }
+  std::size_t resident_bytes = 0;
+  for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
+    grid *g = t->GridData;
+    if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
+      const auto &ds = g->GetDeviceState();
+      resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldBaryons);
+#ifdef SAB
+      resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldAccel);
+#endif
+    }
+  }
+  if (resident_bytes == 0 || (evict_mode == 1 && resident_bytes < min_level_bytes)) {
+    return;
+  }
+  const std::uint32_t mask = enzo::target::kOldBaryons
+#ifdef SAB
+                             | enzo::target::kOldAccel
+#endif
+      ;
+  std::size_t freed_bytes = 0;
+  for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
+    grid *g = t->GridData;
+    if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
+      freed_bytes += g->EvictFromDevice(mask, discard_device);
+    }
+  }
+  if (freed_bytes > 0) {
+    enzo::device_pool::trim_free_caches();
+  }
+}
 
 /* Returns true if some coarser ancestor a < level will trigger RebuildHierarchy(a)
    immediately after EvolveLevel(level) returns (rebuilding level and all finer levels). */
@@ -958,6 +1015,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
     }
 
     if (LevelArray[level + 1] != NULL) {
+      /* While level+1 evolves, only level (its parent) needs OldBaryonField/OldAccel on GPU;
+         losslessly spill coarser ancestor level-1's OldBaryonField/OldAccel to host RAM. */
+      if (level > 0) {
+        EvictInactiveLevelOldFields(LevelArray, level - 1, /*discard_device=*/false,
+                                    128ull * 1024ull * 1024ull);
+      }
       if (EvolveLevel(MetaData, LevelArray, level + 1, dtThisLevel[level], Exterior
 #ifdef TRANSFER
                       ,
@@ -1128,6 +1191,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
     }
 
   }  // end of loop over subcycles
+
+  /* Level has finished its subcycle loop: its OldBaryonField/OldAccel will be overwritten
+     on next entry, so discard their GPU slabs immediately without D2H traffic. */
+  EvictInactiveLevelOldFields(LevelArray, level, /*discard_device=*/true,
+                              64ull * 1024ull * 1024ull);
 
   EXTRA_OUTPUT_MACRO(6, "After Subcycle Loop")
   if (debug)

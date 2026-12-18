@@ -250,11 +250,23 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
   }
   Real *saved_ptrs[MAX_NUMBER_OF_BARYON_FIELDS] = {NULL};
   bool saved_legacy[MAX_NUMBER_OF_BARYON_FIELDS] = {false};
+  Real *saved_extra[MAX_NUMBER_OF_BARYON_FIELDS] = {NULL};
   Real *old_slab = ref.slab;
   const std::size_t old_bytes = ref.slab_bytes;
   for (Eint f = 0; f < num_active; ++f) {
     saved_ptrs[f] = ref.fields[f];
     saved_legacy[f] = (ref.fields[f] != NULL && !is_owned(ref.fields[f]));
+    ref.fields[f] = NULL;
+  }
+  /* Preserve auxiliary slots >= num_active (e.g., BaryonField[NumberOfBaryonFields]
+     under-subgrid covering mask allocated by ZeroSolutionUnderSubgrid) across
+     AllocateBaryonSlab -> ReleaseBaryonSlab. */
+  const Eint extra_limit =
+      (ref.max_slots < MAX_NUMBER_OF_BARYON_FIELDS) ? ref.max_slots : MAX_NUMBER_OF_BARYON_FIELDS;
+  for (Eint f = num_active; f < extra_limit; ++f) {
+    if (ref.fields[f] != NULL && !is_owned(ref.fields[f])) {
+      saved_extra[f] = ref.fields[f];
+    }
     ref.fields[f] = NULL;
   }
   ref.slab = NULL;
@@ -274,6 +286,11 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
       if (saved_legacy[f]) {
         delete[] saved_ptrs[f];
       }
+    }
+  }
+  for (Eint f = num_active; f < extra_limit; ++f) {
+    if (saved_extra[f] != NULL) {
+      ref.fields[f] = saved_extra[f];
     }
   }
   if (old_slab != NULL) {
@@ -1446,6 +1463,52 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       sync_group_residency(DeviceState_, false, g.idx, mode, g.slab, g.bytes, GridLevel);
     }
   }
+}
+
+std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device) {
+  if (ProcessorNumber != MyProcessorNumber || !enzo::target::gpu_active() ||
+      enzo::target::unified_memory_compiled()) {
+    return 0;
+  }
+  std::size_t freed = 0;
+  if ((group_mask & enzo::target::kOldBaryons) != 0) {
+    const std::size_t active_bytes =
+        (OldBaryonSlab_ != NULL && NumberOfBaryonFields > 0 && OldBaryonFieldStride_ > 0)
+            ? (static_cast<std::size_t>(NumberOfBaryonFields) *
+               static_cast<std::size_t>(OldBaryonFieldStride_) * sizeof(Real))
+            : 0u;
+    freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldBaryons, OldBaryonSlab_,
+                                        active_bytes, GridLevel, discard_device);
+  }
+#ifdef SAB
+  if ((group_mask & enzo::target::kOldAccel) != 0) {
+    const std::size_t active_bytes =
+        (OldAccelSlab_ != NULL && GridRank > 0 && OldAccelFieldStride_ > 0)
+            ? (static_cast<std::size_t>(GridRank) *
+               static_cast<std::size_t>(OldAccelFieldStride_) * sizeof(Real))
+            : 0u;
+    freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldAccel, OldAccelSlab_,
+                                        active_bytes, GridLevel, discard_device);
+  }
+#endif
+  if ((group_mask & enzo::target::kBaryons) != 0) {
+    const std::size_t active_bytes =
+        (BaryonSlab_ != NULL && NumberOfBaryonFields > 0 && BaryonFieldStride_ > 0)
+            ? (static_cast<std::size_t>(NumberOfBaryonFields) *
+               static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real))
+            : 0u;
+    freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kBaryons, BaryonSlab_,
+                                        active_bytes, GridLevel, discard_device);
+  }
+  if ((group_mask & enzo::target::kPotential) != 0) {
+    freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kPotential, PotentialSlab_,
+                                        PotentialSlabBytes_, GridLevel, discard_device);
+  }
+  if ((group_mask & enzo::target::kGravMass) != 0) {
+    freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kGravMass, GravMassSlab_,
+                                        GravMassSlabBytes_, GridLevel, discard_device);
+  }
+  return freed;
 }
 
 namespace {
