@@ -126,6 +126,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
   void AssignMassFromIMF();
   Eint CalculateAccretedAngularMomentum();
   Eint SmartStarAddFeedbackSphere();
+  Eint DetermineSEDParameters(FLOAT Time, FLOAT dx);
   ENABLED_PARTICLE_ID_ACCESSOR
   bool IsARadiationSource(FLOAT Time);
 

@@ -3108,6 +3108,9 @@ iveParticles;
 
   Eint ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle);
 
+  Eint ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real EjectaDensity,
+                                    Real EjectaThermalEnergy, Real EjectaMetalDensity);
+
   //------------------------------------------------------------------------
   // Radiative transfer methods that don't fit in the TRANSFER define
   //------------------------------------------------------------------------

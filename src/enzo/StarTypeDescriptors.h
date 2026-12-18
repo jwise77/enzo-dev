@@ -89,6 +89,28 @@ inline void ComputePopIIISchaererRates(double mass_clamped, Real log10_mass, Rea
   }
 }
 
+/* Non-rotating Pop III ionizing & Lyman-Werner photon rates (photons/s) for any stellar mass.
+   For M <= 5 Msun rates are zero; for 5 < M <= 500 Msun uses Schaerer (2002);
+   for M > 500 Msun scales linearly at constant specific luminosity Q_b(M) = Q_b(500) * (M / 500). */
+inline void ComputePopIIISchaererRatesForMass(double mass_msun, double q_out[4]) {
+  q_out[0] = 0.0;
+  q_out[1] = 0.0;
+  q_out[2] = 0.0;
+  q_out[3] = 0.0;
+  if (mass_msun <= 5.0) {
+    return;
+  }
+  const double m_eval = (mass_msun > 500.0) ? 500.0 : mass_msun;
+  const Real logm = static_cast<Real>(std::log10(m_eval));
+  ComputePopIIISchaererRates(m_eval, logm, logm * logm, q_out);
+  if (mass_msun > 500.0) {
+    const double scale = mass_msun / 500.0;
+    for (int b = 0; b < 4; b++) {
+      q_out[b] *= scale;
+    }
+  }
+}
+
 }  // namespace star
 }  // namespace enzo
 

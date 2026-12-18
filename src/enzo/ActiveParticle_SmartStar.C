@@ -32,8 +32,6 @@
 #define COOLING_TIME 0
 #define JEANS_FACTOR 2
 
-Eint DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT dx);
-
 /* We need to make sure that we can operate on the grid, so this dance is
  * necessary to make sure that grid is 'friend' to this particle type. */
 
@@ -345,169 +343,9 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
  * calculated in SmartStarParticleFeedback and called from AfterEvolveLevel
  * The radiative feedback is called from BeforeEvolveLevel
  */
-Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid *thisgrid_orig,
-                                                    ActiveParticleFormationData &data) {
-  SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(thisgrid_orig);
-
-  Real *density = thisGrid->BaryonField[data.DensNum];
-  Real *totalenergy = thisGrid->BaryonField[data.TENum];
-  Real *gasenergy = thisGrid->BaryonField[data.GENum];
-  FLOAT Time = thisGrid->ReturnTime();
-  Real dt = thisGrid->dtFixed;
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  double MassUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-  Eint npart = thisGrid->NumberOfActiveParticles;
-  FLOAT dx = thisGrid->CellWidth[0][0];
-  const double LumConvert = enzo::pow(LengthUnits, 2) / enzo::pow(TimeUnits, 3);
-  MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
-  double MassConversion = ((double)dx * dx * dx * MassUnits);  //convert to g
-  /* 
-   * This routine needs to be called here. Do not return before 
-   * this point!
-   */
-  for (Eint n = 0; n < npart; n++) {
-    ActiveParticleType_SmartStar *ThisParticle =
-        static_cast<ActiveParticleType_SmartStar *>(thisGrid->ActiveParticles[n]);
-
-    ThisParticle->level = data.level;
-  }
-
-  if (SmartStarFeedback == FALSE)
-    return SUCCESS;
-  for (Eint n = 0; n < npart; n++) {
-    ActiveParticleType_SmartStar *ThisParticle =
-        static_cast<ActiveParticleType_SmartStar *>(thisGrid->ActiveParticles[n]);
-
-    if (BH == ThisParticle->ParticleClass)
-      continue;
-    /* The first form of feedback is accretion luminosity 
-     * This is given by L = G M_acc M_* / R_*
-     */
-    /* StarMass in units of Msolar */
-    Real StarMass = ThisParticle->Mass * MassConversion / SolarMass;
-    /* Accretion Rate in units of Msolar/s */
-    Real AccretionRate = ThisParticle->CurrentAccretionRate() * MassUnits / (SolarMass * TimeUnits);
-    if (AccretionRate * yr_s < 1e-30) /* Takes care of any negative accretion rates */
-      AccretionRate = 1e-30 / yr_s;
-    /* Star Radius in units of Rsolar */
-    Real StarRadius = GetStellarRadius(StarMass, AccretionRate);
-    Real LThisTimestep = 0.0, sn_nrg_thistimestep = 0.0;
-    if ((POPIII == ThisParticle->ParticleClass) || (SMS == ThisParticle->ParticleClass)) {
-      /* Calculate SpecificL [ergs s^-1 g^-1] */
-      Real SpecificL = GravConst * AccretionRate * SolarMass / (StarRadius * SolarRadius);
-      SpecificL = SpecificL / LumConvert; /* Convert (specific) Luminosity to code units */
-#if SSDEBUG
-      enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
-      enzo::print("{}: AccretionRate = {:e} Msolar/yr (Code = {:e})\n", __FUNCTION__,
-                  AccretionRate * yr_s, ThisParticle->AccretionRate[ThisParticle->TimeIndex]);
-      enzo::print("{}: Mass = {:e} Msolar\n", __FUNCTION__, StarMass);
-      enzo::print("{}: Radius = {:e} Rsolar\n", __FUNCTION__, StarRadius);
-      enzo::print("{}: SpecificL Total = {:e} Lsolar\n", __FUNCTION__,
-                  SpecificL * LumConvert * StarMass * SolarMass / SolarLuminosity);
-#endif
-      /* Now calculate the energy over the timestep */
-      LThisTimestep = SpecificL * dt / Real(StarFeedbackDistTotalCells);
-#if SSDEBUG
-      enzo::print("{}: StarFeedbackDistTotalCells = {:f}\n", __FUNCTION__,
-                  Real(StarFeedbackDistTotalCells));
-      enzo::print("{}: dt = {:e} yrs\n", __FUNCTION__, dt * TimeUnits / yr_s);
-      enzo::print("{}: L Total = {:e} Lsolar [ergs]\n", __FUNCTION__,
-                  LThisTimestep * (StarMass * SolarMass));
-#endif
-
-      Real Age = Time - ThisParticle->BirthTime;
-#if SSDEBUG
-      enzo::print("{}: Star Age = {:e} yrs\n", __FUNCTION__, Age * TimeUnits / yr_s);
-      enzo::print("{}: Radiation Lifetime =  {:e} yrs\n", __FUNCTION__,
-                  ThisParticle->RadiationLifetime * TimeUnits / yr_s);
-      enzo::print("{}: Particle Class = {}\t POPIII = {}\n", __FUNCTION__,
-                  ThisParticle->ParticleClass, POPIII);
-#endif
-      /* Check for star death and transition to BH */
-      if (ThisParticle->RadiationLifetime < Age) { /* Star needs to go supernovae and change type */
-#ifdef SNEFEEDBACK
-        /* Based on the stellar mass calculate the SN energy and ejecta mass.
-       Fitted from Heger & Woosley (2002) */
-        if (POPIII == ThisParticle->ParticleClass) {
-          sn_nrg_thistimestep = enzo::star::ComputePISNEnergyErgs(StarMass);  // ergs
-          enzo::print("{}: Supernova Energy = {:e} [ergs]\n", __FUNCTION__, sn_nrg_thistimestep);
-          fflush(stdout);
-          //code energy (specific units)
-          //sn_nrg_thistimestep /= (TimeUnits*LumConvert*ThisParticle->Mass; //specific energy
-          sn_nrg_thistimestep /= (TimeUnits * LumConvert * StarMass * SolarMass);
-        }
-#endif
-        enzo::print("{}: !!!!!!!!!!!!!!!Transition from {} particle to BH (Particle Type = {})\n",
-                    __FUNCTION__, ThisParticle->ParticleClass, BH);
-        fflush(stdout);
-        enzo::print("{}: Star Age = {:e} yrs\n", __FUNCTION__, Age * TimeUnits / yr_s);
-        enzo::print("{}: Radiation Lifetime =  {:e} yrs\n", __FUNCTION__,
-                    ThisParticle->RadiationLifetime * TimeUnits / yr_s);
-        ThisParticle->ParticleClass = BH;
-      }
-    }
-
-    // Calculate 3D grid indices
-    FLOAT xstart = thisGrid->CellLeftEdge[0][0];
-    FLOAT ystart = thisGrid->CellLeftEdge[1][0];
-    FLOAT zstart = thisGrid->CellLeftEdge[2][0];
-    Eint GridXSize = thisGrid->GridDimension[0];
-    Eint GridYSize = thisGrid->GridDimension[1];
-    Eint GridZSize = thisGrid->GridDimension[2];
-    Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                             thisGrid->GridDimension[2]};
-    Eint i = Eint((ThisParticle->pos[0] - xstart) / thisGrid->CellWidth[0][0]);
-    Eint j = Eint((ThisParticle->pos[1] - ystart) / thisGrid->CellWidth[1][0]);
-    Eint k = Eint((ThisParticle->pos[2] - zstart) / thisGrid->CellWidth[2][0]);
-    // Check bounds - if star particle is outside of this grid then give a warning and continue
-    //printf("%s: GridDimension = %" ISYM " %" ISYM " %" ISYM "\n", __FUNCTION__, GridDimension[0], GridDimension[1], GridDimension[2]);
-    if (i < 0 || i > GridXSize - 1 || j < 0 || j > GridYSize - 1 || k < 0 || k > GridZSize - 1) {
-      enzo::print(stdout, "Particle out of grid; xind, yind, zind = {}, {}, {}\n", i, j, k);
-      continue;
-    }
-    // Calculate serial index
-
-    // If using distributed feedback, check if particle is too close
-    // to the boundary and adjust indices accordingly
-
-    if (FeedbackDistRadius > 0) {
-      i = enzo::max(NumberOfGhostZones + FeedbackDistRadius,
-                    enzo::min(GridXSize - NumberOfGhostZones - FeedbackDistRadius - 1, i));
-      j = enzo::max(NumberOfGhostZones + FeedbackDistRadius,
-                    enzo::min(GridYSize - NumberOfGhostZones - FeedbackDistRadius - 1, j));
-      k = enzo::max(NumberOfGhostZones + FeedbackDistRadius,
-                    enzo::min(GridZSize - NumberOfGhostZones - FeedbackDistRadius - 1, k));
-    }
-    // Add energy to the energy field
-    for (Eint kc = k - FeedbackDistRadius; kc <= k + FeedbackDistRadius; kc++) {
-      Eint stepk = enzo::abs(kc - k);
-      for (Eint jc = j - FeedbackDistRadius; jc <= j + FeedbackDistRadius; jc++) {
-        Eint stepj = stepk + enzo::abs(jc - j);
-        for (Eint ic = i - FeedbackDistRadius; ic <= i + FeedbackDistRadius; ic++) {
-          Eint cellstep = stepj + enzo::abs(ic - i);
-          Eint DistIndex = GRIDINDEX_NOGHOST(ic, jc, kc);
-          if (cellstep <= FeedbackDistCellStep) {
-            totalenergy[DistIndex] = ((totalenergy[DistIndex] * density[DistIndex]) +
-                                      LThisTimestep + sn_nrg_thistimestep) /
-                                     density[DistIndex];
-            //printf("%s: Accretion Energy added = %e [code energy]\n", __FUNCTION__, LThisTimestep*(StarMass*SolarMass));
-            //printf("%s: Supernova Energy added = %e [code energy]\n", __FUNCTION__, sn_nrg_thistimestep*(StarMass*SolarMass));
-            //printf("%s: Fractional Energy increase = %e\n", __FUNCTION__,
-            // (totalenergy[DistIndex] - energybefore)/energybefore);
-            if (DualEnergyFormalism == 1) {
-              gasenergy[DistIndex] = ((gasenergy[DistIndex] * density[DistIndex]) + LThisTimestep +
-                                      sn_nrg_thistimestep) /
-                                     density[DistIndex];
-              //printf("%s: Fractional Gas Energy increase = %e\n", __FUNCTION__,
-              //   (gasenergy[DistIndex] - energybefore)/energybefore);
-            }
-          }
-        }
-      }
-    }
-  }
-
+Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid * /*thisgrid_orig*/,
+                                                    ActiveParticleFormationData & /*data*/) {
+  /* Thermal, supernova, and BH feedback are applied in SmartStarParticleFeedback. */
   return SUCCESS;
 }
 
@@ -563,20 +401,38 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
         ThisParticle = static_cast<ActiveParticleType_SmartStar *>(SmartStarList[ipart]);
 
         if (ThisParticle->ParticleClass == BH && SmartStarBHRadiativeFeedback == FALSE)
-          continue;  //No BH radiative feedback
-        if ((ThisParticle->ParticleClass == POPIII || ThisParticle->ParticleClass == SMS) &&
+          continue;  // No BH radiative feedback
+        if ((ThisParticle->ParticleClass == POPIII || ThisParticle->ParticleClass == SMS ||
+             ThisParticle->ParticleClass == POPII) &&
             SmartStarStellarRadiativeFeedback == FALSE)
-          continue;  //No stellar radiative feedback
+          continue;  // No stellar radiative feedback
+
+        dx = LevelArray[ThisParticle->level]->GridData->GetCellWidth(0, 0);
+        MassConversion = dx * dx * dx * mfactor;  // Converts code density to Solar Masses
+        const double PMass = ThisParticle->Mass * MassConversion;
+
+        /* Call member routine to determine SED parameters */
+        if (ThisParticle->DetermineSEDParameters(Time, dx) == FAIL)
+          return FAIL;
+
+        if (PMass * ThisParticle->LuminosityPerSolarMass * LConv < tiny_number)
+          continue;
+
+        if (ThisParticle->ParticleClass == BH && ThisParticle->CurrentAccretionRate() <= Real(0.0))
+          continue;
+
+        Real ramptime = 0.0;
+        if (POPIII == ThisParticle->ParticleClass || SMS == ThisParticle->ParticleClass) {
+          ramptime = yr_s * 1e4 / TimeUnits;
+        } else if (POPII == ThisParticle->ParticleClass) {
+          ramptime = yr_s * StarClusterMinDynamicalTime / TimeUnits;
+        }
 
         source = ThisParticle->RadiationSourceInitialize();
-        dx = LevelArray[ThisParticle->level]->GridData->GetCellWidth(0, 0);
-        MassConversion = (Real)(dx * dx * dx * mfactor);  //Converts to Solar Masses
-        /* Call Function to return SED parameters */
-        if (DetermineSEDParameters(ThisParticle, Time, dx) == FAIL)
-          return FAIL;
         source->LifeTime = ThisParticle->RadiationLifetime;
         source->Luminosity =
-            (ThisParticle->LuminosityPerSolarMass * LConv) * (ThisParticle->Mass * MassConversion);
+            (ThisParticle->LuminosityPerSolarMass * LConv) * enzo::min(PMass, 100000.0);
+        source->RampTime = ramptime;
         source->EnergyBins = RadiationSEDNumberOfBins;
         source->Energy = new Real[RadiationSEDNumberOfBins];
         source->SED = new Real[RadiationSEDNumberOfBins];
@@ -586,17 +442,13 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
         }
 #if SSDEBUG
         if (ThisParticle->ParticleClass == BH) {
-          enzo::print(
-              "{}: !!!!!!!!!!!!!!!!!!!!!!!!SRC Luminosity: L={:g} Lcode={:g} M={:g} Mcode={:g}\n",
-              __FUNCTION__,
-              ThisParticle->LuminosityPerSolarMass * ThisParticle->Mass * MassConversion,
-              source->Luminosity, ThisParticle->Mass * MassConversion, ThisParticle->Mass);
+          enzo::print("{}: SRC Luminosity: L={:g} Lcode={:g} M={:g} Mcode={:g}\n", __FUNCTION__,
+                      ThisParticle->LuminosityPerSolarMass * PMass, source->Luminosity, PMass,
+                      ThisParticle->Mass);
           enzo::print("TimeIndex = {}\n", ThisParticle->TimeIndex);
-          enzo::print(
-              "{}: BH Mass = {:e} Msolar AccretionRate = {:e} Msolar/yr\n", __FUNCTION__,
-              ThisParticle->Mass * MassConversion,
-              (ThisParticle->AccretionRate[ThisParticle->TimeIndex] * MassConversion / TimeUnits) *
-                  yr_s);
+          enzo::print("{}: BH Mass = {:e} Msolar AccretionRate = {:e} Msolar/yr\n", __FUNCTION__,
+                      PMass,
+                      (ThisParticle->CurrentAccretionRate() * MassConversion / TimeUnits) * yr_s);
           enzo::print("{}: ParticleClass = {}\t SEDs = [{:f}, {:f}, {:f}, {:f}, {:f}]\n",
                       __FUNCTION__, ThisParticle->ParticleClass, ThisParticle->RadiationSED[0],
                       ThisParticle->RadiationSED[1], ThisParticle->RadiationSED[2],
@@ -1126,13 +978,38 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
   for (i = 0; i < nParticles; i++) {
-    FLOAT AccretionRadius =
-        static_cast<ActiveParticleType_SmartStar *>(ParticleList[i])->AccretionRadius;
+    ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
+    if (SS->ReturnMass() < Real(1e-10)) {
+      SS->WillDelete = TRUE;
+      SS->DisableParticle(LevelArray, SS->ReturnCurrentGrid()->ReturnProcessorNumber());
+      continue;
+    }
+
+    FLOAT AccretionRadius = SS->AccretionRadius;
     grid *FeedbackZone = ConstructFeedbackZone(ParticleList[i], Eint(AccretionRadius / dx), dx,
                                                Grids, NumberOfGrids, ALL_FIELDS);
-    if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
-      if (FeedbackZone->ApplySmartStarParticleFeedback(&ParticleList[i]) == FAIL)
+    const Eint fb_owner = FeedbackZone->ReturnProcessorNumber();
+    Eint should_delete = 0;
+    if (MyProcessorNumber == fb_owner) {
+      if (FeedbackZone->ApplySmartStarParticleFeedback(&ParticleList[i]) == FAIL) {
+        delete FeedbackZone;
+        delete[] Grids;
         return FAIL;
+      }
+      if (ParticleList[i]->ShouldDelete()) {
+        should_delete = 1;
+      }
+    }
+#ifdef USE_MPI
+    MPI_Bcast(&should_delete, 1, enzo::mpi_type<Eint>(), static_cast<int>(fb_owner),
+              MPI_COMM_WORLD);
+#endif
+    if (should_delete) {
+      SS->WillDelete = TRUE;
+      if (debug && MyProcessorNumber == fb_owner) {
+        enzo::print("{}: Delete SS {} following PISN\n", __FUNCTION__, SS->ReturnID());
+      }
+      ParticleList[i]->DisableParticle(LevelArray, fb_owner);
     }
 
     DistributeFeedbackZone(FeedbackZone, Grids, NumberOfGrids, ALL_FIELDS);

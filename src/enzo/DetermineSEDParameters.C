@@ -9,14 +9,11 @@
 #include "ActiveParticle_SmartStar.h"
 #include "phys_constants.h"
 #include "EnzoSubgridKernels.h"
+#include "StarTypeDescriptors.h"
 
-Real PopIIIEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
-Real PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.3686, 0.1965, 0.0};
-//float PopIIISEDFracBins[NUMRADIATIONBINS] = {0.3261, 0.1073, 0.0, 0.0, 0.0};
 Real SMSEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 14.0, 25.0, 200.0};
 Real SMSSEDFracBins[NUMRADIATIONBINS] = {0.9992, 0.0008, 0.0, 0.0, 0.0};
 Real BHEnergyBins[NUMRADIATIONBINS] = {2.0, 12.8, 19.1, 217.3, 5190.0};
-Real BHSEDFracBins[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
 #define RAMPAGE 1e5
 #define STELLAR 0
 /* BHArray is the photonspersecond, IR Radiation, LW Radiation, Ionising Radiation, Soft X-ray, Hard X-ray */
@@ -129,121 +126,176 @@ double BHArray[100][6] = {
 static Eint CalculateArrayIndex(Real Mass, Real AccRate);
 extern "C" void FORTRAN_NAME(stellar)(Real *smdot, Real *dt_enzo, Real *slum, Real *rad);
 
-Eint DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT dx) {
+Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
   if ((SmartStarBHRadiativeFeedback == FALSE) && (SmartStarStellarRadiativeFeedback == FALSE)) {
     for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
-      SS->RadiationEnergyBins[bin] = 0.0;
-      SS->RadiationSED[bin] = 0.0;
+      this->RadiationEnergyBins[bin] = 0.0;
+      this->RadiationSED[bin] = 0.0;
     }
+    this->LuminosityPerSolarMass = 0.0;
     return SUCCESS;
   }
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
-  double MassConversion = (Real)(dx * dx * dx * double(MassUnits));  //convert to g from a density
-  double ParticleMass = SS->ReturnMass() * MassConversion / SolarMass;  //In solar masses
+  const double MassConversion =
+      static_cast<double>(dx * dx * dx) * MassUnits;                         // g per code density
+  const double mass_msun = this->ReturnMass() * MassConversion / SolarMass;  // Msun
 
 #if STELLAR
   static Real ptime = 0.0;
-  if (SS->ParticleClass == POPIII || SS->ParticleClass == SMS) {
-    SS->RadiationLifetime = 1e6 * yr_s / TimeUnits;   //Code Time
-    SS->LuminosityPerSolarMass = 6.696798e49 / 40.0;  //In physical units
+  if (this->ParticleClass == POPIII || this->ParticleClass == SMS) {
+    this->RadiationLifetime = 1e6 * yr_s / TimeUnits;   // Code Time
+    this->LuminosityPerSolarMass = 6.696798e49 / 40.0;  // In physical units
 
-    Real smdot, dt_enzo, slum, rad;
-    smdot = SS->AccretionRate[SS->TimeIndex] * MassUnits / TimeUnits;
-    dt_enzo = Time - ptime;
-
-    if (ptime > 0.0) {
+    Real smdot = this->CurrentAccretionRate() * MassUnits / TimeUnits;
+    Real dt_enzo = Time - ptime;
+    Real slum = 0.0, rad = 0.0;
+    if (ptime > 0.0 && mass_msun > 0.0) {
       FORTRAN_NAME(stellar)(&smdot, &dt_enzo, &slum, &rad);
-      SS->LuminosityPerSolarMass = slum / ParticleMass;
+      this->LuminosityPerSolarMass = slum / mass_msun;
     } else {
-      SS->LuminosityPerSolarMass = 1e10;
+      this->LuminosityPerSolarMass = 1e10;
     }
   }
   ptime = Time;
   return SUCCESS;
 #endif
-  /* 
-   * The PopIII values are taken from Schaerer et al. 2002 Table 4.
-   * Luminosity is NOT in ergs/s but in photons/s 
-   */
-  if (SS->ParticleClass == POPIII) {
-    SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;  //Code Time
-    SS->LuminosityPerSolarMass = 6.696798e49 / 40.0;                  //In physical units
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
-      SS->RadiationEnergyBins[bin] = PopIIIEnergyBins[bin];
-      SS->RadiationSED[bin] = PopIIISEDFracBins[bin];
-    }
-  }
-  /*
-   * For the SMS spectrum I assume a blackbody with an effective 
-   * temperature of 6000K. 
-   * Luminosity is NOT in ergs/s but in photons/s 
-   */
-  else if (SS->ParticleClass == SMS) {
-    SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;  //Code Times
-    SS->LuminosityPerSolarMass = 1.4e51 / 500.0;
-    /* Ideally we call SLUG here. Hardcoded for now */
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
-      SS->RadiationEnergyBins[bin] = SMSEnergyBins[bin];
-      SS->RadiationSED[bin] = SMSSEDFracBins[bin];
-    }
-  }
 
   /*
-   * The BH luminosity depends on the Black Hole mass and the accretion rate
-   * The values are calculated assuming a multi-colour disc for the 
-   * for accretion disk and a corona fit by a power law.
-   * The values are hardcoded into the table above and valid for black
-   * hole masses from 1e0 to 1e9 and accretion rates from 1e-7 to 1e2
+   * Pop III photon rates from Schaerer (2002) Table 4 for 5 < M <= 500 Msun,
+   * extended above 500 Msun at constant specific ionizing + LW luminosity
+   * Q_b(M) = Q_b(500 Msun) * (M / 500 Msun).
+   * Luminosity is in photons/s/Msun.
    */
-  else if (SS->ParticleClass == BH && SmartStarBHRadiativeFeedback == TRUE) {
-    SS->RadiationLifetime = 1e14 * yr_s / TimeUnits;  //code time
+  if (this->ParticleClass == POPIII) {
+    const Real E[NUMRADIATIONBINS] = {2.0, 12.8, 28.0, 30.0, 58.0};
+    double Q[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+      this->RadiationEnergyBins[bin] = E[bin];
+    }
+
+    double q_schaerer[4] = {0.0, 0.0, 0.0, 0.0};  // [HI, HeI, HeII, LW]
+    enzo::star::ComputePopIIISchaererRatesForMass(mass_msun, q_schaerer);
+    Q[0] = 0.0;                                           // IR
+    Q[1] = q_schaerer[3];                                 // LW
+    Q[2] = q_schaerer[0];                                 // HI
+    Q[3] = q_schaerer[1];                                 // HeI
+    Q[4] = PopIIIHeliumIonization ? q_schaerer[2] : 0.0;  // HeII
+
+    double QTotal = 0.0;
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++)
+      QTotal += Q[bin];
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+      this->RadiationSED[bin] = (QTotal > 0.0) ? static_cast<Real>(Q[bin] / QTotal) : Real(0.0);
+    }
+    this->LuminosityPerSolarMass = (mass_msun > 0.0) ? (QTotal / mass_msun) : 0.0;
+  } else if (this->ParticleClass == POPII) {
+    const double EnergyFractionLW = 1.288;
+    const double EnergyFractionHeI = 0.2951;
+    const double EnergyFractionHeII = 2.818e-4;
+
+    const Real E[NUMRADIATIONBINS] = {2.0, 12.8, 21.62, 30.0, 60.0};
+    double Q[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+      this->RadiationEnergyBins[bin] = E[bin];
+    }
+
+    const double Qbase = StarClusterIonizingLuminosity * mass_msun;
+    Q[0] = 0.0;                       // IR
+    Q[1] = EnergyFractionLW * Qbase;  // LW
+    if (StarClusterHeliumIonization) {
+      Q[2] = Qbase * (1.0 - EnergyFractionHeI - EnergyFractionHeII);  // HI
+      Q[3] = EnergyFractionHeI * Qbase;                               // HeI
+      Q[4] = EnergyFractionHeII * Qbase;                              // HeII
+    } else {
+      Q[2] = Qbase;  // HI
+      Q[3] = 0.0;
+      Q[4] = 0.0;
+    }
+
+    double QTotal = 0.0;
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++)
+      QTotal += Q[bin];
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+      this->RadiationSED[bin] = (QTotal > 0.0) ? static_cast<Real>(Q[bin] / QTotal) : Real(0.0);
+    }
+    this->LuminosityPerSolarMass = (mass_msun > 0.0) ? (QTotal / mass_msun) : 0.0;
+  }
+  /*
+   * For the SMS spectrum assume a blackbody with an effective temperature of 6000 K.
+   * Luminosity is in photons/s/Msun.
+   */
+  else if (this->ParticleClass == SMS) {
+    this->LuminosityPerSolarMass = 1.4e51 / 500.0;
+    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+      this->RadiationEnergyBins[bin] = SMSEnergyBins[bin];
+      this->RadiationSED[bin] = SMSSEDFracBins[bin];
+    }
+  }
+  /*
+   * The BH luminosity depends on the Black Hole mass and the accretion rate.
+   * The values are calculated assuming a multi-colour disc and a power-law corona,
+   * valid for black hole masses from 1e0 to 1e9 Msun and accretion rates from 1e-6 to 1e3 Msun/yr.
+   */
+  else if (this->ParticleClass == BH && SmartStarBHRadiativeFeedback == TRUE) {
     double accrate =
-        (SS->CurrentAccretionRate() * (MassUnits / SolarMass) / TimeUnits) * yr_s;  // Msolar/yr
-    double BHMass = ParticleMass;
-    Real epsilon = SS->eta_disk;
+        (this->CurrentAccretionRate() * (MassUnits / SolarMass) / TimeUnits) * yr_s;  // Msolar/yr
+    double BHMass = mass_msun;
+    Real epsilon = this->eta_disk;
     double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);
-    eddrate = eddrate * yr_s / SolarMass;  //in Msolar/yr
+    eddrate = eddrate * yr_s / SolarMass;  // in Msolar/yr
     accrate = enzo::max(accrate, 1e-6);
     BHMass = enzo::min(BHMass, 1.0);
     Eint arrayindex = CalculateArrayIndex(BHMass, accrate);
-    SS->LuminosityPerSolarMass = BHArray[arrayindex][0] / BHMass;  //erg/s/msun
+    this->LuminosityPerSolarMass = BHArray[arrayindex][0] / BHMass;  // photons/s/Msun
 
     if (SmartStarSuperEddingtonAdjustment == TRUE) {
       if (accrate > eddrate) {
-        //printf("%s: Super Eddington Accretion rate detected (%f Medd) - need to modify feedback!!!!!!!!!\n", __FUNCTION__, accrate/eddrate);
         Real mue = 1.22, a = 0.5;
         double Ledd =
-            4 * M_PI * GravConst * BHMass * SolarMass * mh * mue * clight / sigma_thompson;  //cgs
-        double medddot = 16.0 * Ledd / (clight * clight);                                    //cgs
+            4 * M_PI * GravConst * BHMass * SolarMass * mh * mue * clight / sigma_thompson;  // cgs
+        double medddot = 16.0 * Ledd / (clight * clight);                                    // cgs
         double accrate_cgs = accrate * SolarMass / yr_s;
-        /* Apply Madau fit to calculate Luminosity */
-        double LSuperEdd = Ledd * MadauFit(a, accrate * SolarMass / yr_s, medddot);
-        //printf("LuminosityPerSolarMass in Superdd Case is %e erg/s/msun\n", LSuperEdd/ParticleMass);
-        epsilon = LSuperEdd / (accrate_cgs * clight * clight);
-        //printf("epsilon updated to %f\n", epsilon);
-        SS->LuminosityPerSolarMass = LSuperEdd / BHMass;
+        double LSuperEdd = Ledd * MadauFit(a, accrate_cgs, medddot);
+        this->LuminosityPerSolarMass = LSuperEdd / BHMass;
       }
     }
 
-    /* Employ some ramping to stop numerical meltdown */
-    Real Age = (Time - SS->ReturnBirthTime()) * TimeUnits / yr_s;
-    //printf("%s: BH Age = %e yrs\n", __FUNCTION__, Age);
-    if (Age < RAMPAGE) {
-      Real ramp = (Age / RAMPAGE);
-      //printf("%s: ramp = %g\n", __FUNCTION__, ramp);
-      SS->LuminosityPerSolarMass = SS->LuminosityPerSolarMass * ramp;
+    /* Count recent low-accretion steps safely across the dynamic history vector. */
+    Eint zero_accrates = 0;
+    const Eint hist_size = static_cast<Eint>(this->AccretionRate.size());
+    const Eint start_idx = enzo::min(this->TimeIndex - 1, hist_size - 1);
+    for (Eint idx = start_idx; idx >= 0 && idx > this->TimeIndex - 11; idx--) {
+      const double prev_accrate = (this->AccretionRate[static_cast<std::size_t>(idx)] *
+                                   (MassUnits / SolarMass) / TimeUnits) *
+                                  yr_s;
+      if (prev_accrate < 1e-6) {
+        zero_accrates++;
+      }
     }
-    /* Use values from the BHArray to set the SED Fractions */
+
+    /* Employ ramping to prevent sudden radiative transients. */
+    Real Age = (Time - this->ReturnBirthTime()) * TimeUnits / yr_s;
+    if (Age < RAMPAGE) {
+      Real ramp = enzo::max(Age / static_cast<Real>(RAMPAGE), Real(0.0));
+      this->LuminosityPerSolarMass *= ramp;
+    } else if (zero_accrates > 0) {
+      Real ramp = Real(1.0) / static_cast<Real>(zero_accrates * zero_accrates);
+      this->LuminosityPerSolarMass *= ramp;
+    }
+
     for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
-      SS->RadiationEnergyBins[bin] = BHEnergyBins[bin];
-      SS->RadiationSED[bin] = BHArray[arrayindex][bin + 1];
+      this->RadiationEnergyBins[bin] = BHEnergyBins[bin];
+      this->RadiationSED[bin] = BHArray[arrayindex][bin + 1];
     }
   } else {
-    enzo::print(stderr, "{}: Particle Class = {} but no Radiative Feedback\n", __FUNCTION__,
-                SS->ParticleClass);
+    if (debug) {
+      enzo::print(stderr, "{}: Particle Class = {} but no Radiative Feedback\n", __FUNCTION__,
+                  this->ParticleClass);
+    }
+    this->LuminosityPerSolarMass = 0.0;
     return SUCCESS;
   }
 

@@ -353,6 +353,7 @@ set(ENZO_CORE_SOURCES
     Grid_ApplyGalaxyParticleFeedback.C
     Grid_ApplyGalaxyParticleGravity.C
     Grid_ApplySmartStarParticleFeedback.C
+    Grid_ApplySphericalFeedbackToGrid.C
     Grid_ApplyTimeAction.C
     Grid_AveragedVelocityAtCell.C
     Grid_BuildGridContext.C
