@@ -30,7 +30,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "Grid.h"
 #include "FastSiblingLocator.h"
@@ -115,9 +115,9 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
      crossers first so grids with zero crossers keep kParticles device-resident (0 B D2H). */
   std::vector<std::uint8_t> part_crosser_status(static_cast<std::size_t>(NumberOfGrids), 2);
   std::vector<std::uint8_t> grid_needs_scan(static_cast<std::size_t>(NumberOfGrids), 1);
-  if (enzo::target::gpu_active()) {
-    EnzoGpuBatch::ScanSiblingParticleCrossersDevice(GridPointers, NumberOfGrids,
-                                                    part_crosser_status.data());
+  if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+    enzo::level::LevelPipeline::ScanSiblingParticleCrossersDevice(GridPointers, NumberOfGrids,
+                                                                  part_crosser_status.data());
     bool any_work = false;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       grid *g = GridPointers[grid1];
@@ -125,8 +125,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
         grid_needs_scan[static_cast<std::size_t>(grid1)] = 0;
         continue;
       }
-      const bool need_part =
-          (g->ReturnNumberOfParticles() > 0 && part_crosser_status[grid1] != 0);
+      const bool need_part = (g->ReturnNumberOfParticles() > 0 && part_crosser_status[grid1] != 0);
       const bool need_other =
           (g->ReturnNumberOfStars() > 0 || g->ReturnNumberOfActiveParticles() > 0);
       grid_needs_scan[static_cast<std::size_t>(grid1)] = (need_part || need_other) ? 1 : 0;
@@ -334,14 +333,10 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
     }
   }
 
-  if (enzo::target::gpu_active() && ParticleIterations > 0) {
-    for (j = 0; j < ParticleIterations; j++) {
-      if (jend[j] > jstart[j] && GridPointers[j]->ReturnProcessorNumber() == MyProcessorNumber &&
-          GridPointers[j]->ReturnNumberOfParticles() > 0) {
-        GridPointers[j]->RequireOnHost(enzo::target::kParticles,
-                                       enzo::target::AccessMode::kReadOnly);
-      }
-    }
+  if (ParticleIterations > 0) {
+    enzo::level::LevelPipeline::EnsureGridListOnHost(GridPointers, ParticleIterations,
+                                                     enzo::target::kParticles,
+                                                     enzo::target::AccessMode::kReadOnly);
   }
 
   ParticleCounter1 = 0;

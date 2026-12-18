@@ -33,8 +33,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoGpuBatch.h"
-#include "EnzoTarget.h"
+#include "EnzoLevelPipeline.h"
 #include "PotentialBatchTypes.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -225,7 +224,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
   HierarchyEntry **Grids;
   Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
   SiblingGridList *SiblingList = SiblingGridListStorage[level];
-  [[maybe_unused]] const bool use_gpu_pdf = enzo::target::gpu_active();
+  [[maybe_unused]] const bool use_gpu_pdf = enzo::level::LevelPipeline::DeviceOffloadActive();
 
   /************************************************************************/
   /* Grids: Deposit particles in their GravitatingMassFieldParticles.
@@ -247,8 +246,8 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
-          EnzoGpuBatch::DepositParticleMassFieldLevelDevice(Grids, StartGrid, EndGrid,
-                                                            EvaluateTime)) {
+          enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(Grids, StartGrid, EndGrid,
+                                                                          EvaluateTime)) {
         continue;
       }
 
@@ -422,7 +421,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
-          EnzoGpuBatch::PrepareGMF1LevelDevice(Grids, StartGrid, EndGrid)) {
+          enzo::level::LevelPipeline::PrepareGMF1LevelDevice(Grids, StartGrid, EndGrid)) {
         continue;
       }
 
@@ -497,8 +496,8 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
 #if defined(FAST_SIB) && !defined(BITWISE_IDENTICALITY)
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
-          EnzoGpuBatch::PrepareGMF2aLevelDevice(Grids, StartGrid, EndGrid, SiblingList, MetaData,
-                                                level, When)) {
+          enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, StartGrid, EndGrid,
+                                                              SiblingList, MetaData, level, When)) {
         continue;
       }
 #endif
@@ -649,7 +648,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
-          EnzoGpuBatch::PrepareGMF2bLevelDevice(Grids, StartGrid, EndGrid, level)) {
+          enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(Grids, StartGrid, EndGrid, level)) {
         continue;
       }
 
@@ -713,8 +712,8 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
 
 #ifdef FAST_SIB
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
-          EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(Grids, StartGrid, EndGrid, SiblingList,
-                                                            MetaData)) {
+          enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(Grids, StartGrid, EndGrid,
+                                                                          SiblingList, MetaData)) {
         continue;
       }
 #endif

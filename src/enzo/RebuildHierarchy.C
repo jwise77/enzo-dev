@@ -31,7 +31,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -255,9 +255,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         mg_counts[grp] = cnt;
       }
 
+      const bool use_gpu_move = enzo::level::LevelPipeline::DeviceOffloadActive();
       bool gpu_moved_particles = false;
-      if (ngroups > 0 && enzo::target::gpu_active()) {
-        gpu_moved_particles = EnzoGpuBatch::MoveAllParticlesLevelDevice(
+      if (ngroups > 0 && use_gpu_move) {
+        gpu_moved_particles = enzo::level::LevelPipeline::MoveAllParticlesLevelDevice(
             mg_parents, mg_offsets, mg_counts, mg_children, ngroups);
       }
       const Eint move_max_t = static_cast<Eint>(enzo_omp::max_threads());
@@ -276,7 +277,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         const Eint move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
         enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (move_outer > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1)
+#pragma omp parallel for if (move_outer > 1 && !use_gpu_move) schedule(dynamic, 1)
 #endif
         for (Eint gi = 0; gi < ngroups; gi++) {
           const Eint nc = mg_counts[gi];
@@ -406,7 +407,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       }
       const Eint n_clean = static_cast<Eint>(cleanup_grids.size());
 #ifdef _OPENMP
-#pragma omp parallel for if (n_clean > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1)
+      const bool use_gpu_clean = enzo::level::LevelPipeline::DeviceOffloadActive();
+#pragma omp parallel for if (n_clean > 1 && !use_gpu_clean) schedule(dynamic, 1)
 #endif
       for (Eint ci = 0; ci < n_clean; ci++) {
         cleanup_grids[ci]->CleanUp();
@@ -493,8 +495,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       TotalFlaggedCells = FlaggedGrids = 0;
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FINDSUB, i);
-        if (!EnzoGpuBatch::FindSubgridsLevelDevice(GridHierarchyPointer, grids, i,
-                                                   TotalFlaggedCells, FlaggedGrids)) {
+        if (!enzo::level::LevelPipeline::FindSubgridsLevelDevice(GridHierarchyPointer, grids, i,
+                                                                 TotalFlaggedCells, FlaggedGrids)) {
           std::vector<Eint> fs_order(grids);
           for (j = 0; j < grids; j++)
             fs_order[j] = j;
@@ -503,15 +505,9 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
               return GridHierarchyPointer[a]->GridData->GetActiveSize() >
                      GridHierarchyPointer[b]->GridData->GetActiveSize();
             });
-          }
-          if (enzo::target::gpu_active() && grids > 1) {
-            for (j = 0; j < grids; j++) {
-              grid *gd = GridHierarchyPointer[fs_order[j]]->GridData;
-              if (gd->ReturnProcessorNumber() == MyProcessorNumber &&
-                  gd->ReturnNumberOfBaryonFields() > 0) {
-                gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-              }
-            }
+            enzo::level::LevelPipeline::EnsureGridsOnHost(GridHierarchyPointer, grids,
+                                                          enzo::target::kBaryons,
+                                                          enzo::target::AccessMode::kReadOnly);
           }
 #ifdef _OPENMP
 #pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
@@ -604,7 +600,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
         const Eint interp_max_t = static_cast<Eint>(enzo_omp::max_threads());
-        const bool use_gpu_rh = enzo::target::gpu_active();
+        const bool use_gpu_rh = enzo::level::LevelPipeline::DeviceOffloadActive();
 
         auto run_interp = [&](Eint sg) {
           SubgridHierarchyPointer[sg]->ParentGrid->GridData->DebugCheck("Rebuild parent");
@@ -679,53 +675,54 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
             SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
           }
         } else {
-        if (nloc_interp > 1) {
-          std::sort(local_interp.begin(), local_interp.end(), [&](Eint a, Eint b) {
-            return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
-                   SubgridHierarchyPointer[b]->GridData->GetActiveSize();
-          });
-        }
-
-        std::vector<Eint> heavy_interp;
-        std::vector<Eint> light_interp;
-        heavy_interp.reserve(nloc_interp);
-        light_interp.reserve(nloc_interp);
-        const double heavy_interp_cut =
-            (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
-                               : 1.0e30;
-        for (Eint idx = 0; idx < nloc_interp; idx++) {
-          const Eint sg = local_interp[idx];
-          const double asz =
-              static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
-          if (!RandomForcing && interp_max_t > 1 &&
-              (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
-            heavy_interp.push_back(sg);
-          } else {
-            light_interp.push_back(sg);
+          if (nloc_interp > 1) {
+            std::sort(local_interp.begin(), local_interp.end(), [&](Eint a, Eint b) {
+              return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
+                     SubgridHierarchyPointer[b]->GridData->GetActiveSize();
+            });
           }
-        }
 
-        if (!heavy_interp.empty()) {
-          enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
-          for (Eint sg : heavy_interp)
-            run_interp(sg);
-        }
-        const Eint nlight_interp = static_cast<Eint>(light_interp.size());
-        if (nlight_interp == 1) {
-          enzo_omp::ScopedNestedGuard single_guard(
-              1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
-          run_interp(light_interp[0]);
-        } else if (nlight_interp > 1) {
-          const bool par_interp_ok = (!RandomForcing && interp_max_t > 1 && (!use_gpu_rh || !UseMHDCT));
-          const Eint interp_outer =
-              par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
-          enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
+          std::vector<Eint> heavy_interp;
+          std::vector<Eint> light_interp;
+          heavy_interp.reserve(nloc_interp);
+          light_interp.reserve(nloc_interp);
+          const double heavy_interp_cut =
+              (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
+                                 : 1.0e30;
+          for (Eint idx = 0; idx < nloc_interp; idx++) {
+            const Eint sg = local_interp[idx];
+            const double asz =
+                static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
+            if (!RandomForcing && interp_max_t > 1 &&
+                (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
+              heavy_interp.push_back(sg);
+            } else {
+              light_interp.push_back(sg);
+            }
+          }
+
+          if (!heavy_interp.empty()) {
+            enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
+            for (Eint sg : heavy_interp)
+              run_interp(sg);
+          }
+          const Eint nlight_interp = static_cast<Eint>(light_interp.size());
+          if (nlight_interp == 1) {
+            enzo_omp::ScopedNestedGuard single_guard(
+                1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+            run_interp(light_interp[0]);
+          } else if (nlight_interp > 1) {
+            const bool par_interp_ok =
+                (!RandomForcing && interp_max_t > 1 && (!use_gpu_rh || !UseMHDCT));
+            const Eint interp_outer =
+                par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
+            enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
 #ifdef _OPENMP
 #pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
-          for (Eint idx = 0; idx < nlight_interp; idx++)
-            run_interp(light_interp[idx]);
-        }
+            for (Eint idx = 0; idx < nlight_interp; idx++)
+              run_interp(light_interp[idx]);
+          }
         }
       }
       tt1 = ReturnWallTime();

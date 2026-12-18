@@ -25,7 +25,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -201,8 +201,8 @@ struct FlagGridDesc {
 
 }  // namespace
 
-void EnzoGpuBatch::InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g,
-                                            const std::uint8_t *mask) {
+void enzo::level::LevelPipeline::InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g,
+                                                          const std::uint8_t *mask) {
   ps->GridRank = g->GridRank;
   Eint size = 1;
   for (Eint dim = 0; dim < MAX_DIMENSION; ++dim) {
@@ -219,8 +219,9 @@ void EnzoGpuBatch::InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g,
   }
 }
 
-bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, Eint level,
-                                           Eint &TotalFlaggedCells, Eint &FlaggedGrids) {
+bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count,
+                                                         Eint level, Eint &TotalFlaggedCells,
+                                                         Eint &FlaggedGrids) {
   if (!enzo::target::gpu_active() || count <= 0 || Grids == NULL) {
     return false;
   }
@@ -300,14 +301,14 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
       continue;
     }
     if (g->GridRank != 3 || g->NumberOfBaryonFields <= 0 || g->AccelerationHack != FALSE) {
-      EnzoGpuBatch::ReleaseDevicePMFFBitmask();
+      enzo::level::LevelPipeline::ReleaseDevicePMFFBitmask();
       return false;
     }
     if (NumberOfBufferZones > 1) {
       for (Eint d = 0; d < 3; ++d) {
         if (g->GridStartIndex[d] < NumberOfBufferZones + 1 ||
             g->GridEndIndex[d] + NumberOfBufferZones + 1 >= g->GridDimension[d]) {
-          EnzoGpuBatch::ReleaseDevicePMFFBitmask();
+          enzo::level::LevelPipeline::ReleaseDevicePMFFBitmask();
           return false;
         }
       }
@@ -319,12 +320,11 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
   const Eint nloc = static_cast<Eint>(local_entries.size());
   const std::uint32_t *d_pmff_bits_ext = nullptr;
   std::vector<std::int64_t> dev_pmff_word_offs(static_cast<std::size_t>(nloc), -1);
-  const bool use_dev_pmff =
-      need_pmff &&
-      EnzoGpuBatch::TryConsumeDevicePMFFBitmask(level, local_grid_ptrs.data(), nloc,
-                                                d_pmff_bits_ext, dev_pmff_word_offs.data());
+  const bool use_dev_pmff = need_pmff && enzo::level::LevelPipeline::TryConsumeDevicePMFFBitmask(
+                                             level, local_grid_ptrs.data(), nloc, d_pmff_bits_ext,
+                                             dev_pmff_word_offs.data());
   struct ScopedDevPmffGuard {
-    ~ScopedDevPmffGuard() noexcept { EnzoGpuBatch::ReleaseDevicePMFFBitmask(); }
+    ~ScopedDevPmffGuard() noexcept { enzo::level::LevelPipeline::ReleaseDevicePMFFBitmask(); }
   } dev_pmff_guard;
 
   if (need_pmff && !use_dev_pmff) {
@@ -851,7 +851,7 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
       Eint NumberOfSubgrids = 1;
       SubgridList.push_back(new ProtoSubgrid);
       SubgridList[0]->SetLevel(level + 1);
-      EnzoGpuBatch::InitProtoSubgridFromMask(
+      enzo::level::LevelPipeline::InitProtoSubgridFromMask(
           SubgridList[0], CurrentGrid, h_masks.data() + mask_offs[static_cast<std::size_t>(k)]);
 
       if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {

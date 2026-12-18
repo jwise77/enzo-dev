@@ -20,7 +20,7 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -369,8 +369,8 @@ Eint grid::ComovingExpansionTerms() {
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice([[maybe_unused]] HierarchyEntry *Grids[],
-                                                     [[maybe_unused]] Eint NumberOfGrids) {
+bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] Eint NumberOfGrids) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
     return false;

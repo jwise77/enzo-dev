@@ -29,7 +29,7 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -337,7 +337,8 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids) {
+bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[],
+                                                                    Eint NumberOfGrids) {
   if (!enzo::target::gpu_active() || TracerParticleOn || ProblemType == 23 || ProblemType == 29) {
     return false;
   }

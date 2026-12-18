@@ -18,7 +18,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
@@ -28,7 +28,7 @@ Eint FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], E
                     Eint NumberOfSubgrids[]) {
   Eint grid1, subgrid;
   const bool batched_add =
-      FluxCorrection && EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(
+      FluxCorrection && enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     // Only deallocate fluxes for local grids

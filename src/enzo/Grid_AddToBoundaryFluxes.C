@@ -24,7 +24,7 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -106,7 +106,7 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(
+bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
     [[maybe_unused]] Eint NumberOfGrids, [[maybe_unused]] Eint NumberOfSubgrids[]) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)

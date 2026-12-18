@@ -164,6 +164,7 @@ set(ENZO_CORE_SOURCES
     ealInt.C
     Enzo_Dims_create.C
     EnzoDevicePool.C
+    EnzoLevelPipeline.C
     EnzoVector.C
     EnzoVector_Exchange.C
     EnzoVector_ExchangeStart.C

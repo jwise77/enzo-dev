@@ -32,7 +32,7 @@
 #include "EnzoTiming.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoTarget.h"
+#include "EnzoLevelPipeline.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -281,7 +281,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     START_PERF();
     Eint rt_status = SUCCESS;
     const Eint n_all_loc = static_cast<Eint>(AllLocalGrids.size());
-    if (enzo::target::gpu_active()) {
+    if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
       rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc);
     } else {
 #ifdef _OPENMP
@@ -488,7 +488,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     // number of particles (rho * dx^3)
     const Eint n_nottop = static_cast<Eint>(AllLocalGridsNotTop.size());
     START_PERF();
-    if (enzo::target::gpu_active()) {
+    if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
       grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop);
     } else {
 #ifdef _OPENMP
@@ -505,7 +505,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     START_PERF();
     if (RadiativeTransferOpticallyThinH2) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
-      if (enzo::target::gpu_active()) {
+      if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
         grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, AllStars,
                                      NumberOfSources);
       } else {
@@ -566,7 +566,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
             cpl_status = FAIL;
           }
         };
-        if (enzo::target::gpu_active()) {
+        if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
           if (nrad > 0) {
             if (EnzoSolveRateAndCoolEquationsBatch(rad_grids.data(), nrad, TRUE) == FAIL)
               cpl_status = FAIL;

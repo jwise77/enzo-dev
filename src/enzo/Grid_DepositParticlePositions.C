@@ -34,7 +34,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoParticleSlabLayout.h"
 #include "EnzoTarget.h"
@@ -728,8 +728,9 @@ struct DppPairDesc {
 
 }  // namespace
 
-bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
-                                                       Eint EndGrid, FLOAT EvaluateTime) {
+bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[],
+                                                                     Eint StartGrid, Eint EndGrid,
+                                                                     FLOAT EvaluateTime) {
   if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
       EndGrid <= StartGrid) {
     return false;
@@ -927,8 +928,9 @@ struct StarScanGridDesc {
 
 }  // namespace
 
-void EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint ngrids,
-                                                       std::uint8_t *out_status) {
+void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const *grids,
+                                                                     Eint ngrids,
+                                                                     std::uint8_t *out_status) {
   if (ngrids <= 0 || grids == nullptr || out_status == nullptr) {
     return;
   }
@@ -1047,11 +1049,14 @@ struct PmffGridDesc {
 
 }  // namespace
 
-void EnzoGpuBatch::ReleaseDevicePMFFBitmask() noexcept { GetDevicePMFFCache().Release(); }
+void enzo::level::LevelPipeline::ReleaseDevicePMFFBitmask() noexcept {
+  GetDevicePMFFCache().Release();
+}
 
-bool EnzoGpuBatch::TryConsumeDevicePMFFBitmask(Eint level, grid *const *grids, Eint ngrids,
-                                               const std::uint32_t *&d_bits_out,
-                                               std::int64_t *per_grid_word_off_out) {
+bool enzo::level::LevelPipeline::TryConsumeDevicePMFFBitmask(Eint level, grid *const *grids,
+                                                             Eint ngrids,
+                                                             const std::uint32_t *&d_bits_out,
+                                                             std::int64_t *per_grid_word_off_out) {
   d_bits_out = nullptr;
   DevicePMFFLevelCache &c = GetDevicePMFFCache();
   if (!c.valid || c.level != level || static_cast<Eint>(c.grids.size()) != ngrids) {
@@ -1069,9 +1074,8 @@ bool EnzoGpuBatch::TryConsumeDevicePMFFBitmask(Eint level, grid *const *grids, E
   return true;
 }
 
-bool EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEntry *LevelArray[],
-                                                               Eint level, Eint ParticleMassMethod,
-                                                               Eint MustRefineMethod) {
+bool enzo::level::LevelPipeline::DepositParticleMassFlaggingFieldLevelDevice(
+    LevelHierarchyEntry *LevelArray[], Eint level, Eint ParticleMassMethod, Eint MustRefineMethod) {
   GetDevicePMFFCache().Release();
 
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
@@ -1345,9 +1349,10 @@ struct DistDstDesc {
 
 }  // namespace
 
-bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint *child_offsets,
-                                               const Eint *child_counts, grid *const *children,
-                                               Eint ngroups) {
+bool enzo::level::LevelPipeline::MoveAllParticlesLevelDevice(grid *const *parents,
+                                                             const Eint *child_offsets,
+                                                             const Eint *child_counts,
+                                                             grid *const *children, Eint ngroups) {
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() || ngroups <= 0 ||
       parents == nullptr || child_offsets == nullptr || child_counts == nullptr ||
       children == nullptr) {
@@ -1498,8 +1503,8 @@ bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint 
   return true;
 }
 
-void EnzoGpuBatch::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ngrids,
-                                                     std::uint8_t *out_status) {
+void enzo::level::LevelPipeline::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ngrids,
+                                                                   std::uint8_t *out_status) {
   if (grids == nullptr || out_status == nullptr || ngrids <= 0) {
     return;
   }
@@ -1589,10 +1594,9 @@ void EnzoGpuBatch::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ng
   }
 }
 
-bool EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHierarchyPointer[],
-                                                         Eint NumberOfGrids,
-                                                         grid *SubgridPointers[],
-                                                         Eint NumberOfSubgrids) {
+bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
+    HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids, grid *SubgridPointers[],
+    Eint NumberOfSubgrids) {
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() ||
       NumberOfProcessors != 1 || GridHierarchyPointer == nullptr || SubgridPointers == nullptr ||
       NumberOfGrids <= 0 || NumberOfSubgrids <= 0) {

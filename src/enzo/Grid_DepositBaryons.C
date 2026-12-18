@@ -29,7 +29,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -679,7 +679,8 @@ struct PotProlongDesc {
 
 }  // namespace
 
-bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid) {
+bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                        Eint EndGrid) {
   if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
       EndGrid <= StartGrid) {
     return false;
@@ -811,9 +812,11 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
   return true;
 }
 
-bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
-                                           SiblingGridList SiblingList[], TopGridData *MetaData,
-                                           Eint /*level*/, FLOAT /*When*/) {
+bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                         Eint EndGrid,
+                                                         SiblingGridList SiblingList[],
+                                                         TopGridData *MetaData, Eint /*level*/,
+                                                         FLOAT /*When*/) {
   if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
       SiblingList == NULL || MetaData == NULL || EndGrid <= StartGrid) {
     return false;
@@ -1242,8 +1245,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
   return true;
 }
 
-bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
-                                           Eint level) {
+bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
+                                                         Eint EndGrid, Eint level) {
   if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
       EndGrid <= StartGrid) {
     return false;
@@ -1350,9 +1353,10 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
   return true;
 }
 
-bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
-                                                       Eint EndGrid, SiblingGridList SiblingList[],
-                                                       TopGridData *MetaData) {
+bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[],
+                                                                     Eint StartGrid, Eint EndGrid,
+                                                                     SiblingGridList SiblingList[],
+                                                                     TopGridData *MetaData) {
   if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
       SiblingList == NULL || MetaData == NULL || EndGrid <= StartGrid) {
     return false;

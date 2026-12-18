@@ -33,9 +33,8 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
-#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -176,8 +175,8 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
        directly device-to-device (0 B kParticles D2H/H2D). Stars and active particles
        still use the host path below when present. */
     bool gpu_dist_particles = false;
-    if (KeepLocal && NumberOfProcessors == 1 && enzo::target::gpu_active()) {
-      gpu_dist_particles = EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(
+    if (KeepLocal && NumberOfProcessors == 1 && enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      gpu_dist_particles = enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
           GridHierarchyPointer, NumberOfGrids, SubgridPointers, NumberOfSubgrids);
     }
 

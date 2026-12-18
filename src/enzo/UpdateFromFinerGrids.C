@@ -34,8 +34,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoGpuBatch.h"
-#include "EnzoTarget.h"
+#include "EnzoLevelPipeline.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -187,10 +186,10 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
         /* Step B (OpenMP parallel across local parent grids, or batched GPU level pass):
            process all local subgrids and local SUBlings concurrently while MPI fluxes are in flight. */
         const Eint nloc_flux = static_cast<Eint>(local_flux_grids.size());
-        const bool use_gpu_ufg = enzo::target::gpu_active();
+        const bool use_gpu_ufg = enzo::level::LevelPipeline::DeviceOffloadActive();
         bool gpu_ufg_done = false;
         if (use_gpu_ufg && nloc_flux > 0) {
-          gpu_ufg_done = EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
+          gpu_ufg_done = enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
               Grids, local_flux_grids.data(), nloc_flux, NumberOfSubgrids, SubgridFluxesEstimate,
               SUBlingList, MetaData);
         }
@@ -198,37 +197,37 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_flux > 1 && !use_gpu_ufg) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nloc_flux; idx++) {
-          Eint g1 = local_flux_grids[idx];
-          fluxes LocalFluxRefined;
-          InitializeFluxes(&LocalFluxRefined);
-          HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
-          Eint loc_sub = 0;
-          while (LocNextGrid != NULL) {
-            if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-              LocNextGrid->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
-                                                                LocalFluxRefined);
-              Grids[g1]->GridData->CorrectForRefinedFluxes(
-                  SubgridFluxesEstimate[g1][loc_sub], &LocalFluxRefined,
-                  SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], FALSE, MetaData);
+          for (Eint idx = 0; idx < nloc_flux; idx++) {
+            Eint g1 = local_flux_grids[idx];
+            fluxes LocalFluxRefined;
+            InitializeFluxes(&LocalFluxRefined);
+            HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
+            Eint loc_sub = 0;
+            while (LocNextGrid != NULL) {
+              if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+                LocNextGrid->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
+                                                                  LocalFluxRefined);
+                Grids[g1]->GridData->CorrectForRefinedFluxes(
+                    SubgridFluxesEstimate[g1][loc_sub], &LocalFluxRefined,
+                    SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], FALSE, MetaData);
+              }
+              LocNextGrid = LocNextGrid->NextGridThisLevel;
+              loc_sub++;
             }
-            LocNextGrid = LocNextGrid->NextGridThisLevel;
-            loc_sub++;
-          }
-          LevelHierarchyEntry *LocNextEntry = SUBlingList[g1];
-          while (LocNextEntry != NULL) {
-            if (LocNextEntry->GridHierarchyEntry->ParentGrid != Grids[g1] &&
-                LocNextEntry->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-              LocNextEntry->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
-                                                                 LocalFluxRefined);
-              Grids[g1]->GridData->CorrectForRefinedFluxes(
-                  SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], &LocalFluxRefined,
-                  SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], TRUE, MetaData);
+            LevelHierarchyEntry *LocNextEntry = SUBlingList[g1];
+            while (LocNextEntry != NULL) {
+              if (LocNextEntry->GridHierarchyEntry->ParentGrid != Grids[g1] &&
+                  LocNextEntry->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+                LocNextEntry->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
+                                                                   LocalFluxRefined);
+                Grids[g1]->GridData->CorrectForRefinedFluxes(
+                    SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], &LocalFluxRefined,
+                    SubgridFluxesEstimate[g1][NumberOfSubgrids[g1] - 1], TRUE, MetaData);
+              }
+              LocNextEntry = LocNextEntry->NextGridThisLevel;
             }
-            LocNextEntry = LocNextEntry->NextGridThisLevel;
+            DeleteFluxes(&LocalFluxRefined);
           }
-          DeleteFluxes(&LocalFluxRefined);
-        }
         }
       }
 
@@ -313,7 +312,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
          threads even on few-parent levels (e.g., Level_00 and Level_04). */
         if (!UseMHDCT) {
           const Eint npairs = static_cast<Eint>(local_proj_pairs.size());
-          const bool use_gpu_proj = enzo::target::gpu_active();
+          const bool use_gpu_proj = enzo::level::LevelPipeline::DeviceOffloadActive();
           if (use_gpu_proj && npairs > 0) {
             std::vector<grid *> proj_parents(static_cast<std::size_t>(npairs));
             std::vector<grid *> proj_subs(static_cast<std::size_t>(npairs));
@@ -345,7 +344,8 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           }
         } else {
           const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
-          [[maybe_unused]] const bool use_gpu_proj = enzo::target::gpu_active();
+          [[maybe_unused]] const bool use_gpu_proj =
+              enzo::level::LevelPipeline::DeviceOffloadActive();
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_proj > 1 && !use_gpu_proj) schedule(dynamic, 1)
 #endif

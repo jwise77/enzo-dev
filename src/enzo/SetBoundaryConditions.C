@@ -33,8 +33,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoTarget.h"
-#include "BrickBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -104,7 +103,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
 #ifdef OOC_BOUNDARY
           safe_parallel_ext = false;
 #endif
-          if (safe_parallel_ext && !enzo::target::gpu_active()) {
+          if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
 #endif
@@ -146,7 +145,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             }
           }
           const Eint nlocal = static_cast<Eint>(local_parent_grids.size());
-          if (enzo::target::gpu_active()) {
+          if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
             if (nlocal > 0) {
               if (grid::InterpolateBoundaryFromParentBatch(Grids, local_parent_grids.data(),
                                                            nlocal) == FAIL) {
@@ -221,20 +220,17 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
         EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
-        if (enzo::target::gpu_active() && ShearingBoundaryDirection == -1 && !UseMHDCT) {
 #ifdef FAST_SIB
-          if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, SiblingList,
-                                                       NumberOfGrids, MetaData, true) == FAIL) {
-            ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
-          }
-#else
-          if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, nullptr,
-                                                       NumberOfGrids, MetaData, false) == FAIL) {
-            ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
-          }
-#endif
+        if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(
+                Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, true)) {
           continue;
         }
+#else
+        if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(Grids, StartGrid, EndGrid, nullptr,
+                                                                NumberOfGrids, MetaData, false)) {
+          continue;
+        }
+#endif
 
         /* -------------- FIRST PASS ----------------- */
         /* b) Copy any overlapping zones for sibling grids.  */
@@ -375,7 +371,7 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
     }
     if (has_reflecting_bc) {
 #ifdef _OPENMP
-      const bool use_gpu = enzo::target::gpu_active();
+      const bool use_gpu = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(static)
 #endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)

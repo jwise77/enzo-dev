@@ -90,10 +90,12 @@ extern Eint CommunicationDirection;
 struct LevelHierarchyEntry;
 class ActiveParticleType;
 class ActiveParticle_AccretingParticle;
-struct EnzoGpuBatch;
+namespace enzo::level {
+struct LevelPipeline;
+}
 
 class grid {
-  friend struct EnzoGpuBatch;
+  friend struct enzo::level::LevelPipeline;
 #ifdef NEW_PROBLEM_TYPES
  protected:
 #else

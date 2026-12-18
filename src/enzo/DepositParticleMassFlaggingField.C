@@ -23,7 +23,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -93,7 +93,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
   LevelHierarchyEntry *Temp;
 
   if (NumberOfProcessors == 1 || AllLocal) {
-    if (EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(
+    if (enzo::level::LevelPipeline::DepositParticleMassFlaggingFieldLevelDevice(
             LevelArray, level, ParticleMassMethod, MustRefineMethod)) {
       return SUCCESS;
     }

@@ -24,8 +24,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
-#include "EnzoGpuBatch.h"
-#include "EnzoTarget.h"
+#include "EnzoLevelPipeline.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -84,9 +83,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
      NORMAL_STAR runs without StarParticleRadiativeFeedback). */
   const Eint star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
                              (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
-  const bool can_create_star_objs =
-      ((StarParticleCreation & star_obj_mask) != 0 || BigStarFormation > 0 ||
-       StarParticleRadiativeFeedback == TRUE);
+  const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
+                                     BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
   if (!any_existing_stars && !can_create_star_objs) {
     if (NumberOfProcessors == 1) {
       AllStars = NULL;
@@ -95,13 +93,13 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   } else {
     const Eint nloc_all = static_cast<Eint>(all_local_grids.size());
     std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 2);
-    if (enzo::target::gpu_active() && nloc_all > 0) {
+    if (enzo::level::LevelPipeline::DeviceOffloadActive() && nloc_all > 0) {
       std::vector<grid *> gptrs(static_cast<std::size_t>(nloc_all));
       for (Eint idx = 0; idx < nloc_all; ++idx) {
         gptrs[static_cast<std::size_t>(idx)] = all_local_grids[idx].second;
       }
-      EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(gptrs.data(), nloc_all,
-                                                        gpu_cand_status.data());
+      enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(gptrs.data(), nloc_all,
+                                                                      gpu_cand_status.data());
     }
     const Eint sf_max_t = static_cast<Eint>(enzo_omp::max_threads());
     Eint tot_p = 0;

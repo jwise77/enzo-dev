@@ -44,7 +44,7 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
-#include "EnzoGpuBatch.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -1308,10 +1308,9 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
-    HierarchyEntry *Grids[], const Eint *local_flux_grids, Eint nloc_flux,
-    Eint NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
-    LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData) {
+bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
+    HierarchyEntry *Grids[], const Eint *local_flux_grids, Eint nloc_flux, Eint NumberOfSubgrids[],
+    fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData) {
   if (!enzo::target::gpu_active() || !UseHydro || Coordinate != Cartesian) {
     return false;
   }

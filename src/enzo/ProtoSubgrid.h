@@ -13,10 +13,12 @@
 #ifndef PROTO_SUBGRID_DEFINED__
 #define PROTO_SUBGRID_DEFINED__
 
-struct EnzoGpuBatch;
+namespace enzo::level {
+struct LevelPipeline;
+}
 
 class ProtoSubgrid {
-  friend struct EnzoGpuBatch;
+  friend struct enzo::level::LevelPipeline;
  private:
   Eint GridRank;
   Eint GridDimension[MAX_DIMENSION];
