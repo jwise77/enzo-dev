@@ -29,7 +29,7 @@ FieldSchema BuildUniformGridFieldSchema(Eint rank) {
   schema.add_mhd(UseMHD != 0, UseMHD != 0 && HydroMethod == MHD_RK,
                  UseMHD != 0 && UsePoissonDivergenceCleaning != 0);
   schema.add_cr(CRModel != 0);
-  schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+  schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
   schema.add_species(TestProblemData.MultiSpecies);
   schema.add_metals(TestProblemData.UseMetallicityField != 0, StarMakerTypeIaSNe != 0,
                     StarMakerTypeIISNeMetalField != 0, TestProblemData.MultiMetals != 0);
@@ -74,6 +74,7 @@ FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
   schema.add_species(MultiSpecies);
   schema.add_if(use_metals, Metallicity, "Metal_Density");
+  schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
   schema.add_if(use_colour, Metallicity, colour_label);
   return schema;
 }
@@ -169,7 +170,7 @@ FieldSchema BuildTurbulenceSimulationFieldSchema(Eint rank) {
   schema.add_hydro(opts);
   schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
   schema.add_driving(UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK), false);
-  schema.add_grav_potential(WritePotential != 0, "GravPotential");
+  schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "GravPotential");
   return schema;
 }
 
@@ -194,7 +195,7 @@ FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity) {
   schema.add_species(MultiSpecies);
   schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
   schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
-  schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+  schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
 #ifdef EMISSIVITY
   schema.add_if(StarMakerEmissivityField > 0, Emissivity0, "Emissivity");
 #endif
@@ -212,7 +213,7 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryon
                    HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
     schema.add_species(MultiSpecies);
     schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
-    schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
+    schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
     schema.add_if(STARMAKE_METHOD(COLORED_POP3_STAR), ForbiddenRefinement, "ForbiddenRefinement");
     schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
   }
@@ -233,7 +234,7 @@ FieldSchema BuildFDMCollapseFieldSchema(Eint rank) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, false);
   schema.add_fdm(true, true, true);
-  schema.add_grav_potential(WritePotential != 0, "GravPotential");
+  schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "GravPotential");
   return schema;
 }
 
@@ -312,8 +313,9 @@ FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
     }
     schema.add_if(opts.include_sn_colour, SNColour, "colour");
   }
-  schema.add_grav_potential(opts.include_grav_potential && (WritePotential != 0), "PotentialField",
-                            opts.include_accel_fields);
+  schema.add_grav_potential(
+      opts.include_grav_potential && (WritePotential != 0 || CopyGravPotential != 0),
+      "PotentialField", opts.include_accel_fields);
   return schema;
 }
 
