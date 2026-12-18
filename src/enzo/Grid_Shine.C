@@ -93,6 +93,8 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
       continue;
     if (energy <= enzo_rt::kEnergyThresholds[iHI] && RadiativeTransferOpticallyThinH2 == 1)
       continue;
+    if (RadiativeTransferNoIonisingRadiation == TRUE && energy >= enzo_rt::kEnergyThresholds[iHI])
+      continue;
 
     const Real photons_per_package =
         RampPercent * RS->Luminosity * RS->SED[ebin] * dtPhoton / Real(BasePackages);

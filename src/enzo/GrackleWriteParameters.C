@@ -47,6 +47,11 @@ Eint GrackleWriteParameters(FILE *fptr) {
   enzo::write_param(fptr, "local_dust_to_gas_ratio", grackle_data->local_dust_to_gas_ratio);
   enzo::write_param(fptr, "use_isrf_field", grackle_data->use_isrf_field);
   enzo::write_param(fptr, "use_dust_density_field", grackle_data->use_dust_density_field);
+  [&](auto *gd) {
+    if constexpr (requires { gd->max_iterations; }) {
+      enzo::write_param(fptr, "grackle_max_iterations", gd->max_iterations);
+    }
+  }(grackle_data);
 
 #endif
 

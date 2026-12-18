@@ -124,6 +124,11 @@ Eint GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
     enzo::read_param(line, "local_dust_to_gas_ratio", grackle_data->local_dust_to_gas_ratio);
 
     enzo::read_param(line, "dust_chemistry", grackle_data->dust_chemistry);
+    [&](auto *gd) {
+      if constexpr (requires { gd->max_iterations; }) {
+        enzo::read_param(line, "grackle_max_iterations", gd->max_iterations);
+      }
+    }(grackle_data);
 
     /* functionality for below two are not yet implemented but are
        involved in options for other Grackle settings. Read in

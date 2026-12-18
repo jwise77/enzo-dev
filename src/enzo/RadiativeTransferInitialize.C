@@ -191,8 +191,9 @@ Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
           TypesToAdd[FieldsToAdd++] = i;
       if (PopIIISupernovaUseColour)
         TypesToAdd[FieldsToAdd++] = SNColour;
-      if (StarClusterUseMetalField && StarParticleFeedback > 0 &&
-          StarParticleFeedback != (1 << POP3_STAR)) {
+      if (StarClusterUseMetalField &&
+          ((StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR)) ||
+           SmartStarFeedback > 0)) {
         TypesToAdd[FieldsToAdd++] = Metallicity;
         AddedMetallicity = true;
       }

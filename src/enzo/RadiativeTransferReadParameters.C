@@ -55,6 +55,7 @@ Eint RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferCoupledRateSolver = TRUE;
   RadiativeTransferOpticallyThinH2 = TRUE;
   RadiativeTransferOpticallyThinH2CharLength = 0.25;
+  RadiativeTransferNoIonisingRadiation = FALSE;
   RadiativeTransferFluxBackgroundLimit = 0.01;
   RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED;  // kpc
   RadiativeTransferRaysPerCell = 5.1;
@@ -105,6 +106,8 @@ Eint RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferOpticallyThinH2);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2CharLength",
                             RadiativeTransferOpticallyThinH2CharLength);
+    ret += enzo::read_param(line, "RadiativeTransferNoIonisingRadiation",
+                            RadiativeTransferNoIonisingRadiation);
     ret += enzo::read_param(line, "RadiativeTransferPeriodicBoundary",
                             RadiativeTransferPeriodicBoundary);
     ret += enzo::read_param(line, "RadiativeTransferSplitPhotonRadius",
@@ -156,6 +159,7 @@ Eint RadiativeTransferReadParameters(FILE *fptr) {
 
     if (*dummy != 0) {
       dummy = new char[MAX_LINE_LENGTH];
+      dummy[0] = 0;
       ret++;
     }
 

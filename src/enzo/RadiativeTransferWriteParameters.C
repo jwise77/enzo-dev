@@ -36,6 +36,8 @@ Eint RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::write_param(fptr, "RadiativeTransferOpticallyThinH2", RadiativeTransferOpticallyThinH2);
   enzo::write_param_full(fptr, "RadiativeTransferOpticallyThinH2CharLength",
                          RadiativeTransferOpticallyThinH2CharLength);
+  enzo::write_param(fptr, "RadiativeTransferNoIonisingRadiation",
+                    RadiativeTransferNoIonisingRadiation);
   enzo::write_param(fptr, "RadiativeTransferFLDCallOnLevel", RadiativeTransferFLDCallOnLevel);
   enzo::write_param(fptr, "RadiativeTransferPeriodicBoundary", RadiativeTransferPeriodicBoundary);
   enzo::write_param(fptr, "RadiativeTransferSplitPhotonRadius", RadiativeTransferSplitPhotonRadius);
@@ -54,6 +56,8 @@ Eint RadiativeTransferWriteParameters(FILE *fptr) {
                     RadiativeTransferPhotonEscapeRadius);
   enzo::write_param(fptr, "RadiativeTransferInterpolateField", RadiativeTransferInterpolateField);
   enzo::write_param(fptr, "RadiativeTransferSourceClustering", RadiativeTransferSourceClustering);
+  enzo::write_param(fptr, "RadiativeTransferOpticallyThinSourceClustering",
+                    RadiativeTransferOpticallyThinSourceClustering);
   enzo::write_param(fptr, "RadiativeTransferPhotonMergeRadius", RadiativeTransferPhotonMergeRadius);
   enzo::write_param(fptr, "RadiativeTransferSourceBeamAngle", RadiativeTransferSourceBeamAngle);
   enzo::write_param(fptr, "RadiativeTransferHIIRestrictedTimestep",

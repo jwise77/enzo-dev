@@ -2,7 +2,6 @@
 #define DEBUG 0
 
 #define JEANS_LENGTH 1
-#define SHIELD 1
 /***********************************************************************
 /
 /  ADD H2 DISSOCIATION EMISSION FROM SHINING PARTICLES
@@ -166,7 +165,7 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 
   /* Loop over radiation sources or star particles in the grid */
 
-  if (ProblemType == 50) {
+  auto add_global_radiation_sources = [&]() {
     RadiationSourceEntry *RS;
     for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
       if (PhotonTime < RS->CreationTime && PhotonTime > RS->CreationTime + RS->LifeTime)
@@ -188,12 +187,12 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
         IRLuminosity = IRSED * RS->Luminosity / LConv;
         LWLuminosity = LWSED * RS->Luminosity / LConv;
         H2IILuminosity = IRLuminosity + LWLuminosity;
-        if (DEBUG) {
-          enzo::print("{}: E = {:f} eV\t IRSED = {:f}\t IRLuminosity = {:g}\n", __FUNCTION__,
-                      RS->Energy[ebin], IRSED, IRLuminosity);
-          enzo::print("{}: E = {:f} eV\t LWSED = {:f}\t LWLuminosity = {:g}\n", __FUNCTION__,
-                      RS->Energy[ebin], LWSED, LWLuminosity);
-        }
+#if DEBUG
+        enzo::print("MyProcessorNumber {}: E = {:f} eV\t IRSED = {:f}\t IRLuminosity = {:g}\n",
+                    MyProcessorNumber, RS->Energy[ebin], IRSED, IRLuminosity);
+        enzo::print("MyProcessorNumber {}: E = {:f} eV\t LWSED = {:f}\t LWLuminosity = {:g}\n",
+                    MyProcessorNumber, RS->Energy[ebin], LWSED, LWLuminosity);
+#endif
         /* Pre-calculate distances from cells to source */
 
         for (dim = 0; dim < GridRank; dim++)
@@ -213,7 +212,9 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
         double kph_hm = 0.0, kdiss_H2II = 0.0;
         Eint TemperatureField = 0;
         /* Pre-compute some quantities to speed things up */
-        TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
+        if (RadiativeTransferH2ShieldType > 0) {
+          TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
+        }
         kdiss_r2 = (Real)(LWLuminosity * H2ISigma / (4.0 * pi));
         kph_hm = (Real)(IRLuminosity * HMSigma / (4.0 * pi));
         kdiss_H2II = (Real)(H2IILuminosity * H2IISigma / (4.0 * pi));
@@ -223,59 +224,44 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
             index = GRIDINDEX(0, j, k);
             for (i = 0; i < ActiveDims[0]; i++, index++) {
               radius2 = radius2_yz + ddr2[0][i];
-              //if (radius2 < outerFront2 && radius2 > innerFront2) {
-              //radius2 = max(radius2, dilRadius2);
               if (radius2 < dilRadius2) {
                 BaryonField[kdissH2INum][index] += kdiss_r2 / dilRadius2;
                 BaryonField[kdissH2IINum][index] += kdiss_H2II / dilRadius2;
                 BaryonField[kphHMNum][index] += kph_hm / dilRadius2;
               } else {
+                BaryonField[kdissH2INum][index] += kdiss_r2 / radius2;
                 BaryonField[kdissH2IINum][index] += kdiss_H2II / radius2;
                 BaryonField[kphHMNum][index] += kph_hm / radius2;
-                BaryonField[kdissH2INum][index] += kdiss_r2 / radius2;
               }
               /* Include Shielding */
-
+              if (RadiativeTransferH2ShieldType > 0) {
 #if JEANS_LENGTH
-              l_char = JeansLength(BaryonField[TemperatureField][index],
-                                   BaryonField[DensNum][index], DensityUnits) *
-                       RadiativeTransferOpticallyThinH2CharLength;  //cm
+                l_char = JeansLength(BaryonField[TemperatureField][index],
+                                     BaryonField[DensNum][index], DensityUnits) *
+                         RadiativeTransferOpticallyThinH2CharLength;  // cm
 #else
-              l_char = CellWidth[0][0] * LengthUnits / 2.0;  //cm
+                l_char = CellWidth[0][0] * LengthUnits / 2.0;  // cm
 #endif
-              N_H2 = BaryonField[H2INum][index] * l_char * DensityUnits / mh;
-#if DEBUG
-              if (l_char / (CellWidth[0][0] * LengthUnits) != 1.0) {
-                enzo::print("l_char/cellwidth = {:g}\n", l_char / (CellWidth[0][0] * LengthUnits));
-                enzo::print("N_H2 = {:g} (cm^-2)\n", N_H2);
-                enzo::print("H2I Density[{}] = {:g} (code)\n", index, BaryonField[H2INum][index]);
-                enzo::print(
-                    "Local H2I Density = {:g} (cgs)\n",
-                    BaryonField[H2INum][index] * DensityUnits * CellWidth[0][0] * LengthUnits / mh);
-                enzo::print("Temp = {:f}\n", BaryonField[TemperatureField][index]);
-              }
-#endif
-              shield = 1.0;
-              if (N_H2 >= THRESHOLD_DENSITY_DB37) {
-                b = sqrt(2.0 * kboltz * BaryonField[TemperatureField][index] / H2mass);
-                b5 = b / 1e5;
-                XN = N_H2 / THRESHOLD_DENSITY_DB37;
-                shield = 0.965 / pow(1 + XN / b5, alpha) +
-                         (0.035 / sqrt(1 + XN)) * exp(-8.5e-4 * sqrt(1 + XN));
-#if DEBUG
-                enzo::print("{}: shield = {:g}\t kdiss = {:g}\t kdiss*shield = {:g}\n",
-                            __FUNCTION__, shield, BaryonField[kdissH2INum][index],
-                            BaryonField[kdissH2INum][index] * shield);
-#endif
-              }
-              BaryonField[kdissH2INum][index] *= shield;
-
+                N_H2 = BaryonField[H2INum][index] * l_char * DensityUnits / mh;
+                shield = 1.0;
+                if (N_H2 >= THRESHOLD_DENSITY_DB37) {
+                  b = sqrt(2.0 * kboltz * BaryonField[TemperatureField][index] / H2mass);
+                  b5 = b / 1e5;
+                  XN = N_H2 / THRESHOLD_DENSITY_DB37;
+                  shield = 0.965 / pow(1 + XN / b5, alpha) +
+                           (0.035 / sqrt(1 + XN)) * exp(-8.5e-4 * sqrt(1 + XN));
+                }
+                BaryonField[kdissH2INum][index] *= shield;
+              }  // ENDIF: H2 shielding
             }  // END: i-direction
           }  // END: j-direction
         }  // END: k-direction
       }
     }  // ENDFOR sources
+  };
 
+  if (ProblemType == 50) {
+    add_global_radiation_sources();
   }  // ENDIF ProblemType == 50
 
   else if (AllStars != NULL) {
@@ -367,109 +353,8 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   }  // ENDELSE AllStars
   /* The APs should be hooked into the Global Radiation Sources. */
   else if (EnabledActiveParticlesCount > 0) {
-    RadiationSourceEntry *RS;
-    for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
-      if (PhotonTime < RS->CreationTime && PhotonTime > RS->CreationTime + RS->LifeTime)
-        continue;
-      for (Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
-        Real IRSED = 0.0, LWSED = 0.0;
-        double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
-        double HMSigma = 0.0, H2IISigma = 0.0;
-        if (RS->Energy[ebin] < 11.2) {
-          IRSED = RS->SED[ebin];
-        } else if (RS->Energy[ebin] < 13.6) {
-          LWSED = RS->SED[ebin];
-        }
-        HMSigma = CalculateIRCrossSection(RS->Energy[ebin]);
-        H2IISigma = CalculateH2IICrossSection(RS->Energy[ebin]);
-        // Absorb the unit conversions into the cross-section
-        H2IISigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
-        HMSigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
-        IRLuminosity = IRSED * RS->Luminosity / LConv;
-        LWLuminosity = LWSED * RS->Luminosity / LConv;
-        H2IILuminosity = IRLuminosity + LWLuminosity;
-#if (DEBUG)
-        enzo::print("MyProcessorNumber {}: IRSED = {:f}\t IRLuminosity = {:g}\n", MyProcessorNumber,
-                    IRSED, IRLuminosity);
-        enzo::print("MyProcessorNumber {}: LWSED = {:f}\t LWLuminosity = {:g}\n", MyProcessorNumber,
-                    LWSED, LWLuminosity);
-#endif
-        /* Pre-calculate distances from cells to source */
-
-        for (dim = 0; dim < GridRank; dim++)
-          for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
-            // Calculate dr_i first, then square it
-            ddr2[dim][i] =
-                fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - RS->Position[dim]);
-            ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim] - ddr2[dim][i]);
-            ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
-          }
-
-        double radius2, radius2_yz;
-        double shield = 1.0, b = 0.0, b5 = 0.0, XN = 0.0;
-        double H2mass = mh * 2.0, alpha = 1.1;
-        double kph_hm = 0.0, kdiss_H2II = 0.0;
-        Eint TemperatureField = 0;
-        /* Pre-compute some quantities to speed things up */
-        TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
-        kdiss_r2 = (Real)(LWLuminosity * H2ISigma / (4.0 * pi));
-        kph_hm = (Real)(IRLuminosity * HMSigma / (4.0 * pi));
-        kdiss_H2II = (Real)(H2IILuminosity * H2IISigma / (4.0 * pi));
-        for (k = 0; k < ActiveDims[2]; k++) {
-          for (j = 0; j < ActiveDims[1]; j++) {
-            radius2_yz = ddr2[1][j] + ddr2[2][k];
-            index = GRIDINDEX(0, j, k);
-            for (i = 0; i < ActiveDims[0]; i++, index++) {
-              radius2 = radius2_yz + ddr2[0][i];
-              //if (radius2 < outerFront2 && radius2 > innerFront2) {
-              //radius2 = max(radius2, dilRadius2);
-              if (radius2 < dilRadius2) {
-                BaryonField[kdissH2INum][index] += kdiss_r2 / dilRadius2;
-                BaryonField[kdissH2IINum][index] += kdiss_H2II / dilRadius2;
-                BaryonField[kphHMNum][index] += kph_hm / dilRadius2;
-              } else {
-                BaryonField[kdissH2INum][index] += kdiss_r2 / radius2;
-                BaryonField[kdissH2IINum][index] += kdiss_H2II / radius2;
-                BaryonField[kphHMNum][index] += kph_hm / radius2;
-              }
-              /* Include Shielding */
-              //printf("%s: kdissH2I = %e for Grid %p\n", __FUNCTION__, BaryonField[kdissH2INum][index], this);
-#if SHIELD
-#if (JEANS_LENGTH)
-              l_char = JeansLength(BaryonField[TemperatureField][index],
-                                   BaryonField[DensNum][index], DensityUnits) *
-                       RadiativeTransferOpticallyThinH2CharLength;  //cm
-#else
-              l_char = CellWidth[0][0] * LengthUnits / 2.0;  //cm
-#endif
-              N_H2 = BaryonField[H2INum][index] * l_char * DensityUnits / mh;
-#if (DEBUG)
-              enzo::print("l_char = {:g}\n", l_char);
-              enzo::print("CellWidth = {:g}\n", CellWidth[0][0] * LengthUnits);
-              enzo::print("l_char/cellwidth = {:g}\n", l_char / (CellWidth[0][0] * LengthUnits));
-              enzo::print("N_H2 = {:g} (cm^-2)\n", N_H2);
-              enzo::print("H2I Density[{}] = {:g} (code)\n", index, BaryonField[H2INum][index]);
-              enzo::print(
-                  "Local H2I Density = {:g} (cgs)\n",
-                  BaryonField[H2INum][index] * DensityUnits * CellWidth[0][0] * LengthUnits / mh);
-              enzo::print("Temp = {:f}\n", BaryonField[TemperatureField][index]);
-#endif
-              shield = 1.0;
-              if (N_H2 >= THRESHOLD_DENSITY_DB37) {
-                b = sqrt(2.0 * kboltz * BaryonField[TemperatureField][index] / H2mass);
-                b5 = b / 1e5;
-                XN = N_H2 / THRESHOLD_DENSITY_DB37;
-                shield = 0.965 / pow(1 + XN / b5, alpha) +
-                         (0.035 / sqrt(1 + XN)) * exp(-8.5e-4 * sqrt(1 + XN));
-              }
-              BaryonField[kdissH2INum][index] *= shield;
-#endif
-            }  //end i loop
-          }  //end j loop
-        }  //end k loop
-      }
-    }  //end loop over sources
-  }  //end loop over APs
+    add_global_radiation_sources();
+  }  // end loop over APs
 
   for (dim = 0; dim < GridRank; dim++)
     delete[] ddr2[dim];

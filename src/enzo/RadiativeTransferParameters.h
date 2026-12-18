@@ -73,6 +73,10 @@ EXTERN Real RadiationPressureScale;
 
 EXTERN Eint RadiativeTransferOpticallyThinH2;
 
+/* Flag to constrain radiation to less than 13.6 eV */
+
+EXTERN Eint RadiativeTransferNoIonisingRadiation;
+
 /* Sets the characteristic length for the self-shielding of Lyman-Werner Radiation */
 
 EXTERN Real RadiativeTransferOpticallyThinH2CharLength;
