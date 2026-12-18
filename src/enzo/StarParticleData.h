@@ -147,6 +147,7 @@ SPEXTERN double AccretingParticleLuminosity;
 SPEXTERN Real minStarLifetime;
 SPEXTERN FLOAT LastSupernovaTime;
 SPEXTERN Real *IMFData;
+SPEXTERN Eint ActiveParticlesIMFSeed;
 
 /* for star particle minimum mass ramp */
 SPEXTERN Eint StarMakerMinimumMassRamp;

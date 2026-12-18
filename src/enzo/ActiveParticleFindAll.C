@@ -153,38 +153,38 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
 
       if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
-        /* Construct the MPI packed  buffer from the list of local particles*/
-        Eint proc, element_size, count;
+        /* Construct the MPI packed buffer from the list of local particles */
+        Eint proc, count;
         std::int32_t *displace = new std::int32_t[NumberOfProcessors];
         std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
-        std::int32_t total_buffer_size = 0, local_buffer_size, position = 0;
+        std::int32_t total_buffer_size = 0, local_buffer_size = 0, position = 0;
         char *send_buffer = NULL, *recv_buffer = NULL;
-        element_size = ap_info->ReturnElementSize();
+
+        if (LocalNumberOfActiveParticles > 0) {
+          local_buffer_size = static_cast<std::int32_t>(ap_info->ReturnListBufferSize(
+              LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles));
+        }
+
+        MPI_Allgather(&local_buffer_size, 1, MPI_INT32_T, all_buffer_sizes, 1, MPI_INT32_T,
+                      MPI_COMM_WORLD);
 
         for (i = 0; i < NumberOfProcessors; i++) {
-          all_buffer_sizes[i] = nCount[i] * element_size;
           total_buffer_size += all_buffer_sizes[i];
         }
 
         displace[0] = position;
         for (i = 1; i < NumberOfProcessors; i++) {
-          if (nCount[i - 1] > 0)
-            position += all_buffer_sizes[i - 1];
+          position += all_buffer_sizes[i - 1];
           displace[i] = position;
         }
-
-        position = 0;
-
-        if (LocalNumberOfActiveParticles > 0)
-          local_buffer_size = LocalNumberOfActiveParticles * element_size;
-        else
-          local_buffer_size = 0;
 
         send_buffer = new char[local_buffer_size];
         recv_buffer = new char[total_buffer_size];
 
-        ap_info->FillBuffer(LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles,
-                            send_buffer);
+        if (LocalNumberOfActiveParticles > 0) {
+          ap_info->FillBuffer(LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles,
+                              send_buffer);
+        }
 
         /* Share all data with all processors */
 

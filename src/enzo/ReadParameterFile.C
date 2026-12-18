@@ -1127,7 +1127,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
         enzo::read_param_array(line, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
 
     if (enzo::read_param_str(line, "AppendActiveParticleType", dummy, MAX_LINE_LENGTH) == 1) {
-      enzo::print("{}: Found Active Particle {}\n", __FUNCTION__, dummy);
+      if (debug)
+        enzo::print("{}: Found Active Particle {}\n", __FUNCTION__, dummy);
       active_particle_types[active_particles] = dummy;
       active_particles++;
     }
@@ -1270,6 +1271,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ret++;
     if (strstr(line, "PopIII"))
       ret++;
+    if (strstr(line, "TestStar"))
+      ret++;
 #ifdef TRANSFER
     if (strstr(line, "Radiative"))
       ret++;
@@ -1302,6 +1305,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stdout, "Enabling particle type {}\n", active_particle_types[i]);
     }
+    ActiveParticlesIMFSeed = MetaData.CycleNumber;
     EnableActiveParticleType(active_particle_types[i]);
     delete[] active_particle_types[i];
   }
@@ -1871,7 +1875,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   }
 
   //  if (WritePotential && ComovingCoordinates && SelfGravity) {
-  if (WritePotential && SelfGravity) {
+  if ((WritePotential || ComputePotential) && SelfGravity) {
     CopyGravPotential = TRUE;
   }
 

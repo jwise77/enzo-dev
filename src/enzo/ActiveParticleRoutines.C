@@ -43,6 +43,8 @@ class SmartStarGrid : private grid {
   friend class ActiveParticleType_SmartStar;
 };
 
+std::uint64_t mt_random(void);
+
 /*******************************
 
    CONSTRUCTORS AND DESTRUCTOR
@@ -220,29 +222,68 @@ void ActiveParticleType::Merge(ActiveParticleType *a) {
  */
 void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a) {
   Eint dim;
-  double ratio1, ratio2;
+  const double m1 = enzo::max(Mass, 1e-10);
+  const double m2 = enzo::max(a->Mass, 1e-10);
+  const double ratio1 = m1 / (m1 + m2);
+  const double ratio2 = 1.0 - ratio1;
 
-  ratio1 = Mass / (Mass + a->Mass);
-  ratio2 = 1.0 - ratio1;
   Metallicity = ratio1 * Metallicity + ratio2 * a->Metallicity;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = ratio1 * pos[dim] + ratio2 * a->pos[dim];
     vel[dim] = ratio1 * vel[dim] + ratio2 * a->vel[dim];
   }
-  if (Mass > a->Mass) {
-    ;
-  } else {
+
+  if (a->BirthTime < BirthTime && a->BirthTime >= 0.0) {
     BirthTime = a->BirthTime;
-    oldmass = a->oldmass;
-    TimeIndex = a->TimeIndex;
-    for (Eint i = 0; i < NTIMES; i++) {
-      AccretionRateTime[i] = a->AccretionRateTime[i];
-      AccretionRate[i] = a->AccretionRate[i];
-    }
+    /* Swap IDs so the surviving particle keeps the older ID without duplicating IDs. */
+    const PINT temp_id = Identifier;
+    Identifier = a->Identifier;
+    a->Identifier = temp_id;
   }
-  Mass += a->Mass;
+
+  ActiveParticleType_SmartStar *least_massive = NULL;
+  ActiveParticleType_SmartStar *most_massive = NULL;
+  if (Mass < a->Mass) {
+    least_massive = this;
+    most_massive = a;
+  } else {
+    least_massive = a;
+    most_massive = this;
+  }
+
+  oldmass = enzo::max(oldmass, Real(0.0)) + enzo::max(a->oldmass, Real(0.0));
+  const Real last_accretion_rate = least_massive->CurrentAccretionRate();
+  TimeIndex = most_massive->TimeIndex;
+  AccretionRateTime = most_massive->AccretionRateTime;
+  AccretionRate = most_massive->AccretionRate;
+  if (last_accretion_rate > Real(0.0) && TimeIndex >= 0 &&
+      static_cast<std::size_t>(TimeIndex) < AccretionRate.size()) {
+    AccretionRate[static_cast<std::size_t>(TimeIndex)] += last_accretion_rate;
+  }
+  StellarAge = most_massive->StellarAge;
+  RadiationLifetime = most_massive->RadiationLifetime;
   NotEjectedMass += a->NotEjectedMass;
-  ParticleClass = enzo::max(ParticleClass, a->ParticleClass);
+
+  /*
+   * SMS + PopIII -> SMS
+   * BH + SMS -> BH
+   * BH + PopIII -> BH
+   * POPII + POPII -> POPII
+   * POPII + SMS -> POPII (assume SMS becomes part of cluster)
+   * POPII + POPIII -> POPII (assume POPIII becomes part of cluster)
+   * POPII + BH -> more massive class
+   */
+  if (ParticleClass < POPII && a->ParticleClass < POPII) {
+    ParticleClass = enzo::max(ParticleClass, a->ParticleClass);
+  } else if ((ParticleClass == POPII && a->ParticleClass == BH) ||
+             (ParticleClass == BH && a->ParticleClass == POPII)) {
+    ParticleClass = most_massive->ParticleClass;
+  } else {
+    ParticleClass = POPII;
+  }
+
+  WillDelete = enzo::min(WillDelete, a->WillDelete);
+  Mass += a->Mass;
   return;
 }
 
@@ -462,4 +503,47 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Accreted_angmom[dim] = (Real)(this->NotEjectedMass * gas_angmom[dim]);
   return SUCCESS;
+}
+
+void ActiveParticleType_SmartStar::AssignMassFromIMF() {
+  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+           CurrentGrid->ReturnTime());
+
+  const std::uint64_t random_int = mt_random();
+  const std::uint64_t max_random = (1ULL << 16);
+  const Real x = static_cast<Real>(random_int % max_random) / static_cast<Real>(max_random);
+  const Real dm = std::log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) /
+                  static_cast<Real>(IMF_TABLE_ENTRIES - 1);
+
+  if (debug) {
+    enzo::print("{}: random_int = {}\t x = {:f}\n", __FUNCTION__, random_int, x);
+  }
+
+  /* Binary search for the mass bin corresponding to the random number. */
+  Eint width = IMF_TABLE_ENTRIES / 2;
+  Eint bin_number = IMF_TABLE_ENTRIES / 2;
+
+  while (width > 1) {
+    width /= 2;
+    if (x > IMFData[bin_number])
+      bin_number += width;
+    else if (x < IMFData[bin_number])
+      bin_number -= width;
+    else
+      break;
+  }
+
+  this->Mass = PopIIILowerMassCutoff * enzo::pow(10.0, bin_number * dm);
+
+  /* Adjust the lifetime (Schaerer 2002 fit) for the sampled stellar mass. */
+  const Real logm = std::log10(static_cast<Real>(this->Mass));
+  this->RadiationLifetime =
+      enzo::pow(10.0, (9.785 - 3.759 * logm + 1.413 * logm * logm - 0.186 * logm * logm * logm)) /
+      (TimeUnits / yr_s);
+
+  if (debug) {
+    enzo::print("{}: Mass assigned from IMF = {:e} Msolar\t Lifetime = {:1.5f} Myr\n", __FUNCTION__,
+                this->Mass, this->RadiationLifetime * TimeUnits / Myr_s);
+  }
 }

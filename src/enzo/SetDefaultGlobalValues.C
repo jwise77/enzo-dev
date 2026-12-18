@@ -1070,14 +1070,15 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   SmartStarBHJetFeedback = FALSE;
   SmartStarBHThermalFeedback = FALSE;
   SmartStarStellarRadiativeFeedback = FALSE;
+  ActiveParticlesIMFSeed = -1;
 
   //SmartStar Feedback parameters - should be as minimal as possible
   SmartStarFeedbackEnergyCoupling = 0.016666;
   SmartStarFeedbackJetsThresholdMass = 1.0;
   SmartStarJetVelocity = 1e-1;  //as a fraction of clight
   SmartStarSuperEddingtonAdjustment = TRUE;
-  SmartStarSpin = 0.7;
-  SmartStarSMSLifetime = 1e6;  //1 Myr
+  SmartStarSpin = 0.674351;    // This gives eta_disk = 0.1
+  SmartStarSMSLifetime = 1e6;  // 1 Myr
   /* Gas drag parameters */
   UseGasDrag = 0;
   GasDragCoefficient = 0.;

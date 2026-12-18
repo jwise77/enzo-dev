@@ -200,8 +200,8 @@ Eint DetermineSEDParameters(ActiveParticleType_SmartStar *SS, FLOAT Time, FLOAT 
    */
   else if (SS->ParticleClass == BH && SmartStarBHRadiativeFeedback == TRUE) {
     SS->RadiationLifetime = 1e14 * yr_s / TimeUnits;  //code time
-    double accrate = (SS->AccretionRate[SS->TimeIndex] * (MassUnits / SolarMass) / TimeUnits) *
-                     yr_s;  //Msolar/yr
+    double accrate =
+        (SS->CurrentAccretionRate() * (MassUnits / SolarMass) / TimeUnits) * yr_s;  // Msolar/yr
     double BHMass = ParticleMass;
     Real epsilon = SS->eta_disk;
     double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);

@@ -31,7 +31,6 @@
 #include "h5utilities.h"
 #include "ActiveParticleList.h"
 #include "EnzoScratchPool.h"
-#define NTIMES 2000
 struct ActiveParticleFormationData;
 struct ActiveParticleFormationDataFlags;
 
@@ -423,6 +422,18 @@ Eint CalculateElementSize() {
 }
 
 template <class APClass>
+Eint CalculateListBufferSize(ActiveParticleList<ActiveParticleType> &InList, Eint InCount) {
+  Eint total_size = 0;
+  AttributeVector &handlers = APClass::AttributeHandlers;
+  for (Eint i = 0; i < InCount; i++) {
+    for (AttributeVector::iterator it = handlers.begin(); it != handlers.end(); ++it) {
+      total_size += (*it)->GetInstanceSize(InList[i]);
+    }
+  }
+  return total_size;
+}
+
+template <class APClass>
 void Allocate(Eint Count, char **buffer) {
   /* This routine is called for each particle type. */
   /* So we need to re-calculate the element and header size for each. */
@@ -473,7 +484,7 @@ std::vector<void *> GetParticleAttributes(ActiveParticleList<ActiveParticleType>
     // If it is ArrayHandler class and attribute name != "particle_*", then element_size = sizeof(Type) * N.
     // This is when a particle attribute contains multiple values and is stored in an array.
     // (See how element_size is set in ParticleAttributeHandler.h)
-    if ((*it)->element_size / H5Tget_size((*it)->hdf5type) > 1) {
+    if ((*it)->IsVectorAttribute() || (*it)->element_size / H5Tget_size((*it)->hdf5type) > 1) {
       attribute_values.push_back(nullptr);
     }
     // allocates memory and get a copy of the attribute's value
@@ -536,16 +547,30 @@ void WriteParticles(ActiveParticleList<ActiveParticleType> &InList, Eint Particl
 
   for (AttributeVector::iterator it = handlers.begin(); it != handlers.end(); ++it) {
     const char *_name = (*it)->name.c_str();
-    /* HACK - there must be a better way to do this...*/
-    if ((strcmp(_name, "AccretionRate") == 0 || strcmp(_name, "AccretionRateTime") == 0 ||
-         strcmp(_name, "Accreted_angmom") == 0) &&
-        strcmp(_ap_name, "SmartStar") == 0) {
-      ndims = 2;
-      if ((strcmp(_name, "AccretionRate") == 0 || strcmp(_name, "AccretionRateTime") == 0)) {
-        dims[1] = NTIMES;
-      } else if (strcmp(_name, "Accreted_angmom") == 0) {
-        dims[1] = MAX_DIMENSION;
+    if ((*it)->IsVectorAttribute()) {
+      Eint max_len = 1;
+      for (i = 0; i < TotalParticles; i++) {
+        if (InList[i]->GetEnabledParticleID() != ParticleTypeID)
+          continue;
+        max_len = enzo::max(max_len, (*it)->GetVectorLength(InList[i]));
       }
+      ndims = 2;
+      dims[0] = static_cast<hsize_t>(Count);
+      dims[1] = static_cast<hsize_t>(max_len);
+      size = Count * max_len * (*it)->element_size;
+      _buffer = buffer = new char[size];
+      for (i = 0; i < TotalParticles; i++) {
+        if (InList[i]->GetEnabledParticleID() != ParticleTypeID)
+          continue;
+        (*it)->PackPaddedVector(&_buffer, InList[i], max_len, -222222.0);
+      }
+      APClass::WriteDataset(ndims, dims, _name, node, (*it)->hdf5type, buffer);
+      delete[] buffer;
+      continue;
+    }
+    if (strcmp(_name, "Accreted_angmom") == 0 && strcmp(_ap_name, "SmartStar") == 0) {
+      ndims = 2;
+      dims[1] = MAX_DIMENSION;
     } else {
       dims[1] = 1;
       ndims = 1;
@@ -592,9 +617,32 @@ Eint ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, Eint &offset
   }
 
   for (AttributeVector::iterator it = handlers.begin(); it != handlers.end(); ++it) {
+    const char *_name = (*it)->name.c_str();
+    if ((*it)->IsVectorAttribute()) {
+      hid_t dset_id = H5Dopen(node, _name);
+      if (dset_id < 0) {
+        ENZO_VFAIL("Error opening vector dataset {}", _name);
+      }
+      hid_t space_id = H5Dget_space(dset_id);
+      int dset_ndims = H5Sget_simple_extent_ndims(space_id);
+      hsize_t dset_dims[2] = {static_cast<hsize_t>(Count), 1};
+      if (dset_ndims > 0 && dset_ndims <= 2) {
+        H5Sget_simple_extent_dims(space_id, dset_dims, NULL);
+      }
+      H5Sclose(space_id);
+      H5Dclose(dset_id);
+      const Eint stored_len = (dset_ndims == 2) ? static_cast<Eint>(dset_dims[1]) : 1;
+      size = Count * stored_len * (*it)->element_size;
+      _buffer = buffer = new char[size]();
+      APClass::ReadDataset(dset_ndims, dset_dims, _name, node, (*it)->hdf5type, buffer);
+      for (i = 0; i < Count; i++) {
+        (*it)->UnpackPaddedVector(&_buffer, OutList[i + offset], stored_len, -222222.0);
+      }
+      delete[] buffer;
+      continue;
+    }
     size = Count * (*it)->element_size;
     _buffer = buffer = new char[size]();
-    const char *_name = (*it)->name.c_str();
     if (strcmp(_name, "WillDelete") == 0) {
       buffer[0] = (char)(0);
     } else {
@@ -745,21 +793,24 @@ void MergeParticlesFOF(Eint *nParticles, ActiveParticleList<ActiveParticleType> 
       if (NewGrid == -1) {
         ENZO_FAIL("Cannot assign particle to grid after merging!\n");
       }
-      const Eint OldProc = MergedParticles[i]->ReturnCurrentGrid()->ReturnProcessorNumber();
+      grid *OldGrid = MergedParticles[i]->ReturnCurrentGrid();
+      const Eint OldProc = OldGrid->ReturnProcessorNumber();
+      grid *NewGridPtr = LevelGrids[NewGrid]->GridData;
+      const Eint NewProc = NewGridPtr->ReturnProcessorNumber();
       APClass *temp = static_cast<APClass *>(MergedParticles[i]->clone());
-      MergedParticles[i]->DisableParticle(LevelArray,
-                                          LevelGrids[NewGrid]->GridData->ReturnProcessorNumber());
-      if (LevelGrids[NewGrid]->GridData->AddActiveParticle(
-              static_cast<ActiveParticleType *>(temp)) == FAIL) {
+      MergedParticles[i]->DisableParticle(LevelArray, NewProc);
+      if (NewGridPtr->AddActiveParticle(static_cast<ActiveParticleType *>(temp)) == FAIL) {
+        delete temp;
         ENZO_FAIL("Active particle grid assignment failed!\n");
       }
-      if (MyProcessorNumber == OldProc) {
-        MergedParticles.erase(i);
-        MergedParticles.insert(*temp);
-      } else if (MyProcessorNumber != temp->ReturnCurrentGrid()->ReturnProcessorNumber()) {
-        delete temp;
+      MergedParticles[i]->AssignCurrentGrid(NewGridPtr);
+      MergedParticles[i]->SetGridID(NewGridPtr->GetGridID());
+      delete temp;
+      if (MyProcessorNumber == NewProc) {
+        NewGridPtr->ReallocateActiveParticleAcceleration();
+      } else if (MyProcessorNumber == OldProc) {
+        OldGrid->ReallocateActiveParticleAcceleration();
       }
-      MergedParticles[i]->AssignCurrentGrid(LevelGrids[NewGrid]->GridData);
     }
   }
 
@@ -833,7 +884,9 @@ class ActiveParticleType_info {
                           char *buffer),
       void (*unpack_buffer)(char *buffer, Eint offset,
                             ActiveParticleList<ActiveParticleType> &Outlist, Eint OutCount),
-      Eint (*element_size)(void), std::vector<hid_t> (*get_particle_attributes_hdf5_datatype)(void),
+      Eint (*element_size)(void),
+      Eint (*list_buffer_size)(ActiveParticleList<ActiveParticleType> &InList, Eint InCount),
+      std::vector<hid_t> (*get_particle_attributes_hdf5_datatype)(void),
       std::vector<void *> (*get_particle_attributes)(
           ActiveParticleList<ActiveParticleType> &particles, Eint type_id, Eint total_particles,
           Eint count, const std::string &particle_name),
@@ -858,6 +911,7 @@ class ActiveParticleType_info {
     this->AllocateBuffer = allocate_buffer;
     this->UnpackBuffer = unpack_buffer;
     this->ReturnElementSize = element_size;
+    this->ReturnListBufferSize = list_buffer_size;
     this->GetParticleAttributesHDF5DataType = get_particle_attributes_hdf5_datatype;
     this->GetParticleAttributes = get_particle_attributes;
     this->GetParticleAttributeNames = get_particle_attribute_names;
@@ -904,6 +958,7 @@ class ActiveParticleType_info {
                        Eint OutCount);
   Eint (*FillBuffer)(ActiveParticleList<ActiveParticleType> &InList, Eint InCount, char *buffer);
   Eint (*ReturnElementSize)(void);
+  Eint (*ReturnListBufferSize)(ActiveParticleList<ActiveParticleType> &InList, Eint InCount);
   std::vector<hid_t> (*GetParticleAttributesHDF5DataType)(void);
   std::vector<void *> (*GetParticleAttributes)(ActiveParticleList<ActiveParticleType> &InList,
                                                Eint ParticleTypeID, Eint TotalParticles, Eint Count,
@@ -938,6 +993,7 @@ ActiveParticleType_info *register_ptype(std::string name) {
       (&APClass::SetFlaggingField), (&ActiveParticleHelpers::Allocate<APClass>),
       (&ActiveParticleHelpers::FillBuffer<APClass>), (&ActiveParticleHelpers::Unpack<APClass>),
       (&ActiveParticleHelpers::CalculateElementSize<APClass>),
+      (&ActiveParticleHelpers::CalculateListBufferSize<APClass>),
       (&ActiveParticleHelpers::GetParticleAttributesHDF5DataType<APClass>),
       (&ActiveParticleHelpers::GetParticleAttributes<APClass>),
       (&ActiveParticleHelpers::GetParticleAttributeNames<APClass>),

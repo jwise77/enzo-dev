@@ -498,6 +498,8 @@ class grid {
   FLOAT ReturnTime() { return Time; };
   FLOAT ReturnOldTime() { return OldTime; };
   Real ReturnTimeStep() { return dtFixed; };
+  // Get the volume of one cell on this grid
+  Real GetVCell() { return CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0]; };
 
   /* Return, set grid ID */
 
@@ -1336,6 +1338,9 @@ gradient force to gravitational force for one-zone collapse test. */
   //
   Eint GetGridRank() { return GridRank; }
   Eint GetGridDimension(Eint Dimension) { return GridDimension[Dimension]; }
+  Eint GetActiveDimension(Eint Dimension) {
+    return GridEndIndex[Dimension] - GridStartIndex[Dimension] + 1;
+  }
   Eint GetGridStartIndex(Eint Dimension) { return GridStartIndex[Dimension]; }
   Eint GetGridEndIndex(Eint Dimension) { return GridEndIndex[Dimension]; }
   Eint GetActiveSize() {
@@ -1517,6 +1522,33 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Particles: Clean up moved particles (from MoveSubgridParticles). */
 
   Eint CleanUpMovedParticles();
+
+  /* Reallocate active particle acceleration. Useful when a particle
+     is created in an adjacent grid after a merger. Needed when this
+     happens when multiple timesteps are taken between RebuildHierarchy
+     calls, which reallocates it in that case. */
+
+  void ReallocateActiveParticleAcceleration() {
+    if (!((SelfGravity || UniformGravity || PointSourceGravity)))
+      return;
+    if (MyProcessorNumber != ProcessorNumber)
+      return;
+    for (Eint dim = 0; dim < GridRank + ComputePotential; dim++) {
+      if (ActiveParticleAcceleration[dim] != NULL) {
+        delete[] ActiveParticleAcceleration[dim];
+        ActiveParticleAcceleration[dim] = NULL;
+      }
+    }
+    // Will be recalculated in the next timestep
+    if (NumberOfActiveParticles > 0) {
+      for (Eint dim = 0; dim < GridRank + ComputePotential; dim++) {
+        ActiveParticleAcceleration[dim] = new Real[NumberOfActiveParticles];
+        for (Eint i = 0; i < NumberOfActiveParticles; i++) {
+          ActiveParticleAcceleration[dim][i] = 0.0;
+        }
+      }
+    }
+  };
 
   /* Particles: delete accleration fields. */
 

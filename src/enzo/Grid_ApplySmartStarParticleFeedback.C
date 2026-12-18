@@ -115,11 +115,10 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
                                     H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
-  if (SS->AccretionRate[SS->TimeIndex] <= 0.0) {
-    Real mdot = SS->AccretionRate[SS->TimeIndex];                         //CodeMass/CodeTime
-    Real accrate = mdot * MassUnits / (SolarMass * TimeUnits) * 3.154e7;  //in Msolar/s
-    enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code)\n", __FUNCTION__, accrate,
-                SS->AccretionRate[SS->TimeIndex]);
+  if (SS->CurrentAccretionRate() <= 0.0) {
+    Real mdot = SS->CurrentAccretionRate();                               // CodeMass/CodeTime
+    Real accrate = mdot * MassUnits / (SolarMass * TimeUnits) * 3.154e7;  // in Msolar/s
+    enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code)\n", __FUNCTION__, accrate, mdot);
     enzo::print("{}: Returning until accretion rate is updated\n", __FUNCTION__);
     return SUCCESS;
   }
@@ -131,15 +130,15 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     Real epsilon = SS->eta_disk;
     FLOAT outerRadius2 = enzo::pow(1.2 * rad, 2.0);
     /* find mdot */
-    Real mdot = SS->AccretionRate[SS->TimeIndex];  //CodeMass/CodeTime
+    Real mdot = SS->CurrentAccretionRate();  // CodeMass/CodeTime
 
     /* Debug */
-    Real MassConversion = (Real)(dx * dx * dx * double(MassUnits));       //convert to g
-    Real accrate = mdot * MassUnits / (SolarMass * TimeUnits) * 3.154e7;  //in Msolar/yr
-    Real mdot_cgs = mdot * MassUnits / TimeUnits;                         //g/s
+    Real MassConversion = (Real)(dx * dx * dx * double(MassUnits));       // convert to g
+    Real accrate = mdot * MassUnits / (SolarMass * TimeUnits) * 3.154e7;  // in Msolar/yr
+    Real mdot_cgs = mdot * MassUnits / TimeUnits;                         // g/s
     //printf("%s: dx = %e\t MassConversion = %e\n", __FUNCTION__, dx, MassConversion);
     enzo::print("{}: AccretionRate = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n", __FUNCTION__,
-                accrate, SS->AccretionRate[SS->TimeIndex], SS->TimeIndex);
+                accrate, mdot, SS->TimeIndex);
     Real newGE = 0.0;
     Real maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - 1.0) * 0.6);
 
@@ -285,13 +284,13 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
 
   Real MassConversion = (Real)(dx * dx * dx * double(MassUnits));  //convert to g
   /* find mdot */
-  Real mdot = SS->AccretionRate[SS->TimeIndex];
-  Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  //In solar masses
+  Real mdot = SS->CurrentAccretionRate();
+  Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  // In solar masses
   Real eddrate = static_cast<Real>(
       enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, SS->eta_disk));  // g/s
-  eddrate = eddrate * 3.154e7 / SolarMass;  //in Msolar/yr
+  eddrate = eddrate * 3.154e7 / SolarMass;  // in Msolar/yr
 
-  Real AccretionRate = mdot * MassUnits / (SolarMass * TimeUnits);  //in Msolar/s
+  Real AccretionRate = mdot * MassUnits / (SolarMass * TimeUnits);  // in Msolar/s
   /* 
    * Now in the case where we are subgriding the accretion formalism
    * re-calculate the actual accretion rate and check if we are in the correct band
@@ -303,8 +302,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
               __FUNCTION__, eddrate, AccretionRate * 3.154e7, AccretionRate * 3.154e7 / eddrate);
   enzo::print("{}: dx = {:e}\t MassConversion = {:e}\n", __FUNCTION__, dx, MassConversion);
   enzo::print("{}: AccretionRate (*deltat) = {:e} Msolar/yr {:e} (code) TimeIndex = {}\n",
-              __FUNCTION__, AccretionRate * 3.154e7, SS->AccretionRate[SS->TimeIndex],
-              SS->TimeIndex);
+              __FUNCTION__, AccretionRate * 3.154e7, mdot, SS->TimeIndex);
   Real MassEjected = SS->NotEjectedMass + SS->MassToBeEjected;  //code mass
 
   SS->NotEjectedMass = MassEjected;

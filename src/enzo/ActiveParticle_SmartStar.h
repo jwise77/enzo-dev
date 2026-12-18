@@ -30,12 +30,13 @@
 #include "FofLib.h"
 #define DEBUG 0
 /* Every how many times will the accretion rate be updated */
-#define FREQUENCY 100
-#define MAXACCRETIONRADIUS 128 /* Times the minimum cell width */
+#define MAXACCRETIONRADIUS 128 /* Times the minimum cell width (currently not used) */
 #define ACCRETIONRADIUS 4
 #define NUMRADIATIONBINS 5
-#define CRITICAL_ACCRETION_RATE 0.04  //Msolar/yr
-#define TIMEGAP 900                   //yrs
+#define CRITICAL_ACCRETION_RATE 0.005  // Msolar/yr (Haemmerle et al. 2018)
+#define TIMEGAP 1                      // * timestep
+#define POPIII_RESOLUTION 0.1          // pc
+#define SMS_RESOLUTION 1.0             // pc
 /* Prototypes */
 
 static Real R_ISCO(Real a);
@@ -43,6 +44,7 @@ static Real R_ISCO(Real a);
 #define POPIII 0
 #define SMS 1
 #define BH 2
+#define POPII 3
 
 //Accretion Modes
 #define SPHERICAL_BONDI_HOYLE_FORMALISM 1
@@ -51,12 +53,15 @@ static Real R_ISCO(Real a);
 #define VISCOUS_ANGULAR_MOMENTUM_TRANSPORT 6
 #define ALPHA_DISK_CEN_2012 7
 #define CONVERGING_MASS_FLOW 8
+#define CONVERGING_MASS_FLOW_GAUSS 9
 
 class ActiveParticleType_SmartStar : public ActiveParticleType {
  public:
   // Constructors
   ActiveParticleType_SmartStar(void) : ActiveParticleType() {
     AccretionRadius = -1;
+    RadiationLifetime = 0.0;
+    StellarAge = 0.0;
     ParticleClass = 0;
     NotEjectedMass = 0;
     MassToBeEjected = 0;
@@ -64,36 +69,34 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     mass_in_accretion_sphere = 0;
     epsilon_deltat = 1.0;
     beta_jet = 0.0;
+    InfluenceRadius = 0.0;
     for (Eint i = 0; i < 3; i++) {
       Accreted_angmom[i] = 0.0;
     }
     TimeIndex = -1;
     oldmass = -1;
-    for (Eint i = 0; i < NTIMES; i++) {
-      AccretionRateTime[i] = -222222;
-      AccretionRate[i] = -222222;
-    }
   };
   ActiveParticleType_SmartStar(ActiveParticleType_SmartStar *part)
       : ActiveParticleType(static_cast<ActiveParticleType *>(part)) {
     AccretionRadius = part->AccretionRadius;
+    RadiationLifetime = part->RadiationLifetime;
+    StellarAge = part->StellarAge;
     ParticleClass = part->ParticleClass;
     for (Eint i = 0; i < 3; i++) {
-      Accreted_angmom[i] = 0.0;
+      Accreted_angmom[i] = part->Accreted_angmom[i];
     }
 
     TimeIndex = part->TimeIndex;
     oldmass = part->oldmass;
-    for (Eint i = 0; i < NTIMES; i++) {
-      AccretionRateTime[i] = part->AccretionRateTime[i];
-      AccretionRate[i] = part->AccretionRate[i];
-    }
+    AccretionRateTime = part->AccretionRateTime;
+    AccretionRate = part->AccretionRate;
     NotEjectedMass = part->NotEjectedMass;
     MassToBeEjected = part->MassToBeEjected;
     eta_disk = 1 - sqrt(1 - 2.0 / (3.0 * R_ISCO(SmartStarSpin)));
     epsilon_deltat = part->epsilon_deltat;
     beta_jet = part->beta_jet;
     mass_in_accretion_sphere = part->mass_in_accretion_sphere;
+    InfluenceRadius = part->InfluenceRadius;
   };
   ActiveParticleType *clone() {
     return static_cast<ActiveParticleType *>(new ActiveParticleType_SmartStar(this));
@@ -120,10 +123,31 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
 
   static Eint InitializeParticleType();
   void SmartMerge(ActiveParticleType_SmartStar *a);
+  void AssignMassFromIMF();
   Eint CalculateAccretedAngularMomentum();
   Eint SmartStarAddFeedbackSphere();
   ENABLED_PARTICLE_ID_ACCESSOR
   bool IsARadiationSource(FLOAT Time);
+
+  Real CurrentAccretionRate() const {
+    if (TimeIndex >= 0 && static_cast<std::size_t>(TimeIndex) < AccretionRate.size()) {
+      return AccretionRate[static_cast<std::size_t>(TimeIndex)];
+    }
+    return Real(0.0);
+  }
+
+  Real CurrentAccretionRateTime() const {
+    if (TimeIndex >= 0 && static_cast<std::size_t>(TimeIndex) < AccretionRateTime.size()) {
+      return AccretionRateTime[static_cast<std::size_t>(TimeIndex)];
+    }
+    return BirthTime;
+  }
+
+  void PushAccretionSample(Real rate, Real sample_time) {
+    AccretionRate.push_back(rate);
+    AccretionRateTime.push_back(sample_time);
+    TimeIndex = static_cast<Eint>(AccretionRate.size()) - 1;
+  }
 
   // sink helper routines
 
@@ -135,19 +159,22 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
                                        ActiveParticleList<ActiveParticleType> &ParticleList,
                                        FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
 
+  static Eint UpdateRadiationLifetimes(Eint nParticles,
+                                       ActiveParticleList<ActiveParticleType> &ParticleList,
+                                       FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
+
   static Real EjectedMassThreshold;
   FLOAT AccretionRadius;  // in units of CellWidth on the maximum refinement level
-  static Eint RadiationParticle;
   static double LuminosityPerSolarMass;
   static Eint RadiationSEDNumberOfBins;
   static Real *RadiationEnergyBins;
   static Real *RadiationSED;
-  static Real RadiationLifetime;
+  double RadiationLifetime, StellarAge;
   //float acc[3];
   Eint ParticleClass;
 
-  Real AccretionRate[NTIMES];
-  Real AccretionRateTime[NTIMES];
+  std::vector<Real> AccretionRate;
+  std::vector<Real> AccretionRateTime;
   Eint TimeIndex;
   Real oldmass;  //To calculate accmass do accmass = mass - oldmass; oldmass = mass;
 
@@ -155,6 +182,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
   Real NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
   Real beta_jet, epsilon_deltat;
   Real Accreted_angmom[MAX_DIMENSION];
+  Real InfluenceRadius;
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 
@@ -189,7 +217,7 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], Top
 
     /* Do double FOF merging and reassign particles to grids */
     const FLOAT MergingRadius =
-        (LevelArray[ThisLevel]->GridData->GetCellWidth(0, 0) * ACCRETIONRADIUS) * 3.0;
+        1.5 * LevelArray[ThisLevel]->GridData->GetCellWidth(0, 0) * ACCRETIONRADIUS;
     if (ActiveParticleHelpers::DoubleMergeAndAssignToGrids<active_particle_class>(
             nParticles, NumberOfMergedParticles, ParticleList, MergingRadius, LevelArray, ThisLevel,
             SmartStarID,
@@ -205,11 +233,19 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], Top
     if (UpdateAccretionRateStats(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
       ENZO_FAIL("Failed to update accretion rate stats. \n");
 
+    if (UpdateRadiationLifetimes(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
+      ENZO_FAIL("Failed to update radiation lifetimes. \n");
+
     /* Apply feedback */
     if (SmartStarParticleFeedback(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
       ENZO_FAIL("SmartStar Particle Feedback failed. \n");
+
+    /* Remove any particles marked for deletion before writing updates back to grids. */
+    ParticleList.delete_marked_particles();
+    nParticles = ParticleList.size();
+
     /* This applies all of the updates made above */
-    if (AssignActiveParticlesToGrids(ParticleList, NumberOfMergedParticles, LevelArray) == FAIL)
+    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
       return FAIL;
 
     ParticleList.clear();

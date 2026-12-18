@@ -63,22 +63,24 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
        In the future, there might be a way to consolidate all of the
        buffers into one buffer and communicate it as a whole. */
 
+    NumberOfReceives = 0;
     for (type = 0; type < EnabledActiveParticlesCount; type++) {
       ap_info = EnabledActiveParticles[type];
       ap_info->GetEnabledParticleID();
 
-      /* Get counts from each processor to allocate buffers. */
+      /* Filter local particles of this type and compute exact packed byte size. */
 
-      Eint NumberToSend, local_buffer_size, instance_size;
-
-      NumberToSend = 0;
-      for (i = 0; i < TotalNumberToMove; i++)
-        if (SendList[i]->ReturnType() == type)
-          NumberToSend++;
+      ActiveParticleList<ActiveParticleType> SendOfType;
+      for (i = 0; i < TotalNumberToMove; i++) {
+        if (SendList[i]->ReturnType() == type) {
+          SendOfType.copy_and_insert(*SendList[i]);
+        }
+      }
+      Eint NumberToSend = SendOfType.size();
 
       Eint *nCount = new Eint[NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+      MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
 
       MPI_Allgather(&NumberToSend, 1, DataTypeInt, nCount, 1, DataTypeInt, MPI_COMM_WORLD);
 
@@ -87,38 +89,35 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
         NumberOfNewParticles += nCount[i];
       }
 
-      /* Create a MPI packed buffer from the SendList */
-
-      instance_size = ap_info->ReturnElementSize();
-
-      if (NumberToSend != 0)
-        local_buffer_size = NumberToSend * instance_size;
-      else
-        local_buffer_size = 0;
+      std::int32_t local_buffer_size = 0;
+      if (NumberToSend > 0) {
+        local_buffer_size =
+            static_cast<std::int32_t>(ap_info->ReturnListBufferSize(SendOfType, NumberToSend));
+      }
 
       char *send_buffer = new char[local_buffer_size];
-      // This will break if more than one AP type is in the simulation
-      ap_info->FillBuffer(SendList, NumberToSend, send_buffer);
+      if (NumberToSend > 0) {
+        ap_info->FillBuffer(SendOfType, NumberToSend, send_buffer);
+      }
 
-      /* generate displacement list. */
+      /* Gather exact per-rank buffer sizes and build displacements. */
 
       std::int32_t *displace = new std::int32_t[NumberOfProcessors];
       std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
       std::int32_t total_buffer_size = 0, position = 0;
 
+      MPI_Allgather(&local_buffer_size, 1, MPI_INT32_T, all_buffer_sizes, 1, MPI_INT32_T,
+                    MPI_COMM_WORLD);
+
       for (i = 0; i < NumberOfProcessors; i++) {
-        all_buffer_sizes[i] = nCount[i] * instance_size;
         total_buffer_size += all_buffer_sizes[i];
       }
 
       displace[0] = position;
       for (i = 1; i < NumberOfProcessors; i++) {
-        if (all_buffer_sizes[i - 1] > 0)
-          position += all_buffer_sizes[i - 1];
+        position += all_buffer_sizes[i - 1];
         displace[i] = position;
       }
-
-      position = 0;
 
       /* Allocate the receive buffer and gather the particle buffers */
 
@@ -149,7 +148,7 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
       send_buffer = NULL;
       recv_buffer = NULL;
 
-      NumberOfReceives = NumberOfNewParticles;
+      NumberOfReceives += NumberOfNewParticles;
 
 #ifdef MPI_INSTRUMENTATION
       endtime = MPI_Wtime();
