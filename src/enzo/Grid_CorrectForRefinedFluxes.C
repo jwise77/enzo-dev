@@ -260,10 +260,15 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               //		     RefinedFluxes->LeftFluxEndGlobalIndex[dim][j]);
               ENZO_FAIL("InitialFluxes & RefinedFluxes are different.\n");
             }
-          /* Error check Fluxes to make sure they all exist. */
+          /* Error check Fluxes to make sure they all exist.
+             With lazy FluxHostSlab allocation on GPU, device-only flux slabs
+             leave LeftFluxes/RightFluxes NULL while FluxDeviceSlab holds the
+             authoritative data. */
           if (use_gpu_flux) {
             if (InitialFluxes->FluxDeviceSlab == nullptr ||
-                RefinedFluxes->FluxDeviceSlab == nullptr) {
+                RefinedFluxes->FluxDeviceSlab == nullptr ||
+                InitialFluxes->FluxNumFields < NumberOfBaryonFields ||
+                RefinedFluxes->FluxNumFields < NumberOfBaryonFields) {
               enzo::print(stderr, "Some Flux data is not present.\n");
               return FAIL;
             }

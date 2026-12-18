@@ -108,6 +108,8 @@ Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc, Eint NumberOfFiel
 
   /* Unpack buffer */
 
+  RequireFluxesOnHost(Fluxes, enzo::target::AccessMode::kWriteOverwrite);
+
   Eint index = 0;
   for (dim1 = 0; dim1 < Rank; dim1++)
     for (field = 0; field < NumberOfFields; field++) {
