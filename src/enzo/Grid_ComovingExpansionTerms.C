@@ -13,10 +13,13 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <cstring>
 #include <vector>
 #include "performance.h"
+#include "EnzoDevicePool.h"
 #include "EnzoEOSPrimitives.h"
 #include "EnzoExec.h"
+#include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -26,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Hierarchy.h"
 
 #define USE_FORTRAN
 
@@ -496,4 +500,329 @@ Eint grid::ComovingExpansionTerms() {
 
   LCAPERF_STOP("ComovingExpansionTerms");
   return SUCCESS;
+}
+
+bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
+    return false;
+  }
+
+  struct ComovingGridDesc {
+    Real *d_b;
+    const Real *d_ob;
+    std::size_t cell_offset;
+    std::size_t fs;
+    std::size_t ofs;
+    Real coef;
+    Real efac;
+    Real vfac;
+    Real crfac;
+    Eint rank;
+    Eint dens, te, ge, v1, v2, v3, cr;
+    Eint de, hi, hii, hei, heii, heiii, h2i, h2ii;
+  };
+
+  std::vector<ComovingGridDesc> h_descs;
+  std::vector<std::size_t> h_offs;
+  h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
+  h_offs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
+  h_offs.push_back(0);
+
+  std::size_t total_cells = 0;
+  Real temp_units = Real(1.0);
+  bool have_units = false;
+  FLOAT last_tmid = FLOAT(-1.0);
+  FLOAT last_a = FLOAT(1.0);
+  FLOAT last_dadt = FLOAT(0.0);
+  Eint max_rank = 1;
+
+  for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1] == NULL || Grids[g1]->GridData == NULL) {
+      continue;
+    }
+    grid *g = Grids[g1]->GridData;
+    if (g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields <= 0) {
+      continue;
+    }
+    const FLOAT tmid = FLOAT(0.5) * (g->Time + g->OldTime);
+    if (!have_units || tmid != last_tmid) {
+      if (CosmologyComputeExpansionFactor(tmid, &last_a, &last_dadt) == FAIL) {
+        ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
+      }
+      last_tmid = tmid;
+      if (MultiSpecies > 1 && !have_units) {
+        Real DU = 1, LU = 1, TU = 1, TimeU = 1, VU = 1;
+        if (GetUnits(&DU, &LU, &TU, &TimeU, &VU, g->Time) == FAIL) {
+          ENZO_FAIL("Error in GetUnits.");
+        }
+        temp_units = TU;
+      }
+      have_units = true;
+    }
+
+    const Real coef = static_cast<Real>(g->dtFixed * last_dadt / last_a);
+    std::size_t sz = 1;
+    for (Eint d = 0; d < g->GridRank; ++d) {
+      sz *= static_cast<std::size_t>(g->GridDimension[d]);
+    }
+    if (sz == 0) {
+      continue;
+    }
+    if (g->GridRank > max_rank) {
+      max_rank = g->GridRank;
+    }
+
+    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
+    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                      B2Num, B3Num, PhiNum, CRNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    }
+
+    Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    if (MultiSpecies > 1) {
+      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
+        ENZO_FAIL("Error in IdentifySpeciesFields.");
+      }
+    }
+
+    const bool has_old = (g->OldBaryonField[0] != NULL && g->OldBaryonSlab_ != NULL);
+    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    if (has_old) {
+      g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+
+    ComovingGridDesc gd{};
+    gd.d_b = g->GetDeviceBaryonSlab();
+    gd.d_ob = has_old ? g->GetDeviceOldBaryonSlab() : nullptr;
+    gd.cell_offset = total_cells;
+    gd.fs = static_cast<std::size_t>(g->GetBaryonFieldStride());
+    gd.ofs = has_old ? static_cast<std::size_t>(g->GetOldBaryonFieldStride()) : 0;
+    gd.coef = coef;
+    gd.efac = (Real(1.0) - coef) / (Real(1.0) + coef);
+    gd.vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
+    gd.crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
+    gd.rank = g->GridRank;
+    gd.dens = DensNum;
+    gd.te = TENum;
+    gd.ge = GENum;
+    gd.v1 = Vel1Num;
+    gd.v2 = Vel2Num;
+    gd.v3 = Vel3Num;
+    gd.cr = CRNum;
+    gd.de = DeNum;
+    gd.hi = HINum;
+    gd.hii = HIINum;
+    gd.hei = HeINum;
+    gd.heii = HeIINum;
+    gd.heiii = HeIIINum;
+    gd.h2i = H2INum;
+    gd.h2ii = H2IINum;
+    h_descs.push_back(gd);
+    total_cells += sz;
+    h_offs.push_back(total_cells);
+  }
+
+  const std::size_t ng = h_descs.size();
+  if (ng == 0 || total_cells == 0) {
+    return true;
+  }
+
+  enzo::eos::EOSParams ep{};
+  ep.rank = max_rank;
+  ep.max_vel_index = (max_rank > 1) ? max_rank : 1;
+  if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
+    ep.max_vel_index = 3;
+  }
+  ep.hydro_method = static_cast<Eint>(HydroMethod);
+  ep.equation_of_state = EquationOfState;
+  ep.eos_type = EOSType;
+  ep.dual_energy = DualEnergyFormalism;
+  ep.use_mhd = UseMHD;
+  ep.use_mhd_ct = UseMHDCT;
+  ep.pressure_free = PressureFree;
+  ep.multi_species = MultiSpecies;
+  ep.cr_model = CRModel;
+  ep.include_crs = CRModel;
+  ep.gamma = Gamma;
+  ep.cr_gamma = CRgamma;
+  ep.iso_cs = IsothermalSoundSpeed;
+  ep.temp_units = temp_units;
+  ep.tiny_val = tiny_number;
+
+  const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
+  const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
+                      (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+  const Eint idual_l = DualEnergyFormalism;
+  const Eint imethod_l = static_cast<Eint>(HydroMethod);
+  const Eint icr_l = CRModel;
+
+  const std::size_t descs_bytes = ng * sizeof(ComovingGridDesc);
+  const std::size_t offs_off = (descs_bytes + 15u) & ~std::size_t(15u);
+  const std::size_t offs_bytes = (ng + 1) * sizeof(std::size_t);
+  const std::size_t pack_bytes = offs_off + offs_bytes;
+  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
+  std::memcpy(stage.host(), h_descs.data(), descs_bytes);
+  std::memcpy(stage.host() + offs_off, h_offs.data(), offs_bytes);
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_descs = reinterpret_cast<const ComovingGridDesc *>(stage.device());
+  const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
+  const int dev = enzo::target::target_device();
+
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_descs, d_offs) device(dev) \
+    firstprivate(ng, total_cells, ep, gterm, need_p, idual_l, imethod_l, icr_l)
+  for (std::size_t w = 0; w < total_cells; ++w) {
+    std::size_t lo = 0;
+    std::size_t hi = ng;
+    while (lo + 1 < hi) {
+      const std::size_t mid = lo + ((hi - lo) >> 1);
+      if (d_offs[mid] <= w) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const ComovingGridDesc &gd = d_descs[lo];
+    const std::size_t idx = w - gd.cell_offset;
+    Real *d_b = gd.d_b;
+    const Real *d_ob = gd.d_ob;
+    const std::size_t fs = gd.fs;
+    const std::size_t ofs = gd.ofs;
+
+    Real *d_arr = d_b + static_cast<std::size_t>(gd.dens) * fs;
+    Real *e_arr = d_b + static_cast<std::size_t>(gd.te) * fs;
+    Real *u_arr = d_b + static_cast<std::size_t>(gd.v1) * fs;
+    Real *v_arr = (gd.rank > 1) ? (d_b + static_cast<std::size_t>(gd.v2) * fs) : nullptr;
+    Real *w_arr = (gd.rank > 2) ? (d_b + static_cast<std::size_t>(gd.v3) * fs) : nullptr;
+    Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(gd.ge) * fs) : nullptr;
+    Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(gd.cr) * fs) : nullptr;
+
+    const Real d_now = d_arr[idx];
+    const Real d_old =
+        (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : d_now;
+    Real p_mid = Real(0.0);
+    if (need_p) {
+      const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
+      const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
+      const Real rho_m = c_new * d_now + c_old * d_old;
+      const Real te_m =
+          c_new * e_arr[idx] +
+          ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.te) * ofs + idx]
+                             : Real(0.0));
+      const Real ge_m =
+          (idual_l == 1)
+              ? (c_new * ge_arr[idx] +
+                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.ge) * ofs + idx]
+                                    : Real(0.0)))
+              : Real(0.0);
+      const Real vx_m =
+          c_new * u_arr[idx] +
+          ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v1) * ofs + idx]
+                             : Real(0.0));
+      const Real vy_m =
+          (v_arr != nullptr)
+              ? (c_new * v_arr[idx] +
+                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v2) * ofs + idx]
+                                    : Real(0.0)))
+              : Real(0.0);
+      const Real vz_m =
+          (w_arr != nullptr)
+              ? (c_new * w_arr[idx] +
+                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v3) * ofs + idx]
+                                    : Real(0.0)))
+              : Real(0.0);
+      const Real cr_m =
+          (cr_arr != nullptr)
+              ? (c_new * cr_arr[idx] +
+                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.cr) * ofs + idx]
+                                    : Real(0.0)))
+              : Real(0.0);
+      Real nd = Real(0.0);
+      Real nh2 = Real(0.0);
+      if (ep.multi_species > 1 && gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 &&
+          gd.heii >= 0 && gd.heiii >= 0 && gd.h2i >= 0 && gd.h2ii >= 0) {
+        const Real hei =
+            c_new * d_b[static_cast<std::size_t>(gd.hei) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hei) * ofs + idx]
+                               : Real(0.0));
+        const Real heii =
+            c_new * d_b[static_cast<std::size_t>(gd.heii) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.heii) * ofs + idx]
+                               : Real(0.0));
+        const Real heiii =
+            c_new * d_b[static_cast<std::size_t>(gd.heiii) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.heiii) * ofs + idx]
+                               : Real(0.0));
+        const Real hi =
+            c_new * d_b[static_cast<std::size_t>(gd.hi) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hi) * ofs + idx]
+                               : Real(0.0));
+        const Real hii =
+            c_new * d_b[static_cast<std::size_t>(gd.hii) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hii) * ofs + idx]
+                               : Real(0.0));
+        const Real de =
+            c_new * d_b[static_cast<std::size_t>(gd.de) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.de) * ofs + idx]
+                               : Real(0.0));
+        const Real h2i =
+            c_new * d_b[static_cast<std::size_t>(gd.h2i) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.h2i) * ofs + idx]
+                               : Real(0.0));
+        const Real h2ii =
+            c_new * d_b[static_cast<std::size_t>(gd.h2ii) * fs + idx] +
+            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.h2ii) * ofs + idx]
+                               : Real(0.0));
+        nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
+        nh2 = Real(0.5) * (h2i + h2ii);
+      }
+      enzo::eos::EOSParams ep_g = ep;
+      ep_g.rank = gd.rank;
+      if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<Eint>(MHD_RK) &&
+          ep_g.use_mhd_ct == 0) {
+        ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
+      }
+      p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
+                                               Real(0.0), Real(0.0), cr_m, nd, nh2, ep_g);
+    }
+
+    if (idual_l == 1) {
+      ge_arr[idx] *= gd.efac;
+    }
+    if (icr_l > 0) {
+      cr_arr[idx] *= gd.crfac;
+    }
+    if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
+      if (icr_l > 0) {
+        e_arr[idx] *= gd.efac;
+      } else {
+        const Real e_cur = e_arr[idx];
+        e_arr[idx] =
+            enzo::max(e_cur - gd.coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
+      }
+    } else {
+      Real e_cur = e_arr[idx] * gd.efac;
+      if (need_p) {
+        e_cur = enzo::max(e_cur - gd.coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
+      }
+      e_arr[idx] = e_cur;
+    }
+    u_arr[idx] *= gd.vfac;
+    if (v_arr != nullptr) {
+      v_arr[idx] *= gd.vfac;
+    }
+    if (w_arr != nullptr) {
+      w_arr[idx] *= gd.vfac;
+    }
+  }
+  return true;
+#else
+  (void)Grids;
+  (void)NumberOfGrids;
+  return false;
+#endif
 }

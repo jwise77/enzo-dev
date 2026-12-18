@@ -1317,9 +1317,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
           Grids[g1]->GridData->SetTimeNextTimestep();
 
-          /* If using comoving co-ordinates, do the expansion terms now. */
+          /* If using comoving co-ordinates, do the expansion terms now (batched below on GPU). */
 
-          if (ComovingCoordinates)
+          if (ComovingCoordinates && !(enzo::target::gpu_active() && EOSType == 0))
             Grids[g1]->GridData->ComovingExpansionTerms();
 
           END_LOAD_TIMER(Grids[g1]->GridData, 0);
@@ -1345,6 +1345,13 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 #endif
           for (Eint idx = 0; idx < nlight; idx++) {
             run_phys_grid(LightPhysGrids[idx]);
+          }
+        }
+        if (ComovingCoordinates && enzo::target::gpu_active() && EOSType == 0) {
+          if (!EnzoGpuBatch::ComovingExpansionTermsLevelDevice(Grids, NumberOfGrids)) {
+            for (Eint g1 = 0; g1 < NumberOfGrids; g1++) {
+              Grids[g1]->GridData->ComovingExpansionTerms();
+            }
           }
         }
       }

@@ -51,6 +51,14 @@ struct EnzoGpuBatch {
   /* Batched GPU fused particle position/velocity update across all local grids on a level.
      Returns true if handled on GPU, false to fall back to per-grid UpdateParticlePositions. */
   static bool UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids);
+
+  /* Batched GPU comoving expansion terms across all local grids on a level (1 launch/level). */
+  static bool ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids);
+
+  /* Batched GPU AddToBoundaryFluxes across all local grids on a level (1 launch/level). */
+  static bool AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
+                                             fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
+                                             Eint NumberOfSubgrids[]);
 };
 
 #endif  // ENZO_GPU_BATCH_H_
