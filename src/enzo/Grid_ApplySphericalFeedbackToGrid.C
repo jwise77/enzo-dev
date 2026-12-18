@@ -31,7 +31,8 @@
 #define MAX_TEMPERATURE 1e8
 
 Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real EjectaDensity,
-                                        Real EjectaThermalEnergy, Real EjectaMetalDensity) {
+                                        Real EjectaThermalEnergy, Real EjectaMetalDensity,
+                                        FLOAT FeedbackRadius) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -78,15 +79,16 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
   }
 
   const Real dx = static_cast<Real>(this->CellWidth[0][0]);
-  FLOAT radius = enzo::min(DistanceToBoundary, static_cast<FLOAT>(SS->InfluenceRadius));
+  FLOAT radius =
+      (FeedbackRadius > FLOAT(0.0)) ? FeedbackRadius : static_cast<FLOAT>(SS->InfluenceRadius);
   if (radius <= FLOAT(0.0)) {
-    radius = enzo::min(DistanceToBoundary, SS->AccretionRadius);
+    radius = SS->AccretionRadius;
   }
+  radius = enzo::min(DistanceToBoundary, radius);
   if (radius <= FLOAT(0.0)) {
     return SUCCESS;
   }
 
-  const FLOAT MetalRadius2 = radius * radius;
   const FLOAT outerRadius2 = enzo::pow(FLOAT(1.2) * radius, 2.0);
   const Real maxGE = static_cast<Real>(MAX_TEMPERATURE) / (TemperatureUnits * (Gamma - 1.0) * 0.6);
   const Real factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
@@ -161,10 +163,12 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
               NewDensity, vgas[0], vgas[1], vgas[2], bx, by, bz, newGE,
               this->BaryonField[TENum][index], ge_ptr, use_dual, is_mhd, is_zeus);
 
-          /* Update species and colour fields */
-          const bool deposit_metals = (MetallicityField && radius2 <= MetalRadius2);
-          const Real delta_fz = (deposit_metals && OldDensity > tiny_number)
-                                    ? (EjectaMetalDensity / OldDensity)
+          /* Update species and colour fields consistently with the factor-diluted volume. */
+          const Real added_metal = (MetallicityField && EjectaMetalDensity > Real(0.0))
+                                       ? (factor * EjectaMetalDensity)
+                                       : Real(0.0);
+          const Real delta_fz = (added_metal > Real(0.0) && OldDensity > tiny_number)
+                                    ? (added_metal / OldDensity)
                                     : Real(0.0);
           const double increase =
               (OldDensity > tiny_number)
@@ -176,8 +180,8 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
                                                    increase);
           }
 
-          if (deposit_metals && EjectaMetalDensity > Real(0.0)) {
-            this->BaryonField[MetalNum][index] += EjectaMetalDensity;
+          if (added_metal > Real(0.0)) {
+            this->BaryonField[MetalNum][index] += added_metal;
           }
 
           if (MBHColourNum >= 0 && EjectaDensity > Real(0.0)) {

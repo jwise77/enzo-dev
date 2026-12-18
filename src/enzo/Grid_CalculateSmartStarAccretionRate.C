@@ -521,7 +521,12 @@ Real grid::ConvergentMassFlowGauss(Eint DensNum, Eint Vel1Num, FLOAT AccretionRa
   Eint numincells = 0, numoutcells = 0;
 #endif
   Real mdot = 0.0;
-  const Real twodx_inv = Real(1.0) / (Real(2.0) * static_cast<Real>(CellWidth[0][0]));
+  Real dx_inv[MAX_DIMENSION] = {Real(0.0), Real(0.0), Real(0.0)};
+  Real twodx_inv[MAX_DIMENSION] = {Real(0.0), Real(0.0), Real(0.0)};
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    dx_inv[dim] = Real(1.0) / static_cast<Real>(CellWidth[dim][0]);
+    twodx_inv[dim] = Real(0.5) * dx_inv[dim];
+  }
   const Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
   const FLOAT raccr2 = AccretionRadius * AccretionRadius;
   Eint DensNumLocal = 0, GENumLocal = 0, TENumLocal = 0;
@@ -533,6 +538,7 @@ Real grid::ConvergentMassFlowGauss(Eint DensNum, Eint Vel1Num, FLOAT AccretionRa
   const Eint vel_fields[MAX_DIMENSION] = {Vel1Num, Vel2Local, Vel3Local};
   Real *density = BaryonField[DensNum];
   const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const bool is_zeus = (HydroMethod == Zeus_Hydro);
 
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     const FLOAT relz = pos[2] - (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]);
@@ -548,11 +554,19 @@ Real grid::ConvergentMassFlowGauss(Eint DensNum, Eint Vel1Num, FLOAT AccretionRa
           Real divrhov = 0.0;
           for (Eint dim = 0; dim < GridRank; dim++) {
             const Real *vfield = BaryonField[vel_fields[dim]];
-            const Real dvm = vfield[index - offset[dim]] - vel[dim];
-            const Real dvp = vfield[index + offset[dim]] - vel[dim];
-            divrhov += density[index + offset[dim]] * dvp - density[index - offset[dim]] * dvm;
+            if (is_zeus) {
+              const Real rho_m = Real(0.5) * (density[index - offset[dim]] + density[index]);
+              const Real rho_p = Real(0.5) * (density[index] + density[index + offset[dim]]);
+              const Real dvm = vfield[index] - vel[dim];
+              const Real dvp = vfield[index + offset[dim]] - vel[dim];
+              divrhov += (rho_p * dvp - rho_m * dvm) * dx_inv[dim];
+            } else {
+              const Real dvm = vfield[index - offset[dim]] - vel[dim];
+              const Real dvp = vfield[index + offset[dim]] - vel[dim];
+              divrhov += (density[index + offset[dim]] * dvp - density[index - offset[dim]] * dvm) *
+                         twodx_inv[dim];
+            }
           }
-          divrhov *= twodx_inv;
           mdot -= divrhov;  // positive for inward (converging) mass flux
 #ifdef DEBUG_AP
           numincells++;

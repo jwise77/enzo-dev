@@ -117,14 +117,9 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
   enzo::print("{}: AccretedMass = {:e}\n", __FUNCTION__, AccretedMass);
 #endif
   Real *Vel = SS->vel;
-  /* Smooth velocities over the cells in the accretion zone
-   * otherwise we treat the particle as a point mass which
-   * is undesirable
-   */
-  const Real smoothingzone = enzo::pow(ACCRETIONRADIUS + 1, 3.0);
-  Real NewVelocity[3] = {(Vel[0] + delta_vpart[0] / smoothingzone),
-                         (Vel[1] + delta_vpart[1] / smoothingzone),
-                         (Vel[2] + delta_vpart[2] / smoothingzone)};
+  /* RemoveMassFromGrid already computes the exact momentum-conserving velocity
+     kick averaged across the accretion sphere. */
+  Real NewVelocity[3] = {Vel[0] + delta_vpart[0], Vel[1] + delta_vpart[1], Vel[2] + delta_vpart[2]};
 
   SS->SetVelocity(NewVelocity);
   /* 

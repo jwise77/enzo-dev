@@ -28,6 +28,7 @@
 #include <mpi.h>
 #endif
 #include <hdf5.h>
+#include "ErrorExceptions.h"
 class ActiveParticleType;
 
 class ParticleAttributeHandler {
@@ -191,6 +192,10 @@ class VectorHandler : public ParticleAttributeHandler {
     Eint len = 0;
     std::memcpy(&len, *buffer, sizeof(Eint));
     *buffer += sizeof(Eint);
+    if (len < 0) {
+      ENZO_VFAIL("VectorHandler::SetAttribute: negative vector length {} for '{}'", len,
+                 this->name);
+    }
     auto &vec = pp->*var;
     vec.resize(static_cast<std::size_t>(len));
     const std::size_t nbytes = static_cast<std::size_t>(len) * sizeof(Type);
@@ -234,6 +239,10 @@ class VectorHandler : public ParticleAttributeHandler {
 
   void UnpackPaddedVector(char **buffer, ActiveParticleType *pp_, Eint stored_len,
                           double pad_value) const override {
+    if (stored_len < 0) {
+      ENZO_VFAIL("VectorHandler::UnpackPaddedVector: negative stored_len {} for '{}'", stored_len,
+                 this->name);
+    }
     APClass *pp = static_cast<APClass *>(pp_);
     std::vector<Type> tmp(static_cast<std::size_t>(stored_len));
     const std::size_t nbytes = static_cast<std::size_t>(stored_len) * sizeof(Type);

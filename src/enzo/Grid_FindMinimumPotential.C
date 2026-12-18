@@ -10,6 +10,7 @@
 /
 ************************************************************************/
 #include "preincludes.h"
+#include <cmath>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -47,8 +48,8 @@ Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialFie
         pos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         dx = cellpos[0] - pos[0];
         dx2 = dx * dx;
-        if (PotentialField[index] != PotentialField[index])
-          PotentialField[index] = 0.0;
+        if (std::isnan(PotentialField[index]))
+          continue;
         /* Use only values within the control volume */
         if ((dx2 + dy2 + dz2 <= r2) && (PotentialField[index] < GravitationalMinimum))
           GravitationalMinimum = PotentialField[index];

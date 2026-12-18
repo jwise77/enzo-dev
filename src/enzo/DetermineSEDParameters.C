@@ -243,11 +243,15 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     double accrate =
         (this->CurrentAccretionRate() * (MassUnits / SolarMass) / TimeUnits) * yr_s;  // Msolar/yr
     double BHMass = mass_msun;
+    if (BHMass <= 0.0) {
+      this->LuminosityPerSolarMass = 0.0;
+      return SUCCESS;
+    }
+    BHMass = enzo::min(enzo::max(BHMass, 1.0), 1e9);
     Real epsilon = this->eta_disk;
     double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);
     eddrate = eddrate * yr_s / SolarMass;  // in Msolar/yr
     accrate = enzo::max(accrate, 1e-6);
-    BHMass = enzo::min(BHMass, 1.0);
     Eint arrayindex = CalculateArrayIndex(BHMass, accrate);
     this->LuminosityPerSolarMass = BHArray[arrayindex][0] / BHMass;  // photons/s/Msun
 
@@ -259,7 +263,12 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
         double medddot = 16.0 * Ledd / (clight * clight);                                    // cgs
         double accrate_cgs = accrate * SolarMass / yr_s;
         double LSuperEdd = Ledd * MadauFit(a, accrate_cgs, medddot);
-        this->LuminosityPerSolarMass = LSuperEdd / BHMass;
+        double mean_e_ev = 0.0;
+        for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+          mean_e_ev += BHEnergyBins[bin] * BHArray[arrayindex][bin + 1];
+        }
+        const double mean_e_erg = enzo::max(mean_e_ev, 1.0) * eV_erg;
+        this->LuminosityPerSolarMass = (LSuperEdd / mean_e_erg) / BHMass;  // photons/s/Msun
       }
     }
 

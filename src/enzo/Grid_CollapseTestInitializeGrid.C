@@ -416,9 +416,9 @@ Eint grid::CollapseTestInitializeGrid(
     }  // ENDFOR sphere
 
     /* Initialize power-spectrum turbulent velocity field once if requested */
-    bool SphereTurbulenceExists = (NumberOfSpheres > 0);
+    bool SphereTurbulenceExists = false;
     for (sphere = 0; sphere < NumberOfSpheres; sphere++)
-      SphereTurbulenceExists &= (SphereTurbulence[sphere] > Real(0.0));
+      SphereTurbulenceExists |= (SphereTurbulence[sphere] > Real(0.0));
     if (SphereTurbulenceType == 1 && SphereTurbulenceExists && TurbulenceVelocity[0] == NULL) {
       const Eint slope = 4;
       const Real k1 = 5.0;

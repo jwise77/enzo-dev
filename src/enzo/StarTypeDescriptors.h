@@ -111,6 +111,15 @@ inline void ComputePopIIISchaererRatesForMass(double mass_msun, double q_out[4])
   }
 }
 
+/* Non-rotating Pop III main-sequence lifetime in years (Schaerer 2002),
+   clamped to the valid fit interval [5, 500] Msun so very massive stars
+   above 500 Msun asymptote to ~1.9 Myr instead of extrapolating the cubic. */
+inline double ComputePopIIISchaererLifetimeYears(double mass_msun) {
+  const double m_clamped = (mass_msun < 5.0) ? 5.0 : ((mass_msun > 500.0) ? 500.0 : mass_msun);
+  const double logm = std::log10(m_clamped);
+  return std::pow(10.0, 9.785 - 3.759 * logm + 1.413 * logm * logm - 0.186 * logm * logm * logm);
+}
+
 }  // namespace star
 }  // namespace enzo
 

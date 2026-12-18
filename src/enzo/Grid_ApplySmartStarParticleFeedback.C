@@ -68,9 +68,18 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const Real *SNExplosionEnergy =
       (PopIIIUseHypernova == TRUE) ? HypernovaEnergy : CoreCollapseEnergy;
 
-  /* Check whether the cube that circumscribes the accretion zone intersects with this grid */
+  /* Set the units before computing the required feedback radius. */
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               this->ReturnTime()) == FAIL) {
+    ENZO_FAIL("Error in GetUnits.");
+  }
+
+  /* Check whether the cube that circumscribes the feedback zone intersects with this grid */
   FLOAT *pos = SS->ReturnPosition();
-  FLOAT rad = SS->AccretionRadius * 0.5;
+  const FLOAT fb_radius =
+      SS->ComputeFeedbackRadius(this->ReturnTime(), this->CellWidth[0][0], LengthUnits, TimeUnits);
+  const FLOAT rad = enzo::max(FLOAT(1.2) * fb_radius, SS->AccretionRadius);
   if ((GridLeftEdge[0] > pos[0] + rad) || (GridRightEdge[0] < pos[0] - rad) ||
       (GridLeftEdge[1] > pos[1] + rad) || (GridRightEdge[1] < pos[1] - rad) ||
       (GridLeftEdge[2] > pos[2] + rad) || (GridRightEdge[2] < pos[2] - rad))
@@ -81,12 +90,6 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const Real dx = static_cast<Real>(this->CellWidth[0][0]);
   const Real dt = static_cast<Real>(this->ReturnTimeStep());
 
-  /* Set the units. */
-  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-               this->ReturnTime()) == FAIL) {
-    ENZO_FAIL("Error in GetUnits.");
-  }
   const double MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   const double MassConversion = static_cast<double>(dx * dx * dx) * MassUnits;  // g per code dens
 
@@ -138,13 +141,15 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
 
   const FLOAT Time = this->ReturnTime();
   const Real Age = static_cast<Real>(Time - SS->BirthTime);
-  const double LumConvert = enzo::pow(LengthUnits, 2) / enzo::pow(TimeUnits, 3);
 
   /* Protostellar feedback from accretion luminosity for Pop III and SMS */
   constexpr Real ProtostellarLifetime = 1e4;  // yr
   if ((SS->ParticleClass == SMS || SS->ParticleClass == POPIII) &&
       (Age < ProtostellarLifetime * yr_s / TimeUnits)) {
     const double StellarMass = SS->Mass * MassConversion / SolarMass;  // Msun
+    if (fb_radius <= FLOAT(0.0) || StellarMass <= 0.0) {
+      return SUCCESS;
+    }
     Real AccretionRate = SS->CurrentAccretionRate() * MassUnits / (SolarMass * TimeUnits);
     AccretionRate = enzo::max(AccretionRate, tiny_number);
     Real StarRadius = 0.0;
@@ -155,14 +160,20 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       // Smith+ (2011) in Rsun for normal protostars
       StarRadius = GetStellarRadius(static_cast<Real>(StellarMass), AccretionRate);
     }
-    Real SpecificL =
-        static_cast<Real>(GravConst * AccretionRate * SolarMass / (StarRadius * SolarRadius));
-    SpecificL /= static_cast<Real>(LumConvert);  // code specific luminosity
+    StarRadius = enzo::max(StarRadius, Real(1e-3));
+    /* Volumetric code energy density: u_ej = (L_acc * dt_cgs / V_fb_cgs) / (rho_u * v_u^2). */
+    const double L_acc_cgs = GravConst * (StellarMass * SolarMass) *
+                             (static_cast<double>(AccretionRate) * SolarMass) /
+                             (static_cast<double>(StarRadius) * SolarRadius);
+    const double E_tot_cgs = L_acc_cgs * static_cast<double>(dt) * TimeUnits;
+    const double V_fb_cgs =
+        (4.0 / 3.0) * pi * std::pow(static_cast<double>(fb_radius * LengthUnits), 3);
     const Real EjectaDensity = 0.0;
     const Real EjectaMetalDensity = 0.0;
-    const Real EjectaThermalEnergy = SpecificL * dt;
+    const Real EjectaThermalEnergy =
+        static_cast<Real>((E_tot_cgs / V_fb_cgs) / (DensityUnits * VelocityUnits * VelocityUnits));
     return this->ApplySphericalFeedbackToGrid(ThisParticle, EjectaDensity, EjectaThermalEnergy,
-                                              EjectaMetalDensity);
+                                              EjectaMetalDensity, fb_radius);
   }
 
   /* SMS directly collapses into a DCBH at end of life */
@@ -189,12 +200,12 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       Radius = enzo::max(Radius, FLOAT(3.5) * StarLevelCellWidth);
       const double EjectaVolume =
           (4.0 / 3.0) * pi * std::pow(static_cast<double>(Radius * LengthUnits), 3);
-      const Real EjectaDensity =
-          static_cast<Real>(StellarMass * SolarMass / EjectaVolume / DensityUnits);
       Real EjectaMetalDensity = 0.0;
       Real EjectaThermalEnergy = 0.0;
 
       if (enzo::star::IsPISNMass(StellarMass)) {
+        const Real EjectaDensity =
+            static_cast<Real>(StellarMass * SolarMass / EjectaVolume / DensityUnits);
         const double HeliumCoreMass = enzo::star::ComputePISNHeliumCoreMass(StellarMass);
         const double SNEnergy = enzo::star::ComputePISNEnergyErgs(StellarMass);
         EjectaMetalDensity =
@@ -203,7 +214,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             static_cast<Real>(SNEnergy / (StellarMass * SolarMass) / VelocityUnits / VelocityUnits);
         SS->WillDelete = TRUE;
         this->ApplySphericalFeedbackToGrid(ThisParticle, EjectaDensity, EjectaThermalEnergy,
-                                           EjectaMetalDensity);
+                                           EjectaMetalDensity, Radius);
       } else if (enzo::star::IsTypeIIMass(StellarMass)) {
         double SNEnergy = 1e51;
         double MetalMass = 0.0;
@@ -220,14 +231,22 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
           MetalMass =
               SNExplosionMetals[bin] + frac * (SNExplosionMetals[bin + 1] - SNExplosionMetals[bin]);
         }
+        /* Split progenitor into compact remnant (25%) and SN ejecta (75%) to conserve mass. */
+        const double RemnantMass = 0.25 * StellarMass;
+        const double EjectaMass = StellarMass - RemnantMass;
+        MetalMass = enzo::min(MetalMass, EjectaMass);
         SS->ParticleClass = BH;
+        SS->Mass = static_cast<Real>(RemnantMass * SolarMass / MassConversion);
+        SS->oldmass = SS->Mass;
         SS->StellarAge = SS->RadiationLifetime;
         SS->RadiationLifetime = 1e20;
+        const Real EjectaDensity =
+            static_cast<Real>(EjectaMass * SolarMass / EjectaVolume / DensityUnits);
         EjectaMetalDensity = static_cast<Real>(MetalMass * SolarMass / EjectaVolume / DensityUnits);
         EjectaThermalEnergy =
-            static_cast<Real>(SNEnergy / (StellarMass * SolarMass) / VelocityUnits / VelocityUnits);
+            static_cast<Real>(SNEnergy / (EjectaMass * SolarMass) / VelocityUnits / VelocityUnits);
         this->ApplySphericalFeedbackToGrid(ThisParticle, EjectaDensity, EjectaThermalEnergy,
-                                           EjectaMetalDensity);
+                                           EjectaMetalDensity, Radius);
       } else {
         /* Direct collapse to BH */
         SS->ParticleClass = BH;
@@ -241,7 +260,8 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       Real EjectaThermalEnergy = kboltz * hii_region_temp / ((Gamma - Real(1.0)) * Real(0.6) * mh);
       EjectaThermalEnergy /= (VelocityUnits * VelocityUnits);
       EjectaThermalEnergy = -EjectaThermalEnergy;  // negative => set internal energy floor
-      this->ApplySphericalFeedbackToGrid(ThisParticle, Real(0.0), EjectaThermalEnergy, Real(0.0));
+      this->ApplySphericalFeedbackToGrid(ThisParticle, Real(0.0), EjectaThermalEnergy, Real(0.0),
+                                         fb_radius);
     }
     return SUCCESS;
   }
@@ -270,15 +290,11 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         const Real EjectaThermalEnergy =
             static_cast<Real>(StarClusterSNEnergy / SolarMass / (VelocityUnits * VelocityUnits));
         this->ApplySphericalFeedbackToGrid(ThisParticle, EjectaDensity, EjectaThermalEnergy,
-                                           EjectaMetalDensity);
+                                           EjectaMetalDensity, PopIIRadius);
 
-        const double old_mass = SS->Mass;
+        /* Isotropic mass loss carries away Delta_M * v_star, leaving cluster velocity unchanged. */
         SS->Mass -= Delta_SF * SolarMass / MassConversion;
-        if (SS->Mass > 0.0) {
-          const Real frac = static_cast<Real>(old_mass / SS->Mass);
-          Real NewVelocity[3] = {SS->vel[0] * frac, SS->vel[1] * frac, SS->vel[2] * frac};
-          SS->SetVelocity(NewVelocity);
-        }
+        SS->oldmass = SS->Mass;
       }
     }
     return SUCCESS;
@@ -299,7 +315,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         const double accrate = mdot * MassUnits / (SolarMass * TimeUnits) * yr_s;  // Msun/yr
         const double mdot_cgs = mdot * MassUnits / TimeUnits;                      // g/s
         const FLOAT MBHRadius =
-            enzo::max(static_cast<FLOAT>(SS->InfluenceRadius), SS->AccretionRadius) * FLOAT(1.2);
+            enzo::max(static_cast<FLOAT>(SS->InfluenceRadius), SS->AccretionRadius);
         const FLOAT EjectaVolume = (4.0 / 3.0) * PI * enzo::pow(MBHRadius, 3);
         const double BHMass = SS->ReturnMass() * MassConversion / SolarMass;
         const double eddrate =
@@ -326,8 +342,8 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
           EjectaThermalEnergy *= enzo::max(BH_Age / static_cast<Real>(RAMPTIME), Real(0.0));
         }
 
-        this->ApplySphericalFeedbackToGrid(ThisParticle, Real(-1.0), EjectaThermalEnergy,
-                                           Real(0.0));
+        this->ApplySphericalFeedbackToGrid(ThisParticle, Real(-1.0), EjectaThermalEnergy, Real(0.0),
+                                           MBHRadius);
       }
     }
 
@@ -342,7 +358,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       const Eint ibuff = NumberOfGhostZones;
       const Real costheta = std::cos(OPENING_ANGLE);
 
-      if (SS->MassToBeEjected * MassUnits / SolarMass < 1e-10) {
+      if ((SS->NotEjectedMass + SS->MassToBeEjected) * MassUnits / SolarMass < 1e-10) {
         return SUCCESS;
       }
 
@@ -364,6 +380,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       const double AccretionRate = mdot * MassUnits / (SolarMass * TimeUnits);  // Msun/s
       Real MassEjected = SS->NotEjectedMass + SS->MassToBeEjected;              // code mass
       SS->NotEjectedMass = MassEjected;
+      SS->MassToBeEjected = Real(0.0);
 
 #if IMPOSETHRESHOLD
       if (SS->NotEjectedMass * MassUnits / SolarMass <= SS->EjectedMassThreshold) {
@@ -372,7 +389,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
 #endif
 
       const double edd_ratio = (eddrate > 0.0) ? (AccretionRate * yr_s / eddrate) : 0.0;
-      if (edd_ratio >= 1e-30 && edd_ratio <= 1.0) {
+      if (AccretionRate <= 0.0 || edd_ratio <= 1.0) {
         return SUCCESS;
       }
 
@@ -413,7 +430,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       const Real rho_jet = MassEjected / (static_cast<Real>(n_cell_edge) * cell_vol);
       const Real MBHJetsVelocity = clight * SmartStarJetVelocity / VelocityUnits;
 
-      const Real BH_Age_yr = static_cast<Real>(Age * TimeUnits / yr_s);
+      const Real BH_Age_yr = static_cast<Real>((Age - SS->StellarAge) * TimeUnits / yr_s);
       if (BH_Age_yr < RAMPTIME) {
         return SUCCESS;
       }

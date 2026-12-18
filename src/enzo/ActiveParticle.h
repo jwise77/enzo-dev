@@ -625,12 +625,20 @@ Eint ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, Eint &offset
       }
       hid_t space_id = H5Dget_space(dset_id);
       int dset_ndims = H5Sget_simple_extent_ndims(space_id);
-      hsize_t dset_dims[2] = {static_cast<hsize_t>(Count), 1};
-      if (dset_ndims > 0 && dset_ndims <= 2) {
-        H5Sget_simple_extent_dims(space_id, dset_dims, NULL);
+      if (dset_ndims < 1 || dset_ndims > 2) {
+        H5Sclose(space_id);
+        H5Dclose(dset_id);
+        ENZO_VFAIL("Invalid HDF5 rank {} for vector dataset {} (expected 1 or 2)", dset_ndims,
+                   _name);
       }
+      hsize_t dset_dims[2] = {static_cast<hsize_t>(Count), 1};
+      H5Sget_simple_extent_dims(space_id, dset_dims, NULL);
       H5Sclose(space_id);
       H5Dclose(dset_id);
+      if (dset_dims[0] != static_cast<hsize_t>(Count)) {
+        ENZO_VFAIL("HDF5 vector dataset {} row count {} does not match particle Count {}", _name,
+                   static_cast<std::uint64_t>(dset_dims[0]), Count);
+      }
       const Eint stored_len = (dset_ndims == 2) ? static_cast<Eint>(dset_dims[1]) : 1;
       size = Count * stored_len * (*it)->element_size;
       _buffer = buffer = new char[size]();

@@ -51,6 +51,7 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
   double phix, phiy, phiz, Ax, Ay, Az, AA, Ak0;
   double pi = 4.0 * atan(1.0);
   double k_wave;
+  double v_rms2_analytic = 0.0;
   Real kx, ky, kz, k2;
   for (kz = 0; kz <= kmax; kz += dk) {
     enzo::print("kz={:g}\n", kz);
@@ -87,6 +88,13 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
         /* no helicity ( in the case of magnetic fields) */
         phix = phiy = phiz = 0.;
 
+        /* Accumulate analytic Parseval RMS^2 across modes (domain-global and
+           grid-independent so AMR/MPI boundaries remain continuous). */
+        const double cx = Ak0 * (-ky * Az + kz * Ay);
+        const double cy = Ak0 * (-kz * Ax + kx * Az);
+        const double cz = Ak0 * (-kx * Ay + ky * Ax);
+        v_rms2_analytic += 0.5 * (cx * cx + cy * cy + cz * cz);
+
         /* Fourier transform A_k to v(x) 
 	  v(x) = Sum_k{Re(ik x A_k)}*/
 
@@ -112,16 +120,11 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
     }
   }
 
-  /* Normalize to have an rms of unity to scale later */
+  /* Normalize to unit domain-global 3D RMS velocity using the analytic Parseval
+     norm so adjacent AMR/MPI grids share the exact same normalization factor. */
   if (normalize) {
     const Eint size = dim0 * dim1 * dim2;
-    double v_rms2 = 0.0;
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-      for (Eint n = 0; n < size; n++) {
-        v_rms2 += static_cast<double>(vel[dim][n]) * static_cast<double>(vel[dim][n]);
-      }
-    }
-    const Real v_rms = static_cast<Real>(std::sqrt(v_rms2 / static_cast<double>(size)));
+    const Real v_rms = static_cast<Real>(std::sqrt(v_rms2_analytic));
     if (v_rms > Real(0.0)) {
       for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
         for (Eint n = 0; n < size; n++) {

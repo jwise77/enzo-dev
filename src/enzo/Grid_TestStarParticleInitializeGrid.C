@@ -22,6 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "phys_constants.h"
+#include "EnzoEOS.h"
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
 
@@ -59,6 +60,17 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
   /* Set isothermal sphere density profile. Default diameter equals the box size. */
   if (TestStarParticleIsothermalSphere) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    const bool is_mhd = enzo::eos::is_mhd_active();
+    const bool is_zeus = enzo::eos::is_zeus_hydro();
+    const bool use_dual = (DualEnergyFormalism != 0);
+    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    if (is_mhd) {
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                           B2Num, B3Num) == FAIL) {
+        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+      }
+    }
     const FLOAT min_r2 = FLOAT(0.25) * CellWidth[0][0] * CellWidth[0][0];
     const FLOAT box_w = DomainRightEdge[0] - DomainLeftEdge[0];
     const FLOAT max_r2 = FLOAT(0.25) * box_w * box_w;
@@ -77,10 +89,30 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
           const FLOAT dr2 = enzo::max(dr2_0 + dx * dx, min_r2);
           if (dr2 < max_r2) {
             const Real factor = static_cast<Real>(max_r2 / dr2);
+            Real old_ge = 0.0;
+            Real vx = 0.0, vy = 0.0, vz = 0.0, bx = 0.0, by = 0.0, bz = 0.0;
+            if (is_mhd) {
+              vx = BaryonField[Vel1Num][index];
+              vy = (GridRank > 1) ? BaryonField[Vel2Num][index] : Real(0);
+              vz = (GridRank > 2) ? BaryonField[Vel3Num][index] : Real(0);
+              bx = BaryonField[B1Num][index];
+              by = BaryonField[B2Num][index];
+              bz = BaryonField[B3Num][index];
+              const Real ge_field = (use_dual && GENum >= 0) ? BaryonField[GENum][index] : Real(0);
+              old_ge = enzo::eos::extract_internal_energy(
+                  BaryonField[TENum][index], ge_field, BaryonField[DensNum][index], vx, vy, vz, bx,
+                  by, bz, use_dual && GENum >= 0, true, is_zeus);
+            }
             for (Eint field = 0; field < NumberOfBaryonFields; field++) {
               if (FieldTypeIsDensity(FieldType[field])) {
                 BaryonField[field][index] *= factor;
               }
+            }
+            if (is_mhd) {
+              Real *ge_ptr = (use_dual && GENum >= 0) ? &BaryonField[GENum][index] : nullptr;
+              enzo::eos::update_mass_and_thermal_at_fixed_B(
+                  BaryonField[DensNum][index], vx, vy, vz, bx, by, bz, old_ge,
+                  BaryonField[TENum][index], ge_ptr, use_dual && GENum >= 0, true, is_zeus);
             }
           }
         }
@@ -140,7 +172,7 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
     np->CurrentGrid = this;
     np->Mass = CentralMass;
     np->oldmass = CentralMass;
-    np->BirthTime = Time;
+    np->BirthTime = Time - static_cast<FLOAT>(TestStarParticleSmartStarAge * Myr_s / TimeUnits);
     np->DynamicalTime = 0.0;
     np->type = np->GetEnabledParticleID();
     np->Metallicity = 0.0;
@@ -152,11 +184,11 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
     }
     np->AccretionRadius = AccretionRadiusCells * CellWidth[0][0];
     np->InfluenceRadius = AccretionRadiusCells * static_cast<Real>(CellWidth[0][0]);
-    np->StellarAge = TestStarParticleSmartStarAge * Myr_s / TimeUnits;
+    np->RadiationLifetime = 20.0 * Myr_s / TimeUnits;
+    np->StellarAge = np->RadiationLifetime;
     np->NotEjectedMass = 0.0;
     np->PushAccretionSample(Real(0.0), Time);
     np->PushAccretionSample(Real(0.0), Time + Real(1e-6));
-    np->RadiationLifetime = 20.0 * Myr_s / TimeUnits;
 
     this->AddActiveParticle(np);
     delete np;

@@ -122,7 +122,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
   Real JeansDensityUnitConversion = (Gamma * pi * kboltz) / (Mu * mh * GravConst);
   Real CellTemperature = 0;
   Real JeansDensity = 0;
-  Real DensityThreshold =
+  const Real BaseDensityThreshold =
       ActiveParticleDensityThreshold * mh / data.DensityUnits;  // in code density
   Real ExtraDensity = 0;
   Real TotalMass = 0.0;
@@ -160,7 +160,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
     for (j = thisGrid->GridStartIndex[1]; j <= thisGrid->GridEndIndex[1]; j++) {
       for (i = thisGrid->GridStartIndex[0]; i <= thisGrid->GridEndIndex[0]; i++) {
         index = GRIDINDEX_NOGHOST(i, j, k);
-        DensityThreshold = ActiveParticleDensityThreshold * mh / data.DensityUnits;
+        Real DensityThreshold = BaseDensityThreshold;
         // If no more room for particles, throw an ENZO_FAIL
         if (data.NumberOfNewParticles >= data.MaxNumberOfNewParticles)
           return FAIL;
@@ -288,8 +288,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         data.NewParticles.insert(*np);
 
         np->type = np->GetEnabledParticleID();
-        /* Set BirthTime to -1.0 initially; finalized in RemoveMassFromGridAfterFormation. */
-        np->BirthTime = -1.0;
+        /* Tag newly formed particle with FLOAT_UNDEFINED; finalized in RemoveMassFromGridAfterFormation. */
+        np->BirthTime = FLOAT_UNDEFINED;
         np->ParticleClass = stellar_type;
         np->level = data.level;
         np->GridID = data.GridID;
@@ -489,8 +489,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     for (Eint i = 0; i < nParticles; i++) {
       ActiveParticleType_SmartStar *SS =
           static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
-      const bool is_new =
-          (SS->BirthTime < Real(0.0)) || ((Time - SS->BirthTime) < Real(10.0) * enzo::real_epsilon);
+      const bool is_new = (SS->BirthTime == FLOAT_UNDEFINED);
       if (is_new && SS->ParticleClass == kClassOrder[c]) {
         ordered_new_stars.push_back(i);
       }
@@ -546,9 +545,18 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
                                      MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
       Real *density = APGrid->BaryonField[DensNum];
-      const Eint cellindex_x = static_cast<Eint>((SS->pos[0] - APGrid->CellLeftEdge[0][0]) / dx);
-      const Eint cellindex_y = static_cast<Eint>((SS->pos[1] - APGrid->CellLeftEdge[1][0]) / dx);
-      const Eint cellindex_z = static_cast<Eint>((SS->pos[2] - APGrid->CellLeftEdge[2][0]) / dx);
+      Eint cellindex_x =
+          static_cast<Eint>((SS->pos[0] - APGrid->CellLeftEdge[0][0]) / APGrid->CellWidth[0][0]);
+      Eint cellindex_y =
+          static_cast<Eint>((SS->pos[1] - APGrid->CellLeftEdge[1][0]) / APGrid->CellWidth[1][0]);
+      Eint cellindex_z =
+          static_cast<Eint>((SS->pos[2] - APGrid->CellLeftEdge[2][0]) / APGrid->CellWidth[2][0]);
+      cellindex_x =
+          enzo::min(enzo::max(cellindex_x, APGrid->GridStartIndex[0]), APGrid->GridEndIndex[0]);
+      cellindex_y =
+          enzo::min(enzo::max(cellindex_y, APGrid->GridStartIndex[1]), APGrid->GridEndIndex[1]);
+      cellindex_z =
+          enzo::min(enzo::max(cellindex_z, APGrid->GridStartIndex[2]), APGrid->GridEndIndex[2]);
       const Eint cellindex = APGrid->GetIndex(cellindex_x, cellindex_y, cellindex_z);
       Real DensityThreshold = ActiveParticleDensityThreshold * mh / DensityUnits;
 
@@ -752,7 +760,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           DensityUnits);
     }  // end while(SphereTooSmall)
 
-    if (MassEnclosed <= Real(0.0) || CellDensityAfterFormation <= Real(0.0)) {
+    if (SphereTooSmall || MassEnclosed <= Real(0.0) || CellDensityAfterFormation <= Real(0.0)) {
       SS->WillDelete = TRUE;
       SS->DisableParticle(LevelArray, owner_proc);
       continue;
@@ -841,7 +849,6 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
                 g->BaryonField[MetalNum][index] = metallicity * CellDensityAfterFormation;
               }
               if (MultiSpecies) {
-                g->BaryonField[sp.de][index] = CellDensityAfterFormation * ionizedFraction;
                 g->BaryonField[sp.hi][index] =
                     CellDensityAfterFormation * (Real(1.0) - ionizedFraction) * fhz;
                 g->BaryonField[sp.hii][index] = CellDensityAfterFormation * ionizedFraction * fhz;
@@ -849,11 +856,14 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
                     CellDensityAfterFormation * (Real(1.0) - ionizedFraction) * fhez;
                 g->BaryonField[sp.heii][index] = CellDensityAfterFormation * ionizedFraction * fhez;
                 g->BaryonField[sp.heiii][index] = Real(1e-10) * CellDensityAfterFormation;
+                g->BaryonField[sp.de][index] = g->BaryonField[sp.hii][index] +
+                                               Real(0.25) * g->BaryonField[sp.heii][index] +
+                                               Real(0.5) * g->BaryonField[sp.heiii][index];
               }
               if (MultiSpecies > 1) {
-                g->BaryonField[sp.hm][index] = tiny_number;
-                g->BaryonField[sp.h2i][index] = tiny_number;
-                g->BaryonField[sp.h2ii][index] = tiny_number;
+                g->BaryonField[sp.hm][index] = tiny_number * CellDensityAfterFormation;
+                g->BaryonField[sp.h2i][index] = tiny_number * CellDensityAfterFormation;
+                g->BaryonField[sp.h2ii][index] = tiny_number * CellDensityAfterFormation;
               }
               if (MultiSpecies > 2) {
                 g->BaryonField[sp.di][index] = CellDensityAfterFormation * fh *
@@ -958,6 +968,29 @@ Eint ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelAr
   return SUCCESS;
 }
 
+FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, Real LengthUnits,
+                                                          Real TimeUnits) const {
+  FLOAT radius =
+      (InfluenceRadius > Real(0.0)) ? static_cast<FLOAT>(InfluenceRadius) : AccretionRadius;
+  const Real Age = static_cast<Real>(Time - BirthTime);
+  constexpr Real ProtostellarLifetime = 1e4;  // yr
+  if ((ParticleClass == SMS || ParticleClass == POPIII) &&
+      (Age < ProtostellarLifetime * yr_s / TimeUnits)) {
+    return radius;
+  }
+  if (ParticleClass == POPIII && Age > RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3) {
+    return enzo::max(static_cast<FLOAT>(PopIIISupernovaRadius * pc_cm / LengthUnits),
+                     FLOAT(3.5) * dx);
+  }
+  if (ParticleClass == POPII) {
+    return enzo::max(static_cast<FLOAT>(InfluenceRadius), FLOAT(2.0) * dx);
+  }
+  if (ParticleClass == BH) {
+    return enzo::max(static_cast<FLOAT>(InfluenceRadius), AccretionRadius);
+  }
+  return radius;
+}
+
 Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
     Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
     LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
@@ -969,6 +1002,13 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
   if (ThisLevel < MaximumRefinementLevel || SmartStarFeedback == FALSE)
     return SUCCESS;
 
+  const FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
+      FAIL) {
+    ENZO_FAIL("Error in GetUnits.");
+  }
+
   /* For each particle, loop over all of the grids and do feedback 
      if the grid overlaps with the feedback zone                   */
 
@@ -979,15 +1019,39 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
 
   for (i = 0; i < nParticles; i++) {
     ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
-    if (SS->ReturnMass() < Real(1e-10)) {
+    const Eint owner = SS->ReturnCurrentGrid()->ReturnProcessorNumber();
+    Eint sync_info[2] = {0, 0};  // [too_small_or_delete, fb_half_width_cells]
+    if (MyProcessorNumber == owner) {
+      if (SS->ReturnMass() < Real(1e-10) || SS->ShouldDelete()) {
+        sync_info[0] = 1;
+      } else {
+        FLOAT fb_radius = SS->ComputeFeedbackRadius(Time, dx, LengthUnits, TimeUnits);
+        FLOAT dist_to_boundary = huge_number;
+        for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+          dist_to_boundary = enzo::min(
+              dist_to_boundary,
+              enzo::min(DomainRightEdge[dim] - SS->pos[dim], SS->pos[dim] - DomainLeftEdge[dim]));
+        }
+        if (dist_to_boundary > FLOAT(0.0)) {
+          fb_radius = enzo::min(fb_radius, dist_to_boundary);
+        }
+        Eint fb_half_width =
+            static_cast<Eint>(std::ceil(static_cast<double>(FLOAT(1.2) * fb_radius / dx))) + 1;
+        const Eint min_half_width = enzo::max(static_cast<Eint>(SS->AccretionRadius / dx), Eint(2));
+        sync_info[1] = enzo::max(fb_half_width, min_half_width);
+      }
+    }
+#ifdef USE_MPI
+    MPI_Bcast(sync_info, 2, enzo::mpi_type<Eint>(), static_cast<int>(owner), MPI_COMM_WORLD);
+#endif
+    if (sync_info[0]) {
       SS->WillDelete = TRUE;
-      SS->DisableParticle(LevelArray, SS->ReturnCurrentGrid()->ReturnProcessorNumber());
+      SS->DisableParticle(LevelArray, owner);
       continue;
     }
 
-    FLOAT AccretionRadius = SS->AccretionRadius;
-    grid *FeedbackZone = ConstructFeedbackZone(ParticleList[i], Eint(AccretionRadius / dx), dx,
-                                               Grids, NumberOfGrids, ALL_FIELDS);
+    grid *FeedbackZone =
+        ConstructFeedbackZone(ParticleList[i], sync_info[1], dx, Grids, NumberOfGrids, ALL_FIELDS);
     const Eint fb_owner = FeedbackZone->ReturnProcessorNumber();
     Eint should_delete = 0;
     if (MyProcessorNumber == fb_owner) {
@@ -1057,7 +1121,6 @@ Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
         Real omass = SS->oldmass;
         Real cmass = ParticleList[i]->ReturnMass();
         if (cmass < Real(1e-10)) {
-          SS->WillDelete = TRUE;
           continue;
         }
         if (cmass - omass < Real(-1e-10)) {  // Can happen after a restart due to rounding
@@ -1135,16 +1198,13 @@ Eint ActiveParticleType_SmartStar::UpdateRadiationLifetimes(
           static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
       const Real cmass = SS->ReturnMass();
       if (cmass < Real(1e-10)) {
-        SS->WillDelete = TRUE;
         continue;
       }
       if (POPIII == SS->ParticleClass) {
         const double StellarMass = SS->Mass * MassConversion;  // Msolar
-        const Real logm = std::log10(static_cast<Real>(StellarMass));
-        // Schaerer (2002) lifetime in years converted to code units
-        SS->RadiationLifetime = enzo::pow(10.0, (9.785 - 3.759 * logm + 1.413 * logm * logm -
-                                                 0.186 * logm * logm * logm)) /
-                                (TimeUnits / yr_s);
+        // Schaerer (2002) lifetime in years (clamped to [5, 500] Msun) converted to code units
+        SS->RadiationLifetime =
+            enzo::star::ComputePopIIISchaererLifetimeYears(StellarMass) / (TimeUnits / yr_s);
         SS->StellarAge = SS->RadiationLifetime;
       } else if (SMS == SS->ParticleClass) {
         SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;

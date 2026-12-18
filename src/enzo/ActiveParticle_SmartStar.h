@@ -127,6 +127,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
   Eint CalculateAccretedAngularMomentum();
   Eint SmartStarAddFeedbackSphere();
   Eint DetermineSEDParameters(FLOAT Time, FLOAT dx);
+  FLOAT ComputeFeedbackRadius(FLOAT Time, FLOAT dx, Real LengthUnits, Real TimeUnits) const;
   ENABLED_PARTICLE_ID_ACCESSOR
   bool IsARadiationSource(FLOAT Time);
 
@@ -263,6 +264,31 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], Top
 
     if (UpdateRadiationLifetimes(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
       ENZO_FAIL("Failed to update radiation lifetimes. \n");
+
+    /* Synchronize owner-side updates from Accrete / UpdateAccretionRateStats /
+       UpdateRadiationLifetimes across all ranks before feedback and deletion checks. */
+    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
+      return FAIL;
+    ParticleList.clear();
+    ActiveParticleFindAll(LevelArray, &nParticles, SmartStarID, ParticleList);
+    if (nParticles == 0)
+      return SUCCESS;
+
+    /* Collectively disable and remove any particles whose mass fell below 1e-10
+       (even when SmartStarFeedback == FALSE). */
+    for (Eint i = 0; i < nParticles; i++) {
+      ActiveParticleType_SmartStar *SS =
+          static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
+      if (SS->ReturnMass() < Real(1e-10)) {
+        const Eint owner = SS->ReturnCurrentGrid()->ReturnProcessorNumber();
+        SS->WillDelete = TRUE;
+        SS->DisableParticle(LevelArray, owner);
+      }
+    }
+    ParticleList.delete_marked_particles();
+    nParticles = ParticleList.size();
+    if (nParticles == 0)
+      return SUCCESS;
 
     /* Apply feedback */
     if (SmartStarParticleFeedback(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)

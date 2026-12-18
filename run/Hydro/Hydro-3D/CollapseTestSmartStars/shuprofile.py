@@ -154,7 +154,7 @@ for f in Files:
                             axes_unit="cm")
     prj.set_zlim("number_density", 1e4, 1e8)
     prj.annotate_sphere(centre, radius=(0.0001, 'pc'),
-                  circle_args={'color':'black', 'fill':'true'})
+                  circle_args={'color': 'black', 'fill': True})
     prj.save("NumberDensity_Proj_%s.png" % (ds))
 
 
@@ -216,9 +216,9 @@ plt.ylabel("Accretion Rate [10$^4$ M$_{\odot}$ yr$^{-1}$]", fontsize=18)
 plt.savefig("AccretionRateEvolution.png")
 #Average Accretion Rate between 5000 and 12000 years
 val_low = ages[ages > 5000][0]
-index_low = np.asscalar(np.where(ages.d == val_low)[0])
+index_low = np.where(ages.d == val_low)[0].item()
 val_high = ages[ages > 12000][0]
-index_high = np.asscalar(np.where(ages.d == val_high)[0])
+index_high = np.where(ages.d == val_high)[0].item()
 
 avg_array = accrate[index_low:index_high]
 print("Average Accretion Rate = %e Msolar/yr" % (np.mean(avg_array)))

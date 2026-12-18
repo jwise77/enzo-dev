@@ -28,6 +28,7 @@
 #include "ActiveParticle.h"
 #include "EnzoGeometry.h"
 #include "ActiveParticle_SmartStar.h"
+#include "StarTypeDescriptors.h"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
 #define MAX_TEMPERATURE 1e8
@@ -536,10 +537,9 @@ void ActiveParticleType_SmartStar::AssignMassFromIMF() {
 
   this->Mass = PopIIILowerMassCutoff * enzo::pow(10.0, bin_number * dm);
 
-  /* Adjust the lifetime (Schaerer 2002 fit) for the sampled stellar mass. */
-  const Real logm = std::log10(static_cast<Real>(this->Mass));
+  /* Adjust the lifetime (Schaerer 2002 fit, clamped to [5, 500] Msun) for the sampled mass. */
   this->RadiationLifetime =
-      enzo::pow(10.0, (9.785 - 3.759 * logm + 1.413 * logm * logm - 0.186 * logm * logm * logm)) /
+      enzo::star::ComputePopIIISchaererLifetimeYears(static_cast<double>(this->Mass)) /
       (TimeUnits / yr_s);
 
   if (debug) {

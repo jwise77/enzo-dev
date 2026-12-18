@@ -41,8 +41,6 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
 */
 
 Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool DeleteParticles) {
-#ifdef USE_MPI
-
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
@@ -52,7 +50,9 @@ Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool
   /* Serial or local same-processor case */
 
   if (NumberOfProcessors == 1 || ProcessorNumber == ToProcessor) {
-    if (MyProcessorNumber == ProcessorNumber && ToGrid != this) {
+    if (MyProcessorNumber == ProcessorNumber && ToGrid != this &&
+        (CommunicationDirection == COMMUNICATION_SEND ||
+         CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
       ToGrid->AddActiveParticles(this->ActiveParticles, 0, this->ActiveParticles.size());
       if (DeleteParticles == true) {
         this->DeleteActiveParticles();
@@ -61,14 +61,19 @@ Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool
     return SUCCESS;
   }
 
+#ifdef USE_MPI
   if (EnabledActiveParticlesCount <= 0)
     return SUCCESS;
 
-  const Eint header_len = 2 * EnabledActiveParticlesCount;
+  /* Header layout: [payload_tag, n_type_0, byte_size_0, n_type_1, byte_size_1, ...].
+     All non-empty enabled types are packed into a single contiguous payload message
+     tagged with a monotonic per-sender payload_tag so out-of-order receives from the
+     same source rank can never collide. */
+  const Eint header_len = 1 + 2 * EnabledActiveParticlesCount;
   const int Source = static_cast<int>(ProcessorNumber);
   const int Dest = static_cast<int>(ToProcessor);
 
-  /* POST_RECEIVE: post a single non-blocking receive for the [count, byte_size] header. */
+  /* POST_RECEIVE: post a single non-blocking receive for the header. */
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
     if (MyProcessorNumber == ToProcessor) {
       Eint *type_header = new Eint[header_len]();
@@ -91,10 +96,16 @@ Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool
   if (MyProcessorNumber == ProcessorNumber &&
       (CommunicationDirection == COMMUNICATION_SEND ||
        CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
+    static Eint payload_seq = 0;
+    const Eint payload_tag = MPI_SENDAP_TAG + 1 + (payload_seq % 10000);
+    payload_seq = (payload_seq + 1) % 10000;
+
     Eint *type_header = new Eint[header_len]();
+    type_header[0] = payload_tag;
     std::vector<ActiveParticleList<ActiveParticleType>> per_type_lists(
         static_cast<std::size_t>(EnabledActiveParticlesCount));
 
+    Eint total_bytes = 0;
     for (Eint type = 0; type < EnabledActiveParticlesCount; type++) {
       ActiveParticleType_info *ap_info = EnabledActiveParticles[type];
       auto &send_list = per_type_lists[static_cast<std::size_t>(type)];
@@ -106,35 +117,40 @@ Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool
       }
       const Eint n_type = send_list.size();
       const Eint byte_size = (n_type > 0) ? ap_info->ReturnListBufferSize(send_list, n_type) : 0;
-      type_header[2 * type] = n_type;
-      type_header[2 * type + 1] = byte_size;
+      type_header[1 + 2 * type] = n_type;
+      type_header[1 + 2 * type + 1] = byte_size;
+      total_bytes += byte_size;
     }
 
     /* Send header (ownership transferred to CommunicationBufferedSend via BUFFER_IN_PLACE). */
     CommunicationBufferedSend(type_header, header_len, enzo::mpi_type<Eint>(), Dest, MPI_SENDAP_TAG,
                               MPI_COMM_WORLD, BUFFER_IN_PLACE);
 
-    /* Send each non-empty type payload with its exact byte length. */
-    for (Eint type = 0; type < EnabledActiveParticlesCount; type++) {
-      ActiveParticleType_info *ap_info = EnabledActiveParticles[type];
-      auto &send_list = per_type_lists[static_cast<std::size_t>(type)];
-      const Eint n_type = send_list.size();
-      if (n_type <= 0)
-        continue;
-      const Eint byte_size = ap_info->ReturnListBufferSize(send_list, n_type);
-      char *buffer = new char[byte_size];
-      ap_info->FillBuffer(send_list, n_type, buffer);
+    /* Pack all non-empty types into one contiguous payload message with unique payload_tag. */
+    if (total_bytes > 0) {
+      char *buffer = new char[total_bytes];
+      Eint offset = 0;
+      for (Eint type = 0; type < EnabledActiveParticlesCount; type++) {
+        ActiveParticleType_info *ap_info = EnabledActiveParticles[type];
+        auto &send_list = per_type_lists[static_cast<std::size_t>(type)];
+        const Eint n_type = send_list.size();
+        const Eint byte_size = type_header[1 + 2 * type + 1];
+        if (n_type <= 0 || byte_size <= 0)
+          continue;
+        ap_info->FillBuffer(send_list, n_type, buffer + offset);
+        offset += byte_size;
+      }
 #ifdef MPI_INSTRUMENTATION
       starttime = MPI_Wtime();
 #endif
-      CommunicationBufferedSend(buffer, byte_size, MPI_PACKED, Dest, MPI_SENDAP_TAG + 1 + type,
-                                MPI_COMM_WORLD, BUFFER_IN_PLACE);
+      CommunicationBufferedSend(buffer, total_bytes, MPI_PACKED, Dest, payload_tag, MPI_COMM_WORLD,
+                                BUFFER_IN_PLACE);
 #ifdef MPI_INSTRUMENTATION
       endtime = MPI_Wtime();
       timer[7] += endtime - starttime;
       counter[7]++;
-      timer[8] += double(byte_size);
-      timer[28] += double(byte_size * byte_size);
+      timer[8] += double(total_bytes);
+      timer[28] += double(total_bytes * total_bytes);
       timer[27] += (endtime - starttime) * (endtime - starttime);
 #endif
     }
@@ -159,24 +175,41 @@ Eint grid::CommunicationSendActiveParticles(grid *ToGrid, Eint ToProcessor, bool
                MPI_SENDAP_TAG, MPI_COMM_WORLD, &status);
     }
 
-    ToGrid->NumberOfActiveParticles = 0;
+    const Eint payload_tag = type_header[0];
+    Eint total_bytes = 0;
     for (Eint type = 0; type < EnabledActiveParticlesCount; type++) {
-      const Eint n_type = type_header[2 * type];
-      const Eint byte_size = type_header[2 * type + 1];
-      if (n_type <= 0 || byte_size <= 0)
-        continue;
-
-      ActiveParticleType_info *ap_info = EnabledActiveParticles[type];
-      char *buffer = new char[byte_size];
-      MPI_Recv(buffer, enzo::mpi_count(byte_size), MPI_PACKED, Source, MPI_SENDAP_TAG + 1 + type,
-               MPI_COMM_WORLD, &status);
-
-      ActiveParticleList<ActiveParticleType> NewParticles;
-      ap_info->UnpackBuffer(buffer, 0, NewParticles, n_type);
-      for (Eint i = 0; i < n_type; i++) {
-        NewParticles[i]->AssignCurrentGrid(ToGrid);
+      const Eint n_type = type_header[1 + 2 * type];
+      const Eint byte_size = type_header[1 + 2 * type + 1];
+      if (n_type > 0 && byte_size > 0) {
+        total_bytes += byte_size;
       }
-      ToGrid->AddActiveParticles(NewParticles, 0, n_type);
+    }
+
+    /* Preserve any active particles already stored on ToGrid (e.g. CombineGrids),
+       while resetting replicated metadata counts for MoveGrid (where ActiveParticles is empty). */
+    ToGrid->NumberOfActiveParticles = ToGrid->ActiveParticles.size();
+
+    if (total_bytes > 0) {
+      char *buffer = new char[total_bytes];
+      MPI_Recv(buffer, enzo::mpi_count(total_bytes), MPI_PACKED, Source,
+               static_cast<int>(payload_tag), MPI_COMM_WORLD, &status);
+
+      Eint offset = 0;
+      for (Eint type = 0; type < EnabledActiveParticlesCount; type++) {
+        const Eint n_type = type_header[1 + 2 * type];
+        const Eint byte_size = type_header[1 + 2 * type + 1];
+        if (n_type <= 0 || byte_size <= 0)
+          continue;
+
+        ActiveParticleType_info *ap_info = EnabledActiveParticles[type];
+        ActiveParticleList<ActiveParticleType> NewParticles;
+        ap_info->UnpackBuffer(buffer + offset, 0, NewParticles, n_type);
+        for (Eint i = 0; i < n_type; i++) {
+          NewParticles[i]->AssignCurrentGrid(ToGrid);
+        }
+        ToGrid->AddActiveParticles(NewParticles, 0, n_type);
+        offset += byte_size;
+      }
       delete[] buffer;
     }
 

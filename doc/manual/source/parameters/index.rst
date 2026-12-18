@@ -2611,7 +2611,7 @@ SmartStar Feedback
     This parameter controls whether stellar feedback is activated or not.
     For feedback from PopII, PopIII, or SMS stars, this needs to be on.
     The stellar radiative feedback is divided into up to 5 energy bins
-    (see ``DetermineSEDParameters`` in ``ActiveParticle_SmartStar.C``).
+    (see ``DetermineSEDParameters`` in ``DetermineSEDParameters.C``).
     For PopII stars the energy bins are 2.0 eV, 12.8 eV, 21.62 eV,
     30.0 eV, and 60.0 eV.
     For PopIII stars the energy bins are 2.0 eV, 12.8 eV, 28.0 eV,
@@ -2619,7 +2619,9 @@ SmartStar Feedback
     and scaling at constant specific luminosity (photons/s/Msolar)
     evaluated at 500 Msolar for masses above 500 Msolar.
     For SMS stars the energy bins are 2.0 eV and 12.8 eV (non-ionizing
-    LW and IR radiation).
+    LW and IR radiation). Note that the total ionizing/non-ionizing photon
+    luminosity computed in ``BeforeEvolveLevel`` caps the effective radiating
+    mass at 1e5 Msolar (``min(PMass, 1e5)``).
     Default: 0
 
 ``SmartStarBHFeedback`` (external)

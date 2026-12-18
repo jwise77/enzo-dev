@@ -168,7 +168,7 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   auto add_global_radiation_sources = [&]() {
     RadiationSourceEntry *RS;
     for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
-      if (PhotonTime < RS->CreationTime && PhotonTime > RS->CreationTime + RS->LifeTime)
+      if (PhotonTime < RS->CreationTime || PhotonTime > RS->CreationTime + RS->LifeTime)
         continue;
       for (Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
         Real IRSED = 0.0, LWSED = 0.0;
@@ -179,6 +179,8 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
         } else if (RS->Energy[ebin] < 13.6) {
           LWSED = RS->SED[ebin];
         }
+        if (IRSED == Real(0.0) && LWSED == Real(0.0))
+          continue;
         HMSigma = CalculateIRCrossSection(RS->Energy[ebin]);
         H2IISigma = CalculateH2IICrossSection(RS->Energy[ebin]);
         // Absorb the unit conversions into the cross-section
@@ -224,17 +226,12 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
             index = GRIDINDEX(0, j, k);
             for (i = 0; i < ActiveDims[0]; i++, index++) {
               radius2 = radius2_yz + ddr2[0][i];
-              if (radius2 < dilRadius2) {
-                BaryonField[kdissH2INum][index] += kdiss_r2 / dilRadius2;
-                BaryonField[kdissH2IINum][index] += kdiss_H2II / dilRadius2;
-                BaryonField[kphHMNum][index] += kph_hm / dilRadius2;
-              } else {
-                BaryonField[kdissH2INum][index] += kdiss_r2 / radius2;
-                BaryonField[kdissH2IINum][index] += kdiss_H2II / radius2;
-                BaryonField[kphHMNum][index] += kph_hm / radius2;
-              }
-              /* Include Shielding */
-              if (RadiativeTransferH2ShieldType > 0) {
+              const double eff_r2 = (radius2 < dilRadius2) ? dilRadius2 : radius2;
+              Real kdiss_add = static_cast<Real>(kdiss_r2 / eff_r2);
+              BaryonField[kdissH2IINum][index] += static_cast<Real>(kdiss_H2II / eff_r2);
+              BaryonField[kphHMNum][index] += static_cast<Real>(kph_hm / eff_r2);
+              /* Include Shielding on this source/bin's incremental LW contribution only */
+              if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0)) {
 #if JEANS_LENGTH
                 l_char = JeansLength(BaryonField[TemperatureField][index],
                                      BaryonField[DensNum][index], DensityUnits) *
@@ -251,8 +248,9 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
                   shield = 0.965 / pow(1 + XN / b5, alpha) +
                            (0.035 / sqrt(1 + XN)) * exp(-8.5e-4 * sqrt(1 + XN));
                 }
-                BaryonField[kdissH2INum][index] *= shield;
+                kdiss_add *= static_cast<Real>(shield);
               }  // ENDIF: H2 shielding
+              BaryonField[kdissH2INum][index] += kdiss_add;
             }  // END: i-direction
           }  // END: j-direction
         }  // END: k-direction

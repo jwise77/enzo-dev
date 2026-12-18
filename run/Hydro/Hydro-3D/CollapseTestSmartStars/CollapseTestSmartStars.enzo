@@ -26,7 +26,7 @@ CollapseTestSphereRadius[0]     = 0.016203778
 CollapseTestSphereCoreRadius[0] = 0.05  // only used with sphere type 5
 CollapseTestSphereDensity[0]    = 228.33   // sphere density, the background density is 1
 CollapseTestSphereTemperature[0] = 10    // put sphere in pressure equilibrium (rho * T is constant)
-CollapseTestSphereType[0]       = 2     // constant density
+CollapseTestSphereType[0]       = 2     // r^-2 power-law
                                         // 1: uniform
 					// 2: r^-2 power-law
 					// 3: NFW
@@ -79,7 +79,7 @@ Mu  			    = 3.0
 StaticHierarchy           = 0          // dynamic hierarchy
 MaximumRefinementLevel    = 7         // 7 levels of AMR
 RefineBy                  = 2          // refinement factor
-CellFlaggingMethod        = 2 4      // use baryon mass and Truelove criterion for refinement 
+CellFlaggingMethod        = 2 6      // use baryon mass and Truelove/Jeans criterion for refinement
 MinimumEfficiency         = 0.3
 #OutputFirstTimeAtLevel    = 4         // output when level 4, 5, 6, etc reached (commented out for now)
 #StopFirstTimeAtLevel      = 10         // stop if/when level 10 reached
@@ -101,6 +101,6 @@ WritePotential            = 0
 AppendActiveParticleType = SmartStar
 RadiativeTransfer = 0
 ActiveParticleDensityThreshold = 1e11
-MBHAccretion = 8
+SmartStarAccretion = 8
 SmartStarFeedback   = 0    //Sets feedback of any kind off
 

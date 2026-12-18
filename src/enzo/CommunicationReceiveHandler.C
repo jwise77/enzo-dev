@@ -205,10 +205,8 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
   CommunicationDirection = COMMUNICATION_RECEIVE;
 
   int NumberOfCompleteRequests, TotalReceives;
-  Eint ReceivesCompletedToDate = 0, index, index2;
-  grid *temp_grid;
+  Eint ReceivesCompletedToDate = 0, index;
   TotalReceives = CommunicationReceiveIndex;
-  Eint gCSAPs_count, gCSAPs_done;
 
   std::vector<Eint> ready_parallel;
   std::vector<Eint> wave;
@@ -243,19 +241,6 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
       }
     }
 
-    /* Count g:CSAP receives and check whether all have arrived. */
-    gCSAPs_count = 0;
-    gCSAPs_done = 0;
-    for (index = 0; index < TotalReceives; index++) {
-      if (CommunicationReceiveCallType[index] == 22) {
-        gCSAPs_count++;
-        if (CommunicationReceiveGridOne[index] != NULL &&
-            CommunicationReceiveMPI_Request[index] == MPI_REQUEST_NULL) {
-          gCSAPs_done++;
-        }
-      }
-    }
-
     /* Collect ready receives and process parallel-safe receives in deterministic
        conflict-free OpenMP waves (preserving original serial relative order for
        any two receives that share grid_one, grid_two, or flux parent igrid). */
@@ -265,9 +250,6 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
       ready_parallel.clear();
 
       for (index = 0; index < TotalReceives; index++) {
-        if ((CommunicationReceiveCallType[index] == 22) && (gCSAPs_count != gCSAPs_done)) {
-          continue;
-        }
         if (CommunicationReceiveGridOne[index] == NULL ||
             CommunicationReceiveMPI_Request[index] != MPI_REQUEST_NULL) {
           continue;
@@ -291,19 +273,8 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
               FAIL) {
             ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n", call_type)
           }
-          if (call_type == 22) {
-            temp_grid = CommunicationReceiveGridOne[index];
-            for (index2 = 0; index2 < TotalReceives; index2++) {
-              if (CommunicationReceiveCallType[index2] == 22 &&
-                  CommunicationReceiveGridOne[index2] == temp_grid) {
-                CommunicationReceiveGridOne[index2] = NULL;
-                ReceivesCompletedToDate++;
-              }
-            }
-          } else {
-            CommunicationReceiveGridOne[index] = NULL;
-            ReceivesCompletedToDate++;
-          }
+          CommunicationReceiveGridOne[index] = NULL;
+          ReceivesCompletedToDate++;
           made_progress = true;
         } else {
           ready_parallel.push_back(index);

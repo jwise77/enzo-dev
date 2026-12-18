@@ -122,6 +122,21 @@ add_executable(test_gpu_batch_abstractions unit/test_gpu_batch_abstractions.C)
 target_link_libraries(test_gpu_batch_abstractions PRIVATE enzo_lib)
 add_test(NAME test_gpu_batch_abstractions COMMAND test_gpu_batch_abstractions)
 
+add_executable(test_smartstar_and_ap_transfer unit/test_smartstar_and_ap_transfer.C)
+target_link_libraries(test_smartstar_and_ap_transfer PRIVATE enzo_lib)
+add_test(NAME test_smartstar_and_ap_transfer COMMAND test_smartstar_and_ap_transfer)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_smartstar_and_ap_transfer_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_smartstar_and_ap_transfer>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_smartstar_and_ap_transfer_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -133,6 +148,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_star_feedback_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_gpu_batch_abstractions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
