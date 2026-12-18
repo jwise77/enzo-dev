@@ -2036,29 +2036,37 @@ Particle Parameters
       fp['particle_identifier'] = sp['particle_index'].astype('int')
       fp.close()
       
-``ParticleSplitterFraction`` (external)
-    An array of four values that represent the width of the splitting
-    region in units of the original refine region set by
-    ``RefineRegionLeftEdge`` and ``RefineRegionRightEdge``.  The
+``ParticleSplitterFraction[dim]`` (external)
+    An array of four values per dimension ``dim`` (0=x, 1=y, 2=z) that
+    represent the width of the splitting region in units of the original
+    refine region set by ``RefineRegionLeftEdge`` and
+    ``RefineRegionRightEdge``.  The legacy unindexed form
+    ``ParticleSplitterFraction`` sets all dimensions identically.  The
     splitting region is centered on the refine region center.  Each
     successive value represents the next nested split region.  Valid
     up to ``ParticleSplitterIterations`` times.  Cannot be used with
-    ``ParticleSplitterCenterRegion``.  Default: 1.0 (all 4 values)
+    ``ParticleSplitterCenterRegion``.  Default: 1.0 (all 4 values for
+    each dimension)
 ``ParticleSplitterCenter`` (external)
     The center of split region in code units.  Specify if the split
     region does not correspond to the center of the refine region.
     Not used if negative. Default: -1.0 -1.0 -1.0
-``ParticleSplitterCenterRegion`` (external)
-    The width of the split region in code units.  Must be used in
-    conjunction with ``ParticleSplitterCenter``.  Each successive
-    value represents the next nested split region.  Cannot be used
-    with ``ParticleSplitterFraction``. Valid up to
-    ``ParticleSplitterIterations`` times.  Not used if
-    negative. Default: -1.0 (all 4 values)
+``ParticleSplitterCenterRegion[dim]`` (external)
+    The width of the split region in code units in dimension ``dim``
+    (0=x, 1=y, 2=z).  The legacy unindexed form
+    ``ParticleSplitterCenterRegion`` sets all dimensions identically.
+    Must be used in conjunction with ``ParticleSplitterCenter``.  Each
+    successive value represents the next nested split region.  Cannot be
+    used with ``ParticleSplitterFraction``. Valid up to
+    ``ParticleSplitterIterations`` times.  Not used if negative.
+    Default: -1.0 (all 4 values for each dimension)
 ``ParticleSplitterChildrenParticleSeparation`` (external)
     This is the spacing between the child particles placed on a
     hexagonal close-packed (HCP) array. In units of a cell size which
     the parent particle resides in. Default: 1.0
+``ParticleSplitterMustRefineOnly`` (external)
+    If set to 1, only particles of type ``PARTICLE_TYPE_MUST_REFINE``
+    are split.  Default: 0
 
 .. _starparticleparameters:
 
@@ -2600,12 +2608,18 @@ SmartStar Feedback
     Default: 0
 
 ``SmartStarStellarRadiativeFeedback`` (external)
-    This parameter controls whether stellar feedback is activated or not. For feedback from PopIII or SMSs then this needs to be on.
-    The stellar radiative feedback is divided up into 5 energy bins. The energy bins have energies of 2.0 eV, 12.8 eV, 14.0 eV, 25.0 eV
-    and 200 eV. The fraction of energy assigned to each bin is determined using the PopIII tables from Schaerer et. al 2002 Table 4.
-    The spectrum for a PopIII star and SMS are different. For a PopIII star a spectrum for a 40 Msolar star is assumed and
-    weighted accordingly. For a SMS a 1000 Msolar star is assumed and weighted accordingly.
-    Future improvements to the SEDs employed here are under active investigation. 
+    This parameter controls whether stellar feedback is activated or not.
+    For feedback from PopII, PopIII, or SMS stars, this needs to be on.
+    The stellar radiative feedback is divided into up to 5 energy bins
+    (see ``DetermineSEDParameters`` in ``ActiveParticle_SmartStar.C``).
+    For PopII stars the energy bins are 2.0 eV, 12.8 eV, 21.62 eV,
+    30.0 eV, and 60.0 eV.
+    For PopIII stars the energy bins are 2.0 eV, 12.8 eV, 28.0 eV,
+    30.0 eV, and 58.0 eV, using Schaerer (2002) fits up to 500 Msolar
+    and scaling at constant specific luminosity (photons/s/Msolar)
+    evaluated at 500 Msolar for masses above 500 Msolar.
+    For SMS stars the energy bins are 2.0 eV and 12.8 eV (non-ionizing
+    LW and IR radiation).
     Default: 0
 
 ``SmartStarBHFeedback`` (external)
@@ -2639,9 +2653,9 @@ SmartStar Feedback
 
 ``SmartStarSpin`` (external)
     The dimensionless spin of the SmartStar particle. This is a very unconstrained parameter and cannot be readily computed on the fly. This parameter
-    should be set if you want to have jet feedback. Setting this is zero and turning on jet feedback wouldn't make sense. The default is set to be 0.7 and
-    this is probably reasonable. 
-    Default: 0.7
+    should be set if you want to have jet feedback. Setting this is zero and turning on jet feedback wouldn't make sense. The default is set to be 0.674351,
+    which corresponds to a thin-disk radiative efficiency of 0.1.
+    Default: 0.674351
 
 ``SmartStarSMSLifetime`` (external)
     This is the lifetime for a supermassive star in years. After this time has elapsed a SmartStar particle which is behaving like a SMS will collapse
@@ -2868,6 +2882,8 @@ Radiative Transfer (Ray Tracing) Parameters
     Draine & Bertoldi (1996). Setting this value to 1 uses the fit as per Wolcott-Green et al. (2011). Default: 0
 ``RadiativeTransferH2IIDiss`` (external)
     Should we also account for the photo-dissoication of H2II which occurs for radiation between 0.76eV and 13.6 eV.  Default: True
+``RadiativeTransferNoIonisingRadiation`` (external)
+    When set to 1, suppresses ionizing photon ray-tracing while still allowing non-ionizing (e.g. Lyman-Werner and IR) optically thin radiative transfer from active sources.  Default: 0
 ``RadiationXRaySecondaryIon`` (external)
     Set to 1 to turn on secondary ionizations and reduce heating from
     X-ray radiation (Shull & van Steenberg 1985). Currently only BH and

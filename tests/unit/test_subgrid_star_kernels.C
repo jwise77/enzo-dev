@@ -458,8 +458,59 @@ void TestCppSubgridKernels() {
                                   static_cast<double>(stats.weight_sum) -
                               3.0) < rel_tol);
   ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(stats.temp_sum) - 19.0 * 500.0) < 1e-3);
+  ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(stats.weighted_temp_sum) /
+                                  static_cast<double>(stats.weight_sum) -
+                              500.0) < rel_tol);
   ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(stats.total_gas_mass) - 19.0 * 3.0 * 0.008) <
                     rel_tol);
+
+  // 2b. Non-uniform density/temperature mass-weighted Gaussian kernel normalization.
+  std::vector<Real> nonunif_dens(125, static_cast<Real>(1.0));
+  std::vector<Real> nonunif_temp(125, static_cast<Real>(100.0));
+  for (int idx = 0; idx < 125; ++idx) {
+    nonunif_dens[static_cast<std::size_t>(idx)] = static_cast<Real>(1.0 + 0.1 * (idx % 7));
+    nonunif_temp[static_cast<std::size_t>(idx)] = static_cast<Real>(100.0 + 25.0 * (idx % 5));
+  }
+  const Real cell_vol = static_cast<Real>(0.008);
+  const auto nu_stats = enzo::subgrid::AccumulateGaussianAccretionSphere(
+      gstart, gend, gdim, cell_left, cell_width, nonunif_dens.data(), nonunif_temp.data(), pos,
+      static_cast<FLOAT>(0.32), static_cast<FLOAT>(0.2), cell_vol);
+  ENZO_TEST_REQUIRE(nu_stats.num_cells == 19);
+  const double kernel_norm =
+      1.0 / (static_cast<double>(nu_stats.weighted_density_sum) * static_cast<double>(cell_vol));
+  double mass_weight_sum = 0.0;
+  double expected_weighted_temp = 0.0;
+  for (int k = 0; k < 5; ++k) {
+    for (int j = 0; j < 5; ++j) {
+      for (int i = 0; i < 5; ++i) {
+        const double dx = static_cast<double>(edge[i]) + 0.5 * static_cast<double>(width[i]) - 0.5;
+        const double dy = static_cast<double>(edge[j]) + 0.5 * static_cast<double>(width[j]) - 0.5;
+        const double dz = static_cast<double>(edge[k]) + 0.5 * static_cast<double>(width[k]) - 0.5;
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 <= 0.32 * 0.32) {
+          const std::size_t idx = static_cast<std::size_t>((k * 5 + j) * 5 + i);
+          const double w = std::exp(-r2 / (0.2 * 0.2));
+          const double cell_mass =
+              static_cast<double>(nonunif_dens[idx]) * static_cast<double>(cell_vol);
+          mass_weight_sum += cell_mass * w * kernel_norm;
+          expected_weighted_temp += w * static_cast<double>(nonunif_temp[idx]);
+        }
+      }
+    }
+  }
+  ENZO_TEST_REQUIRE(std::fabs(mass_weight_sum - 1.0) < rel_tol);
+  ENZO_TEST_REQUIRE(std::fabs(static_cast<double>(nu_stats.weighted_temp_sum) -
+                              expected_weighted_temp) <= rel_tol * expected_weighted_temp);
+
+  // 2c. ComputeJeansLengthCGS formula verification.
+  const Real j_temp = static_cast<Real>(300.0);
+  const Real j_code_rho = static_cast<Real>(2.5);
+  const Real j_dens_units = static_cast<Real>(4.0e-19);
+  const double jeans_len = enzo::subgrid::ComputeJeansLengthCGS(j_temp, j_code_rho, j_dens_units);
+  const double expected_jeans =
+      std::sqrt((15.0 * kboltz * 300.0) / (4.0 * pi * GravConst * mh * 2.5 * 4.0e-19));
+  ENZO_TEST_REQUIRE(jeans_len > 0.0);
+  ENZO_TEST_REQUIRE(std::fabs(jeans_len - expected_jeans) <= rel_tol * expected_jeans);
 
   // 3. SphericalTanhRamp monotonicity and endpoints.
   const Real ramp_inner = enzo::subgrid::SphericalTanhRamp(static_cast<Real>(0.0));
@@ -603,6 +654,25 @@ void TestStarTypeDescriptors() {
   for (int b = 0; b < 4; ++b) {
     ENZO_TEST_REQUIRE(q_low[b] > 0.0);
     ENZO_TEST_REQUIRE(q_high[b] > q_low[b]);
+  }
+
+  // 5. ComputePopIIISchaererRatesForMass including > 500 Msun constant specific luminosity.
+  double q_below[4] = {1.0, 1.0, 1.0, 1.0};
+  enzo::star::ComputePopIIISchaererRatesForMass(4.0, q_below);
+  double q_low_m[4] = {0.0, 0.0, 0.0, 0.0};
+  enzo::star::ComputePopIIISchaererRatesForMass(7.0, q_low_m);
+  double q_500[4] = {0.0, 0.0, 0.0, 0.0};
+  enzo::star::ComputePopIIISchaererRatesForMass(500.0, q_500);
+  double q_1000[4] = {0.0, 0.0, 0.0, 0.0};
+  enzo::star::ComputePopIIISchaererRatesForMass(1000.0, q_1000);
+  double q_2500[4] = {0.0, 0.0, 0.0, 0.0};
+  enzo::star::ComputePopIIISchaererRatesForMass(2500.0, q_2500);
+  for (int b = 0; b < 4; ++b) {
+    ENZO_TEST_REQUIRE(q_below[b] == 0.0);
+    ENZO_TEST_REQUIRE(std::fabs(q_low_m[b] - q_low[b]) <= 1e-6 * q_low[b]);
+    ENZO_TEST_REQUIRE(q_500[b] > 0.0);
+    ENZO_TEST_REQUIRE(std::fabs(q_1000[b] - 2.0 * q_500[b]) <= 1e-12 * q_1000[b]);
+    ENZO_TEST_REQUIRE(std::fabs(q_2500[b] - 5.0 * q_500[b]) <= 1e-12 * q_2500[b]);
   }
 }
 

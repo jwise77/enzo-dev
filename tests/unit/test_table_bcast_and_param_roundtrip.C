@@ -3,6 +3,17 @@
 #include "EnzoTableBroadcast.h"
 #include "EnzoTypes.h"
 
+#ifndef ENZO_NO_HDF5
+#include "macros_and_parameters.h"
+#include "EnzoTraits.h"
+#include "ParticleAttributeHandler.h"
+
+class ActiveParticleType {
+ public:
+  virtual ~ActiveParticleType() = default;
+};
+#endif
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -231,6 +242,157 @@ void test_param_writer_reader_roundtrip() {
   ENZO_TEST_NEAR(static_left[0][2], static_cast<enzo::Coord>(1.0), static_cast<enzo::Coord>(1.0));
 }
 
+void test_particle_splitter_per_axis_params() {
+  // Verify legacy 1D cubic parsing and per-axis 2D parsing/serialization round-trip.
+  constexpr int kMaxDim = 3;
+  constexpr int kMaxIter = 4;
+
+  enzo::Real frac[kMaxDim][kMaxIter];
+  enzo::Real region[kMaxDim][kMaxIter];
+  for (int d = 0; d < kMaxDim; ++d) {
+    for (int i = 0; i < kMaxIter; ++i) {
+      frac[d][i] = static_cast<enzo::Real>(1.0);
+      region[d][i] = static_cast<enzo::Real>(-1.0);
+    }
+  }
+
+  // Legacy unindexed lines populate all axes equally.
+  const char *legacy_frac = "ParticleSplitterFraction = 0.8 0.5 0.25 0.125\n";
+  const char *legacy_reg = "ParticleSplitterCenterRegion = 0.4 0.2 0.1 0.05\n";
+  enzo::Real legacy_vals[kMaxIter] = {0, 0, 0, 0};
+  ENZO_TEST_REQUIRE(enzo::read_param_array(legacy_frac, "ParticleSplitterFraction", legacy_vals));
+  for (int d = 0; d < kMaxDim; ++d) {
+    for (int i = 0; i < kMaxIter; ++i) {
+      frac[d][i] = legacy_vals[i];
+    }
+  }
+  ENZO_TEST_REQUIRE(
+      enzo::read_param_array(legacy_reg, "ParticleSplitterCenterRegion", legacy_vals));
+  for (int d = 0; d < kMaxDim; ++d) {
+    for (int i = 0; i < kMaxIter; ++i) {
+      region[d][i] = legacy_vals[i];
+    }
+  }
+  for (int d = 0; d < kMaxDim; ++d) {
+    ENZO_TEST_NEAR(frac[d][1], static_cast<enzo::Real>(0.5), static_cast<enzo::Real>(1.0));
+    ENZO_TEST_NEAR(region[d][2], static_cast<enzo::Real>(0.1), static_cast<enzo::Real>(1.0));
+  }
+
+  // Per-axis write + read round-trip with distinct rectangular extents.
+  const enzo::Real rect_frac[kMaxDim][kMaxIter] = {
+      {static_cast<enzo::Real>(0.9), static_cast<enzo::Real>(0.7), static_cast<enzo::Real>(0.5),
+       static_cast<enzo::Real>(0.3)},
+      {static_cast<enzo::Real>(0.6), static_cast<enzo::Real>(0.4), static_cast<enzo::Real>(0.2),
+       static_cast<enzo::Real>(0.1)},
+      {static_cast<enzo::Real>(0.8), static_cast<enzo::Real>(0.5), static_cast<enzo::Real>(0.25),
+       static_cast<enzo::Real>(0.125)},
+  };
+  const enzo::Real rect_reg[kMaxDim][kMaxIter] = {
+      {static_cast<enzo::Real>(0.3), static_cast<enzo::Real>(0.2), static_cast<enzo::Real>(0.1),
+       static_cast<enzo::Real>(-1.0)},
+      {static_cast<enzo::Real>(0.5), static_cast<enzo::Real>(0.25), static_cast<enzo::Real>(-1.0),
+       static_cast<enzo::Real>(-1.0)},
+      {static_cast<enzo::Real>(0.15), static_cast<enzo::Real>(0.08), static_cast<enzo::Real>(0.04),
+       static_cast<enzo::Real>(0.02)},
+  };
+
+  std::FILE *fp = std::tmpfile();
+  ENZO_TEST_REQUIRE(fp != nullptr);
+  for (int d = 0; d < kMaxDim; ++d) {
+    enzo::write_param_indexed_array(fp, "ParticleSplitterFraction", static_cast<enzo::Int>(d),
+                                    rect_frac[d]);
+    enzo::write_param_indexed_array(fp, "ParticleSplitterCenterRegion", static_cast<enzo::Int>(d),
+                                    rect_reg[d]);
+  }
+  ENZO_TEST_REQUIRE(std::fseek(fp, 0, SEEK_SET) == 0);
+
+  enzo::Real frac_out[kMaxDim][kMaxIter] = {};
+  enzo::Real reg_out[kMaxDim][kMaxIter] = {};
+  char line[512] = {0};
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    enzo::read_param_indexed_array(line, "ParticleSplitterFraction", frac_out);
+    enzo::read_param_indexed_array(line, "ParticleSplitterCenterRegion", reg_out);
+  }
+  std::fclose(fp);
+
+  for (int d = 0; d < kMaxDim; ++d) {
+    for (int i = 0; i < kMaxIter; ++i) {
+      ENZO_TEST_NEAR(frac_out[d][i], rect_frac[d][i], static_cast<enzo::Real>(1.0));
+      ENZO_TEST_NEAR(reg_out[d][i], rect_reg[d][i], static_cast<enzo::Real>(1.0));
+    }
+  }
+}
+
+#ifndef ENZO_NO_HDF5
+struct MockVectorParticle : public ActiveParticleType {
+  std::vector<enzo::Real> history;
+};
+
+void test_vector_attribute_handler() {
+  VectorHandler<MockVectorParticle, enzo::Real, &MockVectorParticle::history> handler("history");
+  ENZO_TEST_REQUIRE(handler.IsVectorAttribute());
+
+  MockVectorParticle src[3];
+  src[0].history = {};
+  src[1].history = {static_cast<enzo::Real>(1.5), static_cast<enzo::Real>(2.25)};
+  src[2].history = {static_cast<enzo::Real>(10.0), static_cast<enzo::Real>(20.0),
+                    static_cast<enzo::Real>(30.0), static_cast<enzo::Real>(40.0)};
+
+  Eint total_bytes = 0;
+  Eint max_len = 0;
+  for (int i = 0; i < 3; ++i) {
+    ActiveParticleType *ap = &src[i];
+    total_bytes += handler.GetInstanceSize(ap);
+    const Eint vlen = handler.GetVectorLength(ap);
+    if (vlen > max_len) {
+      max_len = vlen;
+    }
+  }
+  ENZO_TEST_REQUIRE(max_len == 4);
+
+  // 1. Dynamic MPI buffer pack/unpack round-trip.
+  std::vector<char> dyn_buf(static_cast<std::size_t>(total_bytes), 0);
+  char *wptr = dyn_buf.data();
+  Eint written = 0;
+  for (int i = 0; i < 3; ++i) {
+    written += handler.GetAttribute(&wptr, &src[i]);
+  }
+  ENZO_TEST_REQUIRE(written == total_bytes);
+  ENZO_TEST_REQUIRE(wptr == dyn_buf.data() + total_bytes);
+
+  MockVectorParticle dst[3];
+  char *rptr = dyn_buf.data();
+  for (int i = 0; i < 3; ++i) {
+    handler.SetAttribute(&rptr, &dst[i]);
+    ENZO_TEST_REQUIRE(dst[i].history.size() == src[i].history.size());
+    for (std::size_t j = 0; j < src[i].history.size(); ++j) {
+      ENZO_TEST_NEAR(dst[i].history[j], src[i].history[j], static_cast<enzo::Real>(1.0));
+    }
+  }
+  ENZO_TEST_REQUIRE(rptr == dyn_buf.data() + total_bytes);
+
+  // 2. Padded 2D HDF5 buffer pack/unpack with sentinel stripping.
+  const Eint padded_len = max_len;
+  std::vector<char> pad_buf(static_cast<std::size_t>(3 * padded_len) * sizeof(enzo::Real), 0);
+  char *pw = pad_buf.data();
+  for (int i = 0; i < 3; ++i) {
+    handler.PackPaddedVector(&pw, &src[i], padded_len, -1.0);
+  }
+  ENZO_TEST_REQUIRE(pw == pad_buf.data() + pad_buf.size());
+
+  MockVectorParticle h5_dst[3];
+  char *pr = pad_buf.data();
+  for (int i = 0; i < 3; ++i) {
+    handler.UnpackPaddedVector(&pr, &h5_dst[i], padded_len, -1.0);
+    ENZO_TEST_REQUIRE(h5_dst[i].history.size() == src[i].history.size());
+    for (std::size_t j = 0; j < src[i].history.size(); ++j) {
+      ENZO_TEST_NEAR(h5_dst[i].history[j], src[i].history[j], static_cast<enzo::Real>(1.0));
+    }
+  }
+  ENZO_TEST_REQUIRE(pr == pad_buf.data() + pad_buf.size());
+}
+#endif
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -243,6 +405,10 @@ int main() {
   test_typed_broadcasts();
   test_rank0_text_file_and_reader();
   test_param_writer_reader_roundtrip();
+  test_particle_splitter_per_axis_params();
+#ifndef ENZO_NO_HDF5
+  test_vector_attribute_handler();
+#endif
 
   if (enzo::is_mpi_root()) {
     enzo::print("test_table_bcast_and_param_roundtrip PASSED (ranks={})\n", enzo::mpi_size());
