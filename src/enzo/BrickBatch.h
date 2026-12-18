@@ -131,15 +131,14 @@ class BrickBatch {
       const Eint nb = num_bricks_;
       constexpr Eint kMaxWorkers = 8192;
       const Eint nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-      const auto kb = enzo::exec::detail::pack_kernel_bytes(kernel);
+      const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(min : acc) firstprivate(kb, nb, nw, identity_val)
+    is_device_ptr(d_bricks, d_patches) reduction(min : acc) firstprivate(fn, nb, nw, identity_val)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
         for (Eint b = wid; b < nb; b += nw) {
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          const ScalarT v = kb.get()(bd, d_patches[bd.patch_id]);
+          const ScalarT v = fn.get()(bd, d_patches[bd.patch_id]);
           if (v < local) {
             local = v;
           }
@@ -148,23 +147,6 @@ class BrickBatch {
           acc = local;
         }
       }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
-        d_bricks, d_patches) reduction(min : acc) firstprivate(kernel, nb, nw, identity_val)
-      for (Eint wid = 0; wid < nw; ++wid) {
-        ScalarT local = identity_val;
-        for (Eint b = wid; b < nb; b += nw) {
-          const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          const ScalarT v = kernel(bd, d_patches[bd.patch_id]);
-          if (v < local) {
-            local = v;
-          }
-        }
-        if (local < acc) {
-          acc = local;
-        }
-      }
-#endif
       return acc;
     }
 #endif
@@ -207,30 +189,17 @@ class BrickBatch {
       const Eint nb = num_bricks_;
       constexpr Eint kMaxWorkers = 8192;
       const Eint nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-      const auto kb = enzo::exec::detail::pack_kernel_bytes(kernel);
+      const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(+ : acc) firstprivate(kb, nb, nw, identity_zero)
+    is_device_ptr(d_bricks, d_patches) reduction(+ : acc) firstprivate(fn, nb, nw, identity_zero)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_zero;
         for (Eint b = wid; b < nb; b += nw) {
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          local += kb.get()(bd, d_patches[bd.patch_id]);
+          local += fn.get()(bd, d_patches[bd.patch_id]);
         }
         acc += local;
       }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
-        d_bricks, d_patches) reduction(+ : acc) firstprivate(kernel, nb, nw, identity_zero)
-      for (Eint wid = 0; wid < nw; ++wid) {
-        ScalarT local = identity_zero;
-        for (Eint b = wid; b < nb; b += nw) {
-          const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          local += kernel(bd, d_patches[bd.patch_id]);
-        }
-        acc += local;
-      }
-#endif
       return acc;
     }
 #endif
@@ -275,11 +244,10 @@ class BrickBatch {
       const Eint total_work = nb * max_bc;
       constexpr Eint kMaxWorkers = 8192;
       const Eint nw = (total_work < kMaxWorkers) ? total_work : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-      const auto kb = enzo::exec::detail::pack_kernel_bytes(kernel);
+      const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_bricks, d_patches) reduction(min : acc)                    \
-    firstprivate(kb, max_bc, total_work, nw, identity_val)
+    firstprivate(fn, max_bc, total_work, nw, identity_val)
       for (Eint wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
         for (Eint w = wid; w < total_work; w += nw) {
@@ -294,7 +262,7 @@ class BrickBatch {
             const Eint rem = t - kk * plane;
             const Eint jj = rem / ni;
             const Eint ii = rem - jj * ni;
-            const ScalarT v = kb.get()(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
+            const ScalarT v = fn.get()(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
             if (v < local) {
               local = v;
             }
@@ -304,35 +272,6 @@ class BrickBatch {
           acc = local;
         }
       }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bricks, d_patches) reduction(min : acc)                    \
-    firstprivate(kernel, max_bc, total_work, nw, identity_val)
-      for (Eint wid = 0; wid < nw; ++wid) {
-        ScalarT local = identity_val;
-        for (Eint w = wid; w < total_work; w += nw) {
-          const Eint b = w / max_bc;
-          const Eint t = w - b * max_bc;
-          const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          const Eint ni = bd.ni;
-          const Eint plane = ni * bd.nj;
-          const Eint ncells = plane * bd.nk;
-          if (t < ncells) {
-            const Eint kk = t / plane;
-            const Eint rem = t - kk * plane;
-            const Eint jj = rem / ni;
-            const Eint ii = rem - jj * ni;
-            const ScalarT v = kernel(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
-            if (v < local) {
-              local = v;
-            }
-          }
-        }
-        if (local < acc) {
-          acc = local;
-        }
-      }
-#endif
       return acc;
     }
 #endif

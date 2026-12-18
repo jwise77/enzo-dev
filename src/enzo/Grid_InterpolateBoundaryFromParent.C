@@ -29,6 +29,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
@@ -474,26 +475,15 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
   if (!any_conservative) {
     /* Fast zero-temp single-launch fused path: inline temporal blend + prolongation +
        DualEnergyFormalism restore on ghost shell (1 packed H2D, 1 GPU launch, 0 temp slabs). */
-    struct InterpCoarseTile {
-      Eint sub_idx;
-      Eint start_idx;
-    };
-    constexpr Eint kTile = 256;
-    std::vector<InterpCoarseTile> h_tiles;
-    h_tiles.reserve(static_cast<std::size_t>(nb) * 4u);
-    for (Eint s = 0; s < nb; ++s) {
-      const Eint nc = h_subs[static_cast<std::size_t>(s)].ncoarse;
-      for (Eint c0 = 0; c0 < nc; c0 += kTile) {
-        h_tiles.push_back({s, c0});
-      }
-    }
+    const auto h_tiles = enzo::batch::build_batch_tiles(
+        static_cast<std::size_t>(nb), [&](std::size_t s) { return h_subs[s].ncoarse; });
 
     if (!h_tiles.empty()) {
       enzo::staging::StagingPack pack;
       const auto s_err = pack.reserve<std::int32_t>(1);
       const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
       const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
-      const auto s_tiles = pack.reserve<InterpCoarseTile>(h_tiles);
+      const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
       pack.allocate();
       pack.zero_in(s_err);
       pack.copy_in(s_subs, h_subs);
@@ -505,22 +495,15 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
       const auto *d_subs = pack.device_ptr(s_subs);
       const auto *d_metas = pack.device_ptr(s_metas);
       const auto *d_tiles = pack.device_ptr(s_tiles);
-      const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_subs, d_metas, d_tiles, d_err)
-#endif
-      for (std::size_t wi = 0; wi < nthr; ++wi) {
-        const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-        const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-        const InterpCoarseTile tile = d_tiles[bid];
-        const InterpSubDesc sd = d_subs[tile.sub_idx];
-        const Eint idx = tile.start_idx + tid;
+      enzo::batch::for_each_tiled_batch<
+          256>(d_tiles, h_tiles.size(), [=](std::int32_t sub_idx, std::int32_t idx_i32) {
+        const InterpSubDesc sd = d_subs[sub_idx];
+        const Eint idx = static_cast<Eint>(idx_i32);
         if (idx >= sd.ncoarse) {
-          continue;
+          return;
         }
 
         const Eint k = idx / sd.cplane;
@@ -539,7 +522,7 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
              ck_lo >= sd.gs2 && ck_hi <= sd.ge2) ||
             ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
             ck_lo >= sd.gd2) {
-          continue;
+          return;
         }
 
         const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
@@ -682,10 +665,9 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
               chi3 = Real(0.0);
             }
 
-            Real frac =
-                -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 + (Real(1.0) - chi2) * delf2 +
-                  (Real(1.0) - chi3) * delf3) /
-                (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
+            Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 +
+                          (Real(1.0) - chi2) * delf2 + (Real(1.0) - chi3) * delf3) /
+                        (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
             frac = enzo::min(frac, Real(1.0));
             if (chi1 + chi2 + chi3 == Real(0.0))
               frac = Real(0.0);
@@ -845,539 +827,542 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
                 const Real vx = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cstr + cidx];
                 const Real vy = sd.d_child[static_cast<std::size_t>(sd.v2_f) * cstr + cidx];
                 const Real vz = sd.d_child[static_cast<std::size_t>(sd.v3_f) * cstr + cidx];
-                const Real bx =
-                    use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b1_f) * cstr + cidx]
-                               : Real(0.0);
-                const Real by =
-                    use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b2_f) * cstr + cidx]
-                               : Real(0.0);
-                const Real bz =
-                    use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b3_f) * cstr + cidx]
-                               : Real(0.0);
+                const Real bx = use_mhd_rk
+                                    ? sd.d_child[static_cast<std::size_t>(sd.b1_f) * cstr + cidx]
+                                    : Real(0.0);
+                const Real by = use_mhd_rk
+                                    ? sd.d_child[static_cast<std::size_t>(sd.b2_f) * cstr + cidx]
+                                    : Real(0.0);
+                const Real bz = use_mhd_rk
+                                    ? sd.d_child[static_cast<std::size_t>(sd.b3_f) * cstr + cidx]
+                                    : Real(0.0);
                 sd.d_child[static_cast<std::size_t>(sd.te_f) * cstr + cidx] =
                     enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
               }
             }
           }
         }
-      }
+      });
 
       h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
     }
   } else {
-  const std::size_t ptemp_bytes = enzo::staging::align128(total_ptemp_elems * sizeof(Real));
-  const std::size_t work_bytes = enzo::staging::align128(total_work_elems * sizeof(Real));
-  const std::size_t scratch_bytes = ptemp_bytes + work_bytes;
+    const std::size_t ptemp_bytes = enzo::staging::align128(total_ptemp_elems * sizeof(Real));
+    const std::size_t work_bytes = enzo::staging::align128(total_work_elems * sizeof(Real));
+    const std::size_t scratch_bytes = ptemp_bytes + work_bytes;
 
-  std::uint8_t *d_scratch =
-      (scratch_bytes > 0)
-          ? static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(scratch_bytes))
-          : nullptr;
-  Real *d_ptemp_base = (ptemp_bytes > 0) ? reinterpret_cast<Real *>(d_scratch) : nullptr;
-  Real *d_work_base =
-      (work_bytes > 0) ? reinterpret_cast<Real *>(d_scratch + ptemp_bytes) : nullptr;
+    std::uint8_t *d_scratch =
+        (scratch_bytes > 0)
+            ? static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(scratch_bytes))
+            : nullptr;
+    Real *d_ptemp_base = (ptemp_bytes > 0) ? reinterpret_cast<Real *>(d_scratch) : nullptr;
+    Real *d_work_base =
+        (work_bytes > 0) ? reinterpret_cast<Real *>(d_scratch + ptemp_bytes) : nullptr;
 
-  for (Eint s = 0; s < nb; ++s) {
-    h_subs[static_cast<std::size_t>(s)].d_ptemp =
-        d_ptemp_base + ptemp_offs[static_cast<std::size_t>(s)];
-    h_subs[static_cast<std::size_t>(s)].d_work =
-        d_work_base + work_offs[static_cast<std::size_t>(s)];
-  }
+    for (Eint s = 0; s < nb; ++s) {
+      h_subs[static_cast<std::size_t>(s)].d_ptemp =
+          d_ptemp_base + ptemp_offs[static_cast<std::size_t>(s)];
+      h_subs[static_cast<std::size_t>(s)].d_work =
+          d_work_base + work_offs[static_cast<std::size_t>(s)];
+    }
 
-  enzo::staging::StagingPack pack;
-  const auto s_err = pack.reserve<std::int32_t>(1);
-  const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
-  const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
-  pack.allocate();
-  pack.zero_in(s_err);
-  pack.copy_in(s_subs, h_subs);
-  pack.copy_in(s_metas, h_metas);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    enzo::staging::StagingPack pack;
+    const auto s_err = pack.reserve<std::int32_t>(1);
+    const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
+    const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
+    pack.allocate();
+    pack.zero_in(s_err);
+    pack.copy_in(s_subs, h_subs);
+    pack.copy_in(s_metas, h_metas);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  std::int32_t *d_err = pack.device_ptr(s_err);
-  const InterpSubDesc *d_subs = pack.device_ptr(s_subs);
-  const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
+    std::int32_t *d_err = pack.device_ptr(s_err);
+    const InterpSubDesc *d_subs = pack.device_ptr(s_subs);
+    const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
 
-  enzo::exec::ExecPolicy pol;
-  pol.allow_gpu = true;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
 
-  /* Launch 1: fused combine3d + conservative multiply-by-density across all subgrids & fields. */
-  if (max_ptsz > 0) {
-    enzo::exec::parallel_for_1d(nb * max_ptsz, pol, [=](Eint w) {
-      const Eint s = w / max_ptsz;
-      const InterpSubDesc &sd = d_subs[s];
-      const Eint rem = w - s * max_ptsz;
-      if (rem >= sd.ptsz) {
-        return;
-      }
-      const Eint k = rem / sd.ptplane;
-      const Eint rem2 = rem - k * sd.ptplane;
-      const Eint j = rem2 / sd.ptd0;
-      const Eint i = rem2 - j * sd.ptd0;
-      const std::size_t pidx =
-          (static_cast<std::size_t>(k + sd.ps2) * static_cast<std::size_t>(sd.pd1) +
-           static_cast<std::size_t>(j + sd.ps1)) *
-              static_cast<std::size_t>(sd.pd0) +
-          static_cast<std::size_t>(i + sd.ps0);
-      const std::size_t pold_s = static_cast<std::size_t>(sd.pold_stride);
-      const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
-      const std::size_t ptsz_s = static_cast<std::size_t>(sd.ptsz);
-      Real rho_p = Real(1.0);
-      if (sd.conservative_interp && sd.dens_f >= 0) {
-        const InterpFieldMeta dfm = d_metas[sd.meta_off + sd.dens_f];
-        if (dfm.valid_ptr) {
-          const std::size_t df = static_cast<std::size_t>(sd.dens_f);
-          rho_p =
-              sd.coef1 * sd.d_pold[df * pold_s + pidx] + sd.coef2 * sd.d_pnew[df * pnew_s + pidx];
-        } else {
-          rho_p = Real(0.0);
+    /* Launch 1: fused combine3d + conservative multiply-by-density across all subgrids & fields. */
+    if (max_ptsz > 0) {
+      enzo::exec::parallel_for_1d(nb * max_ptsz, pol, [=](Eint w) {
+        const Eint s = w / max_ptsz;
+        const InterpSubDesc &sd = d_subs[s];
+        const Eint rem = w - s * max_ptsz;
+        if (rem >= sd.ptsz) {
+          return;
         }
-      }
-      for (Eint f = 0; f < sd.nbf; ++f) {
+        const Eint k = rem / sd.ptplane;
+        const Eint rem2 = rem - k * sd.ptplane;
+        const Eint j = rem2 / sd.ptd0;
+        const Eint i = rem2 - j * sd.ptd0;
+        const std::size_t pidx =
+            (static_cast<std::size_t>(k + sd.ps2) * static_cast<std::size_t>(sd.pd1) +
+             static_cast<std::size_t>(j + sd.ps1)) *
+                static_cast<std::size_t>(sd.pd0) +
+            static_cast<std::size_t>(i + sd.ps0);
+        const std::size_t pold_s = static_cast<std::size_t>(sd.pold_stride);
+        const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
+        const std::size_t ptsz_s = static_cast<std::size_t>(sd.ptsz);
+        Real rho_p = Real(1.0);
+        if (sd.conservative_interp && sd.dens_f >= 0) {
+          const InterpFieldMeta dfm = d_metas[sd.meta_off + sd.dens_f];
+          if (dfm.valid_ptr) {
+            const std::size_t df = static_cast<std::size_t>(sd.dens_f);
+            rho_p =
+                sd.coef1 * sd.d_pold[df * pold_s + pidx] + sd.coef2 * sd.d_pnew[df * pnew_s + pidx];
+          } else {
+            rho_p = Real(0.0);
+          }
+        }
+        for (Eint f = 0; f < sd.nbf; ++f) {
+          const InterpFieldMeta fm = d_metas[sd.meta_off + f];
+          if (fm.method == kMethodSkip || fm.method == kMethodDebugZero) {
+            continue;
+          }
+          Real val = Real(0.0);
+          if (fm.valid_ptr) {
+            const std::size_t ff = static_cast<std::size_t>(f);
+            val =
+                sd.coef1 * sd.d_pold[ff * pold_s + pidx] + sd.coef2 * sd.d_pnew[ff * pnew_s + pidx];
+            if (fm.is_conservative) {
+              val *= rho_p;
+            }
+          }
+          sd.d_ptemp[static_cast<std::size_t>(f) * ptsz_s + static_cast<std::size_t>(rem)] = val;
+        }
+      });
+    }
+
+    /* Launch 2: SecondOrderA corner averages across all subgrids & fields (boundary corners only). */
+    if (any_second_order_a && max_nbf_ncorners > 0) {
+      enzo::exec::parallel_for_1d(nb * max_nbf_ncorners, pol, [=](Eint w) {
+        const Eint s = w / max_nbf_ncorners;
+        const InterpSubDesc &sd = d_subs[s];
+        const Eint local = w - s * max_nbf_ncorners;
+        if (local >= sd.nbf * sd.ncorners) {
+          return;
+        }
+        const Eint f = local / sd.ncorners;
         const InterpFieldMeta fm = d_metas[sd.meta_off + f];
-        if (fm.method == kMethodSkip || fm.method == kMethodDebugZero) {
-          continue;
+        if (fm.method != kMethodSecondOrderA) {
+          return;
         }
-        Real val = Real(0.0);
-        if (fm.valid_ptr) {
-          const std::size_t ff = static_cast<std::size_t>(f);
-          val = sd.coef1 * sd.d_pold[ff * pold_s + pidx] + sd.coef2 * sd.d_pnew[ff * pnew_s + pidx];
-          if (fm.is_conservative) {
-            val *= rho_p;
-          }
-        }
-        sd.d_ptemp[static_cast<std::size_t>(f) * ptsz_s + static_cast<std::size_t>(rem)] = val;
-      }
-    });
-  }
+        const Eint idx = local - f * sd.ncorners;
+        const Eint k = idx / sd.wplane;
+        const Eint rem = idx - k * sd.wplane;
+        const Eint j = rem / sd.w0;
+        const Eint i = rem - j * sd.w0;
 
-  /* Launch 2: SecondOrderA corner averages across all subgrids & fields (boundary corners only). */
-  if (any_second_order_a && max_nbf_ncorners > 0) {
-    enzo::exec::parallel_for_1d(nb * max_nbf_ncorners, pol, [=](Eint w) {
-      const Eint s = w / max_nbf_ncorners;
-      const InterpSubDesc &sd = d_subs[s];
-      const Eint local = w - s * max_nbf_ncorners;
-      if (local >= sd.nbf * sd.ncorners) {
-        return;
-      }
-      const Eint f = local / sd.ncorners;
-      const InterpFieldMeta fm = d_metas[sd.meta_off + f];
-      if (fm.method != kMethodSecondOrderA) {
-        return;
-      }
-      const Eint idx = local - f * sd.ncorners;
-      const Eint k = idx / sd.wplane;
-      const Eint rem = idx - k * sd.wplane;
-      const Eint j = rem / sd.w0;
-      const Eint i = rem - j * sd.w0;
-
-      /* Skip deep-interior corners whose 8 adjacent coarse cells all lie strictly in interior. */
-      if ((i - 1) * sd.r0 - sd.off0 >= sd.gs0 && i * sd.r0 + sd.r0 - 1 - sd.off0 <= sd.ge0 &&
-          (j - 1) * sd.r1 - sd.off1 >= sd.gs1 && j * sd.r1 + sd.r1 - 1 - sd.off1 <= sd.ge1 &&
-          (k - 1) * sd.r2 - sd.off2 >= sd.gs2 && k * sd.r2 + sd.r2 - 1 - sd.off2 <= sd.ge2) {
-        return;
-      }
-
-      const Eint pi = sd.psc0 + i;
-      const Eint pj = sd.psc1 + j;
-      const Eint pk = sd.psc2 + k;
-      const Real *parent =
-          sd.d_ptemp + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ptsz);
-      const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
-      const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
-      auto at_p = [=](Eint x, Eint y, Eint z) -> Real {
-        return parent[static_cast<std::size_t>(z) * pplane + static_cast<std::size_t>(y) * p0 +
-                      static_cast<std::size_t>(x)];
-      };
-      const Real p_ijk = at_p(pi, pj, pk);
-      if (p_ijk != p_ijk) {
-        enzo::exec::latch_device_error(d_err, 1);
-      }
-      sd.d_work[static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ncorners) +
-                static_cast<std::size_t>(idx)] =
-          Real(0.125) *
-          (at_p(pi - 1, pj - 1, pk - 1) + at_p(pi - 1, pj - 1, pk) + at_p(pi - 1, pj, pk - 1) +
-           at_p(pi - 1, pj, pk) + at_p(pi, pj - 1, pk - 1) + at_p(pi, pj - 1, pk) +
-           at_p(pi, pj, pk - 1) + p_ijk);
-    });
-  }
-
-  /* Launch 3: direct coarse-to-ghost-shell prolongation across all subgrids & fields. */
-  if (max_nbf_ncoarse > 0) {
-    const Real tiny_val = static_cast<Real>(tiny_number);
-    const Real eps_denom = static_cast<Real>(1.0e-35);
-    enzo::exec::parallel_for_1d(nb * max_nbf_ncoarse, pol, [=](Eint w) {
-      const Eint s = w / max_nbf_ncoarse;
-      const InterpSubDesc &sd = d_subs[s];
-      const Eint local = w - s * max_nbf_ncoarse;
-      if (local >= sd.nbf * sd.ncoarse) {
-        return;
-      }
-      const Eint f = local / sd.ncoarse;
-      const InterpFieldMeta fm = d_metas[sd.meta_off + f];
-      if (fm.method == kMethodSkip) {
-        return;
-      }
-      const Eint idx = local - f * sd.ncoarse;
-      const Eint k = idx / sd.cplane;
-      const Eint rem = idx - k * sd.cplane;
-      const Eint j = rem / sd.cdim0;
-      const Eint i = rem - j * sd.cdim0;
-
-      const Eint ci_lo = i * sd.r0 - sd.off0;
-      const Eint ci_hi = ci_lo + sd.r0 - 1;
-      const Eint cj_lo = j * sd.r1 - sd.off1;
-      const Eint cj_hi = cj_lo + sd.r1 - 1;
-      const Eint ck_lo = k * sd.r2 - sd.off2;
-      const Eint ck_hi = ck_lo + sd.r2 - 1;
-
-      /* Skip coarse cells completely inside the active interior or outside the child grid. */
-      if (ci_lo >= sd.gs0 && ci_hi <= sd.ge0 && cj_lo >= sd.gs1 && cj_hi <= sd.ge1 &&
-          ck_lo >= sd.gs2 && ck_hi <= sd.ge2) {
-        return;
-      }
-      if (ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
-          ck_lo >= sd.gd2) {
-        return;
-      }
-
-      Real *dst_f =
-          sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
-      const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
-      const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
-
-      if (fm.method == kMethodDebugZero) {
-        for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-          const Eint ck = ck_lo + k1;
-          if (ck < 0 || ck >= sd.gd2)
-            continue;
-          const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-          for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-            const Eint cj = cj_lo + j1;
-            if (cj < 0 || cj >= sd.gd1)
-              continue;
-            const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-            const std::size_t row =
-                static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-            for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-              const Eint ci = ci_lo + i1;
-              if (ci < 0 || ci >= sd.gd0)
-                continue;
-              if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                continue;
-              dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
-            }
-          }
-        }
-        return;
-      }
-
-      const Real *parent =
-          sd.d_ptemp + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ptsz);
-      const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
-      const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
-
-      if (fm.method == kMethodSecondOrderA) {
-        const Real fbar = parent[static_cast<std::size_t>(sd.psc2 + k) * pplane +
-                                 static_cast<std::size_t>(sd.psc1 + j) * p0 +
-                                 static_cast<std::size_t>(sd.psc0 + i)];
-        const Real *work =
-            sd.d_work + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ncorners);
-        const std::size_t wplane_s = static_cast<std::size_t>(sd.wplane);
-        const std::size_t w0_s = static_cast<std::size_t>(sd.w0);
-        auto at_w = [=](Eint x, Eint y, Eint z) -> Real {
-          return work[static_cast<std::size_t>(z) * wplane_s + static_cast<std::size_t>(y) * w0_s +
-                      static_cast<std::size_t>(x)];
-        };
-        const Real w000 = at_w(i, j, k);
-        const Real w111 = at_w(i + 1, j + 1, k + 1);
-        const Real w100 = at_w(i + 1, j, k);
-        const Real w011 = at_w(i, j + 1, k + 1);
-        const Real w010 = at_w(i, j + 1, k);
-        const Real w101 = at_w(i + 1, j, k + 1);
-        const Real w001 = at_w(i, j, k + 1);
-        const Real w110 = at_w(i + 1, j + 1, k);
-
-        Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
-                     ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-        if ((w111 - fbar) * (fbar - w000) <= Real(0.0))
-          delf0 = Real(0.0);
-
-        Real delf1 = enzo::min(enzo::abs(fbar - w100), enzo::abs(fbar - w011)) *
-                     ((fbar - w100 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-        if ((w011 - fbar) * (fbar - w100) <= Real(0.0))
-          delf1 = Real(0.0);
-
-        Real delf2 = enzo::min(enzo::abs(fbar - w010), enzo::abs(fbar - w101)) *
-                     ((fbar - w010 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-        if ((w101 - fbar) * (fbar - w010) <= Real(0.0))
-          delf2 = Real(0.0);
-
-        Real delf3 = enzo::min(enzo::abs(fbar - w001), enzo::abs(fbar - w110)) *
-                     ((fbar - w001 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-        if ((w110 - fbar) * (fbar - w001) <= Real(0.0))
-          delf3 = Real(0.0);
-
-        Real sprime = Real(1.0);
-        if (delf0 == Real(0.0)) {
-          const Real dsum = delf1 + delf2 + delf3;
-          delf0 = Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val);
-          sprime = Real(1.0);
-        } else {
-          const Real sr = (delf1 + delf2 + delf3) / delf0;
-          sprime = enzo::min(enzo::max(sr, Real(0.0)), Real(1.0));
+        /* Skip deep-interior corners whose 8 adjacent coarse cells all lie strictly in interior. */
+        if ((i - 1) * sd.r0 - sd.off0 >= sd.gs0 && i * sd.r0 + sd.r0 - 1 - sd.off0 <= sd.ge0 &&
+            (j - 1) * sd.r1 - sd.off1 >= sd.gs1 && j * sd.r1 + sd.r1 - 1 - sd.off1 <= sd.ge1 &&
+            (k - 1) * sd.r2 - sd.off2 >= sd.gs2 && k * sd.r2 + sd.r2 - 1 - sd.off2 <= sd.ge2) {
+          return;
         }
 
-        Real chi1 = (delf1 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-        Real chi2 = (delf2 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-        Real chi3 = (delf3 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-
-        chi1 = (Real(1.0) - sprime) * chi1 + sprime * (Real(1.0) - chi1);
-        chi2 = (Real(1.0) - sprime) * chi2 + sprime * (Real(1.0) - chi2);
-        chi3 = (Real(1.0) - sprime) * chi3 + sprime * (Real(1.0) - chi3);
-
-        if (sprime != Real(0.0) && sprime != Real(1.0)) {
-          chi1 = Real(0.0);
-          chi2 = Real(0.0);
-          chi3 = Real(0.0);
-        }
-
-        Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 + (Real(1.0) - chi2) * delf2 +
-                      (Real(1.0) - chi3) * delf3) /
-                    (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
-        frac = enzo::min(frac, Real(1.0));
-        if (chi1 + chi2 + chi3 == Real(0.0))
-          frac = Real(0.0);
-        frac = enzo::max(frac, Real(0.0));
-
-        const Real delf1new = frac * chi1 * delf1 + (Real(1.0) - chi1) * delf1;
-        const Real delf2new = frac * chi2 * delf2 + (Real(1.0) - chi2) * delf2;
-        const Real delf3new = frac * chi3 * delf3 + (Real(1.0) - chi3) * delf3;
-        const Real sum_d = delf1new + delf2new + delf3new;
-        if (sum_d != sum_d) {
-          enzo::exec::latch_device_error(d_err, 2);
-        }
-
-        const Real fx = delf2new + delf3new;
-        const Real fy = delf1new + delf3new;
-        const Real fz = delf1new + delf2new;
-        const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
-        const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
-        const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
-
-        for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-          const Eint ck = ck_lo + k1;
-          if (ck < 0 || ck >= sd.gd2)
-            continue;
-          const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-          const Real wz =
-              (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r2)) * inv_r2 *
-              fz;
-          for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-            const Eint cj = cj_lo + j1;
-            if (cj < 0 || cj >= sd.gd1)
-              continue;
-            const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-            const Real wy =
-                (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r1)) *
-                inv_r1 * fy;
-            const std::size_t row =
-                static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-            for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-              const Eint ci = ci_lo + i1;
-              if (ci < 0 || ci >= sd.gd0)
-                continue;
-              if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                continue;
-              const Real wx =
-                  (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r0)) *
-                  inv_r0 * fx;
-              dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
-            }
-          }
-        }
-      } else if (fm.method == kMethodCIC) {
-        const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
-        const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
-        const Real zshift = (fm.posflag == 3) ? Real(1.0) : Real(0.5);
+        const Eint pi = sd.psc0 + i;
+        const Eint pj = sd.psc1 + j;
+        const Eint pk = sd.psc2 + k;
+        const Real *parent =
+            sd.d_ptemp + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ptsz);
+        const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
+        const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
         auto at_p = [=](Eint x, Eint y, Eint z) -> Real {
           return parent[static_cast<std::size_t>(z) * pplane + static_cast<std::size_t>(y) * p0 +
                         static_cast<std::size_t>(x)];
         };
-        for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-          const Eint ck = ck_lo + k1;
-          if (ck < 0 || ck >= sd.gd2)
-            continue;
-          const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-          const Eint kf = k * sd.r2 + k1;
-          const Real zpos =
-              (static_cast<Real>(sd.pts_i2 + 1 + kf) - zshift) / static_cast<Real>(sd.r2) +
-              Real(1.0);
-          const Eint kp1 = static_cast<Eint>(zpos - (Real(1.0) - zshift));
-          const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
-          const Eint kp = kp1 - 1;
-          const Real omz = Real(1.0) - dz;
-          for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-            const Eint cj = cj_lo + j1;
-            if (cj < 0 || cj >= sd.gd1)
+        const Real p_ijk = at_p(pi, pj, pk);
+        if (p_ijk != p_ijk) {
+          enzo::exec::latch_device_error(d_err, 1);
+        }
+        sd.d_work[static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ncorners) +
+                  static_cast<std::size_t>(idx)] =
+            Real(0.125) *
+            (at_p(pi - 1, pj - 1, pk - 1) + at_p(pi - 1, pj - 1, pk) + at_p(pi - 1, pj, pk - 1) +
+             at_p(pi - 1, pj, pk) + at_p(pi, pj - 1, pk - 1) + at_p(pi, pj - 1, pk) +
+             at_p(pi, pj, pk - 1) + p_ijk);
+      });
+    }
+
+    /* Launch 3: direct coarse-to-ghost-shell prolongation across all subgrids & fields. */
+    if (max_nbf_ncoarse > 0) {
+      const Real tiny_val = static_cast<Real>(tiny_number);
+      const Real eps_denom = static_cast<Real>(1.0e-35);
+      enzo::exec::parallel_for_1d(nb * max_nbf_ncoarse, pol, [=](Eint w) {
+        const Eint s = w / max_nbf_ncoarse;
+        const InterpSubDesc &sd = d_subs[s];
+        const Eint local = w - s * max_nbf_ncoarse;
+        if (local >= sd.nbf * sd.ncoarse) {
+          return;
+        }
+        const Eint f = local / sd.ncoarse;
+        const InterpFieldMeta fm = d_metas[sd.meta_off + f];
+        if (fm.method == kMethodSkip) {
+          return;
+        }
+        const Eint idx = local - f * sd.ncoarse;
+        const Eint k = idx / sd.cplane;
+        const Eint rem = idx - k * sd.cplane;
+        const Eint j = rem / sd.cdim0;
+        const Eint i = rem - j * sd.cdim0;
+
+        const Eint ci_lo = i * sd.r0 - sd.off0;
+        const Eint ci_hi = ci_lo + sd.r0 - 1;
+        const Eint cj_lo = j * sd.r1 - sd.off1;
+        const Eint cj_hi = cj_lo + sd.r1 - 1;
+        const Eint ck_lo = k * sd.r2 - sd.off2;
+        const Eint ck_hi = ck_lo + sd.r2 - 1;
+
+        /* Skip coarse cells completely inside the active interior or outside the child grid. */
+        if (ci_lo >= sd.gs0 && ci_hi <= sd.ge0 && cj_lo >= sd.gs1 && cj_hi <= sd.ge1 &&
+            ck_lo >= sd.gs2 && ck_hi <= sd.ge2) {
+          return;
+        }
+        if (ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
+            ck_lo >= sd.gd2) {
+          return;
+        }
+
+        Real *dst_f =
+            sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
+        const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+        const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+
+        if (fm.method == kMethodDebugZero) {
+          for (Eint k1 = 0; k1 < sd.r2; ++k1) {
+            const Eint ck = ck_lo + k1;
+            if (ck < 0 || ck >= sd.gd2)
               continue;
-            const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-            const Eint jf = j * sd.r1 + j1;
-            const Real ypos =
-                (static_cast<Real>(sd.pts_i1 + 1 + jf) - yshift) / static_cast<Real>(sd.r1) +
+            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+            for (Eint j1 = 0; j1 < sd.r1; ++j1) {
+              const Eint cj = cj_lo + j1;
+              if (cj < 0 || cj >= sd.gd1)
+                continue;
+              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (Eint i1 = 0; i1 < sd.r0; ++i1) {
+                const Eint ci = ci_lo + i1;
+                if (ci < 0 || ci >= sd.gd0)
+                  continue;
+                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                  continue;
+                dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
+              }
+            }
+          }
+          return;
+        }
+
+        const Real *parent =
+            sd.d_ptemp + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ptsz);
+        const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
+        const std::size_t p0 = static_cast<std::size_t>(sd.ptd0);
+
+        if (fm.method == kMethodSecondOrderA) {
+          const Real fbar = parent[static_cast<std::size_t>(sd.psc2 + k) * pplane +
+                                   static_cast<std::size_t>(sd.psc1 + j) * p0 +
+                                   static_cast<std::size_t>(sd.psc0 + i)];
+          const Real *work =
+              sd.d_work + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ncorners);
+          const std::size_t wplane_s = static_cast<std::size_t>(sd.wplane);
+          const std::size_t w0_s = static_cast<std::size_t>(sd.w0);
+          auto at_w = [=](Eint x, Eint y, Eint z) -> Real {
+            return work[static_cast<std::size_t>(z) * wplane_s +
+                        static_cast<std::size_t>(y) * w0_s + static_cast<std::size_t>(x)];
+          };
+          const Real w000 = at_w(i, j, k);
+          const Real w111 = at_w(i + 1, j + 1, k + 1);
+          const Real w100 = at_w(i + 1, j, k);
+          const Real w011 = at_w(i, j + 1, k + 1);
+          const Real w010 = at_w(i, j + 1, k);
+          const Real w101 = at_w(i + 1, j, k + 1);
+          const Real w001 = at_w(i, j, k + 1);
+          const Real w110 = at_w(i + 1, j + 1, k);
+
+          Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
+                       ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
+          if ((w111 - fbar) * (fbar - w000) <= Real(0.0))
+            delf0 = Real(0.0);
+
+          Real delf1 = enzo::min(enzo::abs(fbar - w100), enzo::abs(fbar - w011)) *
+                       ((fbar - w100 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
+          if ((w011 - fbar) * (fbar - w100) <= Real(0.0))
+            delf1 = Real(0.0);
+
+          Real delf2 = enzo::min(enzo::abs(fbar - w010), enzo::abs(fbar - w101)) *
+                       ((fbar - w010 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
+          if ((w101 - fbar) * (fbar - w010) <= Real(0.0))
+            delf2 = Real(0.0);
+
+          Real delf3 = enzo::min(enzo::abs(fbar - w001), enzo::abs(fbar - w110)) *
+                       ((fbar - w001 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
+          if ((w110 - fbar) * (fbar - w001) <= Real(0.0))
+            delf3 = Real(0.0);
+
+          Real sprime = Real(1.0);
+          if (delf0 == Real(0.0)) {
+            const Real dsum = delf1 + delf2 + delf3;
+            delf0 = Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val);
+            sprime = Real(1.0);
+          } else {
+            const Real sr = (delf1 + delf2 + delf3) / delf0;
+            sprime = enzo::min(enzo::max(sr, Real(0.0)), Real(1.0));
+          }
+
+          Real chi1 = (delf1 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+          Real chi2 = (delf2 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+          Real chi3 = (delf3 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+
+          chi1 = (Real(1.0) - sprime) * chi1 + sprime * (Real(1.0) - chi1);
+          chi2 = (Real(1.0) - sprime) * chi2 + sprime * (Real(1.0) - chi2);
+          chi3 = (Real(1.0) - sprime) * chi3 + sprime * (Real(1.0) - chi3);
+
+          if (sprime != Real(0.0) && sprime != Real(1.0)) {
+            chi1 = Real(0.0);
+            chi2 = Real(0.0);
+            chi3 = Real(0.0);
+          }
+
+          Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 +
+                        (Real(1.0) - chi2) * delf2 + (Real(1.0) - chi3) * delf3) /
+                      (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
+          frac = enzo::min(frac, Real(1.0));
+          if (chi1 + chi2 + chi3 == Real(0.0))
+            frac = Real(0.0);
+          frac = enzo::max(frac, Real(0.0));
+
+          const Real delf1new = frac * chi1 * delf1 + (Real(1.0) - chi1) * delf1;
+          const Real delf2new = frac * chi2 * delf2 + (Real(1.0) - chi2) * delf2;
+          const Real delf3new = frac * chi3 * delf3 + (Real(1.0) - chi3) * delf3;
+          const Real sum_d = delf1new + delf2new + delf3new;
+          if (sum_d != sum_d) {
+            enzo::exec::latch_device_error(d_err, 2);
+          }
+
+          const Real fx = delf2new + delf3new;
+          const Real fy = delf1new + delf3new;
+          const Real fz = delf1new + delf2new;
+          const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
+          const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
+          const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
+
+          for (Eint k1 = 0; k1 < sd.r2; ++k1) {
+            const Eint ck = ck_lo + k1;
+            if (ck < 0 || ck >= sd.gd2)
+              continue;
+            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+            const Real wz =
+                (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r2)) *
+                inv_r2 * fz;
+            for (Eint j1 = 0; j1 < sd.r1; ++j1) {
+              const Eint cj = cj_lo + j1;
+              if (cj < 0 || cj >= sd.gd1)
+                continue;
+              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+              const Real wy =
+                  (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r1)) *
+                  inv_r1 * fy;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (Eint i1 = 0; i1 < sd.r0; ++i1) {
+                const Eint ci = ci_lo + i1;
+                if (ci < 0 || ci >= sd.gd0)
+                  continue;
+                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                  continue;
+                const Real wx =
+                    (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r0)) *
+                    inv_r0 * fx;
+                dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+              }
+            }
+          }
+        } else if (fm.method == kMethodCIC) {
+          const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
+          const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
+          const Real zshift = (fm.posflag == 3) ? Real(1.0) : Real(0.5);
+          auto at_p = [=](Eint x, Eint y, Eint z) -> Real {
+            return parent[static_cast<std::size_t>(z) * pplane + static_cast<std::size_t>(y) * p0 +
+                          static_cast<std::size_t>(x)];
+          };
+          for (Eint k1 = 0; k1 < sd.r2; ++k1) {
+            const Eint ck = ck_lo + k1;
+            if (ck < 0 || ck >= sd.gd2)
+              continue;
+            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+            const Eint kf = k * sd.r2 + k1;
+            const Real zpos =
+                (static_cast<Real>(sd.pts_i2 + 1 + kf) - zshift) / static_cast<Real>(sd.r2) +
                 Real(1.0);
-            const Eint jp1 = static_cast<Eint>(ypos - (Real(1.0) - yshift));
-            const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
-            const Eint jp = jp1 - 1;
-            const Real omy = Real(1.0) - dy;
-            const std::size_t row =
-                static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-            for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-              const Eint ci = ci_lo + i1;
-              if (ci < 0 || ci >= sd.gd0)
+            const Eint kp1 = static_cast<Eint>(zpos - (Real(1.0) - zshift));
+            const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
+            const Eint kp = kp1 - 1;
+            const Real omz = Real(1.0) - dz;
+            for (Eint j1 = 0; j1 < sd.r1; ++j1) {
+              const Eint cj = cj_lo + j1;
+              if (cj < 0 || cj >= sd.gd1)
                 continue;
-              if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                continue;
-              const Eint if_ = i * sd.r0 + i1;
-              const Real xpos =
-                  (static_cast<Real>(sd.pts_i0 + 1 + if_) - xshift) / static_cast<Real>(sd.r0) +
+              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+              const Eint jf = j * sd.r1 + j1;
+              const Real ypos =
+                  (static_cast<Real>(sd.pts_i1 + 1 + jf) - yshift) / static_cast<Real>(sd.r1) +
                   Real(1.0);
-              const Eint ip1 = static_cast<Eint>(xpos - (Real(1.0) - xshift));
-              const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
-              const Eint ip = ip1 - 1;
-              const Real omx = Real(1.0) - dx;
-              dst_f[row + static_cast<std::size_t>(ci)] =
-                  dx * dy * dz * at_p(ip, jp, kp) + omx * dy * dz * at_p(ip + 1, jp, kp) +
-                  dx * omy * dz * at_p(ip, jp + 1, kp) + omx * omy * dz * at_p(ip + 1, jp + 1, kp) +
-                  dx * dy * omz * at_p(ip, jp, kp + 1) + omx * dy * omz * at_p(ip + 1, jp, kp + 1) +
-                  dx * omy * omz * at_p(ip, jp + 1, kp + 1) +
-                  omx * omy * omz * at_p(ip + 1, jp + 1, kp + 1);
+              const Eint jp1 = static_cast<Eint>(ypos - (Real(1.0) - yshift));
+              const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
+              const Eint jp = jp1 - 1;
+              const Real omy = Real(1.0) - dy;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (Eint i1 = 0; i1 < sd.r0; ++i1) {
+                const Eint ci = ci_lo + i1;
+                if (ci < 0 || ci >= sd.gd0)
+                  continue;
+                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                  continue;
+                const Eint if_ = i * sd.r0 + i1;
+                const Real xpos =
+                    (static_cast<Real>(sd.pts_i0 + 1 + if_) - xshift) / static_cast<Real>(sd.r0) +
+                    Real(1.0);
+                const Eint ip1 = static_cast<Eint>(xpos - (Real(1.0) - xshift));
+                const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
+                const Eint ip = ip1 - 1;
+                const Real omx = Real(1.0) - dx;
+                dst_f[row + static_cast<std::size_t>(ci)] =
+                    dx * dy * dz * at_p(ip, jp, kp) + omx * dy * dz * at_p(ip + 1, jp, kp) +
+                    dx * omy * dz * at_p(ip, jp + 1, kp) +
+                    omx * omy * dz * at_p(ip + 1, jp + 1, kp) +
+                    dx * dy * omz * at_p(ip, jp, kp + 1) +
+                    omx * dy * omz * at_p(ip + 1, jp, kp + 1) +
+                    dx * omy * omz * at_p(ip, jp + 1, kp + 1) +
+                    omx * omy * omz * at_p(ip + 1, jp + 1, kp + 1);
+              }
             }
           }
-        }
-      } else {
-        /* kMethodNGP (FirstOrderA) */
-        for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-          const Eint ck = ck_lo + k1;
-          if (ck < 0 || ck >= sd.gd2)
-            continue;
-          const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
-          const Eint kp = (sd.pts_i2 + k * sd.r2 + k1) / sd.r2;
-          for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-            const Eint cj = cj_lo + j1;
-            if (cj < 0 || cj >= sd.gd1)
+        } else {
+          /* kMethodNGP (FirstOrderA) */
+          for (Eint k1 = 0; k1 < sd.r2; ++k1) {
+            const Eint ck = ck_lo + k1;
+            if (ck < 0 || ck >= sd.gd2)
               continue;
-            const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
-            const Eint jp = (sd.pts_i1 + j * sd.r1 + j1) / sd.r1;
-            const std::size_t row =
-                static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-            for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-              const Eint ci = ci_lo + i1;
-              if (ci < 0 || ci >= sd.gd0)
+            const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+            const Eint kp = (sd.pts_i2 + k * sd.r2 + k1) / sd.r2;
+            for (Eint j1 = 0; j1 < sd.r1; ++j1) {
+              const Eint cj = cj_lo + j1;
+              if (cj < 0 || cj >= sd.gd1)
                 continue;
-              if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
-                continue;
-              const Eint ip = (sd.pts_i0 + i * sd.r0 + i1) / sd.r0;
-              dst_f[row + static_cast<std::size_t>(ci)] =
-                  parent[static_cast<std::size_t>(kp) * pplane + static_cast<std::size_t>(jp) * p0 +
-                         static_cast<std::size_t>(ip)];
+              const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+              const Eint jp = (sd.pts_i1 + j * sd.r1 + j1) / sd.r1;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (Eint i1 = 0; i1 < sd.r0; ++i1) {
+                const Eint ci = ci_lo + i1;
+                if (ci < 0 || ci >= sd.gd0)
+                  continue;
+                if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                  continue;
+                const Eint ip = (sd.pts_i0 + i * sd.r0 + i1) / sd.r0;
+                dst_f[row + static_cast<std::size_t>(ci)] =
+                    parent[static_cast<std::size_t>(kp) * pplane +
+                           static_cast<std::size_t>(jp) * p0 + static_cast<std::size_t>(ip)];
+              }
             }
           }
         }
-      }
-    });
-  }
+      });
+    }
 
-  /* Launch 4: fused conservative /= rho and DualEnergyFormalism restore on ghost shell only. */
-  if (any_post_pass && max_n_shell > 0) {
-    enzo::exec::parallel_for_1d(nb * max_n_shell, pol, [=](Eint w) {
-      const Eint s = w / max_n_shell;
-      const InterpSubDesc &sd = d_subs[s];
-      if (!sd.conservative_interp && !sd.dual_energy) {
-        return;
-      }
-      const Eint sh = w - s * max_n_shell;
-      if (sh >= sd.n_shell) {
-        return;
-      }
-      const Eint nz_lo = sd.gs2;
-      const Eint nz_hi = sd.gd2 - 1 - sd.ge2;
-      const Eint nz_mid = sd.ge2 - sd.gs2 + 1;
-      const Eint ny_lo = sd.gs1;
-      const Eint ny_hi = sd.gd1 - 1 - sd.ge1;
-      const Eint ny_mid = sd.ge1 - sd.gs1 + 1;
-      const Eint nx_lo = sd.gs0;
-      const Eint n_z = (nz_lo + nz_hi) * sd.gplane;
-      const Eint n_y = (ny_lo + ny_hi) * sd.gd0 * nz_mid;
+    /* Launch 4: fused conservative /= rho and DualEnergyFormalism restore on ghost shell only. */
+    if (any_post_pass && max_n_shell > 0) {
+      enzo::exec::parallel_for_1d(nb * max_n_shell, pol, [=](Eint w) {
+        const Eint s = w / max_n_shell;
+        const InterpSubDesc &sd = d_subs[s];
+        if (!sd.conservative_interp && !sd.dual_energy) {
+          return;
+        }
+        const Eint sh = w - s * max_n_shell;
+        if (sh >= sd.n_shell) {
+          return;
+        }
+        const Eint nz_lo = sd.gs2;
+        const Eint nz_hi = sd.gd2 - 1 - sd.ge2;
+        const Eint nz_mid = sd.ge2 - sd.gs2 + 1;
+        const Eint ny_lo = sd.gs1;
+        const Eint ny_hi = sd.gd1 - 1 - sd.ge1;
+        const Eint ny_mid = sd.ge1 - sd.gs1 + 1;
+        const Eint nx_lo = sd.gs0;
+        const Eint n_z = (nz_lo + nz_hi) * sd.gplane;
+        const Eint n_y = (ny_lo + ny_hi) * sd.gd0 * nz_mid;
 
-      Eint ci = 0;
-      Eint cj = 0;
-      Eint ck = 0;
-      if (sh < n_z) {
-        const Eint kz = sh / sd.gplane;
-        const Eint rem = sh - kz * sd.gplane;
-        cj = rem / sd.gd0;
-        ci = rem - cj * sd.gd0;
-        ck = (kz < nz_lo) ? kz : (sd.ge2 + 1 + (kz - nz_lo));
-      } else if (sh < n_z + n_y) {
-        const Eint r = sh - n_z;
-        const Eint slab_y = sd.gd0 * nz_mid;
-        const Eint jy = r / slab_y;
-        const Eint rem = r - jy * slab_y;
-        const Eint kk = rem / sd.gd0;
-        ci = rem - kk * sd.gd0;
-        ck = sd.gs2 + kk;
-        cj = (jy < ny_lo) ? jy : (sd.ge1 + 1 + (jy - ny_lo));
-      } else {
-        const Eint r = sh - n_z - n_y;
-        const Eint slab_x = ny_mid * nz_mid;
-        const Eint ix = r / slab_x;
-        const Eint rem = r - ix * slab_x;
-        const Eint kk = rem / ny_mid;
-        const Eint jj = rem - kk * ny_mid;
-        ck = sd.gs2 + kk;
-        cj = sd.gs1 + jj;
-        ci = (ix < nx_lo) ? ix : (sd.ge0 + 1 + (ix - nx_lo));
-      }
+        Eint ci = 0;
+        Eint cj = 0;
+        Eint ck = 0;
+        if (sh < n_z) {
+          const Eint kz = sh / sd.gplane;
+          const Eint rem = sh - kz * sd.gplane;
+          cj = rem / sd.gd0;
+          ci = rem - cj * sd.gd0;
+          ck = (kz < nz_lo) ? kz : (sd.ge2 + 1 + (kz - nz_lo));
+        } else if (sh < n_z + n_y) {
+          const Eint r = sh - n_z;
+          const Eint slab_y = sd.gd0 * nz_mid;
+          const Eint jy = r / slab_y;
+          const Eint rem = r - jy * slab_y;
+          const Eint kk = rem / sd.gd0;
+          ci = rem - kk * sd.gd0;
+          ck = sd.gs2 + kk;
+          cj = (jy < ny_lo) ? jy : (sd.ge1 + 1 + (jy - ny_lo));
+        } else {
+          const Eint r = sh - n_z - n_y;
+          const Eint slab_x = ny_mid * nz_mid;
+          const Eint ix = r / slab_x;
+          const Eint rem = r - ix * slab_x;
+          const Eint kk = rem / ny_mid;
+          const Eint jj = rem - kk * ny_mid;
+          ck = sd.gs2 + kk;
+          cj = sd.gs1 + jj;
+          ci = (ix < nx_lo) ? ix : (sd.ge0 + 1 + (ix - nx_lo));
+        }
 
-      const std::size_t cidx = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(sd.gd1) +
-                                static_cast<std::size_t>(cj)) *
-                                   static_cast<std::size_t>(sd.gd0) +
-                               static_cast<std::size_t>(ci);
-      const std::size_t cstr = static_cast<std::size_t>(sd.child_stride);
+        const std::size_t cidx = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(sd.gd1) +
+                                  static_cast<std::size_t>(cj)) *
+                                     static_cast<std::size_t>(sd.gd0) +
+                                 static_cast<std::size_t>(ci);
+        const std::size_t cstr = static_cast<std::size_t>(sd.child_stride);
 
-      if (sd.conservative_interp && sd.dens_f >= 0) {
-        const Real rho_g = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cstr + cidx];
-        for (Eint f = 0; f < sd.nbf; ++f) {
-          if (d_metas[sd.meta_off + f].is_conservative) {
-            sd.d_child[static_cast<std::size_t>(f) * cstr + cidx] /= rho_g;
+        if (sd.conservative_interp && sd.dens_f >= 0) {
+          const Real rho_g = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cstr + cidx];
+          for (Eint f = 0; f < sd.nbf; ++f) {
+            if (d_metas[sd.meta_off + f].is_conservative) {
+              sd.d_child[static_cast<std::size_t>(f) * cstr + cidx] /= rho_g;
+            }
           }
         }
-      }
-      if (sd.dual_energy) {
-        const bool use_mhd_rk = (sd.use_mhd_rk != 0);
-        const Real rho = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cstr + cidx];
-        const Real ge = sd.d_child[static_cast<std::size_t>(sd.ge_f) * cstr + cidx];
-        const Real vx = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cstr + cidx];
-        const Real vy = sd.d_child[static_cast<std::size_t>(sd.v2_f) * cstr + cidx];
-        const Real vz = sd.d_child[static_cast<std::size_t>(sd.v3_f) * cstr + cidx];
-        const Real bx =
-            use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b1_f) * cstr + cidx] : Real(0.0);
-        const Real by =
-            use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b2_f) * cstr + cidx] : Real(0.0);
-        const Real bz =
-            use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b3_f) * cstr + cidx] : Real(0.0);
-        sd.d_child[static_cast<std::size_t>(sd.te_f) * cstr + cidx] =
-            enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
-      }
-    });
-  }
+        if (sd.dual_energy) {
+          const bool use_mhd_rk = (sd.use_mhd_rk != 0);
+          const Real rho = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cstr + cidx];
+          const Real ge = sd.d_child[static_cast<std::size_t>(sd.ge_f) * cstr + cidx];
+          const Real vx = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cstr + cidx];
+          const Real vy = sd.d_child[static_cast<std::size_t>(sd.v2_f) * cstr + cidx];
+          const Real vz = sd.d_child[static_cast<std::size_t>(sd.v3_f) * cstr + cidx];
+          const Real bx =
+              use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b1_f) * cstr + cidx] : Real(0.0);
+          const Real by =
+              use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b2_f) * cstr + cidx] : Real(0.0);
+          const Real bz =
+              use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b3_f) * cstr + cidx] : Real(0.0);
+          sd.d_child[static_cast<std::size_t>(sd.te_f) * cstr + cidx] =
+              enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
+        }
+      });
+    }
 
-  h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
+    h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
 
-  if (d_scratch != nullptr) {
-    enzo::device_pool::free_device_slab(d_scratch, scratch_bytes);
-  }
+    if (d_scratch != nullptr) {
+      enzo::device_pool::free_device_slab(d_scratch, scratch_bytes);
+    }
   }
   for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
     enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);

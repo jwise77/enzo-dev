@@ -24,6 +24,7 @@
 #include <mutex>
 #include <vector>
 
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
@@ -791,14 +792,7 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
       rc_make_consistent(dp, st);
       rc_store_rate_cool_state(bslab, fstride, df, dp, st);
     } else {
-      std::int32_t slot = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-      {
-        slot = d_stiff_cnt[0];
-        d_stiff_cnt[0] += 1;
-      }
+      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
       d_queue[slot] = st;
     }
   }
@@ -968,14 +962,7 @@ Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
     if (conv) {
       rc_store_energy_only(bslab, fstride, df, dp, st);
     } else {
-      std::int32_t slot = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-      {
-        slot = d_stiff_cnt[0];
-        d_stiff_cnt[0] += 1;
-      }
+      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
       d_queue[slot] = st;
     }
   }
@@ -1108,14 +1095,7 @@ Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
     if (conv) {
       rc_store_energy_only(bslab, fstride, df, dp, st);
     } else {
-      std::int32_t slot = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-      {
-        slot = d_stiff_cnt[0];
-        d_stiff_cnt[0] += 1;
-      }
+      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
       d_queue[slot] = st;
     }
   }
@@ -1301,14 +1281,7 @@ Eint run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Ra
       rc_make_consistent_rate(dp, st);
       rc_store_species_only(bslab, fstride, df, dp, st);
     } else {
-      std::int32_t slot = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-      {
-        slot = d_stiff_cnt[0];
-        d_stiff_cnt[0] += 1;
-      }
+      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
       d_queue[slot] = st;
     }
   }
@@ -1600,11 +1573,6 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
 
 namespace {
 
-struct RateCoolTileDesc {
-  std::int32_t item_idx;
-  std::size_t cell_start;
-};
-
 struct StiffBatchWorkItem {
   std::int32_t item_idx;
   StiffCellWorkItem st;
@@ -1633,7 +1601,7 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
      stiff-cell queue stays bounded (~280 MB max) while batching hundreds of
      AMR grids into a single Regime-1 + Regime-2 GPU launch pair. */
   constexpr std::size_t kMaxChunkActive = 2097152;
-  constexpr std::size_t kTile = 128;
+  constexpr std::int32_t kTile = 128;
 
   std::size_t start_item = 0;
   while (start_item < n_items) {
@@ -1661,21 +1629,20 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
       continue;
     }
 
-    std::vector<RateCoolTileDesc> h_tiles;
-    h_tiles.reserve((chunk_active + kTile - 1) / kTile + chunk_n);
-    for (std::size_t li = 0; li < chunk_n; ++li) {
-      const RateCoolParams &p = items[start_item + li].params;
-      const Eint ax = p.end[0] - p.start[0] + 1;
-      const Eint ay = p.end[1] - p.start[1] + 1;
-      const Eint az = p.end[2] - p.start[2] + 1;
-      if (ax <= 0 || ay <= 0 || az <= 0)
-        continue;
-      const std::size_t na = static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) *
-                             static_cast<std::size_t>(az);
-      for (std::size_t cs = 0; cs < na; cs += kTile) {
-        h_tiles.push_back({static_cast<std::int32_t>(li), cs});
-      }
-    }
+    const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+        chunk_n,
+        [&](std::size_t li) -> std::int32_t {
+          const RateCoolParams &p = items[start_item + li].params;
+          const Eint ax = p.end[0] - p.start[0] + 1;
+          const Eint ay = p.end[1] - p.start[1] + 1;
+          const Eint az = p.end[2] - p.start[2] + 1;
+          if (ax <= 0 || ay <= 0 || az <= 0) {
+            return 0;
+          }
+          return static_cast<std::int32_t>(ax) * static_cast<std::int32_t>(ay) *
+                 static_cast<std::int32_t>(az);
+        },
+        kTile);
     if (h_tiles.empty()) {
       start_item = end_item;
       continue;
@@ -1696,116 +1663,102 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
 
     const RateCoolTableView *d_tv = meta_pack.device_ptr(sl_tv);
     const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
-    const RateCoolTileDesc *d_tiles = meta_pack.device_ptr(sl_tiles);
+    const enzo::batch::BatchTile *d_tiles = meta_pack.device_ptr(sl_tiles);
     std::int32_t *d_stiff_cnt = meta_pack.device_ptr(sl_cnt);
 
     const std::size_t q_bytes = chunk_active * sizeof(StiffBatchWorkItem);
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
-    const std::uint32_t total_threads = static_cast<std::uint32_t>(ntiles * kTile);
-
     /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(d_tv, d_items, d_tiles, d_queue, d_stiff_cnt)
-#endif
-    for (std::uint32_t wi = 0; wi < total_threads; ++wi) {
-      const std::uint32_t bid = wi / static_cast<std::uint32_t>(kTile);
-      const std::uint32_t tid = wi - bid * static_cast<std::uint32_t>(kTile);
-      const RateCoolTileDesc tile = d_tiles[bid];
-      const std::int32_t li = tile.item_idx;
-      const RateCoolBatchItem &it = d_items[li];
-      const RateCoolParams &dp = it.params;
-      const Eint ax = dp.end[0] - dp.start[0] + 1;
-      const Eint ay = dp.end[1] - dp.start[1] + 1;
-      const Eint az = dp.end[2] - dp.start[2] + 1;
-      const std::uint32_t n_active =
-          static_cast<std::uint32_t>(ax) * static_cast<std::uint32_t>(ay) *
-          static_cast<std::uint32_t>(az);
-      const std::uint32_t aidx = static_cast<std::uint32_t>(tile.cell_start) + tid;
-      if (aidx >= n_active)
-        continue;
+    enzo::batch::for_each_tiled_batch<kTile>(
+        d_tiles, ntiles,
+        [d_tv, d_items, d_queue, d_stiff_cnt](std::int32_t li, std::int32_t aidx_i32) noexcept {
+          const RateCoolBatchItem &it = d_items[li];
+          const RateCoolParams &dp = it.params;
+          const Eint ax = dp.end[0] - dp.start[0] + 1;
+          const Eint ay = dp.end[1] - dp.start[1] + 1;
+          const Eint az = dp.end[2] - dp.start[2] + 1;
+          const std::uint32_t n_active = static_cast<std::uint32_t>(ax) *
+                                         static_cast<std::uint32_t>(ay) *
+                                         static_cast<std::uint32_t>(az);
+          const std::uint32_t aidx = static_cast<std::uint32_t>(aidx_i32);
+          if (aidx >= n_active)
+            return;
 
-      const RateCoolTableView &dtv = *d_tv;
-      const RateCoolFieldIdx &df = it.fidx;
-      Real *bslab = it.bslab;
-      const std::size_t fstride = it.fstride;
+          const RateCoolTableView &dtv = *d_tv;
+          const RateCoolFieldIdx &df = it.fidx;
+          Real *bslab = it.bslab;
+          const std::size_t fstride = it.fstride;
 
-      const std::uint32_t uax = static_cast<std::uint32_t>(ax);
-      const std::uint32_t uay = static_cast<std::uint32_t>(ay);
-      const std::uint32_t uix = aidx % uax;
-      const std::uint32_t rem_y = aidx / uax;
-      const std::uint32_t uiy = rem_y % uay;
-      const std::uint32_t uiz = rem_y / uay;
-      const Eint ix = dp.start[0] + static_cast<Eint>(uix);
-      const Eint iy = dp.start[1] + static_cast<Eint>(uiy);
-      const Eint iz = dp.start[2] + static_cast<Eint>(uiz);
-      const std::size_t cell = (static_cast<std::size_t>(iz) * static_cast<std::size_t>(dp.dims[1]) +
-                                static_cast<std::size_t>(iy)) *
-                                   static_cast<std::size_t>(dp.dims[0]) +
-                               static_cast<std::size_t>(ix);
+          const std::uint32_t uax = static_cast<std::uint32_t>(ax);
+          const std::uint32_t uay = static_cast<std::uint32_t>(ay);
+          const std::uint32_t uix = aidx % uax;
+          const std::uint32_t rem_y = aidx / uax;
+          const std::uint32_t uiy = rem_y % uay;
+          const std::uint32_t uiz = rem_y / uay;
+          const Eint ix = dp.start[0] + static_cast<Eint>(uix);
+          const Eint iy = dp.start[1] + static_cast<Eint>(uiy);
+          const Eint iz = dp.start[2] + static_cast<Eint>(uiz);
+          const std::size_t cell =
+              (static_cast<std::size_t>(iz) * static_cast<std::size_t>(dp.dims[1]) +
+               static_cast<std::size_t>(iy)) *
+                  static_cast<std::size_t>(dp.dims[0]) +
+              static_cast<std::size_t>(ix);
 
-      const Real kphHI_v = (dp.iradtrans == 1 && df.kphHI >= 0)
-                               ? rc_load_field(bslab, fstride, df.kphHI, cell)
-                               : Real(0.0);
-      if (dp.iradtrans == 1 && dp.iradcoupled == 1) {
-        if (dp.iradstep == 1 && !(kphHI_v > Real(0.0)))
-          continue;
-        if (dp.iradstep == 0 && (kphHI_v > Real(0.0)))
-          continue;
-      }
-      const Real kphHeI_v = (dp.iradtrans == 1 && dp.irt_honly == 0 && df.kphHeI >= 0)
-                                ? rc_load_field(bslab, fstride, df.kphHeI, cell)
-                                : Real(0.0);
-      const Real kphHeII_v = (dp.iradtrans == 1 && dp.irt_honly == 0 && df.kphHeII >= 0)
-                                 ? rc_load_field(bslab, fstride, df.kphHeII, cell)
-                                 : Real(0.0);
-      const Real kdissH2I_v = (dp.iradtrans == 1 && dp.ispecies > 1 && df.kdissH2I >= 0)
-                                  ? rc_load_field(bslab, fstride, df.kdissH2I, cell)
-                                  : Real(0.0);
-      const Real photogamma_raw = (dp.iradtrans == 1 && df.photogamma >= 0)
-                                      ? rc_load_field(bslab, fstride, df.photogamma, cell)
+          const Real kphHI_v = (dp.iradtrans == 1 && df.kphHI >= 0)
+                                   ? rc_load_field(bslab, fstride, df.kphHI, cell)
+                                   : Real(0.0);
+          if (dp.iradtrans == 1 && dp.iradcoupled == 1) {
+            if (dp.iradstep == 1 && !(kphHI_v > Real(0.0)))
+              return;
+            if (dp.iradstep == 0 && (kphHI_v > Real(0.0)))
+              return;
+          }
+          const Real kphHeI_v = (dp.iradtrans == 1 && dp.irt_honly == 0 && df.kphHeI >= 0)
+                                    ? rc_load_field(bslab, fstride, df.kphHeI, cell)
+                                    : Real(0.0);
+          const Real kphHeII_v = (dp.iradtrans == 1 && dp.irt_honly == 0 && df.kphHeII >= 0)
+                                     ? rc_load_field(bslab, fstride, df.kphHeII, cell)
+                                     : Real(0.0);
+          const Real kdissH2I_v = (dp.iradtrans == 1 && dp.ispecies > 1 && df.kdissH2I >= 0)
+                                      ? rc_load_field(bslab, fstride, df.kdissH2I, cell)
                                       : Real(0.0);
-      const Real hi_0 = (dp.iradtrans == 1 && dp.ispecies >= 1)
-                            ? (rc_load_field(bslab, fstride, df.hi, cell) * dp.inv_a3)
-                            : Real(0.0);
-      const Real hei_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
-                             ? (rc_load_field(bslab, fstride, df.hei, cell) * dp.inv_a3)
-                             : Real(0.0);
-      const Real heii_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
-                              ? (rc_load_field(bslab, fstride, df.heii, cell) * dp.inv_a3)
-                              : Real(0.0);
-      const RTPhotoHeatSplit rt_heat = rc_split_rt_photoheating(
-          dp, photogamma_raw, hi_0, kphHI_v, hei_0, kphHeI_v, heii_0, kphHeII_v);
+          const Real photogamma_raw = (dp.iradtrans == 1 && df.photogamma >= 0)
+                                          ? rc_load_field(bslab, fstride, df.photogamma, cell)
+                                          : Real(0.0);
+          const Real hi_0 = (dp.iradtrans == 1 && dp.ispecies >= 1)
+                                ? (rc_load_field(bslab, fstride, df.hi, cell) * dp.inv_a3)
+                                : Real(0.0);
+          const Real hei_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                                 ? (rc_load_field(bslab, fstride, df.hei, cell) * dp.inv_a3)
+                                 : Real(0.0);
+          const Real heii_0 = (dp.iradtrans == 1 && dp.irt_honly == 0 && dp.ispecies >= 1)
+                                  ? (rc_load_field(bslab, fstride, df.heii, cell) * dp.inv_a3)
+                                  : Real(0.0);
+          const RTPhotoHeatSplit rt_heat = rc_split_rt_photoheating(
+              dp, photogamma_raw, hi_0, kphHI_v, hei_0, kphHeI_v, heii_0, kphHeII_v);
 
-      StiffCellWorkItem st{};
-      rc_load_cell_state(bslab, fstride, df, dp, cell, ix, iy, iz, true, st);
-      const Real ke_spec = rc_compute_ke_spec(bslab, fstride, df, dp.rank, cell);
-      const Real *d_arr = bslab + static_cast<std::size_t>(df.dens) * fstride;
-      const Real divrho = (dp.ispecies > 1 && (dp.iradshield == 2 || dp.iradshield == 3))
-                              ? rc_sobolev_divrho(d_arr, dp, ix, iy, iz, st.d)
-                              : dp.tiny_val;
+          StiffCellWorkItem st{};
+          rc_load_cell_state(bslab, fstride, df, dp, cell, ix, iy, iz, true, st);
+          const Real ke_spec = rc_compute_ke_spec(bslab, fstride, df, dp.rank, cell);
+          const Real *d_arr = bslab + static_cast<std::size_t>(df.dens) * fstride;
+          const Real divrho = (dp.ispecies > 1 && (dp.iradshield == 2 || dp.iradshield == 3))
+                                  ? rc_sobolev_divrho(d_arr, dp, ix, iy, iz, st.d)
+                                  : dp.tiny_val;
 
-      const bool conv = rc_advance_rate_cool_cell(
-          dtv, dp, st, ke_spec, kphHI_v, kphHeI_v, kphHeII_v, kdissH2I_v, rt_heat.photogamma_hi,
-          rt_heat.edot_he, divrho, 1, kFastMaxIters);
-      if (conv) {
-        rc_make_consistent(dp, st);
-        rc_store_rate_cool_state(bslab, fstride, df, dp, st);
-      } else {
-        std::int32_t slot = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-        {
-          slot = d_stiff_cnt[0];
-          d_stiff_cnt[0] += 1;
-        }
-        d_queue[slot].item_idx = li;
-        d_queue[slot].st = st;
-      }
-    }
+          const bool conv = rc_advance_rate_cool_cell(dtv, dp, st, ke_spec, kphHI_v, kphHeI_v,
+                                                      kphHeII_v, kdissH2I_v, rt_heat.photogamma_hi,
+                                                      rt_heat.edot_he, divrho, 1, kFastMaxIters);
+          if (conv) {
+            rc_make_consistent(dp, st);
+            rc_store_rate_cool_state(bslab, fstride, df, dp, st);
+          } else {
+            const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
+            d_queue[slot].item_idx = li;
+            d_queue[slot].st = st;
+          }
+        });
 
     const std::int32_t n_stiff =
         meta_pack.download_scalar(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);

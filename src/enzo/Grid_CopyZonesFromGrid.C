@@ -31,6 +31,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -185,11 +186,6 @@ struct CopyZoneBoxDesc {
   Eint nbf, total;
 };
 
-struct CopyZoneTile {
-  Eint box_idx;
-  Eint start_idx;
-};
-
 }  // namespace
 
 Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint count) {
@@ -206,9 +202,8 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     return SUCCESS;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<CopyZoneBoxDesc> h_boxes;
-  std::vector<CopyZoneTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_boxes.reserve(static_cast<std::size_t>(count));
 
   for (Eint p = 0; p < count; ++p) {
@@ -304,9 +299,8 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
 
     const Eint bi = static_cast<Eint>(h_boxes.size());
     h_boxes.push_back(bd);
-    for (Eint s0 = 0; s0 < bd.box; s0 += kTile) {
-      h_tiles.push_back({bi, s0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
+                                    static_cast<std::int32_t>(bd.box));
   }
 
   if (h_tiles.empty()) {
@@ -315,7 +309,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
 
   enzo::staging::StagingPack pack;
   const auto s_boxes = pack.reserve<CopyZoneBoxDesc>(h_boxes);
-  const auto s_tiles = pack.reserve<CopyZoneTile>(h_tiles);
+  const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
   pack.allocate();
   pack.copy_in(s_boxes, h_boxes);
   pack.copy_in(s_tiles, h_tiles);
@@ -323,38 +317,32 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
 
   const auto *d_boxes = pack.device_ptr(s_boxes);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_boxes, d_tiles)
-#endif
-  for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-    const CopyZoneTile tile = d_tiles[bid];
-    const CopyZoneBoxDesc bd = d_boxes[tile.box_idx];
-    const Eint cell_idx = tile.start_idx + tid;
-    if (cell_idx >= bd.box)
-      continue;
-    const Eint k = cell_idx / bd.plane;
-    const Eint rem2 = cell_idx - k * bd.plane;
-    const Eint j = rem2 / bd.d0;
-    const Eint i = rem2 - j * bd.d0;
-    const std::size_t si0 =
-        (static_cast<std::size_t>(k + bd.s2) * static_cast<std::size_t>(bd.sdim1) +
-         static_cast<std::size_t>(j + bd.s1)) *
-            static_cast<std::size_t>(bd.sdim0) +
-        static_cast<std::size_t>(i + bd.s0);
-    const std::size_t di0 =
-        (static_cast<std::size_t>(k + bd.ds2) * static_cast<std::size_t>(bd.ddim1) +
-         static_cast<std::size_t>(j + bd.ds1)) *
-            static_cast<std::size_t>(bd.ddim0) +
-        static_cast<std::size_t>(i + bd.ds0);
-    for (Eint f = 0; f < bd.nbf; ++f) {
-      bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
-          bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
-    }
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(), [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
+        const CopyZoneBoxDesc bd = d_boxes[box_idx];
+        const Eint cell_idx = static_cast<Eint>(cell_idx_i32);
+        if (cell_idx >= bd.box)
+          return;
+        const Eint k = cell_idx / bd.plane;
+        const Eint rem2 = cell_idx - k * bd.plane;
+        const Eint j = rem2 / bd.d0;
+        const Eint i = rem2 - j * bd.d0;
+        const std::size_t si0 =
+            (static_cast<std::size_t>(k + bd.s2) * static_cast<std::size_t>(bd.sdim1) +
+             static_cast<std::size_t>(j + bd.s1)) *
+                static_cast<std::size_t>(bd.sdim0) +
+            static_cast<std::size_t>(i + bd.s0);
+        const std::size_t di0 =
+            (static_cast<std::size_t>(k + bd.ds2) * static_cast<std::size_t>(bd.ddim1) +
+             static_cast<std::size_t>(j + bd.ds1)) *
+                static_cast<std::size_t>(bd.ddim0) +
+            static_cast<std::size_t>(i + bd.ds0);
+        for (Eint f = 0; f < bd.nbf; ++f) {
+          bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
+              bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
+        }
+      });
 
   return SUCCESS;
 }

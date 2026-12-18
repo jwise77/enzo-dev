@@ -24,6 +24,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -615,11 +616,6 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
 namespace {
 
-struct PdfTile {
-  Eint desc_idx;
-  Eint start_idx;
-};
-
 struct Pgm1Desc {
   Real *d_dst;
   const Real *d_src;
@@ -728,9 +724,8 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
     }
   }
 
-  constexpr Eint kTile = 256;
   std::vector<Pgm1Desc> h_descs;
-  std::vector<PdfTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
 
@@ -802,9 +797,8 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
 
     const Eint di = static_cast<Eint>(h_descs.size());
     h_descs.push_back(d);
-    for (Eint s0 = 0; s0 < total; s0 += kTile) {
-      h_tiles.push_back({di, s0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                    static_cast<std::int32_t>(total));
   }
 
   if (h_tiles.empty()) {
@@ -821,38 +815,34 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_tiles)
-#endif
-  for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-    const PdfTile tile = d_tiles[bid];
-    const Pgm1Desc d = d_descs[tile.desc_idx];
-    const Eint idx = tile.start_idx + tid;
-    if (idx >= d.total) continue;
-    if (!d.copy_parent) {
-      d.d_dst[idx] = Real(0.0);
-      continue;
-    }
-    const Eint k = idx / d.gplane;
-    const Eint rem = idx - k * d.gplane;
-    const Eint j = rem / d.gdim0;
-    const Eint i = rem - j * d.gdim0;
-    if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi && i >= d.ex0 && i < d.ex0_hi) {
-      d.d_dst[idx] = Real(0.0);
-    } else {
-      const Eint kp = (k + d.po2) / d.r2;
-      const Eint jp = (j + d.po1) / d.r1;
-      const Eint ip = (i + d.po0) / d.r0;
-      const std::size_t pidx =
-          (static_cast<std::size_t>(kp) * d.pdim1 + static_cast<std::size_t>(jp)) * d.pdim0 +
-          static_cast<std::size_t>(ip);
-      d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
-    }
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+        const Pgm1Desc d = d_descs[desc_idx];
+        const Eint idx = static_cast<Eint>(idx_i32);
+        if (idx >= d.total)
+          return;
+        if (!d.copy_parent) {
+          d.d_dst[idx] = Real(0.0);
+          return;
+        }
+        const Eint k = idx / d.gplane;
+        const Eint rem = idx - k * d.gplane;
+        const Eint j = rem / d.gdim0;
+        const Eint i = rem - j * d.gdim0;
+        if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi && i >= d.ex0 &&
+            i < d.ex0_hi) {
+          d.d_dst[idx] = Real(0.0);
+        } else {
+          const Eint kp = (k + d.po2) / d.r2;
+          const Eint jp = (j + d.po1) / d.r1;
+          const Eint ip = (i + d.po0) / d.r0;
+          const std::size_t pidx =
+              (static_cast<std::size_t>(kp) * d.pdim1 + static_cast<std::size_t>(jp)) * d.pdim0 +
+              static_cast<std::size_t>(ip);
+          d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
+        }
+      });
 
   return true;
 }
@@ -872,14 +862,13 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     return false;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<BaryDepDesc> h_bdeps;
-  std::vector<PdfTile> h_btiles;
+  std::vector<enzo::batch::BatchTile> h_btiles;
   std::vector<SubCoverBox> h_boxes;
   std::vector<GravOverlapBoxDesc> h_ovl;
-  std::vector<PdfTile> h_otiles;
+  std::vector<enzo::batch::BatchTile> h_otiles;
   std::vector<ComovSubDesc> h_comov;
-  std::vector<PdfTile> h_ctiles;
+  std::vector<enzo::batch::BatchTile> h_ctiles;
 
   const Eint ng = EndGrid - StartGrid;
   h_bdeps.reserve(static_cast<std::size_t>(ng) * 4);
@@ -1027,9 +1016,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
     const Eint bi = static_cast<Eint>(h_bdeps.size());
     h_bdeps.push_back(bd);
-    for (Eint s0 = 0; s0 < bd.nact; s0 += kTile) {
-      h_btiles.push_back({bi, s0});
-    }
+    enzo::batch::append_batch_tiles(h_btiles, static_cast<std::int32_t>(bi),
+                                    static_cast<std::int32_t>(bd.nact));
     return true;
   };
 
@@ -1139,9 +1127,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
             od.total = od.plane * Dim[2];
             const Eint oi = static_cast<Eint>(h_ovl.size());
             h_ovl.push_back(od);
-            for (Eint s0 = 0; s0 < od.total; s0 += kTile) {
-              h_otiles.push_back({oi, s0});
-            }
+            enzo::batch::append_batch_tiles(h_otiles, static_cast<std::int32_t>(oi),
+                                            static_cast<std::int32_t>(od.total));
           });
     }
 
@@ -1151,9 +1138,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
                          cur->GravitatingMassFieldDimension[2];
       const Eint ci = static_cast<Eint>(h_comov.size());
       h_comov.push_back({d_dst_gmf, gsize});
-      for (Eint s0 = 0; s0 < gsize; s0 += kTile) {
-        h_ctiles.push_back({ci, s0});
-      }
+      enzo::batch::append_batch_tiles(h_ctiles, static_cast<std::int32_t>(ci),
+                                      static_cast<std::int32_t>(gsize));
     }
   }
 
@@ -1163,12 +1149,12 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
   enzo::staging::StagingPack pack;
   const auto s_bd = pack.reserve<BaryDepDesc>(h_bdeps.empty() ? 1 : h_bdeps.size());
-  const auto s_bt = pack.reserve<PdfTile>(h_btiles.empty() ? 1 : h_btiles.size());
+  const auto s_bt = pack.reserve<enzo::batch::BatchTile>(h_btiles.empty() ? 1 : h_btiles.size());
   const auto s_bx = pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size());
   const auto s_ov = pack.reserve<GravOverlapBoxDesc>(h_ovl.empty() ? 1 : h_ovl.size());
-  const auto s_ot = pack.reserve<PdfTile>(h_otiles.empty() ? 1 : h_otiles.size());
+  const auto s_ot = pack.reserve<enzo::batch::BatchTile>(h_otiles.empty() ? 1 : h_otiles.size());
   const auto s_cm = pack.reserve<ComovSubDesc>(h_comov.empty() ? 1 : h_comov.size());
-  const auto s_ct = pack.reserve<PdfTile>(h_ctiles.empty() ? 1 : h_ctiles.size());
+  const auto s_ct = pack.reserve<enzo::batch::BatchTile>(h_ctiles.empty() ? 1 : h_ctiles.size());
   pack.allocate();
   pack.copy_in(s_bd, h_bdeps);
   pack.copy_in(s_bt, h_btiles);
@@ -1189,115 +1175,104 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
   /* Kernel 1: Batched self + descendant baryon deposit into GravitatingMassField. */
   if (!h_btiles.empty()) {
-    const std::size_t nthr = h_btiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_bd, d_bt, d_bx)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const PdfTile tile = d_bt[bid];
-      const BaryDepDesc bd = d_bd[tile.desc_idx];
-      const Eint aidx = tile.start_idx + tid;
-      if (aidx >= bd.nact) continue;
+    enzo::batch::for_each_tiled_batch<256>(
+        d_bt, h_btiles.size(), [d_bd, d_bx](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
+          const BaryDepDesc bd = d_bd[desc_idx];
+          const Eint aidx = static_cast<Eint>(aidx_i32);
+          if (aidx >= bd.nact)
+            return;
 
-      const Eint kk = aidx / bd.aplane;
-      const Eint rem = aidx - kk * bd.aplane;
-      const Eint jj = rem / bd.nx;
-      const Eint ii = rem - jj * bd.nx;
-      const Eint ci = bd.ss0 + ii;
-      const Eint cj = bd.ss1 + jj;
-      const Eint ck = bd.ss2 + kk;
+          const Eint kk = aidx / bd.aplane;
+          const Eint rem = aidx - kk * bd.aplane;
+          const Eint jj = rem / bd.nx;
+          const Eint ii = rem - jj * bd.nx;
+          const Eint ci = bd.ss0 + ii;
+          const Eint cj = bd.ss1 + jj;
+          const Eint ck = bd.ss2 + kk;
 
-      bool covered = false;
-      for (Eint b = bd.box_start; b < bd.box_end; ++b) {
-        const SubCoverBox sb = d_bx[b];
-        if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
-            ck <= sb.hi2) {
-          covered = true;
-          break;
-        }
-      }
-      if (covered) continue;
+          bool covered = false;
+          for (Eint b = bd.box_start; b < bd.box_end; ++b) {
+            const SubCoverBox sb = d_bx[b];
+            if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
+                ck <= sb.hi2) {
+              covered = true;
+              break;
+            }
+          }
+          if (covered)
+            return;
 
-      const std::size_t sidx =
-          (static_cast<std::size_t>(ck) * bd.sdim1 + static_cast<std::size_t>(cj)) * bd.sdim0 +
-          static_cast<std::size_t>(ci);
-      const Real rho_v = bd.d_rho[sidx];
+          const std::size_t sidx =
+              (static_cast<std::size_t>(ck) * bd.sdim1 + static_cast<std::size_t>(cj)) * bd.sdim0 +
+              static_cast<std::size_t>(ci);
+          const Real rho_v = bd.d_rho[sidx];
 
-      if (bd.is_self_simple) {
-        const std::size_t gidx =
-            (static_cast<std::size_t>(bd.go2 + kk) * bd.gdim1 +
-             static_cast<std::size_t>(bd.go1 + jj)) *
-                bd.gdim0 +
-            static_cast<std::size_t>(bd.go0 + ii);
+          if (bd.is_self_simple) {
+            const std::size_t gidx = (static_cast<std::size_t>(bd.go2 + kk) * bd.gdim1 +
+                                      static_cast<std::size_t>(bd.go1 + jj)) *
+                                         bd.gdim0 +
+                                     static_cast<std::size_t>(bd.go0 + ii);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-        bd.d_gmf[gidx] += rho_v;
-      } else {
-        const Eint i1 = enzo::min(
-            enzo::max(static_cast<Eint>((bd.start1 + static_cast<Real>(ci + 1) - Real(0.5)) *
-                                        bd.fact1),
-                      0),
-            bd.rdim0 - 1);
-        const Eint j1 = enzo::min(
-            enzo::max(static_cast<Eint>((bd.start2 + static_cast<Real>(cj + 1) - Real(0.5)) *
-                                        bd.fact2),
-                      0),
-            bd.rdim1 - 1);
-        const Eint k1 = enzo::min(
-            enzo::max(static_cast<Eint>((bd.start3 + static_cast<Real>(ck + 1) - Real(0.5)) *
-                                        bd.fact3),
-                      0),
-            bd.rdim2 - 1);
-        const std::size_t gidx =
-            (static_cast<std::size_t>(bd.go2 + k1) * bd.gdim1 +
-             static_cast<std::size_t>(bd.go1 + j1)) *
-                bd.gdim0 +
-            static_cast<std::size_t>(bd.go0 + i1);
-        const Real add_val = bd.weight * rho_v;
+            bd.d_gmf[gidx] += rho_v;
+          } else {
+            const Eint i1 = enzo::min(
+                enzo::max(static_cast<Eint>((bd.start1 + static_cast<Real>(ci + 1) - Real(0.5)) *
+                                            bd.fact1),
+                          0),
+                bd.rdim0 - 1);
+            const Eint j1 = enzo::min(
+                enzo::max(static_cast<Eint>((bd.start2 + static_cast<Real>(cj + 1) - Real(0.5)) *
+                                            bd.fact2),
+                          0),
+                bd.rdim1 - 1);
+            const Eint k1 = enzo::min(
+                enzo::max(static_cast<Eint>((bd.start3 + static_cast<Real>(ck + 1) - Real(0.5)) *
+                                            bd.fact3),
+                          0),
+                bd.rdim2 - 1);
+            const std::size_t gidx = (static_cast<std::size_t>(bd.go2 + k1) * bd.gdim1 +
+                                      static_cast<std::size_t>(bd.go1 + j1)) *
+                                         bd.gdim0 +
+                                     static_cast<std::size_t>(bd.go0 + i1);
+            const Real add_val = bd.weight * rho_v;
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-        bd.d_gmf[gidx] += add_val;
-      }
-    }
+            bd.d_gmf[gidx] += add_val;
+          }
+        });
   }
 
   /* Kernel 2: Batched AddOverlappingParticleMassField across all local siblings. */
   if (!h_otiles.empty()) {
-    const std::size_t nthr = h_otiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_ov, d_ot)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const PdfTile tile = d_ot[bid];
-      const GravOverlapBoxDesc od = d_ov[tile.desc_idx];
-      const Eint idx = tile.start_idx + tid;
-      if (idx >= od.total) continue;
-      const Eint kk = idx / od.plane;
-      const Eint rem = idx - kk * od.plane;
-      const Eint jj = rem / od.d0;
-      const Eint ii = rem - jj * od.d0;
-      const std::size_t tidx =
-          (static_cast<std::size_t>(kk + od.s2) * od.td1 + static_cast<std::size_t>(jj + od.s1)) *
-              od.td0 +
-          static_cast<std::size_t>(ii + od.s0);
-      const std::size_t oidx =
-          (static_cast<std::size_t>(kk + od.so2) * od.od1 + static_cast<std::size_t>(jj + od.so1)) *
-              od.od0 +
-          static_cast<std::size_t>(ii + od.so0);
-      const Real val = od.d_src[oidx];
-      if (val != Real(0.0)) {
+    enzo::batch::for_each_tiled_batch<256>(
+        d_ot, h_otiles.size(), [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const GravOverlapBoxDesc od = d_ov[desc_idx];
+          const Eint idx = static_cast<Eint>(idx_i32);
+          if (idx >= od.total)
+            return;
+          const Eint kk = idx / od.plane;
+          const Eint rem = idx - kk * od.plane;
+          const Eint jj = rem / od.d0;
+          const Eint ii = rem - jj * od.d0;
+          const std::size_t tidx = (static_cast<std::size_t>(kk + od.s2) * od.td1 +
+                                    static_cast<std::size_t>(jj + od.s1)) *
+                                       od.td0 +
+                                   static_cast<std::size_t>(ii + od.s0);
+          const std::size_t oidx = (static_cast<std::size_t>(kk + od.so2) * od.od1 +
+                                    static_cast<std::size_t>(jj + od.so1)) *
+                                       od.od0 +
+                                   static_cast<std::size_t>(ii + od.so0);
+          const Real val = od.d_src[oidx];
+          if (val != Real(0.0)) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-        od.d_dst[tidx] += val;
-      }
-    }
+            od.d_dst[tidx] += val;
+          }
+        });
   }
 
   /* Kernel 3: Batched ComovingGravitySourceTerm (-AverageDensity). */
@@ -1305,20 +1280,15 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     const Real avg_dens =
         (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
     if (avg_dens != Real(0.0)) {
-      const std::size_t nthr = h_ctiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_cm, d_ct)
-#endif
-      for (std::size_t wi = 0; wi < nthr; ++wi) {
-        const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-        const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-        const PdfTile tile = d_ct[bid];
-        const ComovSubDesc cd = d_cm[tile.desc_idx];
-        const Eint idx = tile.start_idx + tid;
-        if (idx < cd.size) {
-          cd.d_gmf[idx] -= avg_dens;
-        }
-      }
+      enzo::batch::for_each_tiled_batch<256>(
+          d_ct, h_ctiles.size(),
+          [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+            const ComovSubDesc cd = d_cm[desc_idx];
+            const Eint idx = static_cast<Eint>(idx_i32);
+            if (idx < cd.size) {
+              cd.d_gmf[idx] -= avg_dens;
+            }
+          });
     }
   }
 
@@ -1335,9 +1305,8 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     return true;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<PotProlongDesc> h_descs;
-  std::vector<PdfTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
 
   for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -1398,9 +1367,8 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
     const Eint di = static_cast<Eint>(h_descs.size());
     h_descs.push_back(pd);
-    for (Eint s0 = 0; s0 < size; s0 += kTile) {
-      h_tiles.push_back({di, s0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                    static_cast<std::int32_t>(size));
   }
 
   if (h_tiles.empty()) {
@@ -1417,65 +1385,59 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
   const Real half = Real(0.5001);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_tiles)
-#endif
-  for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-    const PdfTile tile = d_tiles[bid];
-    const PotProlongDesc pd = d_descs[tile.desc_idx];
-    const Eint idx = tile.start_idx + tid;
-    if (idx >= pd.size) continue;
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_descs, half](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+        const PotProlongDesc pd = d_descs[desc_idx];
+        const Eint idx = static_cast<Eint>(idx_i32);
+        if (idx >= pd.size)
+          return;
 
-    const Eint k0 = idx / pd.dplane;
-    const Eint rem = idx - k0 * pd.dplane;
-    const Eint j0 = rem / pd.ddim0;
-    const Eint i0 = rem - j0 * pd.ddim0;
-    const Eint k = k0 + 1, j = j0 + 1, i = i0 + 1;
+        const Eint k0 = idx / pd.dplane;
+        const Eint rem = idx - k0 * pd.dplane;
+        const Eint j0 = rem / pd.ddim0;
+        const Eint i0 = rem - j0 * pd.ddim0;
+        const Eint k = k0 + 1, j = j0 + 1, i = i0 + 1;
 
-    const Real edge0 = static_cast<Real>(pd.sdim0) - half;
-    const Real edge1 = static_cast<Real>(pd.sdim1) - half;
-    const Real edge2 = static_cast<Real>(pd.sdim2) - half;
+        const Real edge0 = static_cast<Real>(pd.sdim0) - half;
+        const Real edge1 = static_cast<Real>(pd.sdim1) - half;
+        const Real edge2 = static_cast<Real>(pd.sdim2) - half;
 
-    const Real z = enzo::min(enzo::max((static_cast<Real>(k + pd.start2) - Real(0.5)) * pd.fact2,
-                                       half),
-                             edge2);
-    const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
-    const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
-    const Real om_dz = Real(1.0) - dz;
+        const Real z = enzo::min(
+            enzo::max((static_cast<Real>(k + pd.start2) - Real(0.5)) * pd.fact2, half), edge2);
+        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+        const Real om_dz = Real(1.0) - dz;
 
-    const Real y = enzo::min(enzo::max((static_cast<Real>(j + pd.start1) - Real(0.5)) * pd.fact1,
-                                       half),
-                             edge1);
-    const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
-    const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
-    const Real om_dy = Real(1.0) - dy;
+        const Real y = enzo::min(
+            enzo::max((static_cast<Real>(j + pd.start1) - Real(0.5)) * pd.fact1, half), edge1);
+        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
+        const Real om_dy = Real(1.0) - dy;
 
-    const Real x = enzo::min(enzo::max((static_cast<Real>(i + pd.start0) - Real(0.5)) * pd.fact0,
-                                       half),
-                             edge0);
-    const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
-    const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
-    const Real om_dx = Real(1.0) - dx;
+        const Real x = enzo::min(
+            enzo::max((static_cast<Real>(i + pd.start0) - Real(0.5)) * pd.fact0, half), edge0);
+        const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
+        const Real om_dx = Real(1.0) - dx;
 
-    const Real w00 = dy * dz;
-    const Real w01 = om_dy * dz;
-    const Real w10 = dy * om_dz;
-    const Real w11 = om_dy * om_dz;
-    const std::size_t s00 = static_cast<std::size_t>(k1) * pd.sstride +
-                            static_cast<std::size_t>(j1) * pd.sdim0 + static_cast<std::size_t>(i1);
-    const std::size_t s01 = s00 + static_cast<std::size_t>(pd.sdim0);
-    const std::size_t s10 = s00 + static_cast<std::size_t>(pd.sstride);
-    const std::size_t s11 = s10 + static_cast<std::size_t>(pd.sdim0);
-    pd.d_dst[idx] = (pd.d_src[s00] * dx + pd.d_src[s00 + 1] * om_dx) * w00 +
-                    (pd.d_src[s01] * dx + pd.d_src[s01 + 1] * om_dx) * w01 +
-                    (pd.d_src[s10] * dx + pd.d_src[s10 + 1] * om_dx) * w10 +
-                    (pd.d_src[s11] * dx + pd.d_src[s11 + 1] * om_dx) * w11;
-  }
+        const Real w00 = dy * dz;
+        const Real w01 = om_dy * dz;
+        const Real w10 = dy * om_dz;
+        const Real w11 = om_dy * om_dz;
+        const std::size_t s00 = static_cast<std::size_t>(k1) * pd.sstride +
+                                static_cast<std::size_t>(j1) * pd.sdim0 +
+                                static_cast<std::size_t>(i1);
+        const std::size_t s01 = s00 + static_cast<std::size_t>(pd.sdim0);
+        const std::size_t s10 = s00 + static_cast<std::size_t>(pd.sstride);
+        const std::size_t s11 = s10 + static_cast<std::size_t>(pd.sdim0);
+        pd.d_dst[idx] = (pd.d_src[s00] * dx + pd.d_src[s00 + 1] * om_dx) * w00 +
+                        (pd.d_src[s01] * dx + pd.d_src[s01 + 1] * om_dx) * w01 +
+                        (pd.d_src[s10] * dx + pd.d_src[s10 + 1] * om_dx) * w10 +
+                        (pd.d_src[s11] * dx + pd.d_src[s11 + 1] * om_dx) * w11;
+      });
 
   return true;
 }
@@ -1491,9 +1453,8 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
     return false;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<GravOverlapBoxDesc> h_boxes;
-  std::vector<PdfTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_boxes.reserve(static_cast<std::size_t>(EndGrid - StartGrid) * 4);
 
   for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -1573,9 +1534,8 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
             bd.total = bd.plane * Dim[2];
             const Eint bi = static_cast<Eint>(h_boxes.size());
             h_boxes.push_back(bd);
-            for (Eint s0 = 0; s0 < bd.total; s0 += kTile) {
-              h_tiles.push_back({bi, s0});
-            }
+            enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
+                                            static_cast<std::int32_t>(bd.total));
           });
     }
   }
@@ -1594,32 +1554,27 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
 
   const auto *d_boxes = pack.device_ptr(s_boxes);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_boxes, d_tiles)
-#endif
-  for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-    const PdfTile tile = d_tiles[bid];
-    const GravOverlapBoxDesc bd = d_boxes[tile.desc_idx];
-    const Eint idx = tile.start_idx + tid;
-    if (idx >= bd.total) continue;
-    const Eint kk = idx / bd.plane;
-    const Eint rem = idx - kk * bd.plane;
-    const Eint jj = rem / bd.d0;
-    const Eint ii = rem - jj * bd.d0;
-    const std::size_t tidx =
-        (static_cast<std::size_t>(kk + bd.s2) * bd.td1 + static_cast<std::size_t>(jj + bd.s1)) *
-            bd.td0 +
-        static_cast<std::size_t>(ii + bd.s0);
-    const std::size_t oidx =
-        (static_cast<std::size_t>(kk + bd.so2) * bd.od1 + static_cast<std::size_t>(jj + bd.so1)) *
-            bd.od0 +
-        static_cast<std::size_t>(ii + bd.so0);
-    bd.d_dst[tidx] = bd.d_src[oidx];
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(), [d_boxes](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+        const GravOverlapBoxDesc bd = d_boxes[desc_idx];
+        const Eint idx = static_cast<Eint>(idx_i32);
+        if (idx >= bd.total)
+          return;
+        const Eint kk = idx / bd.plane;
+        const Eint rem = idx - kk * bd.plane;
+        const Eint jj = rem / bd.d0;
+        const Eint ii = rem - jj * bd.d0;
+        const std::size_t tidx =
+            (static_cast<std::size_t>(kk + bd.s2) * bd.td1 + static_cast<std::size_t>(jj + bd.s1)) *
+                bd.td0 +
+            static_cast<std::size_t>(ii + bd.s0);
+        const std::size_t oidx = (static_cast<std::size_t>(kk + bd.so2) * bd.od1 +
+                                  static_cast<std::size_t>(jj + bd.so1)) *
+                                     bd.od0 +
+                                 static_cast<std::size_t>(ii + bd.so0);
+        bd.d_dst[tidx] = bd.d_src[oidx];
+      });
 
   return true;
 }

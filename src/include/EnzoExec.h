@@ -46,23 +46,35 @@ inline void latch_device_error(std::int32_t *err_ptr, std::int32_t code) noexcep
 }
 ENZO_END_DECLARE_TARGET
 
-#if defined(__GNUC__) && !defined(__clang__)
 namespace detail {
+#if defined(__GNUC__) && !defined(__clang__)
 template <typename K>
-struct KernelBytes {
+struct OffloadCallable {
   alignas(K) unsigned char data[sizeof(K) > 0 ? sizeof(K) : 1];
   ENZO_BEGIN_DECLARE_TARGET
   inline const K &get() const noexcept { return *reinterpret_cast<const K *>(data); }
   ENZO_END_DECLARE_TARGET
 };
 template <typename K>
-inline KernelBytes<K> pack_kernel_bytes(const K &k) noexcept {
-  KernelBytes<K> kb{};
-  std::memcpy(kb.data, &k, sizeof(K));
-  return kb;
+inline OffloadCallable<K> wrap_offload_callable(const K &k) noexcept {
+  OffloadCallable<K> fn{};
+  std::memcpy(fn.data, &k, sizeof(K));
+  return fn;
 }
-}  // namespace detail
+#else
+template <typename K>
+struct OffloadCallable {
+  K kernel;
+  ENZO_BEGIN_DECLARE_TARGET
+  inline const K &get() const noexcept { return kernel; }
+  ENZO_END_DECLARE_TARGET
+};
+template <typename K>
+inline OffloadCallable<K> wrap_offload_callable(const K &k) noexcept {
+  return OffloadCallable<K>{k};
+}
 #endif
+}  // namespace detail
 
 template <typename KernelT>
 inline void parallel_for_1d(enzo::Int n, [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
@@ -75,18 +87,11 @@ inline void parallel_for_1d(enzo::Int n, [[maybe_unused]] ExecPolicy policy, Ker
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
     const int dev = enzo::target::target_device();
-#if defined(__GNUC__) && !defined(__clang__)
-    const auto kb = detail::pack_kernel_bytes(kernel);
-#pragma omp target teams distribute parallel for device(dev) firstprivate(kb, n)
+    const auto fn = detail::wrap_offload_callable(kernel);
+#pragma omp target teams distribute parallel for device(dev) firstprivate(fn, n)
     for (enzo::Int i = 0; i < n; ++i) {
-      kb.get()(i);
+      fn.get()(i);
     }
-#else
-#pragma omp target teams distribute parallel for device(dev) firstprivate(kernel, n)
-    for (enzo::Int i = 0; i < n; ++i) {
-      kernel(i);
-    }
-#endif
     return;
   }
 #endif
@@ -117,14 +122,13 @@ inline ScalarT parallel_reduce_min(enzo::Int n, ScalarT identity_val,
     const int dev = enzo::target::target_device();
     constexpr enzo::Int kMaxWorkers = 8192;
     const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-    const auto kb = detail::pack_kernel_bytes(kernel);
+    const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    reduction(min : acc) firstprivate(kb, n, nw, identity_val)
+    reduction(min : acc) firstprivate(fn, n, nw, identity_val)
     for (enzo::Int wid = 0; wid < nw; ++wid) {
       ScalarT local = identity_val;
       for (enzo::Int i = wid; i < n; i += nw) {
-        const ScalarT val = kb.get()(i);
+        const ScalarT val = fn.get()(i);
         if (val < local) {
           local = val;
         }
@@ -133,22 +137,6 @@ inline ScalarT parallel_reduce_min(enzo::Int n, ScalarT identity_val,
         acc = local;
       }
     }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    reduction(min : acc) firstprivate(kernel, n, nw, identity_val)
-    for (enzo::Int wid = 0; wid < nw; ++wid) {
-      ScalarT local = identity_val;
-      for (enzo::Int i = wid; i < n; i += nw) {
-        const ScalarT val = kernel(i);
-        if (val < local) {
-          local = val;
-        }
-      }
-      if (local < acc) {
-        acc = local;
-      }
-    }
-#endif
     return acc;
   }
 #endif
@@ -183,14 +171,13 @@ inline ScalarT parallel_reduce_max(enzo::Int n, ScalarT identity_val,
     const int dev = enzo::target::target_device();
     constexpr enzo::Int kMaxWorkers = 8192;
     const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-    const auto kb = detail::pack_kernel_bytes(kernel);
+    const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    reduction(max : acc) firstprivate(kb, n, nw, identity_val)
+    reduction(max : acc) firstprivate(fn, n, nw, identity_val)
     for (enzo::Int wid = 0; wid < nw; ++wid) {
       ScalarT local = identity_val;
       for (enzo::Int i = wid; i < n; i += nw) {
-        const ScalarT val = kb.get()(i);
+        const ScalarT val = fn.get()(i);
         if (val > local) {
           local = val;
         }
@@ -199,22 +186,6 @@ inline ScalarT parallel_reduce_max(enzo::Int n, ScalarT identity_val,
         acc = local;
       }
     }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    reduction(max : acc) firstprivate(kernel, n, nw, identity_val)
-    for (enzo::Int wid = 0; wid < nw; ++wid) {
-      ScalarT local = identity_val;
-      for (enzo::Int i = wid; i < n; i += nw) {
-        const ScalarT val = kernel(i);
-        if (val > local) {
-          local = val;
-        }
-      }
-      if (local > acc) {
-        acc = local;
-      }
-    }
-#endif
     return acc;
   }
 #endif
@@ -249,28 +220,16 @@ inline ScalarT parallel_reduce_sum(enzo::Int n, ScalarT identity_zero,
     const int dev = enzo::target::target_device();
     constexpr enzo::Int kMaxWorkers = 8192;
     const enzo::Int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
-#if defined(__GNUC__) && !defined(__clang__)
-    const auto kb = detail::pack_kernel_bytes(kernel);
+    const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) reduction(+ : acc) \
-    firstprivate(kb, n, nw, identity_zero)
+    firstprivate(fn, n, nw, identity_zero)
     for (enzo::Int wid = 0; wid < nw; ++wid) {
       ScalarT local = identity_zero;
       for (enzo::Int i = wid; i < n; i += nw) {
-        local += kb.get()(i);
+        local += fn.get()(i);
       }
       acc += local;
     }
-#else
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) reduction(+ : acc) \
-    firstprivate(kernel, n, nw, identity_zero)
-    for (enzo::Int wid = 0; wid < nw; ++wid) {
-      ScalarT local = identity_zero;
-      for (enzo::Int i = wid; i < n; i += nw) {
-        local += kernel(i);
-      }
-      acc += local;
-    }
-#endif
     return acc;
   }
 #endif
@@ -303,22 +262,13 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
     const int dev = enzo::target::target_device();
     const BrickDescriptor *d_bricks = batch.d_bricks;
     std::int32_t *d_err = batch.d_err_flag;
-#if defined(__GNUC__) && !defined(__clang__)
-    const auto kb = detail::pack_kernel_bytes(kernel);
+    const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute device(dev) is_device_ptr(d_bricks, d_err) \
-    firstprivate(kb, n_bricks)
+    firstprivate(fn, n_bricks)
     for (enzo::Int b = 0; b < n_bricks; ++b) {
       ScratchT scratch;
-      kb.get().exec_team(d_bricks[b], scratch, d_err);
+      fn.get().exec_team(d_bricks[b], scratch, d_err);
     }
-#else
-#pragma omp target teams distribute device(dev) is_device_ptr(d_bricks, d_err) \
-    firstprivate(kernel, n_bricks)
-    for (enzo::Int b = 0; b < n_bricks; ++b) {
-      ScratchT scratch;
-      kernel.exec_team(d_bricks[b], scratch, d_err);
-    }
-#endif
     return;
   }
 #endif

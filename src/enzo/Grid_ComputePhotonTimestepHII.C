@@ -22,6 +22,7 @@
 #include <cstdint>
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "cooling/RateCoolKernels.h"
 #include "typedefs.h"
@@ -97,33 +98,22 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     const std::int32_t nact = nx * ny * nz;
     const std::int32_t sz_i32 = static_cast<std::int32_t>(size);
 
+    constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
+
     // 1. Fast device pre-scan (4-byte D2H): skip temperature & alldt if no cell in I-front range
-    std::int32_t has_ifront = 0;
-    constexpr std::int32_t kMaxWorkers = 8192;
-    const std::int32_t workers = (nact < kMaxWorkers) ? nact : kMaxWorkers;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
-    is_device_ptr(d_kph) reduction(+ : has_ifront)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static) reduction(+ : has_ifront)
-#endif
-    for (std::int32_t w = 0; w < workers; w++) {
-      std::int32_t loc = 0;
-      const std::int32_t nxy = nx * ny;
-      for (std::int32_t c = w; c < nact; c += workers) {
-        const std::int32_t kk = c / nxy;
-        const std::int32_t r2 = c - kk * nxy;
-        const std::int32_t jj = r2 / nx;
-        const std::int32_t ii = r2 - jj * nx;
-        const std::int32_t idx = ((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0);
-        const Real kv = d_kph[idx];
-        if (kv > Real(0.0) && kv <= Ifront_kph) {
-          loc = 1;
-          break;
-        }
-      }
-      has_ifront += loc;
-    }
+    const std::int32_t nxy = nx * ny;
+    const std::int32_t has_ifront = enzo::exec::parallel_reduce_sum(
+        static_cast<enzo::Int>(nact), std::int32_t(0), kPolicy,
+        [d_kph, nxy, nx, gs0, gs1, gs2, dim0, dim1, Ifront_kph](enzo::Int c_in) noexcept {
+          const std::int32_t c = static_cast<std::int32_t>(c_in);
+          const std::int32_t kk = c / nxy;
+          const std::int32_t r2 = c - kk * nxy;
+          const std::int32_t jj = r2 / nx;
+          const std::int32_t ii = r2 - jj * nx;
+          const std::int32_t idx = ((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0);
+          const Real kv = d_kph[idx];
+          return (kv > Real(0.0) && kv <= Ifront_kph) ? std::int32_t(1) : std::int32_t(0);
+        });
     if (has_ifront == 0)
       return huge_number;
 
@@ -195,103 +185,96 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     const Real *const d_vz = d_bslab + static_cast<std::int64_t>(Vel3Num) * fstride;
 
     // 3. Populate d_alldt across all cells (ghost zones = -huge_number, active cells exact formula)
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_alldt, d_temp, d_kph, d_hi, d_hii, d_de, d_vx, d_vy, d_vz, d_k1, d_k2)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-    for (std::int32_t idx = 0; idx < sz_i32; idx++) {
-      const std::int32_t d01 = dim0 * dim1;
-      const std::int32_t kk = idx / d01;
-      const std::int32_t rem = idx - kk * d01;
-      const std::int32_t jj = rem / dim0;
-      const std::int32_t ii = rem - jj * dim0;
-      if (ii < gs0 || ii > ge0 || jj < gs1 || jj > ge1 || kk < gs2 || kk > ge2) {
-        d_alldt[idx] = -huge_d;
-        continue;
-      }
-      const Real kv = d_kph[idx];
-      const Real tv_c = d_temp[idx];
-      if (kv <= Ifront_kph && kv > Real(0.0)) {
-        const Real logtem = enzo::min(enzo::max(std::log(tv_c), logtem0_d), logtem9_d);
-        const std::int32_t raw_t = static_cast<std::int32_t>((logtem - logtem0_d) / dlogtem_d) + 1;
-        const std::int32_t tidx_c = enzo::min(nbins_d - 1, enzo::max(std::int32_t(1), raw_t));
-        const Real t1 = logtem0_d + (tidx_c - 1) * dlogtem_d;
-        const Real tdef = dlogtem_d;
-        const Real kr1 = d_k1[tidx_c] + (logtem - t1) * (d_k1[tidx_c + 1] - d_k1[tidx_c]) / tdef;
-        const Real kr2 = d_k2[tidx_c] + (logtem - t1) * (d_k2[tidx_c + 1] - d_k2[tidx_c]) / tdef;
-        const Real hi_v = d_hi[idx];
-        const Real hii_v = d_hii[idx];
-        const Real de_v = d_de[idx];
-        const Real hiidot =
-            a6inv_d * (kr1 * hi_v * de_v - kr2 * hii_v * de_v) + a3inv_d * hi_v * kv;
-        d_alldt[idx] = Real(MAX_CHANGE) * hii_v / hiidot;
-      } else {
-        const Real cs = cs_factor_d * std::sqrt(gamma_d * tv_c);
-        d_alldt[idx] =
-            csn_d * aye /
-            ((cs + std::fabs(d_vx[idx])) * dxinv_d + (cs + std::fabs(d_vy[idx])) * dyinv_d +
-             (cs + std::fabs(d_vz[idx])) * dzinv_d);
-      }
-    }
+    const std::int32_t d01 = dim0 * dim1;
+    enzo::exec::parallel_for_1d(
+        static_cast<enzo::Int>(sz_i32), kPolicy,
+        [d_alldt, d_temp, d_kph, d_hi, d_hii, d_de, d_vx, d_vy, d_vz, d_k1, d_k2, d01, dim0, gs0,
+         gs1, gs2, ge0, ge1, ge2, huge_d, Ifront_kph, logtem0_d, logtem9_d, dlogtem_d, nbins_d,
+         a3inv_d, a6inv_d, cs_factor_d, gamma_d, csn_d, aye, dxinv_d, dyinv_d,
+         dzinv_d](enzo::Int idx_in) noexcept {
+          const std::int32_t idx = static_cast<std::int32_t>(idx_in);
+          const std::int32_t kk = idx / d01;
+          const std::int32_t rem = idx - kk * d01;
+          const std::int32_t jj = rem / dim0;
+          const std::int32_t ii = rem - jj * dim0;
+          if (ii < gs0 || ii > ge0 || jj < gs1 || jj > ge1 || kk < gs2 || kk > ge2) {
+            d_alldt[idx] = -huge_d;
+            return;
+          }
+          const Real kv = d_kph[idx];
+          const Real tv_c = d_temp[idx];
+          if (kv <= Ifront_kph && kv > Real(0.0)) {
+            const Real logtem = enzo::min(enzo::max(std::log(tv_c), logtem0_d), logtem9_d);
+            const std::int32_t raw_t =
+                static_cast<std::int32_t>((logtem - logtem0_d) / dlogtem_d) + 1;
+            const std::int32_t tidx_c = enzo::min(nbins_d - 1, enzo::max(std::int32_t(1), raw_t));
+            const Real t1 = logtem0_d + (tidx_c - 1) * dlogtem_d;
+            const Real tdef = dlogtem_d;
+            const Real kr1 =
+                d_k1[tidx_c] + (logtem - t1) * (d_k1[tidx_c + 1] - d_k1[tidx_c]) / tdef;
+            const Real kr2 =
+                d_k2[tidx_c] + (logtem - t1) * (d_k2[tidx_c + 1] - d_k2[tidx_c]) / tdef;
+            const Real hi_v = d_hi[idx];
+            const Real hii_v = d_hii[idx];
+            const Real de_v = d_de[idx];
+            const Real hiidot =
+                a6inv_d * (kr1 * hi_v * de_v - kr2 * hii_v * de_v) + a3inv_d * hi_v * kv;
+            d_alldt[idx] = Real(MAX_CHANGE) * hii_v / hiidot;
+          } else {
+            const Real cs = cs_factor_d * std::sqrt(gamma_d * tv_c);
+            d_alldt[idx] =
+                csn_d * aye /
+                ((cs + std::fabs(d_vx[idx])) * dxinv_d + (cs + std::fabs(d_vy[idx])) * dyinv_d +
+                 (cs + std::fabs(d_vz[idx])) * dzinv_d);
+          }
+        });
 
-    // 4. 3^3 weighted average + min-reduction over I-front cells (32-team capped)
-    Real dt_min = huge_d;
+    // 4. 3^3 weighted average + min-reduction over I-front cells
     const std::int32_t i1_lim = enzo::min(ge1, dim0 - 1);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
-    is_device_ptr(d_alldt, d_kph) reduction(min : dt_min)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static) reduction(min : dt_min)
-#endif
-    for (std::int32_t w = 0; w < workers; w++) {
-      Real loc_min = huge_d;
-      const std::int32_t nxy = nx * ny;
-      for (std::int32_t c = w; c < nact; c += workers) {
-        const std::int32_t kk = c / nxy + gs2;
-        const std::int32_t r2 = c - (kk - gs2) * nxy;
-        const std::int32_t jj = r2 / nx + gs1;
-        const std::int32_t ii = (r2 - (jj - gs1) * nx) + gs0;
-        const std::int32_t idx = (kk * dim1 + jj) * dim0 + ii;
-        const Real kv = d_kph[idx];
-        if (kv <= Ifront_kph && kv > Real(0.0)) {
-          const std::int32_t k0 = (kk - 1 > gs2) ? (kk - 1) : gs2;
-          const std::int32_t k1 = (kk + 1 < ge2) ? (kk + 1) : ge2;
-          const std::int32_t j0 = (jj - 1 > gs1) ? (jj - 1) : gs1;
-          const std::int32_t j1 = (jj + 1 < ge1) ? (jj + 1) : ge1;
-          const std::int32_t i0 = (ii - 1 > gs0) ? (ii - 1) : gs0;
-          const std::int32_t i1 = (ii + 1 < i1_lim) ? (ii + 1) : i1_lim;
-          Real wt = Real(0.0);
-          Real tdt = Real(0.0);
-          for (std::int32_t kz = k0; kz <= k1; kz++) {
-            const std::int32_t dz_a = (kz == kk) ? 0 : 1;
-            for (std::int32_t jy = j0; jy <= j1; jy++) {
-              const std::int32_t dy_a = (jy == jj) ? 0 : 1;
-              for (std::int32_t ix = i0; ix <= i1; ix++) {
-                const std::int32_t idxn = (kz * dim1 + jy) * dim0 + ix;
-                const Real adt = d_alldt[idxn];
-                if (adt > Real(0.0) && d_kph[idxn] > Real(0.0)) {
-                  const std::int32_t manh = dz_a + dy_a + ((ix == ii) ? 0 : 1);
-                  const Real kv_w =
-                      (manh == 0)
-                          ? Real(1.00)
-                          : ((manh == 1) ? Real(0.50) : ((manh == 2) ? Real(0.33) : Real(0.25)));
-                  const Real kw2 = kv_w * kv_w;
-                  tdt += kw2 * adt;
-                  wt += kw2;
+    const Real dt_min = enzo::exec::parallel_reduce_min(
+        static_cast<enzo::Int>(nact), huge_d, kPolicy,
+        [d_alldt, d_kph, nxy, nx, gs0, gs1, gs2, ge1, ge2, dim0, dim1, i1_lim, Ifront_kph,
+         huge_d](enzo::Int c_in) noexcept {
+          const std::int32_t c = static_cast<std::int32_t>(c_in);
+          const std::int32_t kk = c / nxy + gs2;
+          const std::int32_t r2 = c - (kk - gs2) * nxy;
+          const std::int32_t jj = r2 / nx + gs1;
+          const std::int32_t ii = (r2 - (jj - gs1) * nx) + gs0;
+          const std::int32_t idx = (kk * dim1 + jj) * dim0 + ii;
+          const Real kv = d_kph[idx];
+          if (kv <= Ifront_kph && kv > Real(0.0)) {
+            const std::int32_t k0 = (kk - 1 > gs2) ? (kk - 1) : gs2;
+            const std::int32_t k1 = (kk + 1 < ge2) ? (kk + 1) : ge2;
+            const std::int32_t j0 = (jj - 1 > gs1) ? (jj - 1) : gs1;
+            const std::int32_t j1 = (jj + 1 < ge1) ? (jj + 1) : ge1;
+            const std::int32_t i0 = (ii - 1 > gs0) ? (ii - 1) : gs0;
+            const std::int32_t i1 = (ii + 1 < i1_lim) ? (ii + 1) : i1_lim;
+            Real wt = Real(0.0);
+            Real tdt = Real(0.0);
+            for (std::int32_t kz = k0; kz <= k1; kz++) {
+              const std::int32_t dz_a = (kz == kk) ? 0 : 1;
+              for (std::int32_t jy = j0; jy <= j1; jy++) {
+                const std::int32_t dy_a = (jy == jj) ? 0 : 1;
+                for (std::int32_t ix = i0; ix <= i1; ix++) {
+                  const std::int32_t idxn = (kz * dim1 + jy) * dim0 + ix;
+                  const Real adt = d_alldt[idxn];
+                  if (adt > Real(0.0) && d_kph[idxn] > Real(0.0)) {
+                    const std::int32_t manh = dz_a + dy_a + ((ix == ii) ? 0 : 1);
+                    const Real kv_w =
+                        (manh == 0)
+                            ? Real(1.00)
+                            : ((manh == 1) ? Real(0.50) : ((manh == 2) ? Real(0.33) : Real(0.25)));
+                    const Real kw2 = kv_w * kv_w;
+                    tdt += kw2 * adt;
+                    wt += kw2;
+                  }
                 }
               }
             }
+            return (wt > Real(0.0)) ? (tdt / wt) : huge_d;
           }
-          const Real cell_dt = (wt > Real(0.0)) ? (tdt / wt) : huge_d;
-          if (cell_dt < loc_min)
-            loc_min = cell_dt;
-        }
-      }
-      if (loc_min < dt_min)
-        dt_min = loc_min;
-    }
+          return huge_d;
+        });
 
     enzo::device_pool::free_device_slab(d_alldt, buf_bytes);
     enzo::device_pool::free_device_slab(d_temp, buf_bytes);

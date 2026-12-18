@@ -16,6 +16,7 @@
 #include <cstring>
 #include <vector>
 #include "performance.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
@@ -475,7 +476,8 @@ Eint grid::ComovingExpansionTerms() {
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids) {
+bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice([[maybe_unused]] HierarchyEntry *Grids[],
+                                                     [[maybe_unused]] Eint NumberOfGrids) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
     return false;
@@ -484,7 +486,6 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
   struct ComovingGridDesc {
     Real *d_b;
     const Real *d_ob;
-    std::size_t cell_offset;
     std::size_t fs;
     std::size_t ofs;
     Real coef;
@@ -570,7 +571,6 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
     ComovingGridDesc gd{};
     gd.d_b = g->GetDeviceBaryonSlab();
     gd.d_ob = has_old ? g->GetDeviceOldBaryonSlab() : nullptr;
-    gd.cell_offset = total_cells;
     gd.fs = static_cast<std::size_t>(g->GetBaryonFieldStride());
     gd.ofs = has_old ? static_cast<std::size_t>(g->GetOldBaryonFieldStride()) : 0;
     gd.coef = coef;
@@ -642,24 +642,9 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_offs = pack.device_ptr(s_offs);
-  const int dev = enzo::target::target_device();
 
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs) device(dev) \
-    firstprivate(ng, total_cells, ep, gterm, need_p, idual_l, imethod_l, icr_l)
-  for (std::size_t w = 0; w < total_cells; ++w) {
-    std::size_t lo = 0;
-    std::size_t hi = ng;
-    while (lo + 1 < hi) {
-      const std::size_t mid = lo + ((hi - lo) >> 1);
-      if (d_offs[mid] <= w) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    const ComovingGridDesc &gd = d_descs[lo];
-    const std::size_t idx = w - gd.cell_offset;
+  enzo::batch::for_each_segmented(d_offs, ng, total_cells, [=](std::size_t seg, std::size_t idx) {
+    const ComovingGridDesc &gd = d_descs[seg];
     Real *d_b = gd.d_b;
     const Real *d_ob = gd.d_ob;
     const std::size_t fs = gd.fs;
@@ -682,9 +667,9 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
       const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
       const Real rho_m = c_new * d_now + c_old * d_old;
       const Real te_m =
-          c_new * e_arr[idx] +
-          ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.te) * ofs + idx]
-                             : Real(0.0));
+          c_new * e_arr[idx] + ((d_ob != nullptr)
+                                    ? c_old * d_ob[static_cast<std::size_t>(gd.te) * ofs + idx]
+                                    : Real(0.0));
       const Real ge_m =
           (idual_l == 1)
               ? (c_new * ge_arr[idx] +
@@ -692,9 +677,9 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
                                     : Real(0.0)))
               : Real(0.0);
       const Real vx_m =
-          c_new * u_arr[idx] +
-          ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v1) * ofs + idx]
-                             : Real(0.0));
+          c_new * u_arr[idx] + ((d_ob != nullptr)
+                                    ? c_old * d_ob[static_cast<std::size_t>(gd.v1) * ofs + idx]
+                                    : Real(0.0));
       const Real vy_m =
           (v_arr != nullptr)
               ? (c_new * v_arr[idx] +
@@ -790,11 +775,9 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], Ei
     if (w_arr != nullptr) {
       w_arr[idx] *= gd.vfac;
     }
-  }
+  });
   return true;
 #else
-  (void)Grids;
-  (void)NumberOfGrids;
   return false;
 #endif
 }

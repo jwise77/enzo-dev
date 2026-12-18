@@ -21,6 +21,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
@@ -105,9 +106,9 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   return SUCCESS;
 }
 
-bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
-                                                  fluxes **SubgridFluxesEstimate[],
-                                                  Eint NumberOfGrids, Eint NumberOfSubgrids[]) {
+bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
+    [[maybe_unused]] Eint NumberOfGrids, [[maybe_unused]] Eint NumberOfSubgrids[]) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!FluxCorrection || !UseHydro || !enzo::target::gpu_active() || NumberOfGrids <= 0) {
     return false;
@@ -116,7 +117,6 @@ bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
   struct FluxAddDesc {
     Real *d_dst;
     const Real *d_src;
-    std::size_t elem_offset;
   };
 
   std::vector<FluxAddDesc> h_descs;
@@ -146,8 +146,7 @@ bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
                             enzo::target::AccessMode::kReadOnly);
       if (dst_f->FluxDeviceSlab != nullptr && src_f->FluxDeviceSlab != nullptr &&
           dst_f->FluxTotalElems == src_f->FluxTotalElems && dst_f->FluxTotalElems > 0) {
-        h_descs.push_back(
-            FluxAddDesc{dst_f->FluxDeviceSlab, src_f->FluxDeviceSlab, total_elems});
+        h_descs.push_back(FluxAddDesc{dst_f->FluxDeviceSlab, src_f->FluxDeviceSlab});
         total_elems += static_cast<std::size_t>(dst_f->FluxTotalElems);
         h_offs.push_back(total_elems);
         continue;
@@ -173,31 +172,14 @@ bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_offs = pack.device_ptr(s_offs);
-  const int dev = enzo::target::target_device();
 
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs) device(dev) firstprivate(ng, total_elems)
-  for (std::size_t w = 0; w < total_elems; ++w) {
-    std::size_t lo = 0;
-    std::size_t hi = ng;
-    while (lo + 1 < hi) {
-      const std::size_t mid = lo + ((hi - lo) >> 1);
-      if (d_offs[mid] <= w) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    const FluxAddDesc &fd = d_descs[lo];
-    const std::size_t local = w - fd.elem_offset;
-    fd.d_dst[local] += fd.d_src[local];
-  }
+  enzo::batch::for_each_segmented(d_offs, ng, total_elems,
+                                  [d_descs](std::size_t seg, std::size_t local) noexcept {
+                                    const FluxAddDesc &fd = d_descs[seg];
+                                    fd.d_dst[local] += fd.d_src[local];
+                                  });
   return true;
 #else
-  (void)Grids;
-  (void)SubgridFluxesEstimate;
-  (void)NumberOfGrids;
-  (void)NumberOfSubgrids;
   return false;
 #endif
 }

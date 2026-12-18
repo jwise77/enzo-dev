@@ -16,6 +16,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -219,11 +220,6 @@ struct GravRadPresGridDesc {
   Eint rp0, rp1, rp2;
 };
 
-struct GravBatchTile {
-  Eint grid_idx;
-  Eint start_idx;
-};
-
 }  // namespace
 
 bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint level) {
@@ -251,13 +247,12 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
     }
   }
 
-  constexpr Eint kTile = 256;
   std::vector<GravPotAccelGridDesc> h_pot_grids;
-  std::vector<GravBatchTile> h_pot_tiles;
+  std::vector<enzo::batch::BatchTile> h_pot_tiles;
   std::vector<GravPartGatherGridDesc> h_part_grids;
-  std::vector<GravBatchTile> h_part_tiles;
+  std::vector<enzo::batch::BatchTile> h_part_tiles;
   std::vector<GravRadPresGridDesc> h_rp_grids;
-  std::vector<GravBatchTile> h_rp_tiles;
+  std::vector<enzo::batch::BatchTile> h_rp_tiles;
 
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_part_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
@@ -353,9 +348,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 
       const Eint pgi = static_cast<Eint>(h_pot_grids.size());
       h_pot_grids.push_back(pd);
-      for (Eint cs = 0; cs < size; cs += kTile) {
-        h_pot_tiles.push_back({pgi, cs});
-      }
+      enzo::batch::append_batch_tiles(h_pot_tiles, static_cast<std::int32_t>(pgi),
+                                      static_cast<std::int32_t>(size));
 
       if (npart > 0) {
         g->DeleteParticleAcceleration();
@@ -388,9 +382,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 
         const Eint kgi = static_cast<Eint>(h_part_grids.size());
         h_part_grids.push_back(gd);
-        for (Eint ps = 0; ps < npart; ps += kTile) {
-          h_part_tiles.push_back({kgi, ps});
-        }
+        enzo::batch::append_batch_tiles(h_part_tiles, static_cast<std::int32_t>(kgi),
+                                        static_cast<std::int32_t>(npart));
       }
     }
 
@@ -422,9 +415,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
       if (rpd.d_acc != nullptr && rpd.d_baryon != nullptr && nact > 0) {
         const Eint rgi = static_cast<Eint>(h_rp_grids.size());
         h_rp_grids.push_back(rpd);
-        for (Eint cs = 0; cs < nact; cs += kTile) {
-          h_rp_tiles.push_back({rgi, cs});
-        }
+        enzo::batch::append_batch_tiles(h_rp_tiles, static_cast<std::int32_t>(rgi),
+                                        static_cast<std::int32_t>(nact));
       }
     }
 #endif
@@ -459,117 +451,99 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 
   /* Kernel 1: Batched ComputeAccelerationField (Potential -> AccelerationField) */
   if (!h_pot_tiles.empty()) {
-    const std::size_t nthr = h_pot_tiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_pg, d_pt)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const GravBatchTile tile = d_pt[bid];
-      const GravPotAccelGridDesc pd = d_pg[tile.grid_idx];
-      const Eint idx = tile.start_idx + tid;
-      const Eint size = pd.ddim0 * pd.ddim1 * pd.ddim2;
-      if (idx < size) {
-        const Eint dplane = pd.ddim0 * pd.ddim1;
-        const Eint k = idx / dplane;
-        const Eint rem = idx - k * dplane;
-        const Eint j = rem / pd.ddim0;
-        const Eint i = rem - j * pd.ddim0;
-        const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
-        const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
-        const std::size_t sidx = static_cast<std::size_t>(k + pd.st2) * sz +
-                                 static_cast<std::size_t>(j + pd.st1) * sy +
-                                 static_cast<std::size_t>(i + pd.st0);
-        const Real *d_pot = pd.d_pot;
-        Real *d_acc = pd.d_acc;
-        const std::size_t astride = pd.astride;
+    enzo::batch::for_each_tiled_batch<256>(
+        d_pt, h_pot_tiles.size(), [d_pg](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+          const GravPotAccelGridDesc pd = d_pg[grid_idx];
+          const Eint idx = static_cast<Eint>(idx_i32);
+          const Eint size = pd.ddim0 * pd.ddim1 * pd.ddim2;
+          if (idx < size) {
+            const Eint dplane = pd.ddim0 * pd.ddim1;
+            const Eint k = idx / dplane;
+            const Eint rem = idx - k * dplane;
+            const Eint j = rem / pd.ddim0;
+            const Eint i = rem - j * pd.ddim0;
+            const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
+            const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
+            const std::size_t sidx = static_cast<std::size_t>(k + pd.st2) * sz +
+                                     static_cast<std::size_t>(j + pd.st1) * sy +
+                                     static_cast<std::size_t>(i + pd.st0);
+            const Real *d_pot = pd.d_pot;
+            Real *d_acc = pd.d_acc;
+            const std::size_t astride = pd.astride;
 #if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-        const Real f1 = Real(-1.0) / (pd.dx * Real(12.0));
-        const Real f2 = Real(-1.0) / (pd.dy * Real(12.0));
-        const Real f3 = Real(-1.0) / (pd.dz * Real(12.0));
-        d_acc[idx] = f1 * (-d_pot[sidx + 2] + Real(8.0) * d_pot[sidx + 1] -
-                           Real(8.0) * d_pot[sidx - 1] + d_pot[sidx - 2]);
-        d_acc[astride + idx] = f2 * (-d_pot[sidx + 2 * sy] + Real(8.0) * d_pot[sidx + sy] -
-                                     Real(8.0) * d_pot[sidx - sy] + d_pot[sidx - 2 * sy]);
-        d_acc[2 * astride + idx] = f3 * (-d_pot[sidx + 2 * sz] + Real(8.0) * d_pot[sidx + sz] -
-                                         Real(8.0) * d_pot[sidx - sz] + d_pot[sidx - 2 * sz]);
+            const Real f1 = Real(-1.0) / (pd.dx * Real(12.0));
+            const Real f2 = Real(-1.0) / (pd.dy * Real(12.0));
+            const Real f3 = Real(-1.0) / (pd.dz * Real(12.0));
+            d_acc[idx] = f1 * (-d_pot[sidx + 2] + Real(8.0) * d_pot[sidx + 1] -
+                               Real(8.0) * d_pot[sidx - 1] + d_pot[sidx - 2]);
+            d_acc[astride + idx] = f2 * (-d_pot[sidx + 2 * sy] + Real(8.0) * d_pot[sidx + sy] -
+                                         Real(8.0) * d_pot[sidx - sy] + d_pot[sidx - 2 * sy]);
+            d_acc[2 * astride + idx] = f3 * (-d_pot[sidx + 2 * sz] + Real(8.0) * d_pot[sidx + sz] -
+                                             Real(8.0) * d_pot[sidx - sz] + d_pot[sidx - 2 * sz]);
 #elif defined(GRAVITY_6S)
-        const Real f1 = Real(-1.0) / (pd.dx * Real(60.0));
-        const Real f2 = Real(-1.0) / (pd.dy * Real(60.0));
-        const Real f3 = Real(-1.0) / (pd.dz * Real(60.0));
-        d_acc[idx] = f1 * (d_pot[sidx + 3] - Real(9.0) * d_pot[sidx + 2] +
-                           Real(45.0) * d_pot[sidx + 1] - Real(45.0) * d_pot[sidx - 1] +
-                           Real(9.0) * d_pot[sidx - 2] - d_pot[sidx - 3]);
-        d_acc[astride + idx] = f2 * (d_pot[sidx + 3 * sy] - Real(9.0) * d_pot[sidx + 2 * sy] +
-                                     Real(45.0) * d_pot[sidx + sy] - Real(45.0) * d_pot[sidx - sy] +
-                                     Real(9.0) * d_pot[sidx - 2 * sy] - d_pot[sidx - 3 * sy]);
-        d_acc[2 * astride + idx] =
-            f3 * (d_pot[sidx + 3 * sz] - Real(9.0) * d_pot[sidx + 2 * sz] +
-                  Real(45.0) * d_pot[sidx + sz] - Real(45.0) * d_pot[sidx - sz] +
-                  Real(9.0) * d_pot[sidx - 2 * sz] - d_pot[sidx - 3 * sz]);
+            const Real f1 = Real(-1.0) / (pd.dx * Real(60.0));
+            const Real f2 = Real(-1.0) / (pd.dy * Real(60.0));
+            const Real f3 = Real(-1.0) / (pd.dz * Real(60.0));
+            d_acc[idx] = f1 * (d_pot[sidx + 3] - Real(9.0) * d_pot[sidx + 2] +
+                               Real(45.0) * d_pot[sidx + 1] - Real(45.0) * d_pot[sidx - 1] +
+                               Real(9.0) * d_pot[sidx - 2] - d_pot[sidx - 3]);
+            d_acc[astride + idx] =
+                f2 * (d_pot[sidx + 3 * sy] - Real(9.0) * d_pot[sidx + 2 * sy] +
+                      Real(45.0) * d_pot[sidx + sy] - Real(45.0) * d_pot[sidx - sy] +
+                      Real(9.0) * d_pot[sidx - 2 * sy] - d_pot[sidx - 3 * sy]);
+            d_acc[2 * astride + idx] =
+                f3 * (d_pot[sidx + 3 * sz] - Real(9.0) * d_pot[sidx + 2 * sz] +
+                      Real(45.0) * d_pot[sidx + sz] - Real(45.0) * d_pot[sidx - sz] +
+                      Real(9.0) * d_pot[sidx - 2 * sz] - d_pot[sidx - 3 * sz]);
 #else
-        const Real f1 = Real(-0.5) / pd.dx;
-        const Real f2 = Real(-0.5) / pd.dy;
-        const Real f3 = Real(-0.5) / pd.dz;
-        d_acc[idx] = f1 * (d_pot[sidx + 1] - d_pot[sidx - 1]);
-        d_acc[astride + idx] = f2 * (d_pot[sidx + sy] - d_pot[sidx - sy]);
-        d_acc[2 * astride + idx] = f3 * (d_pot[sidx + sz] - d_pot[sidx - sz]);
+            const Real f1 = Real(-0.5) / pd.dx;
+            const Real f2 = Real(-0.5) / pd.dy;
+            const Real f3 = Real(-0.5) / pd.dz;
+            d_acc[idx] = f1 * (d_pot[sidx + 1] - d_pot[sidx - 1]);
+            d_acc[astride + idx] = f2 * (d_pot[sidx + sy] - d_pot[sidx - sy]);
+            d_acc[2 * astride + idx] = f3 * (d_pot[sidx + sz] - d_pot[sidx - sz]);
 #endif
-      }
-    }
+          }
+        });
   }
 
   /* Kernel 2: Batched fused CIC particle acceleration gather */
   if (!h_part_tiles.empty()) {
-    const std::size_t nthr = h_part_tiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_kg, d_kt)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const GravBatchTile tile = d_kt[bid];
-      const GravPartGatherGridDesc gd = d_kg[tile.grid_idx];
-      const Eint p = tile.start_idx + tid;
-      if (p < gd.npart) {
-        enzo::cic::gather_cic_3d_vec3(gd.px[p], gd.py[p], gd.pz[p], gd.vx[p], gd.vy[p], gd.vz[p],
-                                      gd.half_coef, gd.le0, gd.le1, gd.le2, gd.fact, gd.dim0,
-                                      gd.dim1, gd.dim2, gd.ax_f, gd.ay_f, gd.az_f, gd.pax[p],
-                                      gd.pay[p], gd.paz[p]);
-      }
-    }
+    enzo::batch::for_each_tiled_batch<256>(
+        d_kt, h_part_tiles.size(), [d_kg](std::int32_t grid_idx, std::int32_t p_i32) noexcept {
+          const GravPartGatherGridDesc gd = d_kg[grid_idx];
+          const Eint p = static_cast<Eint>(p_i32);
+          if (p < gd.npart) {
+            enzo::cic::gather_cic_3d_vec3(gd.px[p], gd.py[p], gd.pz[p], gd.vx[p], gd.vy[p],
+                                          gd.vz[p], gd.half_coef, gd.le0, gd.le1, gd.le2, gd.fact,
+                                          gd.dim0, gd.dim1, gd.dim2, gd.ax_f, gd.ay_f, gd.az_f,
+                                          gd.pax[p], gd.pay[p], gd.paz[p]);
+          }
+        });
   }
 
   /* Kernel 3: Batched AddRadiationPressureAcceleration (gas AccelerationField) */
   if (!h_rp_tiles.empty()) {
-    const std::size_t nthr = h_rp_tiles.size() * static_cast<std::size_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_rg, d_rt)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const GravBatchTile tile = d_rt[bid];
-      const GravRadPresGridDesc rpd = d_rg[tile.grid_idx];
-      const Eint c = tile.start_idx + tid;
-      const Eint nact = rpd.nx * rpd.ny * rpd.nz;
-      if (c < nact) {
-        const Eint nxy = rpd.nx * rpd.ny;
-        const Eint kk = c / nxy;
-        const Eint rem = c - kk * nxy;
-        const Eint jj = rem / rpd.nx;
-        const Eint ii = rem - jj * rpd.nx;
-        const std::size_t idx = static_cast<std::size_t>(((kk + rpd.gs2) * rpd.dim1 + (jj + rpd.gs1)) *
-                                                             rpd.dim0 +
-                                                         (ii + rpd.gs0));
-        rpd.d_acc[idx] += rpd.d_baryon[static_cast<std::size_t>(rpd.rp0) * rpd.bstride + idx];
-        rpd.d_acc[rpd.astride + idx] +=
-            rpd.d_baryon[static_cast<std::size_t>(rpd.rp1) * rpd.bstride + idx];
-        rpd.d_acc[2 * rpd.astride + idx] +=
-            rpd.d_baryon[static_cast<std::size_t>(rpd.rp2) * rpd.bstride + idx];
-      }
-    }
+    enzo::batch::for_each_tiled_batch<256>(
+        d_rt, h_rp_tiles.size(), [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
+          const GravRadPresGridDesc rpd = d_rg[grid_idx];
+          const Eint c = static_cast<Eint>(c_i32);
+          const Eint nact = rpd.nx * rpd.ny * rpd.nz;
+          if (c < nact) {
+            const Eint nxy = rpd.nx * rpd.ny;
+            const Eint kk = c / nxy;
+            const Eint rem = c - kk * nxy;
+            const Eint jj = rem / rpd.nx;
+            const Eint ii = rem - jj * rpd.nx;
+            const std::size_t idx = static_cast<std::size_t>(
+                ((kk + rpd.gs2) * rpd.dim1 + (jj + rpd.gs1)) * rpd.dim0 + (ii + rpd.gs0));
+            rpd.d_acc[idx] += rpd.d_baryon[static_cast<std::size_t>(rpd.rp0) * rpd.bstride + idx];
+            rpd.d_acc[rpd.astride + idx] +=
+                rpd.d_baryon[static_cast<std::size_t>(rpd.rp1) * rpd.bstride + idx];
+            rpd.d_acc[2 * rpd.astride + idx] +=
+                rpd.d_baryon[static_cast<std::size_t>(rpd.rp2) * rpd.bstride + idx];
+          }
+        });
   }
 
   return true;

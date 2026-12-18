@@ -39,6 +39,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
@@ -139,21 +140,6 @@ struct UfgCellTask {
   Eint is_subling;
   Real dArea;
 };
-
-inline Eint ufg_find_task(const std::size_t *offs, Eint lo_init, Eint hi_init,
-                          std::size_t pos) noexcept {
-  Eint lo = lo_init;
-  Eint hi = hi_init;
-  while (lo < hi) {
-    const Eint mid = lo + (hi - lo + 1) / 2;
-    if (offs[mid] <= pos) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return lo;
-}
 
 inline Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off, std::size_t src_face,
                              Eint src_nf, Eint side, Eint fld, Eint pi, Eint pj, Eint pk, Eint d0,
@@ -1772,7 +1758,7 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
     }
   }
 
-  /* Flatten 12 buckets into contiguous task + prefix-sum arrays */
+  /* Flatten 12 buckets into contiguous task + per-bucket prefix-sum arrays */
   std::vector<UfgCellTask> h_cell_tasks;
   std::size_t total_ct = 0;
   for (Eint b = 0; b < 12; ++b) {
@@ -1780,25 +1766,27 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
   }
   h_cell_tasks.reserve(total_ct);
   std::vector<std::size_t> h_cell_offs;
-  h_cell_offs.reserve(total_ct + 1u);
-  h_cell_offs.push_back(0);
+  h_cell_offs.reserve(total_ct + 12u);
 
   Eint bucket_t_beg[12] = {};
   Eint bucket_t_end[12] = {};
-  std::size_t bucket_f_beg[12] = {};
-  std::size_t bucket_f_end[12] = {};
-  std::size_t cell_face_acc = 0;
+  std::size_t bucket_off_beg[12] = {};
+  std::size_t bucket_work[12] = {};
+  std::size_t total_cell_work = 0;
   for (Eint b = 0; b < 12; ++b) {
     bucket_t_beg[b] = static_cast<Eint>(h_cell_tasks.size());
-    bucket_f_beg[b] = cell_face_acc;
+    bucket_off_beg[b] = h_cell_offs.size();
+    std::size_t b_acc = 0;
+    h_cell_offs.push_back(0);
     for (const UfgCellTask &ct : h_buckets[b]) {
       h_cell_tasks.push_back(ct);
-      cell_face_acc += static_cast<std::size_t>(ct.nx) * static_cast<std::size_t>(ct.ny) *
-                       static_cast<std::size_t>(ct.nz);
-      h_cell_offs.push_back(cell_face_acc);
+      b_acc += static_cast<std::size_t>(ct.nx) * static_cast<std::size_t>(ct.ny) *
+               static_cast<std::size_t>(ct.nz);
+      h_cell_offs.push_back(b_acc);
     }
     bucket_t_end[b] = static_cast<Eint>(h_cell_tasks.size());
-    bucket_f_end[b] = cell_face_acc;
+    bucket_work[b] = b_acc;
+    total_cell_work += b_acc;
   }
 
   std::vector<std::size_t> h_bf_offs;
@@ -1811,7 +1799,7 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
     h_bf_offs.push_back(total_bf_faces);
   }
 
-  if (total_bf_faces == 0 && cell_face_acc == 0) {
+  if (total_bf_faces == 0 && total_cell_work == 0) {
 #ifdef TRANSFER
     for (grid *parent : touched_parents) {
       parent->MarkRTFieldsDirty();
@@ -1844,34 +1832,29 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
 
   /* Pass 0: Batched BoundaryFluxesThisTimeStep update */
   if (total_bf_faces > 0) {
-    const Eint nbf_tasks = static_cast<Eint>(h_bf_tasks.size());
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(d_meta, d_bft, d_bfo)
-#endif
-    for (std::size_t fidx_g = 0; fidx_g < total_bf_faces; ++fidx_g) {
-      const Eint ti = ufg_find_task(d_bfo, 0, nbf_tasks - 1, fidx_g);
-      const UfgBfTask &t = d_bft[ti];
-      const Eint fpos = static_cast<Eint>(fidx_g - d_bfo[ti]);
-      const Eint nplane = t.nx * t.ny;
-      const Eint kk = fpos / nplane;
-      const Eint rem = fpos - kk * nplane;
-      const Eint jj = rem / t.nx;
-      const Eint ii = rem - jj * t.nx;
-      const std::size_t gfidx = static_cast<std::size_t>(
-          (t.s0 + ii - t.gfs0) + (t.s1 + jj - t.gfs1) * t.gfd0 +
-          (t.s2 + kk - t.gfs2) * t.gfd1 * t.gfd0);
-      const Eint nlist = d_meta->nlist;
-      for (Eint fi = 0; fi < nlist; ++fi) {
-        const Eint fld = d_meta->list[fi];
-        const Real ref_val = ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf,
-                                              t.side, fld, ii, jj, kk, t.d0, t.d1, t.rx, t.ry,
-                                              t.rz, t.dArea);
-        const std::size_t dst_idx =
-            t.bf_dim_off + static_cast<std::size_t>(t.side * t.bf_nf + fld) * t.bf_face + gfidx;
-        t.d_bf[dst_idx] = ref_val;
-      }
-    }
+    enzo::batch::for_each_segmented(
+        d_bfo, h_bf_tasks.size(), total_bf_faces, [=](std::size_t ti, std::size_t fpos_s) {
+          const UfgBfTask &t = d_bft[ti];
+          const Eint fpos = static_cast<Eint>(fpos_s);
+          const Eint nplane = t.nx * t.ny;
+          const Eint kk = fpos / nplane;
+          const Eint rem = fpos - kk * nplane;
+          const Eint jj = rem / t.nx;
+          const Eint ii = rem - jj * t.nx;
+          const std::size_t gfidx =
+              static_cast<std::size_t>((t.s0 + ii - t.gfs0) + (t.s1 + jj - t.gfs1) * t.gfd0 +
+                                       (t.s2 + kk - t.gfs2) * t.gfd1 * t.gfd0);
+          const Eint nlist = d_meta->nlist;
+          for (Eint fi = 0; fi < nlist; ++fi) {
+            const Eint fld = d_meta->list[fi];
+            const Real ref_val =
+                ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, t.side, fld,
+                                 ii, jj, kk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
+            const std::size_t dst_idx =
+                t.bf_dim_off + static_cast<std::size_t>(t.side * t.bf_nf + fld) * t.bf_face + gfidx;
+            t.d_bf[dst_idx] = ref_val;
+          }
+        });
   }
 
   /* Passes 1..12: Strictly race-free batched BaryonField corrections per (is_subling, dim, side) */
@@ -1891,23 +1874,16 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
   const Real min_col = Real(1e-5) * static_cast<Real>(tiny_number);
 
   for (Eint b = 0; b < 12; ++b) {
-    const std::size_t f_beg = bucket_f_beg[b];
-    const std::size_t f_end = bucket_f_end[b];
-    if (f_end <= f_beg) {
+    const std::size_t nwork = bucket_work[b];
+    if (nwork == 0) {
       continue;
     }
-    const Eint t_lo = bucket_t_beg[b];
-    const Eint t_hi = bucket_t_end[b] - 1;
-    const std::size_t nwork = f_end - f_beg;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(d_meta, d_ct, d_co)
-#endif
-    for (std::size_t w = 0; w < nwork; ++w) {
-      const std::size_t gpos = f_beg + w;
-      const Eint ti = ufg_find_task(d_co, t_lo, t_hi, gpos);
-      const UfgCellTask &t = d_ct[ti];
-      const Eint fpos = static_cast<Eint>(gpos - d_co[ti]);
+    const std::size_t n_seg = static_cast<std::size_t>(bucket_t_end[b] - bucket_t_beg[b]);
+    const std::size_t *d_co_b = d_co + bucket_off_beg[b];
+    const UfgCellTask *d_ct_b = d_ct + bucket_t_beg[b];
+    enzo::batch::for_each_segmented(d_co_b, n_seg, nwork, [=](std::size_t ti, std::size_t fpos_s) {
+      const UfgCellTask &t = d_ct_b[ti];
+      const Eint fpos = static_cast<Eint>(fpos_s);
       const Eint nplane = t.nx * t.ny;
       const Eint kk = fpos / nplane;
       const Eint rem = fpos - kk * nplane;
@@ -1919,7 +1895,8 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
            static_cast<std::size_t>(t.s1 + jj)) *
               static_cast<std::size_t>(t.gd0) +
           static_cast<std::size_t>(t.s0 + ii);
-      const std::size_t cidx = (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
+      const std::size_t cidx =
+          (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
 
       const std::size_t fidx = static_cast<std::size_t>(
           ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
@@ -1956,9 +1933,9 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
         const Real init_v =
             t.d_init[t.init_dim_off +
                      static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face + fidx];
-        const Real ref_v = ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf,
-                                            ref_side, fld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry,
-                                            t.rz, t.dArea);
+        const Real ref_v =
+            ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld, pi,
+                             pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
         fp[cidx] += sgn * (init_v - ref_v);
         if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
           fp[cidx] = min_col;
@@ -2011,7 +1988,7 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
           d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
         }
       }
-    }
+    });
   }
 
 #ifdef TRANSFER

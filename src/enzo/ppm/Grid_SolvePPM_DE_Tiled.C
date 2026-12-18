@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
@@ -113,17 +114,8 @@ inline std::size_t gd_cw_offset(const PpmGridDesc &gd, Eint axis) noexcept {
 }
 
 inline Eint find_grid_index(const std::size_t *offsets, Eint ngrids, std::size_t idx) noexcept {
-  Eint lo = 0;
-  Eint hi = ngrids - 1;
-  while (lo < hi) {
-    const Eint mid = lo + (hi - lo + 1) / 2;
-    if (offsets[mid] <= idx) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return lo;
+  return static_cast<Eint>(
+      enzo::batch::upper_bound_segment(offsets, static_cast<std::size_t>(ngrids), idx));
 }
 
 inline Eint dir_vel_field(const enzo::eos::FieldIndexBundle &fb, Eint dir, Eint comp) noexcept {

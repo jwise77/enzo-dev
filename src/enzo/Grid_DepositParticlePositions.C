@@ -29,6 +29,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -725,11 +726,6 @@ struct DppPairDesc {
   Eint npart;
 };
 
-struct DppTile {
-  Eint desc_idx;
-  Eint start_idx;
-};
-
 }  // namespace
 
 bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,
@@ -768,11 +764,10 @@ bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], 
     }
   }
 
-  constexpr Eint kTile = 256;
   std::vector<DppZeroDesc> h_zeros;
-  std::vector<DppTile> h_ztiles;
+  std::vector<enzo::batch::BatchTile> h_ztiles;
   std::vector<DppPairDesc> h_pairs;
-  std::vector<DppTile> h_ptiles;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
   h_zeros.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
   h_pairs.reserve(static_cast<std::size_t>(EndGrid - StartGrid) * 4);
 
@@ -825,9 +820,8 @@ bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], 
     }
     const Eint pidx = static_cast<Eint>(h_pairs.size());
     h_pairs.push_back(pd);
-    for (Eint s0 = 0; s0 < pd.npart; s0 += kTile) {
-      h_ptiles.push_back({pidx, s0});
-    }
+    enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pidx),
+                                    static_cast<std::int32_t>(pd.npart));
   };
 
   for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -852,9 +846,8 @@ bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], 
     }
     const Eint zidx = static_cast<Eint>(h_zeros.size());
     h_zeros.push_back({d_field, gsize});
-    for (Eint s0 = 0; s0 < gsize; s0 += kTile) {
-      h_ztiles.push_back({zidx, s0});
-    }
+    enzo::batch::append_batch_tiles(h_ztiles, static_cast<std::int32_t>(zidx),
+                                    static_cast<std::int32_t>(gsize));
 
     add_pair(tg, tg, TimeMidStep, d_field);
     if (he->NextGridNextLevel != NULL) {
@@ -894,44 +887,32 @@ bool EnzoGpuBatch::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], 
 
   /* Kernel 1: Batch-zero all target GravitatingMassFieldParticles slabs on GPU. */
   if (!h_ztiles.empty()) {
-    const std::uint32_t nthr = static_cast<std::uint32_t>(h_ztiles.size() * kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_z, d_zt)
-#endif
-    for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-      const std::uint32_t bid = wi >> 8;
-      const Eint tid = static_cast<Eint>(wi & 255u);
-      const DppTile tile = d_zt[bid];
-      const DppZeroDesc zd = d_z[tile.desc_idx];
-      const Eint idx = tile.start_idx + tid;
-      if (idx < zd.size) {
-        zd.d_ptr[idx] = Real(0.0);
-      }
-    }
+    enzo::batch::for_each_tiled_batch<256>(
+        d_zt, h_ztiles.size(), [d_z](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const DppZeroDesc zd = d_z[desc_idx];
+          const Eint idx = static_cast<Eint>(idx_i32);
+          if (idx < zd.size) {
+            zd.d_ptr[idx] = Real(0.0);
+          }
+        });
   }
 
   /* Kernel 2: Batch-deposit all local + descendant particles into GravitatingMassFieldParticles. */
   if (!h_ptiles.empty()) {
-    const std::uint32_t nthr = static_cast<std::uint32_t>(h_ptiles.size() * kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_p, d_pt)
-#endif
-    for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-      const std::uint32_t bid = wi >> 8;
-      const Eint tid = static_cast<Eint>(wi & 255u);
-      const DppTile tile = d_pt[bid];
-      const DppPairDesc pd = d_p[tile.desc_idx];
-      const Eint pidx = tile.start_idx + tid;
-      if (pidx < pd.npart) {
-        const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
-        const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
-        const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
-        const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
-        const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
-        enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx], pd.dp,
-                                             pd.d_field);
-      }
-    }
+    enzo::batch::for_each_tiled_batch<256>(
+        d_pt, h_ptiles.size(), [d_p](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+          const DppPairDesc pd = d_p[desc_idx];
+          const Eint pidx = static_cast<Eint>(pidx_i32);
+          if (pidx < pd.npart) {
+            const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
+            const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
+            const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
+            const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
+            const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
+            enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx],
+                                                 pd.dp, pd.d_field);
+          }
+        });
   }
   return true;
 }
@@ -942,11 +923,6 @@ struct StarScanGridDesc {
   const Eint *d_type;
   Eint npart;
   Eint orig_idx;
-};
-
-struct StarScanTile {
-  Eint desc_idx;
-  Eint start_idx;
 };
 
 }  // namespace
@@ -963,9 +939,8 @@ void EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint 
     return;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<StarScanGridDesc> h_descs;
-  std::vector<StarScanTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(ngrids));
 
   for (Eint i = 0; i < ngrids; ++i) {
@@ -980,9 +955,8 @@ void EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint 
         g->GetDeviceParticleType() != nullptr) {
       const Eint di = static_cast<Eint>(h_descs.size());
       h_descs.push_back({g->GetDeviceParticleType(), g->NumberOfParticles, i});
-      for (Eint p0 = 0; p0 < g->NumberOfParticles; p0 += kTile) {
-        h_tiles.push_back({di, p0});
-      }
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                      static_cast<std::int32_t>(g->NumberOfParticles));
     }
   }
 
@@ -1003,32 +977,26 @@ void EnzoGpuBatch::ScanNewStarParticleCandidatesDevice(grid *const *grids, Eint 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
   auto *d_flags = pack.device_ptr(s_flags);
-  const std::uint32_t nthr = static_cast<std::uint32_t>(h_tiles.size() * kTile);
   const Eint rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_tiles, d_flags)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const StarScanTile tile = d_tiles[bid];
-    const StarScanGridDesc gd = d_descs[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < gd.npart) {
-      const Eint pt = gd.d_type[pidx];
-      if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
-          pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
-          pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
-          pt == -PARTICLE_TYPE_MBH || (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_descs, d_flags, rad_fb](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+        const StarScanGridDesc gd = d_descs[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < gd.npart) {
+          const Eint pt = gd.d_type[pidx];
+          if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
+              pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
+              pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
+              pt == -PARTICLE_TYPE_MBH || (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        d_flags[tile.desc_idx] = 1;
-      }
-    }
-  }
+            d_flags[desc_idx] = 1;
+          }
+        }
+      });
 
   pack.download_slice(s_flags, 0, enzo::target::FieldGroupIndex::kCount);
   const auto *h_flags = pack.host_ptr(s_flags);
@@ -1075,11 +1043,6 @@ struct PmffGridDesc {
   Eint gsize;
   Eint nwords;
   Eint grid_idx;
-};
-
-struct PmffTile {
-  Eint desc_idx;
-  Eint start_idx;
 };
 
 }  // namespace
@@ -1176,10 +1139,9 @@ bool EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEnt
       enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ParticleMassMethod]));
   const Real max_pmass = Real(0.99999) * thresh4;
 
-  constexpr Eint kTile = 256;
   std::vector<PmffGridDesc> h_descs;
-  std::vector<PmffTile> h_ptiles;
-  std::vector<PmffTile> h_wtiles;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<enzo::batch::BatchTile> h_wtiles;
   h_descs.reserve(static_cast<std::size_t>(nloc));
 
   std::size_t total_pmff_elems = 0;
@@ -1232,12 +1194,10 @@ bool EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEnt
     total_pmff_elems += static_cast<std::size_t>(gsize);
     total_bit_words += static_cast<std::size_t>(nwords);
 
-    for (Eint p0 = 0; p0 < gd.npart; p0 += kTile) {
-      h_ptiles.push_back({di, p0});
-    }
-    for (Eint w0 = 0; w0 < nwords; w0 += kTile) {
-      h_wtiles.push_back({di, w0});
-    }
+    enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(di),
+                                    static_cast<std::int32_t>(gd.npart));
+    enzo::batch::append_batch_tiles(h_wtiles, static_cast<std::int32_t>(di),
+                                    static_cast<std::int32_t>(nwords));
   }
 
   if (h_descs.empty()) {
@@ -1274,54 +1234,42 @@ bool EnzoGpuBatch::DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEnt
   auto *d_any = pack.device_ptr(s_any);
 
   /* Kernel 1: Batch CIC-deposit all particles on this level into d_pmff_base. */
-  const std::uint32_t nthr_p = static_cast<std::uint32_t>(h_ptiles.size() * kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_pt)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr_p; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const PmffTile tile = d_pt[bid];
-    const PmffGridDesc gd = d_descs[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < gd.npart) {
-      enzo::cic::deposit_particle_nd<true>(gd.px[pidx], gd.py[pidx], gd.pz[pidx], Real(0.0),
-                                           Real(0.0), Real(0.0), gd.pm[pidx], gd.dp, gd.d_pmff);
-    }
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_pt, h_ptiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+        const PmffGridDesc gd = d_descs[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < gd.npart) {
+          enzo::cic::deposit_particle_nd<true>(gd.px[pidx], gd.py[pidx], gd.pz[pidx], Real(0.0),
+                                               Real(0.0), Real(0.0), gd.pm[pidx], gd.dp, gd.d_pmff);
+        }
+      });
 
   /* Kernel 2: Threshold d_pmff_base > thresh4 into 1-bit-per-cell words (1 thread per 32 cells,
      0 atomics for bit packing) and flag d_any[desc_idx] when non-zero. */
-  const std::uint32_t nthr_w = static_cast<std::uint32_t>(h_wtiles.size() * kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_wt, d_any)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr_w; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const PmffTile tile = d_wt[bid];
-    const PmffGridDesc gd = d_descs[tile.desc_idx];
-    const Eint widx = tile.start_idx + tid;
-    if (widx < gd.nwords) {
-      const Eint c0 = widx << 5;
-      const Eint rem = gd.gsize - c0;
-      const Eint cnt = (rem < 32) ? rem : 32;
-      std::uint32_t mask = 0u;
-      for (Eint b = 0; b < cnt; ++b) {
-        if (gd.d_pmff[c0 + b] > thresh4) {
-          mask |= (1u << b);
-        }
-      }
-      gd.d_bits[widx] = mask;
-      if (mask != 0u) {
+  enzo::batch::for_each_tiled_batch<256>(
+      d_wt, h_wtiles.size(),
+      [d_descs, d_any, thresh4](std::int32_t desc_idx, std::int32_t widx_i32) noexcept {
+        const PmffGridDesc gd = d_descs[desc_idx];
+        const Eint widx = static_cast<Eint>(widx_i32);
+        if (widx < gd.nwords) {
+          const Eint c0 = widx << 5;
+          const Eint rem = gd.gsize - c0;
+          const Eint cnt = (rem < 32) ? rem : 32;
+          std::uint32_t mask = 0u;
+          for (Eint b = 0; b < cnt; ++b) {
+            if (gd.d_pmff[c0 + b] > thresh4) {
+              mask |= (1u << b);
+            }
+          }
+          gd.d_bits[widx] = mask;
+          if (mask != 0u) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        d_any[tile.desc_idx] = 1;
-      }
-    }
-  }
+            d_any[desc_idx] = 1;
+          }
+        }
+      });
 
   pack.download_slice(s_any, 0, enzo::target::FieldGroupIndex::kCount);
   const auto *h_any = pack.host_ptr(s_any);
@@ -1354,11 +1302,6 @@ struct MoveCopyDesc {
   Eint dst_off;
   Real mass_scale;
   Eint apply_scale;
-};
-
-struct MoveTile {
-  Eint desc_idx;
-  Eint start_idx;
 };
 
 struct SibScanDesc {
@@ -1484,9 +1427,8 @@ bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint 
     return true;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<MoveCopyDesc> h_descs;
-  std::vector<MoveTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(active_groups.size() * 4);
 
   std::size_t pos_off[MAX_DIMENSION], vel_off[MAX_DIMENSION];
@@ -1503,9 +1445,8 @@ bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint 
       h_descs.push_back({ag.parent->GetDeviceParticleSlab(), ag.d_new_slab,
                          ag.parent->GetParticleSlabCapacity(), ag.total_p,
                          ag.parent->NumberOfParticles, 0, Real(1.0), 0});
-      for (Eint p0 = 0; p0 < ag.parent->NumberOfParticles; p0 += kTile) {
-        h_tiles.push_back({di, p0});
-      }
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                      static_cast<std::int32_t>(ag.parent->NumberOfParticles));
       running_off += ag.parent->NumberOfParticles;
     }
     for (Eint ci = 0; ci < ag.child_cnt; ++ci) {
@@ -1516,9 +1457,8 @@ bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint 
       const Eint di = static_cast<Eint>(h_descs.size());
       h_descs.push_back({ch->GetDeviceParticleSlab(), ag.d_new_slab, ch->GetParticleSlabCapacity(),
                          ag.total_p, ch->NumberOfParticles, running_off, ag.mass_decrease, 1});
-      for (Eint p0 = 0; p0 < ch->NumberOfParticles; p0 += kTile) {
-        h_tiles.push_back({di, p0});
-      }
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                      static_cast<std::int32_t>(ch->NumberOfParticles));
       running_off += ch->NumberOfParticles;
     }
   }
@@ -1533,23 +1473,18 @@ bool EnzoGpuBatch::MoveAllParticlesLevelDevice(grid *const *parents, const Eint 
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::uint32_t nthr = static_cast<std::uint32_t>(h_tiles.size() * kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_tiles)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const MoveTile tile = d_tiles[bid];
-    const MoveCopyDesc desc = d_descs[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < desc.npart) {
-      enzo::slab::copy_one_particle_3d(desc.src_slab, desc.src_cap, pidx, desc.dst_slab,
-                                       desc.dst_cap, desc.dst_off + pidx, nattr, desc.mass_scale,
-                                       desc.apply_scale != 0);
-    }
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_descs, nattr](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+        const MoveCopyDesc desc = d_descs[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < desc.npart) {
+          enzo::slab::copy_one_particle_3d(desc.src_slab, desc.src_cap, pidx, desc.dst_slab,
+                                           desc.dst_cap, desc.dst_off + pidx, nattr,
+                                           desc.mass_scale, desc.apply_scale != 0);
+        }
+      });
 
   /* All old parent/child slabs have been read; adopt new device slabs and clear children. */
   for (ActiveGroup &ag : active_groups) {
@@ -1575,9 +1510,8 @@ void EnzoGpuBatch::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ng
     return;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<SibScanDesc> h_descs;
-  std::vector<MoveTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(ngrids));
 
   for (Eint gi = 0; gi < ngrids; ++gi) {
@@ -1604,9 +1538,8 @@ void EnzoGpuBatch::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ng
                        g->GridStartIndex[0], g->GridEndIndex[0], g->GridStartIndex[1],
                        g->GridEndIndex[1], g->GridStartIndex[2], g->GridEndIndex[2],
                        g->NumberOfParticles, gi});
-    for (Eint p0 = 0; p0 < g->NumberOfParticles; p0 += kTile) {
-      h_tiles.push_back({di, p0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
+                                    static_cast<std::int32_t>(g->NumberOfParticles));
   }
 
   if (h_descs.empty()) {
@@ -1626,34 +1559,28 @@ void EnzoGpuBatch::ScanSiblingParticleCrossersDevice(grid *const *grids, Eint ng
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
   auto *d_flags = pack.device_ptr(s_flags);
-  const std::uint32_t nthr = static_cast<std::uint32_t>(h_tiles.size() * kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_tiles, d_flags)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const MoveTile tile = d_tiles[bid];
-    const SibScanDesc sd = d_descs[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < sd.npart) {
-      const FLOAT fx = (sd.px[pidx] - sd.cle0) * sd.inv_cw0;
-      const FLOAT fy = (sd.py[pidx] - sd.cle1) * sd.inv_cw1;
-      const FLOAT fz = (sd.pz[pidx] - sd.cle2) * sd.inv_cw2;
-      const bool inside =
-          (fx >= static_cast<FLOAT>(sd.gs0) && fx < static_cast<FLOAT>(sd.ge0 + 1) &&
-           fy >= static_cast<FLOAT>(sd.gs1) && fy < static_cast<FLOAT>(sd.ge1 + 1) &&
-           fz >= static_cast<FLOAT>(sd.gs2) && fz < static_cast<FLOAT>(sd.ge2 + 1));
-      if (!inside) {
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_descs, d_flags](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+        const SibScanDesc sd = d_descs[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < sd.npart) {
+          const FLOAT fx = (sd.px[pidx] - sd.cle0) * sd.inv_cw0;
+          const FLOAT fy = (sd.py[pidx] - sd.cle1) * sd.inv_cw1;
+          const FLOAT fz = (sd.pz[pidx] - sd.cle2) * sd.inv_cw2;
+          const bool inside =
+              (fx >= static_cast<FLOAT>(sd.gs0) && fx < static_cast<FLOAT>(sd.ge0 + 1) &&
+               fy >= static_cast<FLOAT>(sd.gs1) && fy < static_cast<FLOAT>(sd.ge1 + 1) &&
+               fz >= static_cast<FLOAT>(sd.gs2) && fz < static_cast<FLOAT>(sd.ge2 + 1));
+          if (!inside) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        d_flags[tile.desc_idx] = 1;
-      }
-    }
-  }
+            d_flags[desc_idx] = 1;
+          }
+        }
+      });
 
   pack.download_slice(s_flags, 0, enzo::target::FieldGroupIndex::kCount);
   const auto *h_flags = pack.host_ptr(s_flags);
@@ -1680,11 +1607,10 @@ bool EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHie
     return false;
   }
 
-  constexpr Eint kTile = 256;
   std::vector<grid *> active_pars;
   std::vector<DistParDesc> h_pars;
   std::vector<DistChildBox> h_boxes;
-  std::vector<MoveTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   active_pars.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_pars.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_boxes.reserve(static_cast<std::size_t>(NumberOfSubgrids));
@@ -1769,9 +1695,8 @@ bool EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHie
                       par->GridEndIndex[1], par->GridStartIndex[2], par->GridEndIndex[2],
                       par->GetParticleSlabCapacity(), par->NumberOfParticles, total_p, cstart, cend,
                       mass_inc, pi});
-    for (Eint p0 = 0; p0 < par->NumberOfParticles; p0 += kTile) {
-      h_tiles.push_back({pi, p0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(pi),
+                                    static_cast<std::int32_t>(par->NumberOfParticles));
     total_p += par->NumberOfParticles;
   }
 
@@ -1802,54 +1727,49 @@ bool EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHie
   const auto *d_boxes = pack1.device_ptr(s_boxes);
   const auto *d_tiles = pack1.device_ptr(s_tiles);
   auto *d_counts = pack1.device_ptr(s_counts);
-  const std::uint32_t nthr = static_cast<std::uint32_t>(h_tiles.size() * kTile);
 
   /* Kernel 1: Classify every parent particle against direct child integer bounds
      (reverse scan matches ZeroSolutionUnderSubgrid last-writer-wins bit-for-bit). */
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_pars, d_boxes, d_tiles, d_dest_sid, d_counts)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const MoveTile tile = d_tiles[bid];
-    const DistParDesc pd = d_pars[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < pd.npart) {
-      Eint i0 = static_cast<Eint>((pd.px[pidx] - pd.cle0) * pd.inv_cw0);
-      Eint j0 = static_cast<Eint>((pd.py[pidx] - pd.cle1) * pd.inv_cw1);
-      Eint k0 = static_cast<Eint>((pd.pz[pidx] - pd.cle2) * pd.inv_cw2);
-      if (i0 < pd.gs0)
-        i0 = pd.gs0;
-      else if (i0 > pd.ge0)
-        i0 = pd.ge0;
-      if (j0 < pd.gs1)
-        j0 = pd.gs1;
-      else if (j0 > pd.ge1)
-        j0 = pd.ge1;
-      if (k0 < pd.gs2)
-        k0 = pd.gs2;
-      else if (k0 > pd.ge2)
-        k0 = pd.ge2;
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_pars, d_boxes, d_dest_sid, d_counts, nsub](std::int32_t desc_idx,
+                                                    std::int32_t pidx_i32) noexcept {
+        const DistParDesc pd = d_pars[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < pd.npart) {
+          Eint i0 = static_cast<Eint>((pd.px[pidx] - pd.cle0) * pd.inv_cw0);
+          Eint j0 = static_cast<Eint>((pd.py[pidx] - pd.cle1) * pd.inv_cw1);
+          Eint k0 = static_cast<Eint>((pd.pz[pidx] - pd.cle2) * pd.inv_cw2);
+          if (i0 < pd.gs0)
+            i0 = pd.gs0;
+          else if (i0 > pd.ge0)
+            i0 = pd.ge0;
+          if (j0 < pd.gs1)
+            j0 = pd.gs1;
+          else if (j0 > pd.ge1)
+            j0 = pd.ge1;
+          if (k0 < pd.gs2)
+            k0 = pd.gs2;
+          else if (k0 > pd.ge2)
+            k0 = pd.ge2;
 
-      Eint sid = -1;
-      for (Eint c = pd.child_end - 1; c >= pd.child_start; --c) {
-        const DistChildBox b = d_boxes[c];
-        if (i0 >= b.si0 && i0 <= b.ei0 && j0 >= b.si1 && j0 <= b.ei1 && k0 >= b.si2 &&
-            k0 <= b.ei2) {
-          sid = b.sid;
-          break;
-        }
-      }
-      d_dest_sid[pd.part_off + pidx] = sid;
-      const Eint slot = (sid >= 0) ? sid : (nsub + pd.par_idx);
+          Eint sid = -1;
+          for (Eint c = pd.child_end - 1; c >= pd.child_start; --c) {
+            const DistChildBox b = d_boxes[c];
+            if (i0 >= b.si0 && i0 <= b.ei0 && j0 >= b.si1 && j0 <= b.ei1 && k0 >= b.si2 &&
+                k0 <= b.ei2) {
+              sid = b.sid;
+              break;
+            }
+          }
+          d_dest_sid[pd.part_off + pidx] = sid;
+          const Eint slot = (sid >= 0) ? sid : (nsub + pd.par_idx);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-      d_counts[slot] += 1;
-    }
-  }
+          d_counts[slot] += 1;
+        }
+      });
 
   pack1.download_slice(s_counts, 0, enzo::target::FieldGroupIndex::kCount);
   const auto *h_counts = pack1.host_ptr(s_counts);
@@ -1908,34 +1828,23 @@ bool EnzoGpuBatch::DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHie
 
   /* Kernel 2: Scatter particles directly device-to-device into new subgrid slabs
      (with MassIncrease) and compacting parent slabs (unchanged mass). */
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_pars, d_tiles, d_dest_sid, d_dst, d_cur)
-#endif
-  for (std::uint32_t wi = 0; wi < nthr; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const MoveTile tile = d_tiles[bid];
-    const DistParDesc pd = d_pars[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx < pd.npart) {
-      const Eint sid = d_dest_sid[pd.part_off + pidx];
-      const Eint slot = (sid >= 0) ? sid : (nsub + pd.par_idx);
-      const DistDstDesc dst = d_dst[slot];
-      if (dst.d_slab != nullptr) {
-        Eint didx = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-        {
-          didx = d_cur[slot];
-          d_cur[slot] += 1;
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(),
+      [d_pars, d_dest_sid, d_dst, d_cur, nsub, nattr](std::int32_t desc_idx,
+                                                      std::int32_t pidx_i32) noexcept {
+        const DistParDesc pd = d_pars[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx < pd.npart) {
+          const Eint sid = d_dest_sid[pd.part_off + pidx];
+          const Eint slot = (sid >= 0) ? sid : (nsub + pd.par_idx);
+          const DistDstDesc dst = d_dst[slot];
+          if (dst.d_slab != nullptr) {
+            const Eint didx = enzo::batch::atomic_claim_slot(&d_cur[slot]);
+            enzo::slab::copy_one_particle_3d(pd.src_slab, pd.src_cap, pidx, dst.d_slab, dst.cap,
+                                             didx, nattr, pd.mass_inc, sid >= 0);
+          }
         }
-        enzo::slab::copy_one_particle_3d(pd.src_slab, pd.src_cap, pidx, dst.d_slab, dst.cap, didx,
-                                         nattr, pd.mass_inc, sid >= 0);
-      }
-    }
-  }
+      });
 
   enzo::device_pool::free_device_slab(d_dest_sid, dest_sid_bytes);
 

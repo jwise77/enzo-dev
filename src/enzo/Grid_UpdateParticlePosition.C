@@ -26,6 +26,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
@@ -330,11 +331,6 @@ struct UppGridDesc {
   FLOAT coef2;
 };
 
-struct UppTile {
-  Eint desc_idx;
-  Eint start_idx;
-};
-
 }  // namespace
 
 bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids) {
@@ -345,9 +341,9 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
     return true;
   }
 
-  constexpr Eint kTile = 256;
+  constexpr std::int32_t kTile = 256;
   std::vector<UppGridDesc> h_descs;
-  std::vector<UppTile> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
@@ -414,11 +410,9 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
       gd.coef2 = FLOAT(1.0);
     }
 
-    const Eint di = static_cast<Eint>(h_descs.size());
+    const std::int32_t di = static_cast<std::int32_t>(h_descs.size());
     h_descs.push_back(gd);
-    for (Eint p0 = 0; p0 < gd.npart; p0 += kTile) {
-      h_tiles.push_back({di, p0});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, di, static_cast<std::int32_t>(gd.npart), kTile);
   }
 
   if (h_tiles.empty()) {
@@ -435,68 +429,62 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_tiles)
-#endif
-  for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-    const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-    const UppTile tile = d_tiles[bid];
-    const UppGridDesc gd = d_descs[tile.desc_idx];
-    const Eint pidx = tile.start_idx + tid;
-    if (pidx >= gd.npart) {
-      continue;
-    }
-    if (gd.has_accel == 0) {
-      gd.px[pidx] += gd.pos_coef * gd.vx[pidx];
-      if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr) {
-        gd.py[pidx] += gd.pos_coef * gd.vy[pidx];
-      }
-      if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr) {
-        gd.pz[pidx] += gd.pos_coef * gd.vz[pidx];
-      }
-    } else if (gd.comoving != 0) {
-      {
-        const Real a_dt = gd.ax[pidx] * gd.half_dt;
-        const Real v_half = static_cast<Real>((gd.coef1 * gd.vx[pidx] + a_dt) * gd.coef2);
-        gd.px[pidx] += gd.pos_coef * v_half;
-        gd.vx[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-      }
-      if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
-        const Real a_dt = gd.ay[pidx] * gd.half_dt;
-        const Real v_half = static_cast<Real>((gd.coef1 * gd.vy[pidx] + a_dt) * gd.coef2);
-        gd.py[pidx] += gd.pos_coef * v_half;
-        gd.vy[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-      }
-      if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
-        const Real a_dt = gd.az[pidx] * gd.half_dt;
-        const Real v_half = static_cast<Real>((gd.coef1 * gd.vz[pidx] + a_dt) * gd.coef2);
-        gd.pz[pidx] += gd.pos_coef * v_half;
-        gd.vz[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-      }
-    } else {
-      {
-        const Real a_dt = gd.ax[pidx] * gd.half_dt;
-        const Real v_half = gd.vx[pidx] + a_dt;
-        gd.px[pidx] += gd.pos_coef * v_half;
-        gd.vx[pidx] = v_half + a_dt;
-      }
-      if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
-        const Real a_dt = gd.ay[pidx] * gd.half_dt;
-        const Real v_half = gd.vy[pidx] + a_dt;
-        gd.py[pidx] += gd.pos_coef * v_half;
-        gd.vy[pidx] = v_half + a_dt;
-      }
-      if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
-        const Real a_dt = gd.az[pidx] * gd.half_dt;
-        const Real v_half = gd.vz[pidx] + a_dt;
-        gd.pz[pidx] += gd.pos_coef * v_half;
-        gd.vz[pidx] = v_half + a_dt;
-      }
-    }
-  }
+  enzo::batch::for_each_tiled_batch<kTile>(
+      d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+        const UppGridDesc gd = d_descs[desc_idx];
+        const Eint pidx = static_cast<Eint>(pidx_i32);
+        if (pidx >= gd.npart) {
+          return;
+        }
+        if (gd.has_accel == 0) {
+          gd.px[pidx] += gd.pos_coef * gd.vx[pidx];
+          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr) {
+            gd.py[pidx] += gd.pos_coef * gd.vy[pidx];
+          }
+          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr) {
+            gd.pz[pidx] += gd.pos_coef * gd.vz[pidx];
+          }
+        } else if (gd.comoving != 0) {
+          {
+            const Real a_dt = gd.ax[pidx] * gd.half_dt;
+            const Real v_half = static_cast<Real>((gd.coef1 * gd.vx[pidx] + a_dt) * gd.coef2);
+            gd.px[pidx] += gd.pos_coef * v_half;
+            gd.vx[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
+          }
+          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
+            const Real a_dt = gd.ay[pidx] * gd.half_dt;
+            const Real v_half = static_cast<Real>((gd.coef1 * gd.vy[pidx] + a_dt) * gd.coef2);
+            gd.py[pidx] += gd.pos_coef * v_half;
+            gd.vy[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
+          }
+          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
+            const Real a_dt = gd.az[pidx] * gd.half_dt;
+            const Real v_half = static_cast<Real>((gd.coef1 * gd.vz[pidx] + a_dt) * gd.coef2);
+            gd.pz[pidx] += gd.pos_coef * v_half;
+            gd.vz[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
+          }
+        } else {
+          {
+            const Real a_dt = gd.ax[pidx] * gd.half_dt;
+            const Real v_half = gd.vx[pidx] + a_dt;
+            gd.px[pidx] += gd.pos_coef * v_half;
+            gd.vx[pidx] = v_half + a_dt;
+          }
+          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
+            const Real a_dt = gd.ay[pidx] * gd.half_dt;
+            const Real v_half = gd.vy[pidx] + a_dt;
+            gd.py[pidx] += gd.pos_coef * v_half;
+            gd.vy[pidx] = v_half + a_dt;
+          }
+          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
+            const Real a_dt = gd.az[pidx] * gd.half_dt;
+            const Real v_half = gd.vz[pidx] + a_dt;
+            gd.pz[pidx] += gd.pos_coef * v_half;
+            gd.vz[pidx] = v_half + a_dt;
+          }
+        }
+      });
 
   return true;
 }

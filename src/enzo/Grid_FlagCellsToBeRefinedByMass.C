@@ -21,6 +21,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -196,11 +197,6 @@ struct FlagGridDesc {
   Eint st_hi[kMaxGpuStaticBoxes][3];
   std::uint8_t skip_k1 = 0;
   std::uint8_t pad[3] = {0, 0, 0};
-};
-
-struct FlagBatchTile {
-  Eint grid_idx;
-  Eint start_idx;
 };
 
 }  // namespace
@@ -392,11 +388,10 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
     }
   }
 
-  constexpr Eint kTile = 256;
   std::vector<FlagGridDesc> h_grids(static_cast<std::size_t>(nloc));
   std::vector<std::uint32_t> h_pmff_bits;
-  std::vector<FlagBatchTile> h_tiles1;
-  std::vector<FlagBatchTile> h_tiles2;
+  std::vector<enzo::batch::BatchTile> h_tiles1;
+  std::vector<enzo::batch::BatchTile> h_tiles2;
 
   std::size_t total_raw_bytes = 0;
   std::size_t total_act_bytes = 0;
@@ -545,17 +540,15 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
     if (!k1_all_zero) {
       gd.raw_off = total_raw_bytes;
       total_raw_bytes += static_cast<std::size_t>(gd.gsize);
-      for (Eint s0 = 0; s0 < gd.gsize; s0 += kTile) {
-        h_tiles1.push_back({gi, s0});
-      }
+      enzo::batch::append_batch_tiles(h_tiles1, static_cast<std::int32_t>(gi),
+                                      static_cast<std::int32_t>(gd.gsize));
     }
 
     if (!k1_all_zero || gd.n_static > 0) {
       gd.act_off = total_act_bytes;
       total_act_bytes += static_cast<std::size_t>(gd.nact);
-      for (Eint s0 = 0; s0 < gd.nact; s0 += kTile) {
-        h_tiles2.push_back({gi, s0});
-      }
+      enzo::batch::append_batch_tiles(h_tiles2, static_cast<std::int32_t>(gi),
+                                      static_cast<std::int32_t>(gd.nact));
     }
   }
 
@@ -565,9 +558,9 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
 
   enzo::staging::StagingPack h2d_pack;
   const auto s_grids = h2d_pack.reserve(h_grids);
-  const auto s_bits =
-      h2d_pack.reserve<std::uint32_t>(h_pmff_bits.empty() ? 1 : h_pmff_bits.size());
-  const auto s_t1 = h2d_pack.reserve<FlagBatchTile>(h_tiles1.empty() ? 1 : h_tiles1.size());
+  const auto s_bits = h2d_pack.reserve<std::uint32_t>(h_pmff_bits.empty() ? 1 : h_pmff_bits.size());
+  const auto s_t1 =
+      h2d_pack.reserve<enzo::batch::BatchTile>(h_tiles1.empty() ? 1 : h_tiles1.size());
   const auto s_t2 = h2d_pack.reserve(h_tiles2);
   const auto s_counts = h2d_pack.reserve<Eint>(static_cast<std::size_t>(nloc));
   h2d_pack.allocate();
@@ -595,7 +588,6 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
 
   /* Kernel 1: Evaluate Methods 2, 4, 6, 8 into compact 1-byte d_raw (0 B Baryons D2H!). */
   if (!h_tiles1.empty()) {
-    const std::size_t nthr = h_tiles1.size() * static_cast<std::size_t>(kTile);
     const Real gamma_m1 = static_cast<Real>(Gamma - 1.0);
     const Real gamma_inv = Real(1.0) / gamma_m1;
     const Real mu_val = static_cast<Real>(Mu);
@@ -609,114 +601,110 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
     const Eint do_m4_or = run_m4_or ? 1 : 0;
     const Eint do_m4_and = run_m4_and ? 1 : 0;
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_grids, d_bits, d_t1, d_raw)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const FlagBatchTile tile = d_t1[bid];
-      const FlagGridDesc gd = d_grids[tile.grid_idx];
-      const Eint idx = tile.start_idx + tid;
-      if (idx >= gd.gsize) {
-        continue;
-      }
-
-      if (do_m4_and) {
-        const std::uint32_t w = d_bits[gd.pmff_word_off + static_cast<std::int64_t>(idx >> 5)];
-        if (((w >> (idx & 31)) & 1u) == 0u) {
-          d_raw[gd.raw_off + static_cast<std::size_t>(idx)] = 0;
-          continue;
-        }
-      }
-
-      bool flagged = false;
-      Real rho = Real(0.0);
-      const std::size_t ui = static_cast<std::size_t>(idx);
-      const std::size_t bs = gd.bstride;
-
-      if (do_m2 || do_m6) {
-        rho = gd.d_baryon[static_cast<std::size_t>(gd.dens_f) * bs + ui];
-      }
-      if (do_m2 && (rho * gd.cell_vol > thresh2)) {
-        flagged = true;
-      }
-      if (!flagged && do_m4_or && gd.pmff_word_off >= 0) {
-        const std::uint32_t w = d_bits[gd.pmff_word_off + static_cast<std::int64_t>(idx >> 5)];
-        if ((w >> (idx & 31)) & 1u) {
-          flagged = true;
-        }
-      }
-      if (!flagged && do_m6) {
-        Real temp_val = cold_T;
-        if (cold_T <= Real(0.0)) {
-          Real ge = Real(0.0);
-          if (dual_e) {
-            ge = gd.d_baryon[static_cast<std::size_t>(gd.ge_f) * bs + ui];
-          } else {
-            const Real te = gd.d_baryon[static_cast<std::size_t>(gd.te_f) * bs + ui];
-            const Real vx = gd.d_baryon[static_cast<std::size_t>(gd.v1_f) * bs + ui];
-            const Real vy = gd.d_baryon[static_cast<std::size_t>(gd.v2_f) * bs + ui];
-            const Real vz = gd.d_baryon[static_cast<std::size_t>(gd.v3_f) * bs + ui];
-            ge = te - Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t1, h_tiles1.size(), [=](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+          const FlagGridDesc gd = d_grids[grid_idx];
+          const Eint idx = static_cast<Eint>(idx_i32);
+          if (idx >= gd.gsize) {
+            return;
           }
-          Real p = gamma_m1 * rho * ge;
-          if (p < tiny_v) {
-            p = tiny_v;
+
+          if (do_m4_and) {
+            if (!enzo::batch::bitmask_test(d_bits + gd.pmff_word_off,
+                                           static_cast<std::size_t>(idx))) {
+              d_raw[gd.raw_off + static_cast<std::size_t>(idx)] = 0;
+              return;
+            }
           }
-          if (ms == 0) {
-            temp_val = enzo::max(gd.temp_units * p * mu_val / enzo::max(rho, tiny_v), Real(1.0));
-          } else {
-            const Real he_sum = gd.d_baryon[static_cast<std::size_t>(gd.hei_f) * bs + ui] +
-                                gd.d_baryon[static_cast<std::size_t>(gd.heii_f) * bs + ui] +
-                                gd.d_baryon[static_cast<std::size_t>(gd.heiii_f) * bs + ui];
-            const Real hi_sum = gd.d_baryon[static_cast<std::size_t>(gd.hi_f) * bs + ui] +
-                                gd.d_baryon[static_cast<std::size_t>(gd.hii_f) * bs + ui] +
-                                gd.d_baryon[static_cast<std::size_t>(gd.de_f) * bs + ui];
-            Real nd_base = Real(0.25) * he_sum + hi_sum;
-            Real nH2 = Real(0.0);
-            if (ms > 1) {
-              nH2 = Real(0.5) * (gd.d_baryon[static_cast<std::size_t>(gd.h2i_f) * bs + ui] +
-                                 gd.d_baryon[static_cast<std::size_t>(gd.h2ii_f) * bs + ui]);
-              const Real nd_safe = (nd_base == Real(0.0)) ? tiny_v : nd_base;
-              const Real t_approx = enzo::max(gd.temp_units * p / (nd_safe + nH2), Real(1.0));
-              Real gamma_h2_inv = Real(2.5);
-              if (nH2 / nd_safe > Real(1e-3)) {
-                const Real x = Real(6100.0) / t_approx;
-                if (x < Real(10.0)) {
-                  const Real ex = enzo::exp(x);
-                  const Real exm1 = ex - Real(1.0);
-                  gamma_h2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
-                }
+
+          bool flagged = false;
+          Real rho = Real(0.0);
+          const std::size_t ui = static_cast<std::size_t>(idx);
+          const std::size_t bs = gd.bstride;
+
+          if (do_m2 || do_m6) {
+            rho = gd.d_baryon[static_cast<std::size_t>(gd.dens_f) * bs + ui];
+          }
+          if (do_m2 && (rho * gd.cell_vol > thresh2)) {
+            flagged = true;
+          }
+          if (!flagged && do_m4_or && gd.pmff_word_off >= 0) {
+            if (enzo::batch::bitmask_test(d_bits + gd.pmff_word_off,
+                                          static_cast<std::size_t>(idx))) {
+              flagged = true;
+            }
+          }
+          if (!flagged && do_m6) {
+            Real temp_val = cold_T;
+            if (cold_T <= Real(0.0)) {
+              Real ge = Real(0.0);
+              if (dual_e) {
+                ge = gd.d_baryon[static_cast<std::size_t>(gd.ge_f) * bs + ui];
+              } else {
+                const Real te = gd.d_baryon[static_cast<std::size_t>(gd.te_f) * bs + ui];
+                const Real vx = gd.d_baryon[static_cast<std::size_t>(gd.v1_f) * bs + ui];
+                const Real vy = gd.d_baryon[static_cast<std::size_t>(gd.v2_f) * bs + ui];
+                const Real vz = gd.d_baryon[static_cast<std::size_t>(gd.v3_f) * bs + ui];
+                ge = te - Real(0.5) * (vx * vx + vy * vy + vz * vz);
               }
-              const Real gamma1 =
-                  Real(1.0) + (nH2 + nd_safe) / (nH2 * gamma_h2_inv + nd_safe * gamma_inv);
-              p *= (gamma1 - Real(1.0)) / gamma_m1;
+              Real p = gamma_m1 * rho * ge;
+              if (p < tiny_v) {
+                p = tiny_v;
+              }
+              if (ms == 0) {
+                temp_val =
+                    enzo::max(gd.temp_units * p * mu_val / enzo::max(rho, tiny_v), Real(1.0));
+              } else {
+                const Real he_sum = gd.d_baryon[static_cast<std::size_t>(gd.hei_f) * bs + ui] +
+                                    gd.d_baryon[static_cast<std::size_t>(gd.heii_f) * bs + ui] +
+                                    gd.d_baryon[static_cast<std::size_t>(gd.heiii_f) * bs + ui];
+                const Real hi_sum = gd.d_baryon[static_cast<std::size_t>(gd.hi_f) * bs + ui] +
+                                    gd.d_baryon[static_cast<std::size_t>(gd.hii_f) * bs + ui] +
+                                    gd.d_baryon[static_cast<std::size_t>(gd.de_f) * bs + ui];
+                Real nd_base = Real(0.25) * he_sum + hi_sum;
+                Real nH2 = Real(0.0);
+                if (ms > 1) {
+                  nH2 = Real(0.5) * (gd.d_baryon[static_cast<std::size_t>(gd.h2i_f) * bs + ui] +
+                                     gd.d_baryon[static_cast<std::size_t>(gd.h2ii_f) * bs + ui]);
+                  const Real nd_safe = (nd_base == Real(0.0)) ? tiny_v : nd_base;
+                  const Real t_approx = enzo::max(gd.temp_units * p / (nd_safe + nH2), Real(1.0));
+                  Real gamma_h2_inv = Real(2.5);
+                  if (nH2 / nd_safe > Real(1e-3)) {
+                    const Real x = Real(6100.0) / t_approx;
+                    if (x < Real(10.0)) {
+                      const Real ex = enzo::exp(x);
+                      const Real exm1 = ex - Real(1.0);
+                      gamma_h2_inv =
+                          Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
+                    }
+                  }
+                  const Real gamma1 =
+                      Real(1.0) + (nH2 + nd_safe) / (nH2 * gamma_h2_inv + nd_safe * gamma_inv);
+                  p *= (gamma1 - Real(1.0)) / gamma_m1;
+                }
+                Real nd_tot = nd_base;
+                if (ms > 1) {
+                  nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.hm_f) * bs + ui] + nH2;
+                }
+                if (gd.metal_f >= 0) {
+                  nd_tot +=
+                      gd.d_baryon[static_cast<std::size_t>(gd.metal_f) * bs + ui] * inv_metal_mol;
+                }
+                temp_val = enzo::max(p * gd.temp_units / enzo::max(nd_tot, tiny_v), Real(1.0));
+              }
+              temp_val = enzo::max(cold_T, temp_val);
             }
-            Real nd_tot = nd_base;
-            if (ms > 1) {
-              nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.hm_f) * bs + ui] + nH2;
+            if (rho > Real(0.0) && gd.dx2 > gd.jl_sq * temp_val / rho) {
+              flagged = true;
             }
-            if (gd.metal_f >= 0) {
-              nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.metal_f) * bs + ui] * inv_metal_mol;
-            }
-            temp_val = enzo::max(p * gd.temp_units / enzo::max(nd_tot, tiny_v), Real(1.0));
           }
-          temp_val = enzo::max(cold_T, temp_val);
-        }
-        if (rho > Real(0.0) && gd.dx2 > gd.jl_sq * temp_val / rho) {
-          flagged = true;
-        }
-      }
 
-      d_raw[gd.raw_off + ui] = flagged ? std::uint8_t(1) : std::uint8_t(0);
-    }
+          d_raw[gd.raw_off + ui] = flagged ? std::uint8_t(1) : std::uint8_t(0);
+        });
   }
 
   /* Kernel 2: Fused FlagBufferZones + RefineRegion + StaticRegions + Active Mask + Per-Grid Count. */
   {
-    const std::size_t nthr = h_tiles2.size() * static_cast<std::size_t>(kTile);
     const Eint nbuf = NumberOfBufferZones;
     const FLOAT rr_l0 = RefineRegionLeftEdge[0];
     const FLOAT rr_l1 = RefineRegionLeftEdge[1];
@@ -725,80 +713,74 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
     const FLOAT rr_r1 = RefineRegionRightEdge[1];
     const FLOAT rr_r2 = RefineRegionRightEdge[2];
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_grids, d_t2, d_raw, d_act, d_counts)
-#endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const Eint tid = static_cast<Eint>(wi - bid * static_cast<std::size_t>(kTile));
-      const FlagBatchTile tile = d_t2[bid];
-      const FlagGridDesc gd = d_grids[tile.grid_idx];
-      const Eint aidx = tile.start_idx + tid;
-      if (aidx >= gd.nact) {
-        continue;
-      }
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t2, h_tiles2.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
+          const FlagGridDesc gd = d_grids[grid_idx];
+          const Eint aidx = static_cast<Eint>(aidx_i32);
+          if (aidx >= gd.nact) {
+            return;
+          }
 
-      const Eint kk = aidx / gd.aplane;
-      const Eint rem = aidx - kk * gd.aplane;
-      const Eint jj = rem / gd.nx;
-      const Eint ii = rem - jj * gd.nx;
-      const Eint gi_x = gd.gs0 + ii;
-      const Eint gi_y = gd.gs1 + jj;
-      const Eint gi_z = gd.gs2 + kk;
+          const Eint kk = aidx / gd.aplane;
+          const Eint rem = aidx - kk * gd.aplane;
+          const Eint jj = rem / gd.nx;
+          const Eint ii = rem - jj * gd.nx;
+          const Eint gi_x = gd.gs0 + ii;
+          const Eint gi_y = gd.gs1 + jj;
+          const Eint gi_z = gd.gs2 + kk;
 
-      std::uint8_t out_f = 0;
-      if (!gd.skip_k1) {
-        const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
-        const FLOAT cy = gd.cle1 + (static_cast<FLOAT>(gi_y) + FLOAT(0.5)) * gd.cw1;
-        const FLOAT cz = gd.cle2 + (static_cast<FLOAT>(gi_z) + FLOAT(0.5)) * gd.cw2;
-        if (cx >= rr_l0 && cx <= rr_r0 && cy >= rr_l1 && cy <= rr_r1 && cz >= rr_l2 &&
-            cz <= rr_r2) {
-          const std::uint8_t *raw = d_raw + gd.raw_off;
-          if (nbuf == 0) {
-            out_f = raw[static_cast<std::size_t>(gi_z * gd.gplane + gi_y * gd.gd0 + gi_x)];
-          } else if (gi_x >= 1 && gi_x < gd.gd0 - 1 && gi_y >= 1 && gi_y < gd.gd1 - 1 &&
-                     gi_z >= 1 && gi_z < gd.gd2 - 1) {
-            const Eint k_lo = enzo::max(Eint(1), gi_z - nbuf);
-            const Eint k_hi = enzo::min(gd.gd2 - 2, gi_z + nbuf);
-            const Eint j_lo = enzo::max(Eint(1), gi_y - nbuf);
-            const Eint j_hi = enzo::min(gd.gd1 - 2, gi_y + nbuf);
-            const Eint i_lo = enzo::max(Eint(0), gi_x - nbuf);
-            const Eint i_hi = enzo::min(gd.gd0 - 1, gi_x + nbuf);
-            for (Eint nz_i = k_lo; nz_i <= k_hi && !out_f; ++nz_i) {
-              const std::size_t z_off = static_cast<std::size_t>(nz_i) * gd.gplane;
-              for (Eint ny_i = j_lo; ny_i <= j_hi && !out_f; ++ny_i) {
-                const std::size_t yz_off = z_off + static_cast<std::size_t>(ny_i) * gd.gd0;
-                for (Eint nx_i = i_lo; nx_i <= i_hi; ++nx_i) {
-                  if (raw[yz_off + static_cast<std::size_t>(nx_i)] != 0) {
-                    out_f = 1;
-                    break;
+          std::uint8_t out_f = 0;
+          if (!gd.skip_k1) {
+            const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
+            const FLOAT cy = gd.cle1 + (static_cast<FLOAT>(gi_y) + FLOAT(0.5)) * gd.cw1;
+            const FLOAT cz = gd.cle2 + (static_cast<FLOAT>(gi_z) + FLOAT(0.5)) * gd.cw2;
+            if (cx >= rr_l0 && cx <= rr_r0 && cy >= rr_l1 && cy <= rr_r1 && cz >= rr_l2 &&
+                cz <= rr_r2) {
+              const std::uint8_t *raw = d_raw + gd.raw_off;
+              if (nbuf == 0) {
+                out_f = raw[static_cast<std::size_t>(gi_z * gd.gplane + gi_y * gd.gd0 + gi_x)];
+              } else if (gi_x >= 1 && gi_x < gd.gd0 - 1 && gi_y >= 1 && gi_y < gd.gd1 - 1 &&
+                         gi_z >= 1 && gi_z < gd.gd2 - 1) {
+                const Eint k_lo = enzo::max(Eint(1), gi_z - nbuf);
+                const Eint k_hi = enzo::min(gd.gd2 - 2, gi_z + nbuf);
+                const Eint j_lo = enzo::max(Eint(1), gi_y - nbuf);
+                const Eint j_hi = enzo::min(gd.gd1 - 2, gi_y + nbuf);
+                const Eint i_lo = enzo::max(Eint(0), gi_x - nbuf);
+                const Eint i_hi = enzo::min(gd.gd0 - 1, gi_x + nbuf);
+                for (Eint nz_i = k_lo; nz_i <= k_hi && !out_f; ++nz_i) {
+                  const std::size_t z_off = static_cast<std::size_t>(nz_i) * gd.gplane;
+                  for (Eint ny_i = j_lo; ny_i <= j_hi && !out_f; ++ny_i) {
+                    const std::size_t yz_off = z_off + static_cast<std::size_t>(ny_i) * gd.gd0;
+                    for (Eint nx_i = i_lo; nx_i <= i_hi; ++nx_i) {
+                      if (raw[yz_off + static_cast<std::size_t>(nx_i)] != 0) {
+                        out_f = 1;
+                        break;
+                      }
+                    }
                   }
                 }
               }
             }
           }
-        }
-      }
 
-      if (!out_f && gd.n_static > 0) {
-        for (Eint sr = 0; sr < gd.n_static; ++sr) {
-          if (gi_x >= gd.st_lo[sr][0] && gi_x <= gd.st_hi[sr][0] && gi_y >= gd.st_lo[sr][1] &&
-              gi_y <= gd.st_hi[sr][1] && gi_z >= gd.st_lo[sr][2] && gi_z <= gd.st_hi[sr][2]) {
-            out_f = 1;
-            break;
+          if (!out_f && gd.n_static > 0) {
+            for (Eint sr = 0; sr < gd.n_static; ++sr) {
+              if (gi_x >= gd.st_lo[sr][0] && gi_x <= gd.st_hi[sr][0] && gi_y >= gd.st_lo[sr][1] &&
+                  gi_y <= gd.st_hi[sr][1] && gi_z >= gd.st_lo[sr][2] && gi_z <= gd.st_hi[sr][2]) {
+                out_f = 1;
+                break;
+              }
+            }
           }
-        }
-      }
 
-      d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
-      if (out_f != 0) {
+          d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
+          if (out_f != 0) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-        d_counts[tile.grid_idx] += 1;
-      }
-    }
+            d_counts[grid_idx] += 1;
+          }
+        });
   }
 
   /* Download tiny per-grid flagged counts (4 * nloc bytes). */

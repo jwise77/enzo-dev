@@ -25,6 +25,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
@@ -175,15 +176,10 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
     const Real *src;
     std::size_t count;
   };
-  struct D2DCopyTile {
-    int desc_idx;
-    int pad;
-    std::size_t start;
-  };
   constexpr std::size_t kTileElems = 4096u; /* 16 KiB per 256-thread team */
 
   thread_local std::vector<D2DCopyDesc> h_descs;
-  thread_local std::vector<D2DCopyTile> h_tiles;
+  thread_local std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.clear();
   h_tiles.clear();
 
@@ -245,20 +241,20 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
                                   static_cast<std::size_t>(g->BaryonFieldStride_);
       const int didx = static_cast<int>(h_descs.size());
       h_descs.push_back({g->GetDeviceOldBaryonSlab(), g->GetDeviceBaryonSlab(), n_elems});
-      for (std::size_t s = 0; s < n_elems; s += kTileElems) {
-        h_tiles.push_back({didx, 0, s});
-      }
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(didx),
+                                      static_cast<std::int32_t>(n_elems),
+                                      static_cast<std::int32_t>(kTileElems));
     }
 #ifdef SAB
     if (copy_sab) {
       g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
-      const std::size_t n_elems = static_cast<std::size_t>(g->GridRank) *
-                                  static_cast<std::size_t>(g->OldAccelFieldStride_);
+      const std::size_t n_elems =
+          static_cast<std::size_t>(g->GridRank) * static_cast<std::size_t>(g->OldAccelFieldStride_);
       const int didx = static_cast<int>(h_descs.size());
       h_descs.push_back({g->GetDeviceOldAccelSlab(), g->GetDeviceAccelSlab(), n_elems});
-      for (std::size_t s = 0; s < n_elems; s += kTileElems) {
-        h_tiles.push_back({didx, 0, s});
-      }
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(didx),
+                                      static_cast<std::int32_t>(n_elems),
+                                      static_cast<std::int32_t>(kTileElems));
     }
 #endif
   }
@@ -269,7 +265,7 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
 
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<D2DCopyDesc>(h_descs);
-  const auto s_tiles = pack.reserve<D2DCopyTile>(h_tiles);
+  const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
   pack.allocate();
   pack.copy_in(s_descs, h_descs);
   pack.copy_in(s_tiles, h_tiles);
@@ -277,30 +273,18 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const int dev = enzo::target::target_device();
-  const int ntiles = static_cast<int>(h_tiles.size());
-  const std::size_t total_threads = static_cast<std::size_t>(ntiles) * 256u;
 
-#pragma omp target teams distribute parallel for num_teams(ntiles) thread_limit(256) \
-    dist_schedule(static, 256) device(dev) is_device_ptr(d_descs, d_tiles)           \
-    firstprivate(total_threads, ntiles)
-  for (std::size_t w = 0; w < total_threads; ++w) {
-    const int bid = static_cast<int>(w >> 8);
-    const int tid = static_cast<int>(w & 255u);
-    if (bid >= ntiles) {
-      continue;
-    }
-    const D2DCopyTile tile = d_tiles[bid];
-    const D2DCopyDesc desc = d_descs[tile.desc_idx];
-    const std::size_t s0 = tile.start;
-    const std::size_t rem = (desc.count > s0) ? (desc.count - s0) : 0u;
-    const std::size_t cnt = (rem < kTileElems) ? rem : kTileElems;
-    Real *__restrict__ dst = desc.dst + s0;
-    const Real *__restrict__ src = desc.src + s0;
-    for (std::size_t i = static_cast<std::size_t>(tid); i < cnt; i += 256u) {
-      dst[i] = src[i];
-    }
-  }
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(), [=](std::int32_t desc_idx, std::int32_t elem_idx) {
+        const D2DCopyDesc desc = d_descs[desc_idx];
+        const std::size_t s0 = static_cast<std::size_t>(elem_idx) & ~std::size_t(255u);
+        const std::size_t end = (desc.count < s0 + kTileElems) ? desc.count : (s0 + kTileElems);
+        Real *__restrict__ dst = desc.dst;
+        const Real *__restrict__ src = desc.src;
+        for (std::size_t i = static_cast<std::size_t>(elem_idx); i < end; i += 256u) {
+          dst[i] = src[i];
+        }
+      });
   return SUCCESS;
 #else
   for (Eint gi = 0; gi < num_grids; ++gi) {

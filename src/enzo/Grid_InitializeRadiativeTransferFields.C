@@ -20,6 +20,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -36,24 +37,12 @@ struct RTZeroFieldJob {
   std::int32_t size = 0;
 };
 
-struct RTZeroTile {
-  std::int32_t job_idx = 0;
-  std::int32_t cell_start = 0;
-};
-
 void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (jobs.empty())
     return;
   constexpr std::int32_t kTile = 256;
-  const std::size_t nj = jobs.size();
-  std::vector<RTZeroTile> h_tiles;
-  h_tiles.reserve(nj * 4);
-  for (std::size_t i = 0; i < nj; i++) {
-    const std::int32_t sz = jobs[i].size;
-    for (std::int32_t cs = 0; cs < sz; cs += kTile) {
-      h_tiles.push_back({static_cast<std::int32_t>(i), cs});
-    }
-  }
+  const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+      jobs.size(), [&](std::size_t i) { return jobs[i].size; }, kTile);
   if (h_tiles.empty())
     return;
 
@@ -67,24 +56,14 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
 
   const auto *d_jobs = pack.device_ptr(s_jobs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const std::uint32_t total_threads =
-      static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_jobs, d_tiles)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (std::uint32_t wi = 0; wi < total_threads; wi++) {
-    const std::uint32_t bid = wi >> 8;
-    const std::int32_t tid = static_cast<std::int32_t>(wi & 255u);
-    const RTZeroTile tile = d_tiles[bid];
-    const RTZeroFieldJob job = d_jobs[tile.job_idx];
-    const std::int32_t c = tile.cell_start + tid;
-    if (c < job.size) {
-      job.d_ptr[c] = Real(0.0);
-    }
-  }
+  enzo::batch::for_each_tiled_batch<kTile>(
+      d_tiles, h_tiles.size(), [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
+        const RTZeroFieldJob job = d_jobs[job_idx];
+        if (c < job.size) {
+          job.d_ptr[c] = Real(0.0);
+        }
+      });
 }
 
 }  // namespace

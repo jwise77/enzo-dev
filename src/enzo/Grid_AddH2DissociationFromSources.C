@@ -18,9 +18,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <cstdint>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -501,11 +503,6 @@ struct LWGridDesc {
   Eint overwrite;
 };
 
-struct LWTileDesc {
-  Eint grid_idx;
-  Eint cell_start;
-};
-
 }  // namespace
 
 Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllStars,
@@ -574,9 +571,8 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
     }
   }
 
-  constexpr Eint kTile = 256;
   std::vector<LWGridDesc> h_grids;
-  std::vector<LWTileDesc> h_tiles;
+  std::vector<enzo::batch::BatchTile> h_tiles;
   h_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
@@ -630,20 +626,18 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
       continue;
     const Eint local_idx = static_cast<Eint>(h_grids.size());
     h_grids.push_back(gd);
-    for (Eint cs = 0; cs < nact; cs += kTile) {
-      h_tiles.push_back({local_idx, cs});
-    }
+    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
+                                    static_cast<std::int32_t>(nact));
   }
 
   if (h_tiles.empty())
     return SUCCESS;
 
   const Eint nstars = static_cast<Eint>(h_stars.size());
-  const std::size_t ntiles = h_tiles.size();
 
   enzo::staging::StagingPack pack;
   const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
-  const auto s_tiles = pack.reserve<LWTileDesc>(h_tiles);
+  const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
   const auto s_stars = pack.reserve<LWStarDesc>(nstars > 0 ? h_stars.size() : std::size_t(1));
   pack.allocate();
   pack.copy_in(s_grids, h_grids);
@@ -656,54 +650,46 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const LWGridDesc *d_grids = pack.device_ptr(s_grids);
-  const LWTileDesc *d_tiles = pack.device_ptr(s_tiles);
+  const enzo::batch::BatchTile *d_tiles = pack.device_ptr(s_tiles);
   const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
-  const std::uint32_t total_threads =
-      static_cast<std::uint32_t>(ntiles) * static_cast<std::uint32_t>(kTile);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_grids, d_tiles, d_stars)
-#endif
-  for (std::uint32_t wi = 0; wi < total_threads; ++wi) {
-    const std::uint32_t bid = wi >> 8;
-    const Eint tid = static_cast<Eint>(wi & 255u);
-    const LWTileDesc tile = d_tiles[bid];
-    const LWGridDesc gd = d_grids[tile.grid_idx];
-    const Eint aidx = tile.cell_start + tid;
-    const Eint nact = gd.nx * gd.ny * gd.nz;
-    if (aidx < nact) {
-      const Eint ii = aidx % gd.nx;
-      const Eint rem = aidx / gd.nx;
-      const Eint jj = rem % gd.ny;
-      const Eint kk = rem / gd.ny;
-      const Eint cell = ((kk + gd.gs2) * gd.gd1 + (jj + gd.gs1)) * gd.gd0 + (ii + gd.gs0);
-      if (nstars == 0) {
-        gd.d_kdiss[cell] = Real(0.0);
-      } else {
-        const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
-        const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
-        const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
-        Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
-        for (Eint si = 0; si < nstars; ++si) {
-          const LWStarDesc st = d_stars[si];
-          FLOAT dx = enzo::abs(cx - st.px);
-          dx = enzo::min(dx, dw0 - dx);
-          FLOAT dy = enzo::abs(cy - st.py);
-          dy = enzo::min(dy, dw1 - dy);
-          FLOAT dz = enzo::abs(cz - st.pz);
-          dz = enzo::min(dz, dw2 - dz);
-          const double dx_d = static_cast<double>(dx);
-          const double dy_d = static_cast<double>(dy);
-          const double dz_d = static_cast<double>(dz);
-          const double r2 = dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
-          const double r2c = (r2 < dil_r2_d) ? dil_r2_d : r2;
-          acc += static_cast<Real>(st.kdr2 / r2c);
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
+        const LWGridDesc gd = d_grids[grid_idx];
+        const Eint aidx = static_cast<Eint>(aidx_i32);
+        const Eint nact = gd.nx * gd.ny * gd.nz;
+        if (aidx < nact) {
+          const Eint ii = aidx % gd.nx;
+          const Eint rem = aidx / gd.nx;
+          const Eint jj = rem % gd.ny;
+          const Eint kk = rem / gd.ny;
+          const Eint cell = ((kk + gd.gs2) * gd.gd1 + (jj + gd.gs1)) * gd.gd0 + (ii + gd.gs0);
+          if (nstars == 0) {
+            gd.d_kdiss[cell] = Real(0.0);
+          } else {
+            const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
+            const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
+            const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+            Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
+            for (Eint si = 0; si < nstars; ++si) {
+              const LWStarDesc st = d_stars[si];
+              FLOAT dx = enzo::abs(cx - st.px);
+              dx = enzo::min(dx, dw0 - dx);
+              FLOAT dy = enzo::abs(cy - st.py);
+              dy = enzo::min(dy, dw1 - dy);
+              FLOAT dz = enzo::abs(cz - st.pz);
+              dz = enzo::min(dz, dw2 - dz);
+              const double dx_d = static_cast<double>(dx);
+              const double dy_d = static_cast<double>(dy);
+              const double dz_d = static_cast<double>(dz);
+              const double r2 = dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
+              const double r2c = (r2 < dil_r2_d) ? dil_r2_d : r2;
+              acc += static_cast<Real>(st.kdr2 / r2c);
+            }
+            gd.d_kdiss[cell] = acc;
+          }
         }
-        gd.d_kdiss[cell] = acc;
-      }
-    }
-  }
+      });
 
   return SUCCESS;
 }

@@ -20,6 +20,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -164,19 +165,9 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
   if (ng == 0 || total_cells <= 0)
     return SUCCESS;
 
-  struct RTFinalizeTile {
-    std::int32_t grid_idx = 0;
-    std::int32_t cell_start = 0;
-  };
   constexpr std::int32_t kTile = 256;
-  std::vector<RTFinalizeTile> h_tiles;
-  h_tiles.reserve(static_cast<std::size_t>((total_cells + kTile - 1) / kTile) + ng);
-  for (std::size_t i = 0; i < ng; i++) {
-    const std::int32_t nact = descs[i].nx * descs[i].ny * descs[i].nz;
-    for (std::int32_t cs = 0; cs < nact; cs += kTile) {
-      h_tiles.push_back({static_cast<std::int32_t>(i), cs});
-    }
-  }
+  const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+      ng, [&](std::size_t i) { return descs[i].nx * descs[i].ny * descs[i].nz; }, kTile);
 
   enzo::staging::StagingPack pack;
   auto s_descs = pack.reserve(descs);
@@ -191,72 +182,60 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
   auto *d_hi_max = pack.device_ptr(s_hi_max);
-  const std::uint32_t total_threads =
-      static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_tiles, d_hi_max)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (std::uint32_t wi = 0; wi < total_threads; wi++) {
-    const std::uint32_t bid = wi >> 8;
-    const std::int32_t tid = static_cast<std::int32_t>(wi & 255u);
-    const RTFinalizeTile tile = d_tiles[bid];
-    const std::int32_t lo = tile.grid_idx;
-    const RTFinalizeGridDesc &d = d_descs[lo];
-    const std::int32_t rem = tile.cell_start + tid;
-    const std::int32_t nxy = d.nx * d.ny;
-    const std::int32_t nact = nxy * d.nz;
-    if (rem >= nact)
-      continue;
-    const std::int32_t kk = rem / nxy;
-    const std::int32_t r2 = rem - kk * nxy;
-    const std::int32_t jj = r2 / d.nx;
-    const std::int32_t ii = r2 - jj * d.nx;
-    const std::int32_t index = ((kk + d.gs2) * d.dim1 + (jj + d.gs1)) * d.dim0 + (ii + d.gs0);
+  enzo::batch::for_each_tiled_batch<kTile>(
+      d_tiles, h_tiles.size(), [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+        const RTFinalizeGridDesc &d = d_descs[lo];
+        const std::int32_t nxy = d.nx * d.ny;
+        const std::int32_t nact = nxy * d.nz;
+        if (rem >= nact)
+          return;
+        const std::int32_t kk = rem / nxy;
+        const std::int32_t r2 = rem - kk * nxy;
+        const std::int32_t jj = r2 / d.nx;
+        const std::int32_t ii = r2 - jj * d.nx;
+        const std::int32_t index = ((kk + d.gs2) * d.dim1 + (jj + d.gs1)) * d.dim0 + (ii + d.gs0);
 
-    Real *const slab = d.d_slab;
-    const std::int64_t fs = d.field_stride;
-    const double d_factor = static_cast<double>(d.factor);
-    const Real hi_val = slab[static_cast<std::int64_t>(d.f_hi) * fs + index];
-    const double denom_hi = d_factor * static_cast<double>(hi_val);
-    slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index] =
-        safe_rt_div(slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index], denom_hi);
-    slab[static_cast<std::int64_t>(d.f_gamma) * fs + index] =
-        safe_rt_div(slab[static_cast<std::int64_t>(d.f_gamma) * fs + index], denom_hi);
+        Real *const slab = d.d_slab;
+        const std::int64_t fs = d.field_stride;
+        const double d_factor = static_cast<double>(d.factor);
+        const Real hi_val = slab[static_cast<std::int64_t>(d.f_hi) * fs + index];
+        const double denom_hi = d_factor * static_cast<double>(hi_val);
+        slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index] =
+            safe_rt_div(slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index], denom_hi);
+        slab[static_cast<std::int64_t>(d.f_gamma) * fs + index] =
+            safe_rt_div(slab[static_cast<std::int64_t>(d.f_gamma) * fs + index], denom_hi);
 
-    if (d.do_he) {
-      const Real hei_val = slab[static_cast<std::int64_t>(d.f_hei) * fs + index];
-      const Real heii_val = slab[static_cast<std::int64_t>(d.f_heii) * fs + index];
-      slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index] = safe_rt_div(
-          slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index],
-          0.25 * d_factor * static_cast<double>(hei_val));
-      slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index] = safe_rt_div(
-          slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index],
-          0.25 * d_factor * static_cast<double>(heii_val));
-    }
-    if (d.do_ms2) {
-      if (d.do_kdiss) {
-        const Real h2i_val = slab[static_cast<std::int64_t>(d.f_h2i) * fs + index];
-        slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index] = safe_rt_div(
-            slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index],
-            d_factor * static_cast<double>(h2i_val));
-      }
-      const Real hm_val = slab[static_cast<std::int64_t>(d.f_hm) * fs + index];
-      const Real h2ii_val = slab[static_cast<std::int64_t>(d.f_h2ii) * fs + index];
-      slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index] = safe_rt_div(
-          slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index],
-          d_factor * static_cast<double>(hm_val));
-      slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index] = safe_rt_div(
-          slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index],
-          d_factor * static_cast<double>(h2ii_val));
-    }
-    if (index == d.max_kph_idx) {
-      d_hi_max[lo] = hi_val;
-    }
-  }
+        if (d.do_he) {
+          const Real hei_val = slab[static_cast<std::int64_t>(d.f_hei) * fs + index];
+          const Real heii_val = slab[static_cast<std::int64_t>(d.f_heii) * fs + index];
+          slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index] = safe_rt_div(
+              slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index],
+              0.25 * d_factor * static_cast<double>(hei_val));
+          slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index] = safe_rt_div(
+              slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index],
+              0.25 * d_factor * static_cast<double>(heii_val));
+        }
+        if (d.do_ms2) {
+          if (d.do_kdiss) {
+            const Real h2i_val = slab[static_cast<std::int64_t>(d.f_h2i) * fs + index];
+            slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index] = safe_rt_div(
+                slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index],
+                d_factor * static_cast<double>(h2i_val));
+          }
+          const Real hm_val = slab[static_cast<std::int64_t>(d.f_hm) * fs + index];
+          const Real h2ii_val = slab[static_cast<std::int64_t>(d.f_h2ii) * fs + index];
+          slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index] = safe_rt_div(
+              slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index],
+              d_factor * static_cast<double>(hm_val));
+          slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index] = safe_rt_div(
+              slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index],
+              d_factor * static_cast<double>(h2ii_val));
+        }
+        if (index == d.max_kph_idx) {
+          d_hi_max[lo] = hi_val;
+        }
+      });
 
   bool any_max = false;
   for (std::size_t i = 0; i < ng; i++) {
