@@ -625,14 +625,21 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "ParticleSplitterRandomSeed", ParticleSplitterRandomSeed);
   enzo::write_param(fptr, "ParticleSplitterChildrenParticleSeparation",
                     ParticleSplitterChildrenParticleSeparation);
-  enzo::write_param_array(fptr, "ParticleSplitterFraction", ParticleSplitterFraction,
-                          static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    enzo::write_param_indexed_array(fptr, "ParticleSplitterFraction", dim,
+                                    ParticleSplitterFraction[dim],
+                                    static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+  }
   enzo::write_param_array(fptr, "ParticleSplitterCenter", ParticleSplitterCenter,
-                          static_cast<std::size_t>(3));
-  enzo::write_param_array(fptr, "ParticleSplitterCenterRegion", ParticleSplitterCenterRegion,
-                          static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+                          static_cast<std::size_t>(MAX_DIMENSION));
+  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    enzo::write_param_indexed_array(fptr, "ParticleSplitterCenterRegion", dim,
+                                    ParticleSplitterCenterRegion[dim],
+                                    static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
+  }
   enzo::write_param(fptr, "ParticleSplitterMustRefine", ParticleSplitterMustRefine);
   enzo::write_param(fptr, "ParticleSplitterMustRefineIDFile", ParticleSplitterMustRefineIDFile);
+  enzo::write_param(fptr, "ParticleSplitterMustRefineOnly", ParticleSplitterMustRefineOnly);
   enzo::write_param(fptr, "ResetMagneticField", ResetMagneticField);
   enzo::write_param_array(fptr, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
 

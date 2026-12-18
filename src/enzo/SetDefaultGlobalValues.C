@@ -1033,12 +1033,15 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   ParticleSplitterRandomSeed = 131180;
   ParticleSplitterMustRefine = FALSE;
   ParticleSplitterMustRefineIDFile = NULL;
-  for (Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++)
-    ParticleSplitterFraction[i] = 1.0;
+  ParticleSplitterMustRefineOnly = FALSE;
+  for (Eint d = 0; d < MAX_DIMENSION; d++) {
+    for (Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++) {
+      ParticleSplitterFraction[d][i] = 1.0;
+      ParticleSplitterCenterRegion[d][i] = -1.0;
+    }
+  }
   for (Eint i = 0; i < MAX_DIMENSION; i++)
     ParticleSplitterCenter[i] = -1.0;
-  for (Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++)
-    ParticleSplitterCenterRegion[i] = -1.0;
 
   /* Magnetic Field Resetter */
 

@@ -1090,9 +1090,10 @@ EXTERN Real ParticleSplitterChildrenParticleSeparation;
 EXTERN Eint ParticleSplitterRandomSeed;
 EXTERN Eint ParticleSplitterMustRefine;
 EXTERN char *ParticleSplitterMustRefineIDFile;
-EXTERN Real ParticleSplitterFraction[MAX_SPLIT_ITERATIONS];
+EXTERN Eint ParticleSplitterMustRefineOnly;
+EXTERN Real ParticleSplitterFraction[MAX_DIMENSION][MAX_SPLIT_ITERATIONS];
 EXTERN FLOAT ParticleSplitterCenter[MAX_DIMENSION];
-EXTERN Real ParticleSplitterCenterRegion[MAX_SPLIT_ITERATIONS];
+EXTERN Real ParticleSplitterCenterRegion[MAX_DIMENSION][MAX_SPLIT_ITERATIONS];
 
 /* Magnetic Field Resetter */
 

@@ -21,6 +21,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -122,6 +123,7 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 #endif
 
   if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 #define NO_PARTICLE_IN_GRID_CHECK
 
 #ifdef PARTICLE_IN_GRID_CHECK
@@ -161,6 +163,7 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
                                   CellLeftEdge, GridDimension, MaximumNumberOfNewParticles,
                                   iteration, &NumberOfNewParticles)) {
       enzo::print(stdout, "Failed to create child particles in grid {}\n", this->GetGridID());
+      delete tg;
       return FAIL;
     }
   }

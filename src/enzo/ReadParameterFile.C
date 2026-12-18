@@ -1103,10 +1103,25 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "ParticleSplitterMustRefine", ParticleSplitterMustRefine);
     if (enzo::read_param_str(line, "ParticleSplitterMustRefineIDFile", dummy, MAX_LINE_LENGTH) == 1)
       ParticleSplitterMustRefineIDFile = dummy;
-    ret += enzo::read_param_array(line, "ParticleSplitterFraction", ParticleSplitterFraction, 4);
-    ret += enzo::read_param_array(line, "ParticleSplitterCenter", ParticleSplitterCenter, 3);
-    ret += enzo::read_param_array(line, "ParticleSplitterCenterRegion",
-                                  ParticleSplitterCenterRegion, 4);
+    ret += enzo::read_param(line, "ParticleSplitterMustRefineOnly", ParticleSplitterMustRefineOnly);
+    {
+      auto read_splitter_2d = [&](const char *name,
+                                  Real(&arr)[MAX_DIMENSION][MAX_SPLIT_ITERATIONS]) -> int {
+        int parsed = enzo::read_param_array(line, name, arr[0], MAX_SPLIT_ITERATIONS);
+        if (parsed > 0) {
+          for (Eint d = 1; d < MAX_DIMENSION; d++) {
+            for (Eint it = 0; it < MAX_SPLIT_ITERATIONS; it++) {
+              arr[d][it] = arr[0][it];
+            }
+          }
+        }
+        parsed += enzo::read_param_indexed_array(line, name, arr);
+        return parsed;
+      };
+      ret += read_splitter_2d("ParticleSplitterFraction", ParticleSplitterFraction);
+      ret += enzo::read_param_array(line, "ParticleSplitterCenter", ParticleSplitterCenter, 3);
+      ret += read_splitter_2d("ParticleSplitterCenterRegion", ParticleSplitterCenterRegion);
+    }
     ret += enzo::read_param(line, "ResetMagneticField", ResetMagneticField);
     ret +=
         enzo::read_param_array(line, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);

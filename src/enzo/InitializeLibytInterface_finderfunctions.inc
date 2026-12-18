@@ -462,9 +462,12 @@ enzo::set_libyt_user_param("ParticleSplitterRandomSeed", 1, &ParticleSplitterRan
 enzo::set_libyt_user_param("ParticleSplitterMustRefine", 1, &ParticleSplitterMustRefine);
 if (ParticleSplitterMustRefineIDFile)
     yt_set_UserParameterString("ParticleSplitterMustRefineIDFile", ParticleSplitterMustRefineIDFile);
-enzo::set_libyt_user_param("ParticleSplitterFraction", MAX_SPLIT_ITERATIONS, ParticleSplitterFraction);
+enzo::set_libyt_user_param("ParticleSplitterMustRefineOnly", 1, &ParticleSplitterMustRefineOnly);
+enzo::set_libyt_user_param("ParticleSplitterFraction", MAX_DIMENSION * MAX_SPLIT_ITERATIONS,
+                           &ParticleSplitterFraction[0][0]);
 enzo::set_libyt_user_param("ParticleSplitterCenter", MAX_DIMENSION, ParticleSplitterCenter);
-enzo::set_libyt_user_param("ParticleSplitterCenterRegion", MAX_SPLIT_ITERATIONS, ParticleSplitterCenterRegion);
+enzo::set_libyt_user_param("ParticleSplitterCenterRegion", MAX_DIMENSION * MAX_SPLIT_ITERATIONS,
+                           &ParticleSplitterCenterRegion[0][0]);
 enzo::set_libyt_user_param("ResetMagneticField", 1, &ResetMagneticField);
 enzo::set_libyt_user_param("ResetMagneticFieldAmplitude", MAX_DIMENSION, ResetMagneticFieldAmplitude);
 enzo::set_libyt_user_param("MBHParticleIO", 1, &MBHParticleIO);

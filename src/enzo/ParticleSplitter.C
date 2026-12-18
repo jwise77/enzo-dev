@@ -56,18 +56,21 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGrid
   HierarchyEntry **Grids;
   Eint NumberOfGrids;
 
-  /* Rebuild hierarchy and return if this does not concern us */
+  /* Rebuild hierarchy to move particles into their correct grids */
+
+  RebuildHierarchy(MetaData, LevelArray, 0);
+
+  /* Return if this does not concern us */
 
   if (ParticleSplitterIterations <= 0 || ParticleSplitterChildrenParticleSeparation <= 0) {
-    RebuildHierarchy(MetaData, LevelArray, 0);
     return SUCCESS;
   }
 
   if (ParticleSplitterIterations > MAX_SPLIT_ITERATIONS) {
-    fprintf(stderr,
-            "WARNING: Splitting iterations exceeds maximum allowed\n"
-            "Resetting to %d\n",
-            MAX_SPLIT_ITERATIONS);
+    enzo::print(stderr,
+                "WARNING: Splitting iterations exceeds maximum allowed\n"
+                "Resetting to {}\n",
+                MAX_SPLIT_ITERATIONS);
     ParticleSplitterIterations = MAX_SPLIT_ITERATIONS;
   }
 
@@ -159,8 +162,13 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGrid
 
       if (CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                                TotalStarParticleCountPrevious) == FAIL) {
+        delete[] TotalStarParticleCountPrevious;
+        delete[] Grids;
         ENZO_FAIL("Error in CommunicationUpdateStarParticleCount.\n");
       }
+
+      delete[] TotalStarParticleCountPrevious;
+      delete[] Grids;
 
     }  // loop for level
 
@@ -228,6 +236,10 @@ void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
 
   MPI_Allreduce(PartialStarParticleCountPrevious, TotalStarParticleCountPrevious, GridCount,
                 DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+#else
+  for (grid = 0; grid < NumberOfGrids; grid++) {
+    TotalStarParticleCountPrevious[grid] = PartialStarParticleCountPrevious[grid];
+  }
 #endif
 
   delete[] PartialStarParticleCountPrevious;

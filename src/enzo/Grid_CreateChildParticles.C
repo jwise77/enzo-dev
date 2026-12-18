@@ -34,7 +34,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-#define DEBUG_PS
+#define NO_DEBUG_PS
 
 void mt_init(unsigned int seed);
 
@@ -91,23 +91,25 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
     LeftEdge[i] = RefineRegionLeftEdge[i];
     RightEdge[i] = RefineRegionRightEdge[i];
   }
-  /* Change particle refinement region in basic way */
-  if (ParticleSplitterFraction[iter] != 1.0) {
+  /* Change particle refinement region using per-axis fractions */
+  if (ParticleSplitterFraction[0][iter] != 1.0 || ParticleSplitterFraction[1][iter] != 1.0 ||
+      ParticleSplitterFraction[2][iter] != 1.0) {
     enzo::print(stderr, "Setting Particle Refinement using fractions.\n");
     for (i = 0; i < 3; i++) {
       sep[i] = RefineRegionRightEdge[i] - RefineRegionLeftEdge[i];
       midpoint[i] = sep[i] / 2.0 + RefineRegionLeftEdge[i];
-      newsep[i] = sep[i] * ParticleSplitterFraction[iter] / 2.0;
+      newsep[i] = sep[i] * ParticleSplitterFraction[i][iter] / 2.0;
       LeftEdge[i] = midpoint[i] - newsep[i];
       RightEdge[i] = midpoint[i] + newsep[i];
     }
   }
   /* Centre particle refinement region around a specific point */
-  if (ParticleSplitterCenter[0] > 0.0 && ParticleSplitterCenterRegion[iter] > 0.0) {
+  if (ParticleSplitterCenter[0] > 0.0 && ParticleSplitterCenterRegion[0][iter] > 0.0 &&
+      ParticleSplitterCenterRegion[1][iter] > 0.0 && ParticleSplitterCenterRegion[2][iter] > 0.0) {
     enzo::print(stderr, "Setting Particle Refinement around point.\n");
     for (i = 0; i < 3; i++) {
       midpoint[i] = ParticleSplitterCenter[i];
-      newsep[i] = ParticleSplitterCenterRegion[iter] / 2.0;
+      newsep[i] = ParticleSplitterCenterRegion[i][iter] / 2.0;
       LeftEdge[i] = midpoint[i] - newsep[i];
       RightEdge[i] = midpoint[i] + newsep[i];
       if (LeftEdge[i] < RefineRegionLeftEdge[i])
@@ -154,6 +156,12 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
           ParticlePosition[2][partnum] < LeftEdge[2] ||
           ParticlePosition[2][partnum] > RightEdge[2]) {
         //fprintf(stdout, "grid::PS: Particle outside RR - ignoring\n");
+        continue;
+      }
+
+      /* If defining the refinement region strictly by split must-refine
+         particles, only split particles already marked as MUST_REFINE. */
+      if (ParticleSplitterMustRefineOnly && ParticleType[partnum] != PARTICLE_TYPE_MUST_REFINE) {
         continue;
       }
 
