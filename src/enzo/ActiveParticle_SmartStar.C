@@ -206,9 +206,9 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
           continue;
 
         FLOAT centralpos[MAX_DIMENSION] = {
-            thisGrid->CellLeftEdge[0][i] + 0.5 * thisGrid->CellWidth[0][i],
-            thisGrid->CellLeftEdge[1][j] + 0.5 * thisGrid->CellWidth[1][j],
-            thisGrid->CellLeftEdge[2][k] + 0.5 * thisGrid->CellWidth[2][k]};
+            thisGrid->CellLeftEdge[0][i] + static_cast<FLOAT>(0.5) * thisGrid->CellWidth[0][i],
+            thisGrid->CellLeftEdge[1][j] + static_cast<FLOAT>(0.5) * thisGrid->CellWidth[1][j],
+            thisGrid->CellLeftEdge[2][k] + static_cast<FLOAT>(0.5) * thisGrid->CellWidth[2][k]};
 
 #if COOLING_TIME
         // 4. t_cool < t_freefall (skip if T > 11000 K)
