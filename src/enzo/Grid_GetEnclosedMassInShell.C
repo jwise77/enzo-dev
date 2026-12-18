@@ -29,6 +29,13 @@
 Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
                                   Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
                                   Real AvgVelocity[]) {
+  return this->GetEnclosedMassInShell(star->pos, radius0, radius1, mass, metallicity2, metallicity3,
+                                      coldgas_mass, AvgVelocity, star->ReturnFeedbackFlag());
+}
+
+Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &mass,
+                                  Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
+                                  Real AvgVelocity[], Eint feedback_flag) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -40,16 +47,18 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &
   bool inside_outer = true, contained_inner = true;
 
   for (dim = 0; dim < GridRank; dim++) {
-    contained_inner &= (GridLeftEdge[dim] >= star->pos[dim] - radius0 &&
-                        GridRightEdge[dim] <= star->pos[dim] + radius0);
-    inside_outer &= !(star->pos[dim] - radius1 > GridRightEdge[dim] ||
-                      star->pos[dim] + radius1 < GridLeftEdge[dim]);
+    contained_inner &=
+        (GridLeftEdge[dim] >= pos[dim] - radius0 && GridRightEdge[dim] <= pos[dim] + radius0);
+    inside_outer &=
+        !(pos[dim] - radius1 > GridRightEdge[dim] || pos[dim] + radius1 < GridLeftEdge[dim]);
   }
 
   if (!inside_outer || contained_inner)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  this->RequireOnHost(enzo::target::kBaryons, feedback_flag == COLOR_FIELD
+                                                  ? enzo::target::AccessMode::kReadWrite
+                                                  : enzo::target::AccessMode::kReadOnly);
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
   FLOAT DomainWidth[MAX_DIMENSION];
@@ -75,7 +84,7 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &
   Eint Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
   Eint GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
   Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
-  if ((ColorField < 0) && (star->ReturnFeedbackFlag() == COLOR_FIELD))
+  if ((ColorField < 0) && (feedback_flag == COLOR_FIELD))
     ENZO_FAIL("Couldn't Find Color Field!");
 
   /* Find metallicity field and set flag. */
@@ -121,17 +130,18 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &
   radius1_2 = radius1 * radius1;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2];
+    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2];
     delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1];
+      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1];
       dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        if (BaryonField[NumberOfBaryonFields][index] != 0.0)
+        if (BaryonField[NumberOfBaryonFields] != NULL &&
+            BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
-        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0];
+        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0];
         delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;
@@ -139,7 +149,7 @@ Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &
         if (dr2 >= radius0_2 && dr2 < radius1_2) {
           gasmass = BaryonField[DensNum][index] * MassConversion;
           mass += gasmass;
-          if (star->ReturnFeedbackFlag() == COLOR_FIELD)
+          if (feedback_flag == COLOR_FIELD)
             BaryonField[ColorField][index] = BaryonField[DensNum][index];
           for (dim = 0; dim < GridRank; dim++)
             AvgVelocity[dim] += BaryonField[Vel1Num + dim][index] * gasmass;

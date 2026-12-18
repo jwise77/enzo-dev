@@ -163,6 +163,11 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
                                        ActiveParticleList<ActiveParticleType> &ParticleList,
                                        FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
 
+  static Eint RemoveMassFromGridAfterFormation(Eint nParticles,
+                                               ActiveParticleList<ActiveParticleType> &ParticleList,
+                                               FLOAT dx, LevelHierarchyEntry *LevelArray[],
+                                               Eint ThisLevel);
+
   static Real EjectedMassThreshold;
   FLOAT AccretionRadius;  // in units of CellWidth on the maximum refinement level
   static double LuminosityPerSolarMass;
@@ -214,6 +219,28 @@ Eint ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], Top
 
     // This assumes a cubic box and may not work for simulations with MinimumMassForRefinementLevelExponent
     FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
+
+    /* Remove mass from grid for newly formed particles */
+    if (RemoveMassFromGridAfterFormation(nParticles, ParticleList, dx, LevelArray, ThisLevel) ==
+        FAIL) {
+      ENZO_FAIL("SmartStar RemoveMassFromGridAfterFormation failed.\n");
+    }
+
+    /* Clean any particles marked for deletion during post-formation mass evacuation */
+    ParticleList.delete_marked_particles();
+    nParticles = ParticleList.size();
+    if (nParticles > 0) {
+      if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
+        return FAIL;
+    }
+    ParticleList.clear();
+    ActiveParticleFindAll(LevelArray, &nParticles, SmartStarID, ParticleList);
+    if (nParticles == 0)
+      return SUCCESS;
+
+    if (debug) {
+      enzo::print("Number of particles before merging: {}\n", nParticles);
+    }
 
     /* Do double FOF merging and reassign particles to grids */
     const FLOAT MergingRadius =

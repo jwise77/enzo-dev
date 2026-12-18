@@ -65,3 +65,48 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(Eint index, Eint De
 
   return vel;
 }
+
+std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell3D(Eint index, Eint DensNum,
+                                                               Eint Vel1Num) {
+  constexpr Eint kLeft = -2;
+  constexpr Eint kRight = 2;
+  constexpr Eint kNumNeighbours = 125;
+
+  const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const Eint grid_size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  Eint indices[kNumNeighbours];
+  std::array<Real, MAX_DIMENSION> vel = {0, 0, 0};
+  Real *rho = BaryonField[DensNum];
+  Real *allv[] = {BaryonField[Vel1Num], BaryonField[Vel1Num + 1], BaryonField[Vel1Num + 2]};
+
+  Eint count = 0;
+  for (Eint x = kLeft; x <= kRight; x++) {
+    for (Eint y = kLeft; y <= kRight; y++) {
+      for (Eint z = kLeft; z <= kRight; z++) {
+        const Eint idx = index + x * offset[0] + y * offset[1] + z * offset[2];
+        if (idx >= 0 && idx < grid_size) {
+          indices[count++] = idx;
+        }
+      }
+    }
+  }
+
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    Real weight = 0;
+    Real accum = 0;
+    for (Eint i = 0; i < count; i++) {
+      const Eint idx = indices[i];
+      const Real r = rho[idx];
+      weight += r;
+      if (HydroMethod == Zeus_Hydro) {
+        const Eint idx_p = (idx + offset[dim] < grid_size) ? (idx + offset[dim]) : idx;
+        accum += Real(0.5) * (allv[dim][idx] + allv[dim][idx_p]) * r;
+      } else {
+        accum += allv[dim][idx] * r;
+      }
+    }
+    vel[dim] = (weight > Real(0.0)) ? (accum / weight) : Real(0.0);
+  }
+
+  return vel;
+}

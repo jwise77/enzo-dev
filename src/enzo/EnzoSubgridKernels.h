@@ -50,10 +50,19 @@ inline double ComputeEddingtonAccretionRateCGS(double mass_grams, double eta_dis
   return 4.0 * M_PI * GravConst * mass_grams * mh / (eta_disk * clight * sigma_thompson);
 }
 
+/* Jeans length in cm for a gas cell of temperature T (K) and code density dens. */
+inline double ComputeJeansLengthCGS(Real temperature_k, Real code_density, Real density_units) {
+  const double jlen2 = 15.0 * kboltz * static_cast<double>(temperature_k) /
+                       (4.0 * pi * GravConst * mh * static_cast<double>(code_density) *
+                        static_cast<double>(density_units));
+  return std::sqrt(jlen2);
+}
+
 struct GaussianAccretionSphereStats {
   Real weighted_density_sum = 0.0;
   FLOAT weight_sum = 0.0;
   Real temp_sum = 0.0;
+  Real weighted_temp_sum = 0.0;
   Real total_gas_mass = 0.0;
   Eint num_cells = 0;
 };
@@ -85,6 +94,7 @@ inline GaussianAccretionSphereStats AccumulateGaussianAccretionSphere(
           stats.weight_sum += w;
           if (temperature != nullptr) {
             stats.temp_sum += temperature[index];
+            stats.weighted_temp_sum += static_cast<Real>(temperature[index] * w);
           }
           stats.total_gas_mass += density[index] * cell_volume;
           stats.num_cells++;

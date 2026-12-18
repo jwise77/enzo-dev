@@ -30,13 +30,15 @@
 #include "ActiveParticle_SmartStar.h"
 #define TINY_NUMBER 1e-20
 #define SMALL_NUMBER 1e-6
-#define ACCRETION_LIMIT 9e-1
+#define ACCRETION_LIMIT 0.5
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
 Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                               Real AccretionRate, Real *AccretedMass, Real *DeltaV,
-                              FLOAT KernelRadius, FLOAT SumOfWeights, Real MaxAccretionRate) {
+                              FLOAT KernelRadius, FLOAT KernelNormalization,
+                              Real MaxAccretionRate) {
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   Eint index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
@@ -54,6 +56,24 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
       FAIL) {
     ENZO_FAIL("Error in GetUnits.");
   }
+
+  enzo::subgrid::SpeciesIndices sp;
+  if (MultiSpecies) {
+    if (this->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm, sp.h2i,
+                                    sp.h2ii, sp.di, sp.dii, sp.hdi) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+    }
+  }
+  Eint SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+       Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+  if (this->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
+                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
+    ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
+  }
+  constexpr Eint kNumColour = 7;
+  const Eint colour_fields[kNumColour] = {SNColourNum,     Metal2Num,    MetalIaNum,
+                                          MetalIINum,      MBHColourNum, Galaxy1ColourNum,
+                                          Galaxy2ColourNum};
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   /* Calculate cell volume */
   for (Eint dim = 0; dim < GridRank; dim++) {
@@ -105,7 +125,8 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
         if (!enzo::subgrid::ExtractCellCenteredGasVelocity(HydroMethod, BaryonField, Vel1Num,
                                                            Vel2Num, Vel3Num, index, offset, vgas))
           ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
-        Weight = exp(-radius2 / (KernelRadius * KernelRadius)) / SumOfWeights;
+        Weight = static_cast<Real>(mcell * std::exp(-radius2 / (KernelRadius * KernelRadius)) *
+                                   KernelNormalization);
 
         if ((AccretionRadius) < radius || Weight < SMALL_NUMBER) {
           // outside the accretion radius
@@ -184,6 +205,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
 
           mnew = mcell - maccreted;
           maccreted = mcell - mnew;
+          const double density_change = mnew / mcell;
 
           // Calculate angular momentum of cell before
           //L = r x p
@@ -196,6 +218,18 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
 
           // Update the densities
           BaryonField[DensNum][index] -= maccreted / CellVolume;
+
+          // Keep species and colour fractions unchanged under mass removal
+          if (MultiSpecies) {
+            enzo::subgrid::ScaleMultiSpeciesAtCell(BaryonField, index, MultiSpecies, sp,
+                                                   density_change);
+          }
+          for (Eint colour = 0; colour < kNumColour; colour++) {
+            if (colour_fields[colour] >= 0) {
+              BaryonField[colour_fields[colour]][index] =
+                  static_cast<Real>(BaryonField[colour_fields[colour]][index] * density_change);
+            }
+          }
 
           // Check if mass is too small, correct if necessary before energy reconstruction
           if (BaryonField[DensNum][index] < SmallRhoFac * SmallRho) {

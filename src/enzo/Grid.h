@@ -2860,6 +2860,7 @@ iveParticles;
   /* Returns averaged velocity from the 6 neighbor cells and itself */
 
   std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell(Eint index, Eint DensNum, Eint Vel1Num);
+  std::array<Real, MAX_DIMENSION> AveragedVelocityAtCell3D(Eint index, Eint DensNum, Eint Vel1Num);
 
   /* Find the minumum of the angular momentum in a given region */
   Real FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, Eint DensNum, Eint Vel1Num,
@@ -3030,6 +3031,9 @@ iveParticles;
   Eint GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
                               Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
                               Real AvgVelocity[]);
+  Eint GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &mass,
+                              Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
+                              Real AvgVelocity[], Eint feedback_flag);
 
   Eint RemoveParticle(Eint ID, bool disable = false);
 
@@ -3078,19 +3082,21 @@ iveParticles;
                                     Real *AccretionRate);
 
   Real CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
-                                       FLOAT *KernelRadius, FLOAT *SumOfWeights);
+                                       FLOAT *KernelRadius, FLOAT *KernelNormalization);
   Eint CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Real *vgas, Real msink,
                                    Real *vsink, Eint *numpoints);
   Eint RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
                           Real AccretionRate, Real *AccretedMass, Real *DeltaV, FLOAT KernelRadius,
-                          FLOAT SumOfWeights, Real MaxAccretionRate);
+                          FLOAT KernelNormalization, Real MaxAccretionRate);
 
   Eint GetVorticityComponent(FLOAT *pos, FLOAT *vorticity);
   Real CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Real *vel, Real mparticle);
-  Real ConvergentMassFlow(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius, FLOAT *pos, Real *vel,
-                          Real SSmass, Real Gcode, Eint GENum);
+  Real ConvergentMassFlowSurface(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius, FLOAT *pos,
+                                 Real *vel, Real SSmass, Real Gcode, Eint GENum);
+  Real ConvergentMassFlowGauss(Eint DensNum, Eint Vel1Num, FLOAT AccretionRadius, FLOAT *pos,
+                               Real *vel, Real SSmass, Real Gcode, Eint GENum);
   Real CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius, FLOAT *pos, Real *vel);
-  FLOAT CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real *Temperature);
+  FLOAT CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real CellTemperature);
   Eint AddMassAndMomentumToAccretingParticle(Real GlobalSubtractedMass,
                                              Real GlobalSubtractedMomentum[],
                                              ActiveParticleType *ThisParticle,
