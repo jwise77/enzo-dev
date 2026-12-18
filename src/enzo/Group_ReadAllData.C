@@ -54,11 +54,14 @@ void my_exit(Eint status);
 Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid,
                              TopGridData &MetaData, Eint GridID, HierarchyEntry *ParentGrid,
                              hid_t file_id, Eint NumberOfRootGrids, Eint *RootGridProcessors,
-                             bool ReadParticlesOnly = false, FILE *log_fptr = NULL);
+                             bool ReadParticlesOnly = false, FILE *log_fptr = NULL,
+                             Eint InitialLBNumGrids = 0, const Eint *InitialLBProcessors = NULL);
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 Eint ReadRadiationData(FILE *fptr);
 Eint AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, Eint Ngrids);
+Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGridsOut,
+                                 Eint *&GridProcessorsOut);
 Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank, Eint TopGridDim,
                                  Eint &NumberOfRootGrids, Eint *&RootProcessors);
 Eint mt_read(char *fname);
@@ -303,6 +306,10 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
   InitialLoadBalanceRootGrids(fptr, Hfile_id, MetaData.TopGridRank, MetaData.TopGridDims[0],
                               NumberOfRootGrids, RootGridProcessors);
 
+  Eint InitialLBNumGrids = 0;
+  Eint *InitialLBProcessors = NULL;
+  InitialLoadBalanceHierarchy(fptr, Hfile_id, InitialLBNumGrids, InitialLBProcessors);
+
   /* Read Data Hierarchy. */
 
   if (LoadGridDataAtStart) {
@@ -354,7 +361,9 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
   GridID = 1;
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly,
-                              log_fptr) == FAIL) {
+                              log_fptr, InitialLBNumGrids, InitialLBProcessors) == FAIL) {
+    delete[] InitialLBProcessors;
+    delete[] RootGridProcessors;
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
   }
@@ -506,6 +515,7 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 
     ResetLoadBalancing = FALSE;
 
+  delete[] InitialLBProcessors;
   delete[] RootGridProcessors;
 
   if (HierarchyFileInputFormat % 2 == 0 && io_log)

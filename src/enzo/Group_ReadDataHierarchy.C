@@ -81,7 +81,8 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, Eint &grid_i
 Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
                              TopGridData &MetaData, Eint GridID, HierarchyEntry *ParentGrid,
                              hid_t file_id, Eint NumberOfRootGrids, Eint *RootGridProcessors,
-                             bool ReadParticlesOnly, FILE *log_fptr) {
+                             bool ReadParticlesOnly, FILE *log_fptr, Eint InitialLBNumGrids,
+                             const Eint *InitialLBProcessors) {
   Eint TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
   Eint Task = 0;
 
@@ -151,35 +152,40 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
   //  if ( MyProcessorNumber == 0 )
   //    fprintf(stderr, "Using dumped task assignment: GridID = %" ISYM"  MPI Task = %" ISYM"\n", GridID, Task);
 
-  /* If requested, reset the grid processors. */
+  if (InitialLBProcessors != NULL && GridID >= 1 && GridID <= InitialLBNumGrids) {
+    // Use pre-read memory-balanced & parent-locality-preserving hierarchy distribution.
+    Task = InitialLBProcessors[GridID - 1];
+  } else {
+    /* If requested, reset the grid processors. */
 
-  if (ResetLoadBalancing) {
-    if (GridID <= NumberOfRootGrids) {
-      if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1) {
-        Task = (GridID - 1) * NumberOfProcessors / (PreviousMaxTask + 1);
+    if (ResetLoadBalancing) {
+      if (GridID <= NumberOfRootGrids) {
+        if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1) {
+          Task = (GridID - 1) * NumberOfProcessors / (PreviousMaxTask + 1);
+        } else {
+          Task = (GridID - 1) % NumberOfProcessors;
+        }
       } else {
-        Task = (GridID - 1) % NumberOfProcessors;
+        Task = ParentGrid->GridData->ReturnProcessorNumber();
       }
-    } else {
-      Task = ParentGrid->GridData->ReturnProcessorNumber();
     }
-  }
 
-  // Assign tasks in a round-robin fashion if we're increasing the
-  // processor count, but processors are grouped together
-  // (0000111122223333).  Only used if LoadBalancing == 2.
-  if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1)
-    Task = Task * NumberOfProcessors / (PreviousMaxTask + 1);
+    // Assign tasks in a round-robin fashion if we're increasing the
+    // processor count, but processors are grouped together
+    // (0000111122223333).  Only used if LoadBalancing == 2.
+    if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1)
+      Task = Task * NumberOfProcessors / (PreviousMaxTask + 1);
 
-  // If provided load balancing of root grids based on subgrids, use
-  // these instead.
-  if (LoadBalancing > 1 && RootGridProcessors != NULL) {
-    if (GridID <= NumberOfRootGrids) {
-      Task = RootGridProcessors[GridID - 1];
-    } else if (StaticRefineRegionLevel[0] == INT_UNDEFINED) {
-      // Load the child on the same processor as its parent only if
-      // it's not a zoom-in calculation
-      Task = ParentGrid->GridData->ReturnProcessorNumber();
+    // If provided load balancing of root grids based on subgrids, use
+    // these instead.
+    if (LoadBalancing > 1 && RootGridProcessors != NULL) {
+      if (GridID <= NumberOfRootGrids) {
+        Task = RootGridProcessors[GridID - 1];
+      } else if (StaticRefineRegionLevel[0] == INT_UNDEFINED) {
+        // Load the child on the same processor as its parent only if
+        // it's not a zoom-in calculation
+        Task = ParentGrid->GridData->ReturnProcessorNumber();
+      }
     }
   }
 
@@ -286,7 +292,8 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
     Grid->NextGridThisLevel = new HierarchyEntry;
     if (Group_ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridThisLevel, MetaData,
                                 NextGridThisLevelID, ParentGrid, file_id, NumberOfRootGrids,
-                                RootGridProcessors, ReadParticlesOnly, log_fptr) == FAIL)
+                                RootGridProcessors, ReadParticlesOnly, log_fptr,
+                                InitialLBNumGrids, InitialLBProcessors) == FAIL)
       ENZO_FAIL("Error in Group_ReadDataHierarchy(1).");
   }
 
@@ -307,7 +314,8 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
     Grid->NextGridNextLevel = new HierarchyEntry;
     if (Group_ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridNextLevel, MetaData,
                                 NextGridNextLevelID, Grid, file_id, NumberOfRootGrids,
-                                RootGridProcessors, ReadParticlesOnly, log_fptr) == FAIL)
+                                RootGridProcessors, ReadParticlesOnly, log_fptr,
+                                InitialLBNumGrids, InitialLBProcessors) == FAIL)
       ENZO_FAIL("Error in Group_ReadDataHierarchy(2).");
   }
 

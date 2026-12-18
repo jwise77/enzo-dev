@@ -44,11 +44,14 @@ void my_exit(Eint status);
 /* function prototypes */
 
 Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid, Eint GridID,
-                       HierarchyEntry *ParentGrid, FILE *log_fptr);
+                       HierarchyEntry *ParentGrid, FILE *log_fptr, Eint InitialLBNumGrids = 0,
+                       const Eint *InitialLBProcessors = NULL);
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Eint ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr);
 Eint ReadRadiationData(FILE *fptr);
 Eint AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, Eint Ngrids);
+Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGridsOut,
+                                 Eint *&GridProcessorsOut);
 Eint mt_read(char *fname);
 
 extern char RadiationSuffix[];
@@ -272,12 +275,21 @@ Eint ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
     }
   }
 
+  /* Pre-read hierarchy load balancing (memory-balanced + parent-local). */
+
+  Eint InitialLBNumGrids = 0;
+  Eint *InitialLBProcessors = NULL;
+  InitialLoadBalanceHierarchy(fptr, Hfile_id, InitialLBNumGrids, InitialLBProcessors);
+
   /* Read Data Hierarchy. */
 
   GridID = 1;
-  if (ReadDataHierarchy(fptr, Hfile_id, TopGrid, GridID, NULL, log_fptr) == FAIL) {
+  if (ReadDataHierarchy(fptr, Hfile_id, TopGrid, GridID, NULL, log_fptr, InitialLBNumGrids,
+                        InitialLBProcessors) == FAIL) {
+    delete[] InitialLBProcessors;
     ENZO_VFAIL("Error in ReadDataHierarchy ({}).\n", hierarchyname)
   }
+  delete[] InitialLBProcessors;
 
   /* If there was trouble reading the boundary file attempt to sanely set them now. */
   /* We do this after all the grids have been read in case the number of baryon fields 

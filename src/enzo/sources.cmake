@@ -711,6 +711,7 @@ set(ENZO_CORE_SOURCES
     InitializeRadiationFieldData.C
     InitializeRadiativeTransferSpectrumTable.C
     InitializeRateData.C
+    InitialLoadBalanceHierarchy.C
     InitialLoadBalanceRootGrids.C
     init_random_seed.F
     interp1d.F

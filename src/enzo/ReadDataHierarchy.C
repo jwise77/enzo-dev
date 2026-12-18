@@ -72,7 +72,8 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, Eint &grid_i
 }  // namespace
 
 Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint GridID,
-                       HierarchyEntry *ParentGrid, FILE *log_fptr) {
+                       HierarchyEntry *ParentGrid, FILE *log_fptr, Eint InitialLBNumGrids,
+                       const Eint *InitialLBProcessors) {
   Eint TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
   Eint Task = 0;
 
@@ -125,9 +126,10 @@ Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint Gr
 
 #else
 
-  // Use grid-to-processor mapping from last dump
-
-  if (Task > NumberOfProcessors - 1) {
+  // Use pre-read balanced task assignment if available, else dumped assignment
+  if (InitialLBProcessors != NULL && GridID >= 1 && GridID <= InitialLBNumGrids) {
+    Task = InitialLBProcessors[GridID - 1];
+  } else if (Task > NumberOfProcessors - 1) {
     Task = NewProc;
   }
 
@@ -213,7 +215,7 @@ Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint Gr
   if (NextGridThisLevelID != 0) {
     Grid->NextGridThisLevel = new HierarchyEntry;
     if (ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridThisLevel, NextGridThisLevelID, ParentGrid,
-                          log_fptr) == FAIL) {
+                          log_fptr, InitialLBNumGrids, InitialLBProcessors) == FAIL) {
       ENZO_FAIL("Error in ReadDataHierarchy(1).\n");
     }
   }
@@ -234,7 +236,7 @@ Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint Gr
   if (NextGridNextLevelID != 0) {
     Grid->NextGridNextLevel = new HierarchyEntry;
     if (ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridNextLevel, NextGridNextLevelID, Grid,
-                          log_fptr) == FAIL) {
+                          log_fptr, InitialLBNumGrids, InitialLBProcessors) == FAIL) {
       ENZO_FAIL("Error in ReadDataHierarchy(2).\n");
     }
   }
