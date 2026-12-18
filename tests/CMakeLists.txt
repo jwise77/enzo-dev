@@ -118,6 +118,10 @@ add_executable(test_star_feedback_device unit/test_star_feedback_device.C)
 target_link_libraries(test_star_feedback_device PRIVATE enzo_lib)
 add_test(NAME test_star_feedback_device COMMAND test_star_feedback_device)
 
+add_executable(test_gpu_batch_abstractions unit/test_gpu_batch_abstractions.C)
+target_link_libraries(test_gpu_batch_abstractions PRIVATE enzo_lib)
+add_test(NAME test_gpu_batch_abstractions COMMAND test_gpu_batch_abstractions)
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -128,11 +132,13 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_ppm_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_star_feedback_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_gpu_batch_abstractions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
         unit/test_ppm_single_source_parity.C
         unit/test_rate_cool_device.C
         unit/test_star_feedback_device.C
+        unit/test_gpu_batch_abstractions.C
     )
 endif()

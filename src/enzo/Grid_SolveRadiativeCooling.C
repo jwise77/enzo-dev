@@ -95,8 +95,7 @@ Eint grid::SolveRadiativeCooling() {
 
   /* Metal cooling codes. */
 
-  Eint MetalFieldPresent =
-      (ctx.colours.Metal != -1 || ctx.colours.SNColour != -1) ? TRUE : FALSE;
+  Eint MetalFieldPresent = (ctx.colours.Metal != -1 || ctx.colours.SNColour != -1) ? TRUE : FALSE;
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {

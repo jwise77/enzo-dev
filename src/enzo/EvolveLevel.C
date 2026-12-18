@@ -682,8 +682,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                 Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
                 NumberOfSubgrids, SubgridFluxesEstimate, MetaData, rem_ppm_grids);
             if (!solved_all_ppm) {
-              const Eint n_rem = rem_ppm_grids.empty() ? NumberOfGrids
-                                                       : static_cast<Eint>(rem_ppm_grids.size());
+              const Eint n_rem =
+                  rem_ppm_grids.empty() ? NumberOfGrids : static_cast<Eint>(rem_ppm_grids.size());
               enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
               const bool use_gpu_ppm = enzo::level::LevelPipeline::DeviceOffloadActive();
@@ -779,11 +779,11 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
 
         enzo::level::PhysicsBatchState phys_batch;
-        loop_status = enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(Grids, NumberOfGrids,
-                                                                          phys_batch);
-        const bool defer_comoving_to_level =
-            ComovingCoordinates && enzo::level::LevelPipeline::DeviceOffloadActive() &&
-            EOSType == 0;
+        loop_status =
+            enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(Grids, NumberOfGrids, phys_batch);
+        const bool defer_comoving_to_level = ComovingCoordinates &&
+                                             enzo::level::LevelPipeline::DeviceOffloadActive() &&
+                                             EOSType == 0;
 
         auto run_phys_grid = [&](Eint g1) {
           if (loop_status == FAIL)

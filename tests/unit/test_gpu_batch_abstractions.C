@@ -1,0 +1,493 @@
+/***********************************************************************
+/
+/  UNIT TEST: GPU/OPENMP BATCH ABSTRACTIONS & SINGLE-SOURCE LAYERS 1-4
+/
+/  PURPOSE:
+/    Validates the layered GPU/OpenMP deduplication abstractions across
+/    Serial, CPU OpenMP, HOST_FALLBACK, and GPU NVPTX target builds:
+/      1. Layer 1: StagingPack (128B alignment, multi-slice upload/download,
+/         download_scalar) & PersistentDeviceBuffer (grow, reuse, zero, release)
+/      2. Layer 1: ParticleSlabLayout & target-safe copy_one_particle_3d
+/      3. Layer 2: EnzoExec OffloadCallable (parallel_for_1d, min/max/sum)
+/         & EnzoBatchExec (BatchTile, for_each_tiled_batch, upper_bound_segment,
+/         for_each_segmented, atomic_claim_slot, bitmask ops, popcount32)
+/      4. Layer 3: EnzoBoxGeometry (unflatten_3d, grid_offset_3d, 27-image
+/         periodic enumeration) & EnzoProlongationKernels (SecondOrderA linear
+/         exactness + extrema monotonicity, trilinear CIC, potential prolong,
+/         DEF total-energy restoration)
+/      5. Target-offloadable EnzoEOS.h (pressure, sound speed, DEF restore)
+/      6. Multi-threaded thread_local EnzoScratchPool concurrent isolation
+/
+************************************************************************/
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+#define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
+#include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "TopGridData.h"
+#include "CosmologyParameters.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
+#undef DEFINE_STORAGE
+
+#include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
+#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
+#include "EnzoEOS.h"
+#include "EnzoExec.h"
+#include "EnzoParticleSlabLayout.h"
+#include "EnzoProlongationKernels.h"
+#include "EnzoScratchPool.h"
+#include "EnzoTarget.h"
+#include "EnzoTraits.h"
+
+Eint SetDefaultGlobalValues(TopGridData &MetaData);
+
+void my_exit(Eint status) {
+  std::exit(static_cast<int>(status));
+}
+
+#define REQUIRE(cond)                                                       \
+  do {                                                                      \
+    if (!(cond)) {                                                          \
+      std::fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+      return 1;                                                             \
+    }                                                                       \
+  } while (0)
+
+namespace {
+
+ENZO_BEGIN_DECLARE_TARGET
+struct LinearFieldLoader {
+  Real a0;
+  Real ax;
+  Real ay;
+  Real az;
+  inline Real operator()(Eint i, Eint j, Eint k) const noexcept {
+    return a0 + ax * static_cast<Real>(i) + ay * static_cast<Real>(j) + az * static_cast<Real>(k);
+  }
+};
+
+struct SpikeFieldLoader {
+  Eint ci;
+  Eint cj;
+  Eint ck;
+  Real base;
+  Real peak;
+  inline Real operator()(Eint i, Eint j, Eint k) const noexcept {
+    return (i == ci && j == cj && k == ck) ? peak : base;
+  }
+};
+ENZO_END_DECLARE_TARGET
+
+int test_staging_and_persistent_buffer() {
+  REQUIRE(enzo::staging::align128(0) == 0);
+  REQUIRE(enzo::staging::align128(1) == 128);
+  REQUIRE(enzo::staging::align128(128) == 128);
+  REQUIRE(enzo::staging::align128(129) == 256);
+
+  std::vector<std::int32_t> h_in = {3, 7, 11, 13, 17, 19, 23, 29};
+  enzo::staging::StagingPack pack;
+  const auto s_in = pack.reserve(h_in);
+  const auto s_out = pack.reserve<std::int32_t>(h_in.size());
+  const auto s_sum = pack.reserve<std::int32_t>(1);
+  REQUIRE(s_in.offset == 0);
+  REQUIRE(s_out.offset % 128 == 0);
+  REQUIRE(s_sum.offset % 128 == 0);
+
+  pack.allocate();
+  pack.copy_in(s_in, h_in);
+  pack.zero_in(s_out);
+  pack.copy_in_scalar(s_sum, std::int32_t(0));
+  pack.upload();
+
+  const std::int32_t *d_in = pack.device_ptr(s_in);
+  std::int32_t *d_out = pack.device_ptr(s_out);
+  std::int32_t *d_sum = pack.device_ptr(s_sum);
+
+  enzo::exec::parallel_for_1d(static_cast<enzo::Int>(h_in.size()),
+                              enzo::exec::ExecPolicy{true, 1, 0},
+                              [d_in, d_out, d_sum](enzo::Int i) noexcept {
+                                const std::int32_t v = d_in[i] * 2;
+                                d_out[i] = v;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                                *d_sum += v;
+                              });
+
+  std::vector<std::int32_t> h_out(h_in.size(), 0);
+  pack.download_into(s_out, h_out.data(), h_out.size());
+  const std::int32_t h_sum = pack.download_scalar(s_sum);
+  std::int32_t expected_sum = 0;
+  for (std::size_t i = 0; i < h_in.size(); ++i) {
+    REQUIRE(h_out[i] == h_in[i] * 2);
+    expected_sum += h_in[i] * 2;
+  }
+  REQUIRE(h_sum == expected_sum);
+
+  enzo::staging::PersistentDeviceBuffer pbuf;
+  REQUIRE(pbuf.empty());
+  void *p1 = pbuf.ensure_bytes(200);
+  if (enzo::target::gpu_active()) {
+    REQUIRE(p1 != nullptr);
+    REQUIRE(pbuf.capacity() == 256);
+    void *p2 = pbuf.ensure_bytes(128);
+    REQUIRE(p2 == p1);
+    REQUIRE(pbuf.capacity() == 256);
+    pbuf.zero(1024);
+    REQUIRE(pbuf.capacity() >= 1024);
+    pbuf.release();
+    REQUIRE(pbuf.empty());
+  } else {
+    REQUIRE(p1 == nullptr);
+    pbuf.release();
+    REQUIRE(pbuf.empty());
+  }
+  return 0;
+}
+
+int test_particle_slab_layout() {
+  const auto lay = enzo::slab::ParticleSlabLayout::compute(4, 3, 2);
+  REQUIRE(lay.total_bytes > 0);
+  REQUIRE(lay.total_bytes % 128 == 0);
+  REQUIRE(lay.pos_off[0] == 0);
+  REQUIRE(lay.vel_off[0] > lay.pos_off[2]);
+  REQUIRE(lay.mass_off > lay.vel_off[2]);
+  REQUIRE(lay.num_off > lay.mass_off);
+  REQUIRE(lay.type_off > lay.num_off);
+  REQUIRE(lay.attr_off[0] > lay.type_off);
+
+  enzo::staging::StagingPack pack;
+  const auto s_src = pack.reserve_bytes(lay.total_bytes);
+  const auto s_dst = pack.reserve_bytes(lay.total_bytes);
+  pack.allocate();
+  pack.zero_in(s_src);
+  pack.zero_in(s_dst);
+
+  auto *h_src = pack.host_ptr(s_src);
+  for (Eint d = 0; d < 3; ++d) {
+    reinterpret_cast<FLOAT *>(h_src + lay.pos_off[d])[2] = static_cast<FLOAT>(1.25 + 0.5 * d);
+    reinterpret_cast<Real *>(h_src + lay.vel_off[d])[2] = static_cast<Real>(-2.0 + d);
+  }
+  reinterpret_cast<Real *>(h_src + lay.mass_off)[2] = Real(3.5);
+  reinterpret_cast<PINT *>(h_src + lay.num_off)[2] = PINT(42);
+  reinterpret_cast<Eint *>(h_src + lay.type_off)[2] = Eint(2);
+  reinterpret_cast<Real *>(h_src + lay.attr_off[0])[2] = Real(7.25);
+  reinterpret_cast<Real *>(h_src + lay.attr_off[1])[2] = Real(9.5);
+  pack.upload();
+
+  const std::uint8_t *d_src = pack.device_ptr(s_src);
+  std::uint8_t *d_dst = pack.device_ptr(s_dst);
+  enzo::exec::parallel_for_1d(
+      1, enzo::exec::ExecPolicy{true, 1, 0}, [d_src, d_dst](enzo::Int) noexcept {
+        enzo::slab::copy_one_particle_3d(d_src, 4, 2, d_dst, 4, 1, 2, Real(2.0), true);
+      });
+
+  pack.download_slice(s_dst);
+  const auto *h_dst = pack.host_ptr(s_dst);
+  for (Eint d = 0; d < 3; ++d) {
+    REQUIRE(reinterpret_cast<const FLOAT *>(h_dst + lay.pos_off[d])[1] ==
+            static_cast<FLOAT>(1.25 + 0.5 * d));
+    REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.vel_off[d])[1] ==
+            static_cast<Real>(-2.0 + d));
+  }
+  REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.mass_off)[1] == Real(7.0));
+  REQUIRE(reinterpret_cast<const PINT *>(h_dst + lay.num_off)[1] == PINT(42));
+  REQUIRE(reinterpret_cast<const Eint *>(h_dst + lay.type_off)[1] == Eint(2));
+  REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.attr_off[0])[1] == Real(7.25));
+  REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.attr_off[1])[1] == Real(9.5));
+  return 0;
+}
+
+int test_exec_and_batch_primitives() {
+  // 1. Reductions (min, max, sum)
+  const enzo::Int n = 1024;
+  const enzo::exec::ExecPolicy pol{true, 64, 0};
+  const Real rmin = enzo::exec::parallel_reduce_min<Real>(
+      n, Real(1.0e9), pol,
+      [](enzo::Int i) noexcept -> Real { return static_cast<Real>((i - 300) * (i - 300) + 5); });
+  const Real rmax = enzo::exec::parallel_reduce_max<Real>(
+      n, Real(-1.0e9), pol, [](enzo::Int i) noexcept -> Real { return static_cast<Real>(i); });
+  const std::int64_t rsum = enzo::exec::parallel_reduce_sum<std::int64_t>(
+      n, std::int64_t(0), pol,
+      [](enzo::Int i) noexcept -> std::int64_t { return static_cast<std::int64_t>(i + 1); });
+  REQUIRE(rmin == Real(5));
+  REQUIRE(rmax == Real(n - 1));
+  REQUIRE(rsum == static_cast<std::int64_t>(n) * (n + 1) / 2);
+
+  // 2. Tiled batch + atomic compaction + bitmasks
+  const std::vector<std::int32_t> item_sizes = {10, 300, 0, 513};
+  const auto tiles = enzo::batch::build_batch_tiles(
+      item_sizes.size(), [&](std::size_t i) { return item_sizes[i]; }, 256);
+  REQUIRE(tiles.size() == 1 + 2 + 0 + 3);
+
+  std::vector<std::size_t> prefix(item_sizes.size() + 1, 0);
+  for (std::size_t i = 0; i < item_sizes.size(); ++i) {
+    prefix[i + 1] = prefix[i] + static_cast<std::size_t>(item_sizes[i]);
+  }
+  const std::size_t total_elems = prefix.back();
+  const std::size_t nwords = (total_elems + 31) / 32;
+
+  enzo::staging::StagingPack pack;
+  const auto s_tiles = pack.reserve(tiles);
+  const auto s_sizes = pack.reserve(item_sizes);
+  const auto s_pref = pack.reserve(prefix);
+  const auto s_tiled_out = pack.reserve<std::int32_t>(total_elems);
+  const auto s_seg_out = pack.reserve<std::int32_t>(total_elems);
+  const auto s_bits = pack.reserve<std::uint32_t>(nwords);
+  const auto s_cnt = pack.reserve<std::int32_t>(1);
+  const auto s_compact = pack.reserve<std::int32_t>(total_elems);
+  pack.allocate();
+  pack.copy_in(s_tiles, tiles);
+  pack.copy_in(s_sizes, item_sizes);
+  pack.copy_in(s_pref, prefix);
+  pack.zero_in(s_tiled_out);
+  pack.zero_in(s_seg_out);
+  pack.zero_in(s_bits);
+  pack.copy_in_scalar(s_cnt, std::int32_t(0));
+  pack.zero_in(s_compact);
+  pack.upload();
+
+  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const auto *d_sizes = pack.device_ptr(s_sizes);
+  const auto *d_pref = pack.device_ptr(s_pref);
+  auto *d_tiled_out = pack.device_ptr(s_tiled_out);
+  auto *d_seg_out = pack.device_ptr(s_seg_out);
+  auto *d_bits = pack.device_ptr(s_bits);
+  auto *d_cnt = pack.device_ptr(s_cnt);
+  auto *d_compact = pack.device_ptr(s_compact);
+
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tiles, tiles.size(),
+      [d_sizes, d_pref, d_tiled_out, d_bits, d_cnt, d_compact](std::int32_t item,
+                                                               std::int32_t elem) noexcept {
+        if (elem >= d_sizes[item]) {
+          return;
+        }
+        const std::size_t gidx = d_pref[item] + static_cast<std::size_t>(elem);
+        d_tiled_out[gidx] = item * 10000 + elem;
+        if ((gidx % 7u) == 0u) {
+          enzo::batch::bitmask_set_atomic(d_bits, gidx);
+          const std::int32_t slot = enzo::batch::atomic_claim_slot(d_cnt);
+          d_compact[slot] = static_cast<std::int32_t>(gidx);
+        }
+      });
+
+  enzo::batch::for_each_segmented(d_pref, item_sizes.size(), total_elems,
+                                  [d_pref, d_seg_out](std::size_t seg, std::size_t local) noexcept {
+                                    const std::size_t gidx = d_pref[seg] + local;
+                                    d_seg_out[gidx] = static_cast<std::int32_t>(seg) * 10000 +
+                                                      static_cast<std::int32_t>(local);
+                                  });
+
+  std::vector<std::int32_t> h_tiled(total_elems, -1);
+  std::vector<std::int32_t> h_seg(total_elems, -1);
+  std::vector<std::uint32_t> h_bits(nwords, 0);
+  pack.download_into(s_tiled_out, h_tiled.data(), total_elems);
+  pack.download_into(s_seg_out, h_seg.data(), total_elems);
+  pack.download_into(s_bits, h_bits.data(), nwords);
+  const std::int32_t h_cnt = pack.download_scalar(s_cnt);
+
+  std::uint32_t pop_total = 0;
+  for (std::size_t w = 0; w < nwords; ++w) {
+    pop_total += enzo::batch::popcount32(h_bits[w]);
+  }
+  const std::int32_t expected_hits = static_cast<std::int32_t>((total_elems + 6) / 7);
+  REQUIRE(h_cnt == expected_hits);
+  REQUIRE(static_cast<std::int32_t>(pop_total) == expected_hits);
+
+  for (std::size_t i = 0; i < total_elems; ++i) {
+    REQUIRE(h_tiled[i] == h_seg[i]);
+    REQUIRE(enzo::batch::bitmask_test(h_bits.data(), i) == ((i % 7u) == 0u));
+  }
+  return 0;
+}
+
+int test_box_geometry_prolongation_and_eos() {
+  // 1. 3D unflatten + grid_offset roundtrip
+  const Eint nx = 5, ny = 7, nz = 4;
+  for (Eint flat = 0; flat < nx * ny * nz; ++flat) {
+    Eint i = -1, j = -1, k = -1;
+    enzo::geo::unflatten_3d(flat, nx, ny, i, j, k);
+    REQUIRE(enzo::geo::grid_offset_3d(i, j, k, nx, ny) == static_cast<std::size_t>(flat));
+  }
+
+  // 2. 27-image periodic enumeration
+  const FLOAT dom_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT dom_r[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const FLOAT dst_l[3] = {FLOAT(-0.1), FLOAT(-0.1), FLOAT(-0.1)};
+  const FLOAT dst_r[3] = {FLOAT(1.1), FLOAT(1.1), FLOAT(1.1)};
+  const boundary_type bc[3] = {periodic, periodic, periodic};
+  int shift_count = 0;
+  enzo::geo::enumerate_periodic_images_3d(3, dst_l, dst_r, bc, bc, dom_l, dom_r, true,
+                                          [&](const FLOAT *) { ++shift_count; });
+  REQUIRE(shift_count == 27);
+
+  // 3. Target-executed SecondOrderA slopes, trilinear, DEF restore, and EnzoEOS
+  enzo::staging::StagingPack pack;
+  const auto s_res = pack.reserve<Real>(8);
+  const auto s_err = pack.reserve<std::int32_t>(1);
+  pack.allocate();
+  pack.zero_in(s_res);
+  pack.copy_in_scalar(s_err, std::int32_t(0));
+  pack.upload();
+
+  Real *d_res = pack.device_ptr(s_res);
+  std::int32_t *d_err = pack.device_ptr(s_err);
+  const Real tiny_v = static_cast<Real>(tiny_number);
+  const Real eps_v = static_cast<Real>(1.0e-35);
+
+  enzo::exec::parallel_for_1d(
+      1, enzo::exec::ExecPolicy{true, 1, 0}, [d_res, d_err, tiny_v, eps_v](enzo::Int) noexcept {
+        // Exact linear field f = 2 + 3*i - 4*j + 5*k -> slopes must reproduce (3, -4, 5)
+        LinearFieldLoader lin{Real(2.0), Real(3.0), Real(-4.0), Real(5.0)};
+        Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+        enzo::prolong::compute_second_order_a_slopes_3d(lin, 2, 3, 4, tiny_v, eps_v, d_err, fbar,
+                                                        fx, fy, fz);
+        d_res[0] = fbar;
+        d_res[1] = fx;
+        d_res[2] = fy;
+        d_res[3] = fz;
+
+        // Local extremum spike -> SecondOrderA must clamp all slopes to zero
+        SpikeFieldLoader spk{2, 2, 2, Real(1.0), Real(10.0)};
+        Real sb = Real(0.0), sx = Real(0.0), sy = Real(0.0), sz = Real(0.0);
+        enzo::prolong::compute_second_order_a_slopes_3d(spk, 2, 2, 2, tiny_v, eps_v, d_err, sb, sx,
+                                                        sy, sz);
+        d_res[4] = enzo::abs(sx) + enzo::abs(sy) + enzo::abs(sz);
+
+        // Trilinear interpolation on linear field at midpoint (0.5, 0.5, 0.5)
+        d_res[5] = enzo::prolong::eval_trilinear_3d(lin, 2, 3, 4, Real(0.5), Real(0.5), Real(0.5));
+
+        // Target-offloadable EnzoEOS pressure + DEF total energy restore
+        enzo::eos::EOSParams ep{};
+        ep.gamma = Real(5.0 / 3.0);
+        ep.dual_energy = 1;
+        ep.rank = 3;
+        ep.max_vel_index = 3;
+        const Real rho = Real(2.0);
+        const Real ge = Real(1.5);
+        const Real te = enzo::eos::restore_total_energy(ge, rho, Real(1.0), Real(2.0), Real(2.0),
+                                                        Real(0.0), Real(0.0), Real(0.0), 3, false);
+        const Real p = enzo::eos::compute_cell_pressure(rho, te, ge, Real(1.0), Real(2.0),
+                                                        Real(2.0), Real(0.0), Real(0.0), Real(0.0),
+                                                        Real(0.0), Real(0.0), Real(0.0), ep);
+        d_res[6] = te;
+        d_res[7] = p;
+      });
+
+  std::vector<Real> h_res(8, Real(0.0));
+  pack.download_into(s_res, h_res.data(), 8);
+  const std::int32_t h_err = pack.download_scalar(s_err);
+  const Real tol = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-12);
+  REQUIRE(h_err == 0);
+  REQUIRE(std::fabs(h_res[0] - Real(2.0 + 6.0 - 12.0 + 20.0)) < tol);
+  REQUIRE(std::fabs(h_res[1] - Real(3.0)) < tol);
+  REQUIRE(std::fabs(h_res[2] - Real(-4.0)) < tol);
+  REQUIRE(std::fabs(h_res[3] - Real(5.0)) < tol);
+  REQUIRE(h_res[4] == Real(0.0));
+  // Midpoint of (2..3, 3..4, 4..5) -> 2 + 3*2.5 - 4*3.5 + 5*4.5 = 18.0
+  REQUIRE(std::fabs(h_res[5] - Real(18.0)) < tol);
+  // te = ge + 0.5*(1+4+4) = 1.5 + 4.5 = 6.0; p = (5/3 - 1) * 2.0 * 1.5 = 2.0
+  REQUIRE(std::fabs(h_res[6] - Real(6.0)) < tol);
+  REQUIRE(std::fabs(h_res[7] - Real(2.0)) < tol);
+  return 0;
+}
+
+int test_thread_local_scratch_pool() {
+  int bad = 0;
+#ifdef _OPENMP
+#pragma omp parallel reduction(+ : bad)
+#endif
+  {
+    const int tid =
+#ifdef _OPENMP
+        omp_get_thread_num();
+#else
+        0;
+#endif
+    for (int iter = 0; iter < 16; ++iter) {
+      enzo::ScratchScope scope;
+      Real *s1 = scope.alloc<Real>(512);
+      Real *s2 = scope.alloc<Real>(256);
+      if (s1 == nullptr || s2 == nullptr || s1 == s2) {
+        ++bad;
+        continue;
+      }
+      for (std::size_t i = 0; i < 512; ++i) {
+        s1[i] = static_cast<Real>(tid * 1000 + static_cast<int>(i));
+      }
+      for (std::size_t i = 0; i < 256; ++i) {
+        s2[i] = static_cast<Real>(-tid * 1000 - static_cast<int>(i));
+      }
+      for (std::size_t i = 0; i < 512; ++i) {
+        if (s1[i] != static_cast<Real>(tid * 1000 + static_cast<int>(i))) {
+          ++bad;
+          break;
+        }
+      }
+    }
+  }
+  REQUIRE(bad == 0);
+  return 0;
+}
+
+}  // namespace
+
+int main() {
+  MyProcessorNumber = 0;
+  NumberOfProcessors = 1;
+  TopGridData MetaData;
+  SetDefaultGlobalValues(MetaData);
+  enzo::target::initialize_device_runtime(0);
+
+  const char *mode = enzo::target::gpu_active() ? "gpu" : "cpu";
+  int rc = 0;
+  if ((rc = test_staging_and_persistent_buffer()) != 0) {
+    return rc;
+  }
+  if ((rc = test_particle_slab_layout()) != 0) {
+    return rc;
+  }
+  if ((rc = test_exec_and_batch_primitives()) != 0) {
+    return rc;
+  }
+  if ((rc = test_box_geometry_prolongation_and_eos()) != 0) {
+    return rc;
+  }
+  if ((rc = test_thread_local_scratch_pool()) != 0) {
+    return rc;
+  }
+
+  std::printf("PASS: test_gpu_batch_abstractions (mode=%s, prec=%zu-bit)\n", mode,
+              sizeof(Real) * 8);
+  return 0;
+}

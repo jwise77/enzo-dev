@@ -409,8 +409,7 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
   }
   if (p.eos_type == 2) {
     const Real ratio = enzo::max(rho / p.eos_rho_cr, p.tiny_val);
-    const Real expnt =
-        (rho <= p.eos_rho_cr) ? static_cast<Real>(-0.125) : static_cast<Real>(0.05);
+    const Real expnt = (rho <= p.eos_rho_cr) ? static_cast<Real>(-0.125) : static_cast<Real>(0.05);
     res.cs = p.eos_cs * enzo::pow(ratio, expnt);
     res.pressure = rho * res.cs * res.cs;
     return res;
@@ -421,11 +420,10 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     return res;
   }
   if (p.eos_type == 4) {
-    res.cs = p.eos_cs *
-             enzo::sqrt(p.eos_rho_cr +
-                        static_cast<Real>(1.0) /
-                            (static_cast<Real>(1.0) +
-                             rho * enzo::sqrt(enzo::max(rho, static_cast<Real>(0.0)))));
+    res.cs = p.eos_cs * enzo::sqrt(p.eos_rho_cr +
+                                   static_cast<Real>(1.0) /
+                                       (static_cast<Real>(1.0) +
+                                        rho * enzo::sqrt(enzo::max(rho, static_cast<Real>(0.0)))));
     res.pressure = rho * res.cs * res.cs;
     return res;
   }

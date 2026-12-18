@@ -74,11 +74,12 @@ inline void for_each_tiled_batch(const BatchTile *d_tiles, std::size_t num_tiles
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
-#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) \
-    is_device_ptr(dt) firstprivate(fn, nthr)
+#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) is_device_ptr(dt) \
+    firstprivate(fn, nthr)
     for (std::size_t wi = 0; wi < nthr; ++wi) {
       const std::size_t bid = wi / static_cast<std::size_t>(kTile);
-      const std::int32_t tid = static_cast<std::int32_t>(wi - bid * static_cast<std::size_t>(kTile));
+      const std::int32_t tid =
+          static_cast<std::int32_t>(wi - bid * static_cast<std::size_t>(kTile));
       const BatchTile tile = dt[bid];
       fn.get()(tile.item_idx, tile.elem_start + tid);
     }

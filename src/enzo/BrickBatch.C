@@ -378,15 +378,14 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
     dst_left[dim] = dst->GetCellLeftEdge(dim, 0);
     dst_right[dim] = dst->GetCellLeftEdge(dim, gdim - 1);
   }
-  enzo::geo::enumerate_periodic_images_3d(rank, dst_left, dst_right, LeftFaceBoundaryCondition,
-                                          RightFaceBoundaryCondition, DomainLeftEdge,
-                                          DomainRightEdge, dst != src,
-                                          [&](const FLOAT offset[MAX_DIMENSION]) {
-                                            HaloCopyBlock blk;
-                                            if (compute_sibling_halo_block(dst, src, offset, blk)) {
-                                              cb(blk);
-                                            }
-                                          });
+  enzo::geo::enumerate_periodic_images_3d(
+      rank, dst_left, dst_right, LeftFaceBoundaryCondition, RightFaceBoundaryCondition,
+      DomainLeftEdge, DomainRightEdge, dst != src, [&](const FLOAT offset[MAX_DIMENSION]) {
+        HaloCopyBlock blk;
+        if (compute_sibling_halo_block(dst, src, offset, blk)) {
+          cb(blk);
+        }
+      });
 }
 
 enum class HaloTransferMode { kPack, kUnpack, kLocalD2D };
@@ -414,8 +413,8 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
     HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     Real *sbuf = super_buf_ptr;
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute thread_limit(256) device(dev) \
-    is_device_ptr(d_blocks, sbuf) firstprivate(num_blocks)
+#pragma omp target teams distribute thread_limit(256) device(dev) is_device_ptr(d_blocks, sbuf) \
+    firstprivate(num_blocks)
     for (Eint b = 0; b < num_blocks; ++b) {
       const HaloCopyBlock blk = d_blocks[b];
       const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
@@ -480,16 +479,14 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
     const std::size_t row_bytes = static_cast<std::size_t>(blk.dim0) * sizeof(Real);
     std::size_t buf_idx = 0;
     for (Eint f = 0; f < blk.num_fields; ++f) {
-      const Real *sfield =
-          (Mode != HaloTransferMode::kUnpack)
-              ? (blk.src_slab +
-                 static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.src_stride))
-              : nullptr;
-      Real *dfield =
-          (Mode != HaloTransferMode::kPack)
-              ? (blk.dst_slab +
-                 static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride))
-              : nullptr;
+      const Real *sfield = (Mode != HaloTransferMode::kUnpack)
+                               ? (blk.src_slab + static_cast<std::size_t>(f) *
+                                                     static_cast<std::size_t>(blk.src_stride))
+                               : nullptr;
+      Real *dfield = (Mode != HaloTransferMode::kPack)
+                         ? (blk.dst_slab +
+                            static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride))
+                         : nullptr;
       for (Eint k = 0; k < blk.dim2; ++k) {
         for (Eint j = 0; j < blk.dim1; ++j) {
           if constexpr (Mode == HaloTransferMode::kPack) {
@@ -524,8 +521,8 @@ void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_
 
 void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real *super_buf_ptr,
                       bool on_device) {
-  ExecuteHaloTransfer<HaloTransferMode::kUnpack>(
-      h_blocks, num_blocks, const_cast<Real *>(super_buf_ptr), on_device);
+  ExecuteHaloTransfer<HaloTransferMode::kUnpack>(h_blocks, num_blocks,
+                                                 const_cast<Real *>(super_buf_ptr), on_device);
 }
 
 void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool on_device) {

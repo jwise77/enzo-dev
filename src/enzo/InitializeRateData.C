@@ -205,9 +205,8 @@ Eint InitializeRateData(FLOAT Time) {
     const double kunit_3bdy = kunit * (au * au * au * mh) / dbase1;
     const Eint nratec = CoolData.NumberOfTemperatureBins;
     const double log_t0 = std::log(static_cast<double>(CoolData.TemperatureStart));
-    const double dlogtem =
-        (std::log(static_cast<double>(CoolData.TemperatureEnd)) - log_t0) /
-        static_cast<double>(nratec - 1);
+    const double dlogtem = (std::log(static_cast<double>(CoolData.TemperatureEnd)) - log_t0) /
+                           static_cast<double>(nratec - 1);
     for (Eint i = 0; i < nratec; ++i) {
       const double ttt = std::exp(log_t0 + static_cast<double>(i) * dlogtem);
       const double k13_cgs = (ttt <= 3000.0)

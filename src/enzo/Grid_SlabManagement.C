@@ -699,27 +699,24 @@ void grid::ReleaseOldMHDSlab() noexcept {
 }
 
 void grid::AllocatePotentialSlab(Eint size, bool zero_init) {
-  allocate_single_slab(
-      SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
-                               PotentialSlabBytes_, PotentialSlabSize_,
-                               enzo::target::FieldGroupIndex::kPotential},
-      size, zero_init, DeviceState_);
+  allocate_single_slab(SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
+                                                PotentialSlabBytes_, PotentialSlabSize_,
+                                                enzo::target::FieldGroupIndex::kPotential},
+                       size, zero_init, DeviceState_);
 }
 
 void grid::EnsurePotentialSlab(Eint size, bool zero_init) {
-  ensure_single_slab(
-      SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
-                               PotentialSlabBytes_, PotentialSlabSize_,
-                               enzo::target::FieldGroupIndex::kPotential},
-      size, zero_init, DeviceState_);
+  ensure_single_slab(SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
+                                              PotentialSlabBytes_, PotentialSlabSize_,
+                                              enzo::target::FieldGroupIndex::kPotential},
+                     size, zero_init, DeviceState_);
 }
 
 void grid::ReleasePotentialSlab() noexcept {
-  release_single_slab(
-      SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
-                               PotentialSlabBytes_, PotentialSlabSize_,
-                               enzo::target::FieldGroupIndex::kPotential},
-      DeviceState_);
+  release_single_slab(SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
+                                               PotentialSlabBytes_, PotentialSlabSize_,
+                                               enzo::target::FieldGroupIndex::kPotential},
+                      DeviceState_);
 }
 
 void grid::AllocateGravMassSlab(Eint size, bool zero_init) {
@@ -731,11 +728,10 @@ void grid::AllocateGravMassSlab(Eint size, bool zero_init) {
 }
 
 void grid::EnsureGravMassSlab(Eint size, bool zero_init) {
-  ensure_single_slab(
-      SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
-                               GravMassSlabBytes_, GravMassSlabSize_,
-                               enzo::target::FieldGroupIndex::kGravMass},
-      size, zero_init, DeviceState_);
+  ensure_single_slab(SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
+                                              GravMassSlabBytes_, GravMassSlabSize_,
+                                              enzo::target::FieldGroupIndex::kGravMass},
+                     size, zero_init, DeviceState_);
 }
 
 void grid::ReleaseGravMassSlab() noexcept {
@@ -776,31 +772,20 @@ void grid::ReleaseGravMassParticlesSlab() noexcept {
 void grid::AllocateAccelSlab(Eint grid_size, bool zero_init) {
   this->ReleaseAccelSlab();
   const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
-  MultiFieldSlabRef ref{AccelerationField,
-                        MAX_DIMENSION,
-                        AccelSlab_,
-                        AccelSlabEnd_,
-                        AccelSlabBytes_,
-                        AccelFieldStride_,
-                        nullptr,
-                        enzo::target::FieldGroupIndex::kAccel};
+  MultiFieldSlabRef ref{
+      AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
+      AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
   allocate_uniform_multi_slab(ref, rank, grid_size, zero_init, true, DeviceState_);
 }
 
 void grid::EnsureAccelSlab(Eint grid_size, bool zero_init) {
   const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
-  MultiFieldSlabRef ref{AccelerationField,
-                        MAX_DIMENSION,
-                        AccelSlab_,
-                        AccelSlabEnd_,
-                        AccelSlabBytes_,
-                        AccelFieldStride_,
-                        nullptr,
-                        enzo::target::FieldGroupIndex::kAccel};
-  ensure_accel_slab_impl(ref, rank, grid_size, zero_init, DeviceState_,
-                         [this, grid_size, zero_init]() {
-                           this->AllocateAccelSlab(grid_size, zero_init);
-                         });
+  MultiFieldSlabRef ref{
+      AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
+      AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
+  ensure_accel_slab_impl(
+      ref, rank, grid_size, zero_init, DeviceState_,
+      [this, grid_size, zero_init]() { this->AllocateAccelSlab(grid_size, zero_init); });
 }
 
 void grid::FreeAccelerationFieldSlot(Eint dim) noexcept {
@@ -809,14 +794,9 @@ void grid::FreeAccelerationFieldSlot(Eint dim) noexcept {
 }
 
 void grid::ReleaseAccelSlab() noexcept {
-  MultiFieldSlabRef ref{AccelerationField,
-                        MAX_DIMENSION,
-                        AccelSlab_,
-                        AccelSlabEnd_,
-                        AccelSlabBytes_,
-                        AccelFieldStride_,
-                        nullptr,
-                        enzo::target::FieldGroupIndex::kAccel};
+  MultiFieldSlabRef ref{
+      AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
+      AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
   release_multi_slab(ref, DeviceState_,
                      [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); });
 }
@@ -848,10 +828,9 @@ void grid::EnsureOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] 
                         OldAccelFieldStride_,
                         nullptr,
                         enzo::target::FieldGroupIndex::kOldAccel};
-  ensure_accel_slab_impl(ref, rank, grid_size, zero_init, DeviceState_,
-                         [this, grid_size, zero_init]() {
-                           this->AllocateOldAccelSlab(grid_size, zero_init);
-                         });
+  ensure_accel_slab_impl(
+      ref, rank, grid_size, zero_init, DeviceState_,
+      [this, grid_size, zero_init]() { this->AllocateOldAccelSlab(grid_size, zero_init); });
 #endif
 }
 
@@ -1201,26 +1180,20 @@ void grid::AllocateParticleAccelSlab(Eint count, bool include_pot, bool zero_ini
   if (count <= 0 || ncomp <= 0) {
     return;
   }
-  MultiFieldSlabRef ref{ParticleAcceleration,
-                        MAX_DIMENSION + 1,
-                        ParticleAccelSlab_,
-                        ParticleAccelSlabEnd_,
-                        ParticleAccelSlabBytes_,
-                        ParticleAccelStride_,
-                        &ParticleAccelNumComponents_,
-                        enzo::target::FieldGroupIndex::kParticleAccel};
+  MultiFieldSlabRef ref{
+      ParticleAcceleration,         MAX_DIMENSION + 1,
+      ParticleAccelSlab_,           ParticleAccelSlabEnd_,
+      ParticleAccelSlabBytes_,      ParticleAccelStride_,
+      &ParticleAccelNumComponents_, enzo::target::FieldGroupIndex::kParticleAccel};
   allocate_uniform_multi_slab(ref, ncomp, count, zero_init, true, DeviceState_);
 }
 
 void grid::ReleaseParticleAccelSlab() noexcept {
-  MultiFieldSlabRef ref{ParticleAcceleration,
-                        MAX_DIMENSION + 1,
-                        ParticleAccelSlab_,
-                        ParticleAccelSlabEnd_,
-                        ParticleAccelSlabBytes_,
-                        ParticleAccelStride_,
-                        &ParticleAccelNumComponents_,
-                        enzo::target::FieldGroupIndex::kParticleAccel};
+  MultiFieldSlabRef ref{
+      ParticleAcceleration,         MAX_DIMENSION + 1,
+      ParticleAccelSlab_,           ParticleAccelSlabEnd_,
+      ParticleAccelSlabBytes_,      ParticleAccelStride_,
+      &ParticleAccelNumComponents_, enzo::target::FieldGroupIndex::kParticleAccel};
   release_multi_slab(ref, DeviceState_,
                      [this](const Real *p) noexcept { return IsSlabOwnedParticleAccelPtr(p); });
 }
@@ -1306,14 +1279,9 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                          PotentialSlab_, PotentialSlabBytes_, GridLevel);
   }
   if ((group_mask & enzo::target::kAccel) != 0) {
-    MultiFieldSlabRef ref{AccelerationField,
-                          MAX_DIMENSION,
-                          AccelSlab_,
-                          AccelSlabEnd_,
-                          AccelSlabBytes_,
-                          AccelFieldStride_,
-                          nullptr,
-                          enzo::target::FieldGroupIndex::kAccel};
+    MultiFieldSlabRef ref{
+        AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
+        AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
     adopt_legacy_multi_slab(
         ref, GridRank, gsize, true, DeviceState_, GridLevel,
         [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); },
@@ -1417,14 +1385,9 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
   if ((group_mask & enzo::target::kAccel) != 0) {
     if (allow_adopt) {
-      MultiFieldSlabRef ref{AccelerationField,
-                            MAX_DIMENSION,
-                            AccelSlab_,
-                            AccelSlabEnd_,
-                            AccelSlabBytes_,
-                            AccelFieldStride_,
-                            nullptr,
-                            enzo::target::FieldGroupIndex::kAccel};
+      MultiFieldSlabRef ref{
+          AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
+          AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
       adopt_legacy_multi_slab(
           ref, GridRank, gsize, true, DeviceState_, GridLevel,
           [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); },

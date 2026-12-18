@@ -799,8 +799,7 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
       }
       drift_coef = TimeDifference / a;
     }
-    const bool use_ngp =
-        (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize);
+    const bool use_ngp = (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize);
     src->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     DppPairDesc pd{};
     pd.px = src->GetDeviceParticlePosition(0);
@@ -1525,7 +1524,8 @@ void enzo::level::LevelPipeline::ScanSiblingParticleCrossersDevice(grid *const *
       out_status[gi] = 0;
       continue;
     }
-    if (g->GridRank != 3 || !g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kParticles)) {
+    if (g->GridRank != 3 ||
+        !g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kParticles)) {
       out_status[gi] = 2;
       continue;
     }
@@ -1692,13 +1692,29 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
 
     const Eint pi = static_cast<Eint>(active_pars.size());
     active_pars.push_back(par);
-    h_pars.push_back({d_slab, px, py, pz, par->CellLeftEdge[0][0], par->CellLeftEdge[1][0],
-                      par->CellLeftEdge[2][0], FLOAT(1.0) / par->CellWidth[0][0],
-                      FLOAT(1.0) / par->CellWidth[1][0], FLOAT(1.0) / par->CellWidth[2][0],
-                      par->GridStartIndex[0], par->GridEndIndex[0], par->GridStartIndex[1],
-                      par->GridEndIndex[1], par->GridStartIndex[2], par->GridEndIndex[2],
-                      par->GetParticleSlabCapacity(), par->NumberOfParticles, total_p, cstart, cend,
-                      mass_inc, pi});
+    h_pars.push_back({d_slab,
+                      px,
+                      py,
+                      pz,
+                      par->CellLeftEdge[0][0],
+                      par->CellLeftEdge[1][0],
+                      par->CellLeftEdge[2][0],
+                      FLOAT(1.0) / par->CellWidth[0][0],
+                      FLOAT(1.0) / par->CellWidth[1][0],
+                      FLOAT(1.0) / par->CellWidth[2][0],
+                      par->GridStartIndex[0],
+                      par->GridEndIndex[0],
+                      par->GridStartIndex[1],
+                      par->GridEndIndex[1],
+                      par->GridStartIndex[2],
+                      par->GridEndIndex[2],
+                      par->GetParticleSlabCapacity(),
+                      par->NumberOfParticles,
+                      total_p,
+                      cstart,
+                      cend,
+                      mass_inc,
+                      pi});
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(pi),
                                     static_cast<std::int32_t>(par->NumberOfParticles));
     total_p += par->NumberOfParticles;
@@ -1856,9 +1872,9 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
   for (Eint sid = 0; sid < nsub; ++sid) {
     const Eint cnt = h_counts[sid];
     if (cnt > 0) {
-      SubgridPointers[sid]->AdoptNewDeviceParticleSlab(
-          cnt, h_dst[static_cast<std::size_t>(sid)].d_slab,
-          sub_bytes[static_cast<std::size_t>(sid)]);
+      SubgridPointers[sid]->AdoptNewDeviceParticleSlab(cnt,
+                                                       h_dst[static_cast<std::size_t>(sid)].d_slab,
+                                                       sub_bytes[static_cast<std::size_t>(sid)]);
     }
   }
   for (Eint pi = 0; pi < npar; ++pi) {

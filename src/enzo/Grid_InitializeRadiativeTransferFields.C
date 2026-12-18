@@ -57,13 +57,13 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   const auto *d_jobs = pack.device_ptr(s_jobs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
 
-  enzo::batch::for_each_tiled_batch<kTile>(
-      d_tiles, h_tiles.size(), [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
-        const RTZeroFieldJob job = d_jobs[job_idx];
-        if (c < job.size) {
-          job.d_ptr[c] = Real(0.0);
-        }
-      });
+  enzo::batch::for_each_tiled_batch<kTile>(d_tiles, h_tiles.size(),
+                                           [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
+                                             const RTZeroFieldJob job = d_jobs[job_idx];
+                                             if (c < job.size) {
+                                               job.d_ptr[c] = Real(0.0);
+                                             }
+                                           });
 }
 
 }  // namespace

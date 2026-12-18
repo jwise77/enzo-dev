@@ -75,14 +75,18 @@ bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, dou
     if (split_he && hi_ptr != nullptr && kph_hi_ptr != nullptr) {
       const double hi = std::max(static_cast<double>(hi_ptr[idx]), 0.0);
       const double k_hi = std::max(static_cast<double>(kph_hi_ptr[idx]), 0.0);
-      const double hei =
-          (hei_ptr != nullptr && kph_hei_ptr != nullptr) ? std::max(static_cast<double>(hei_ptr[idx]), 0.0) : 0.0;
-      const double k_hei =
-          (hei_ptr != nullptr && kph_hei_ptr != nullptr) ? std::max(static_cast<double>(kph_hei_ptr[idx]), 0.0) : 0.0;
-      const double heii =
-          (heii_ptr != nullptr && kph_heii_ptr != nullptr) ? std::max(static_cast<double>(heii_ptr[idx]), 0.0) : 0.0;
-      const double k_heii =
-          (heii_ptr != nullptr && kph_heii_ptr != nullptr) ? std::max(static_cast<double>(kph_heii_ptr[idx]), 0.0) : 0.0;
+      const double hei = (hei_ptr != nullptr && kph_hei_ptr != nullptr)
+                             ? std::max(static_cast<double>(hei_ptr[idx]), 0.0)
+                             : 0.0;
+      const double k_hei = (hei_ptr != nullptr && kph_hei_ptr != nullptr)
+                               ? std::max(static_cast<double>(kph_hei_ptr[idx]), 0.0)
+                               : 0.0;
+      const double heii = (heii_ptr != nullptr && kph_heii_ptr != nullptr)
+                              ? std::max(static_cast<double>(heii_ptr[idx]), 0.0)
+                              : 0.0;
+      const double k_heii = (heii_ptr != nullptr && kph_heii_ptr != nullptr)
+                                ? std::max(static_cast<double>(kph_heii_ptr[idx]), 0.0)
+                                : 0.0;
 
       const double r_hi = hi * k_hi;
       const double r_hei = 0.25 * hei * k_hei;
@@ -387,8 +391,7 @@ Eint grid::GrackleWrapper() {
        applied over the full hydro timestep dtFixed after hydro advects HI. */
     const bool gamma_nonzero =
         (HasRadiation == TRUE || RTFieldsDirty == TRUE) &&
-        !(grackle_data->radiative_transfer_coupled_rate_solver == TRUE &&
-          rt_intermediate == FALSE);
+        !(grackle_data->radiative_transfer_coupled_rate_solver == TRUE && rt_intermediate == FALSE);
     if (gamma_nonzero) {
       const double a_d = static_cast<double>(ctx.units.a);
       const double n_hi_scale =
@@ -844,10 +847,10 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         c.my_fields.RT_H2_dissociation_rate = c.buf_rt_h2.prepare(g->BaryonField[kdissH2INum], sz);
 
       const double a_d = static_cast<double>(a);
-      const double n_hi_scale = ComovingCoordinates
-                                    ? (static_cast<double>(DensityUnits) / static_cast<double>(mh))
-                                    : (static_cast<double>(DensityUnits) * a_d * a_d * a_d /
-                                       static_cast<double>(mh));
+      const double n_hi_scale =
+          ComovingCoordinates
+              ? (static_cast<double>(DensityUnits) / static_cast<double>(mh))
+              : (static_cast<double>(DensityUnits) * a_d * a_d * a_d / static_cast<double>(mh));
       const bool split_he = (RadiativeTransferHydrogenOnly == FALSE && MultiSpecies >= 1);
       c.use_rt_vheat = prepare_rt_heating_for_grackle(
           sz, c.dt_cool, c.rtunits, n_hi_scale, g->BaryonField[c.gammaNum],

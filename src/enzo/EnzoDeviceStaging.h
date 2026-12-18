@@ -109,7 +109,8 @@ class StagingPack {
     if (s.bytes == 0 || !stage_.has_value()) {
       return nullptr;
     }
-    std::uint8_t *base = enzo::target::unified_memory_compiled() ? stage_->host() : stage_->device();
+    std::uint8_t *base =
+        enzo::target::unified_memory_compiled() ? stage_->host() : stage_->device();
     return reinterpret_cast<T *>(base + s.offset);
   }
 
@@ -148,9 +149,9 @@ class StagingPack {
   }
 
   template <typename T>
-  void upload_slice(const Slice<T> &s, Eint level = 0,
-                    enzo::target::FieldGroupIndex group =
-                        enzo::target::FieldGroupIndex::kCount) const {
+  void upload_slice(
+      const Slice<T> &s, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (s.bytes == 0 || !stage_.has_value()) {
       return;
     }
@@ -158,9 +159,9 @@ class StagingPack {
   }
 
   template <typename T>
-  void download_slice(const Slice<T> &s, Eint level = 0,
-                      enzo::target::FieldGroupIndex group =
-                          enzo::target::FieldGroupIndex::kCount) const {
+  void download_slice(
+      const Slice<T> &s, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (s.bytes == 0 || !stage_.has_value()) {
       return;
     }
@@ -168,9 +169,9 @@ class StagingPack {
   }
 
   template <typename T>
-  void download_into(const Slice<T> &s, T *dst, std::size_t count, Eint level = 0,
-                     enzo::target::FieldGroupIndex group =
-                         enzo::target::FieldGroupIndex::kCount) const {
+  void download_into(
+      const Slice<T> &s, T *dst, std::size_t count, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (count == 0 || dst == nullptr || s.bytes == 0 || !stage_.has_value()) {
       return;
     }
@@ -180,9 +181,9 @@ class StagingPack {
   }
 
   template <typename T>
-  T download_scalar(const Slice<T> &s, Eint level = 0,
-                    enzo::target::FieldGroupIndex group =
-                        enzo::target::FieldGroupIndex::kCount) const {
+  T download_scalar(
+      const Slice<T> &s, Eint level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     T val{};
     download_into(s, &val, 1, level, group);
     return val;

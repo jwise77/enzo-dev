@@ -512,8 +512,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
                              ((d_m2 != nullptr) ? d_m2[idx] : Real(0.0));
               return ((m / d) > thresh) ? d : Real(0.0);
             });
-        CurrentMaximumMetalEnrichedDensity =
-            enzo::max(CurrentMaximumMetalEnrichedDensity, max_md);
+        CurrentMaximumMetalEnrichedDensity = enzo::max(CurrentMaximumMetalEnrichedDensity, max_md);
       }
     } else {
       enzo::hydro::UpdateMaxDensityDiagnostics(this, BaryonField, FieldType, NumberOfBaryonFields,

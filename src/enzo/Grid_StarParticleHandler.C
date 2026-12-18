@@ -540,11 +540,11 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
      When 0 candidate cells exist (99.9%+ of grids), return immediately with
      0 B kBaryons / kParticles D2H. */
   const Eint pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
-  bool gpu_pop3_cluster_only =
-      enzo::target::gpu_active() && (GridRank == 3) && (StarParticleCreation != 0) &&
-      ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
-      ((StarParticleFeedback & ~pop3_cluster_mask) == 0) && (StarMakerTypeIaSNe == 0) &&
-      (StarMakerPlanetaryNebulae == 0);
+  bool gpu_pop3_cluster_only = enzo::target::gpu_active() && (GridRank == 3) &&
+                               (StarParticleCreation != 0) &&
+                               ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
+                               ((StarParticleFeedback & ~pop3_cluster_mask) == 0) &&
+                               (StarMakerTypeIaSNe == 0) && (StarMakerPlanetaryNebulae == 0);
 #ifdef EMISSIVITY
   if (StarMakerEmissivityField > 0)
     gpu_pop3_cluster_only = false;
@@ -570,7 +570,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
       }
 
-      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+           VelocityUnits = 1;
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                    Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
@@ -1971,7 +1972,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
 
     const FLOAT gtime = g->ReturnTime();
     if (!have_units || gtime != units_time) {
-      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+           VelocityUnits = 1;
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                    gtime) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");

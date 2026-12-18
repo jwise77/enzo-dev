@@ -443,8 +443,8 @@ struct SubgridMarkerDeviceCache {
         h = mix_u64(h, reinterpret_cast<std::uintptr_t>(ctx.g));
         h = mix_u64(h, reinterpret_cast<std::uintptr_t>(ctx.subgrid_marker));
         h = mix_u64(h, static_cast<std::uint64_t>(ctx.size));
-        h = mix_u64(h, static_cast<std::uint64_t>((ctx.is_local ? 1u : 0u) |
-                                                  (ctx.valid ? 2u : 0u)));
+        h = mix_u64(h,
+                    static_cast<std::uint64_t>((ctx.is_local ? 1u : 0u) | (ctx.valid ? 2u : 0u)));
       }
       lvl_hash[l] = h;
       cursor += ng;
@@ -528,8 +528,8 @@ struct SubgridMarkerDeviceCache {
           for (Eint c = 0; c < ctx.size; c++) {
             dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
           }
-          lc.d_ptr[k] = reinterpret_cast<const std::int32_t *>(
-              static_cast<char *>(d_slab_ptr) + sl_grid[k].offset);
+          lc.d_ptr[k] = reinterpret_cast<const std::int32_t *>(static_cast<char *>(d_slab_ptr) +
+                                                               sl_grid[k].offset);
         }
         lc.d_slab.upload(stage.host_base(), stage.total_bytes(), 0,
                          enzo::target::FieldGroupIndex::kRtFields);

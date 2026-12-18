@@ -182,11 +182,11 @@ ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *_
                                            IdxT idx, IdxT d1, IdxT plane, Real h3,
                                            Real coef3) noexcept {
   const Real val =
-      coef3 * (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
-               mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
-               mg_load_val<CoherentL2>(&sol[idx - plane]) +
-               mg_load_val<CoherentL2>(&sol[idx + plane]) -
-               h3 * mg_load_val<CoherentL2>(&rhs[idx]));
+      coef3 *
+      (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
+       mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
+       mg_load_val<CoherentL2>(&sol[idx - plane]) + mg_load_val<CoherentL2>(&sol[idx + plane]) -
+       h3 * mg_load_val<CoherentL2>(&rhs[idx]));
   mg_store_val<CoherentL2>(&sol[idx], val);
 }
 
@@ -275,18 +275,19 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, in
   const int sjm = (j1 - 1) * sd1;
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
-  const auto s = [&](int sidx) noexcept -> Real {
-    return mg_load_val<CoherentL2>(&src[sidx]);
-  };
+  const auto s = [&](int sidx) noexcept -> Real { return mg_load_val<CoherentL2>(&src[sidx]); };
 
   Real acc = Real(0.0);
   ENZO_MG_NO_UNROLL
   for (int dk = -1; dk <= 1; ++dk) {
     const Real wz = (dk < 0) ? dzm : ((dk == 0) ? dz0 : dzp);
     const int sk = (k1 + dk) * splane;
-    const Real rm = s(sk + sjm + i1 - 1) * dxm + s(sk + sjm + i1) * dx0 + s(sk + sjm + i1 + 1) * dxp;
-    const Real r0 = s(sk + sj0 + i1 - 1) * dxm + s(sk + sj0 + i1) * dx0 + s(sk + sj0 + i1 + 1) * dxp;
-    const Real rp = s(sk + sjp + i1 - 1) * dxm + s(sk + sjp + i1) * dx0 + s(sk + sjp + i1 + 1) * dxp;
+    const Real rm =
+        s(sk + sjm + i1 - 1) * dxm + s(sk + sjm + i1) * dx0 + s(sk + sjm + i1 + 1) * dxp;
+    const Real r0 =
+        s(sk + sj0 + i1 - 1) * dxm + s(sk + sj0 + i1) * dx0 + s(sk + sj0 + i1 + 1) * dxp;
+    const Real rp =
+        s(sk + sjp + i1 - 1) * dxm + s(sk + sjp + i1) * dx0 + s(sk + sjp + i1 + 1) * dxp;
     acc += (rm * dym + r0 * dy0 + rp * dyp) * wz;
   }
   return Real(0.52) * acc;
@@ -361,11 +362,11 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, Ei
   const Eint plane = d1 * d2;
   Eint i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
-  pd.def[dep][idx] = (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
-                         ? mg_defect_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(idx),
-                                             static_cast<int>(d1), static_cast<int>(plane),
-                                             pd.h3_neg[dep])
-                         : Real(0.0);
+  pd.def[dep][idx] =
+      (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
+          ? mg_defect_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(idx), static_cast<int>(d1),
+                              static_cast<int>(plane), pd.h3_neg[dep])
+          : Real(0.0);
 }
 
 ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
@@ -392,9 +393,9 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &p
   Eint i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
   pd.sol[dep][c] += mg_prolong_point_3d(
-      pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]),
-      static_cast<int>(pd.dims[dep + 1][1]), static_cast<int>(pd.dims[dep + 1][2]),
-      pd.fact_p[dep], static_cast<int>(i), static_cast<int>(j), static_cast<int>(k));
+      pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]), static_cast<int>(pd.dims[dep + 1][1]),
+      static_cast<int>(pd.dims[dep + 1][2]), pd.fact_p[dep], static_cast<int>(i),
+      static_cast<int>(j), static_cast<int>(k));
 }
 
 ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, Eint idx,
@@ -442,9 +443,9 @@ ENZO_MG_ALWAYS_INLINE int mg_frac_idx(int n, std::uint32_t frac) noexcept {
                           15);
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_fdiv_unflatten_3d(int flat, int d1, int plane,
-                                                const MGFastDiv &fd1, const MGFastDiv &fpl,
-                                                int &i, int &j, int &k) noexcept {
+ENZO_MG_ALWAYS_INLINE void mg_fdiv_unflatten_3d(int flat, int d1, int plane, const MGFastDiv &fd1,
+                                                const MGFastDiv &fpl, int &i, int &j,
+                                                int &k) noexcept {
   k = mg_fdiv_q(flat, fpl);
   const int rem = flat - k * plane;
   j = mg_fdiv_q(rem, fd1);
@@ -483,10 +484,10 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, i
   const int plane = d1 * d2;
   int i = 0, j = 0, k = 0;
   mg_fdiv_unflatten_3d(idx, d1, plane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
-  const Real dval = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                        ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane,
-                                                        pd.h3_neg[dep])
-                        : Real(0.0);
+  const Real dval =
+      (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
+          ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane, pd.h3_neg[dep])
+          : Real(0.0);
   mg_store_val<CoherentL2>(&pd.def[dep][idx], dval);
 }
 
@@ -521,9 +522,9 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_fdiv_3d(const MGDevicePatchDesc &
   mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
   Real *__restrict__ dst = pd.sol[dep];
   mg_store_val<CoherentL2>(
-      &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
-                   mg_prolong_point_3d<CoherentL2>(pd.sol[dep + 1], sd1, sd2, sd3,
-                                                   pd.fact_p[dep], i, j, k));
+      &dst[c],
+      mg_load_val<CoherentL2>(&dst[c]) +
+          mg_prolong_point_3d<CoherentL2>(pd.sol[dep + 1], sd1, sd2, sd3, pd.fact_p[dep], i, j, k));
 }
 
 template <bool CoherentL2 = false>
@@ -858,8 +859,7 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
   }
 
   for (Eint d = 0; d <= pd.bottom; ++d) {
-    const Real denom = static_cast<Real>(pd.dims[d][0] - 1) *
-                       static_cast<Real>(pd.dims[d][1] - 1) *
+    const Real denom = static_cast<Real>(pd.dims[d][0] - 1) * static_cast<Real>(pd.dims[d][1] - 1) *
                        static_cast<Real>(pd.dims[d][2] - 1);
     pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
     pd.h3_neg[d] = -denom;
@@ -919,14 +919,14 @@ inline void zero_3d_boundary_faces(Real *def, Eint d1, Eint d2, Eint d3) noexcep
 }
 
 inline Real mg_restrict_plane_row_host(const Real *src, Eint sk, Eint sjm, Eint sj0, Eint sjp,
-                                         Eint i1, Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
-                                         Real dyp) noexcept {
-  const Real ym = src[sk + sjm + i1 - 1] * dxm + src[sk + sjm + i1] * dx0 +
-                  src[sk + sjm + i1 + 1] * dxp;
-  const Real y0 = src[sk + sj0 + i1 - 1] * dxm + src[sk + sj0 + i1] * dx0 +
-                  src[sk + sj0 + i1 + 1] * dxp;
-  const Real yp = src[sk + sjp + i1 - 1] * dxm + src[sk + sjp + i1] * dx0 +
-                  src[sk + sjp + i1 + 1] * dxp;
+                                       Eint i1, Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
+                                       Real dyp) noexcept {
+  const Real ym =
+      src[sk + sjm + i1 - 1] * dxm + src[sk + sjm + i1] * dx0 + src[sk + sjm + i1 + 1] * dxp;
+  const Real y0 =
+      src[sk + sj0 + i1 - 1] * dxm + src[sk + sj0 + i1] * dx0 + src[sk + sj0 + i1 + 1] * dxp;
+  const Real yp =
+      src[sk + sjp + i1 - 1] * dxm + src[sk + sjp + i1] * dx0 + src[sk + sjp + i1 + 1] * dxp;
   return ym * dym + y0 * dy0 + yp * dyp;
 }
 
@@ -1322,21 +1322,19 @@ Eint MultigridSolverPersistentDevice(
   /* Coalesce pyramid workspace + disjoint light/heavy scratch + norms into ONE device slab. */
   const std::size_t pyramid_bytes = enzo::target::align_up_bytes(total_ws_elems * sizeof(Real));
   const std::size_t light_scr_bytes =
-      (num_light > 0)
-          ? enzo::target::align_up_bytes(
-                static_cast<std::size_t>(2 * num_light * kLightTPB) * sizeof(Real))
-          : 0;
+      (num_light > 0) ? enzo::target::align_up_bytes(
+                            static_cast<std::size_t>(2 * num_light * kLightTPB) * sizeof(Real))
+                      : 0;
   const std::size_t heavy_scr_bytes =
       (num_heavy > 0)
-          ? enzo::target::align_up_bytes(
-                static_cast<std::size_t>(2 * num_heavy * norm_tpp * kTPB) * sizeof(Real))
+          ? enzo::target::align_up_bytes(static_cast<std::size_t>(2 * num_heavy * norm_tpp * kTPB) *
+                                         sizeof(Real))
           : 0;
   const std::size_t team_scr_bytes = light_scr_bytes + heavy_scr_bytes;
   const std::size_t nm_part_bytes =
-      (num_heavy == 0)
-          ? 0
-          : enzo::target::align_up_bytes(
-                static_cast<std::size_t>(2 * num_heavy * norm_tpp) * sizeof(Real));
+      (num_heavy == 0) ? 0
+                       : enzo::target::align_up_bytes(
+                             static_cast<std::size_t>(2 * num_heavy * norm_tpp) * sizeof(Real));
   const std::size_t nm_bytes =
       enzo::target::align_up_bytes(static_cast<std::size_t>(2 * num_patches) * sizeof(Real));
 
@@ -1352,10 +1350,10 @@ Eint MultigridSolverPersistentDevice(
       (h_rhs_scales != nullptr) ? static_cast<std::size_t>(num_patches) : 0);
   const auto sl_pdest = meta_pack.reserve<PotDestDesc>(
       (num_pot_dests > 0 && h_pot_dests != nullptr) ? static_cast<std::size_t>(num_pot_dests) : 0);
-  const auto sl_pov = meta_pack.reserve<PotOverlapDesc>(
-      (num_pot_overlaps > 0 && h_pot_overlaps != nullptr)
-          ? static_cast<std::size_t>(num_pot_overlaps)
-          : 0);
+  const auto sl_pov =
+      meta_pack.reserve<PotOverlapDesc>((num_pot_overlaps > 0 && h_pot_overlaps != nullptr)
+                                            ? static_cast<std::size_t>(num_pot_overlaps)
+                                            : 0);
   const auto sl_psht = meta_pack.reserve(h_shell_tiles);
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
@@ -1374,11 +1372,11 @@ Eint MultigridSolverPersistentDevice(
   auto *d_slab =
       static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
   Real *d_pyr = reinterpret_cast<Real *>(d_slab);
-  Real *d_team_scr = (light_scr_bytes > 0) ? reinterpret_cast<Real *>(d_slab + pyramid_bytes)
-                                           : nullptr;
-  Real *d_heavy_team_scr =
-      (heavy_scr_bytes > 0) ? reinterpret_cast<Real *>(d_slab + pyramid_bytes + light_scr_bytes)
-                            : nullptr;
+  Real *d_team_scr =
+      (light_scr_bytes > 0) ? reinterpret_cast<Real *>(d_slab + pyramid_bytes) : nullptr;
+  Real *d_heavy_team_scr = (heavy_scr_bytes > 0)
+                               ? reinterpret_cast<Real *>(d_slab + pyramid_bytes + light_scr_bytes)
+                               : nullptr;
   Real *d_nm_part = (nm_part_bytes > 0)
                         ? reinterpret_cast<Real *>(d_slab + pyramid_bytes + team_scr_bytes)
                         : nullptr;
@@ -1456,9 +1454,9 @@ Eint MultigridSolverPersistentDevice(
     const std::size_t total_shell = h_shell_tiles.size() * static_cast<std::size_t>(kShellTile);
     const int reset_heavy = (sync_mode && num_heavy > 0) ? num_heavy : 0;
     if (sync_mode) {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)          \
-    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_ctrl, d_active)         \
-        firstprivate(do_avg_i, total_shell, reset_heavy)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)  \
+    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_ctrl, d_active) \
+    firstprivate(do_avg_i, total_shell, reset_heavy)
       for (std::size_t w = 0; w < total_shell; ++w) {
         const std::size_t bid = w >> 8;
         const Eint tid = static_cast<Eint>(w & 255u);
@@ -1476,9 +1474,9 @@ Eint MultigridSolverPersistentDevice(
         }
       }
     } else {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles)                  \
-        firstprivate(do_avg_i, total_shell) nowait depend(inout : light_dep_tok)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
+    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles) firstprivate(do_avg_i, total_shell) \
+    nowait depend(inout : light_dep_tok)
       for (std::size_t w = 0; w < total_shell; ++w) {
         const std::size_t bid = w >> 8;
         const Eint tid = static_cast<Eint>(w & 255u);
@@ -1498,7 +1496,7 @@ Eint MultigridSolverPersistentDevice(
     }
     const int total_threads = num_light * kLightTPB;
     const int pit_base = outer_it;
-#pragma omp target teams distribute parallel for num_teams(num_light) num_threads(kLightTPB) \
+#pragma omp target teams distribute parallel for num_teams(num_light) num_threads(kLightTPB)   \
     thread_limit(kLightTPB) dist_schedule(static, kLightTPB) device(dev) is_device_ptr(d_ctrl) \
     firstprivate(total_threads, pit_base) nowait depend(inout : light_dep_tok)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
@@ -1573,11 +1571,10 @@ Eint MultigridSolverPersistentDevice(
     if (d_rhs_scales == nullptr || d_heavy_rhs_tiles == nullptr || h_heavy_rhs_tiles.empty()) {
       return;
     }
-    const std::size_t total_work =
-        h_heavy_rhs_tiles.size() * static_cast<std::size_t>(kWorkTile);
+    const std::size_t total_work = h_heavy_rhs_tiles.size() * static_cast<std::size_t>(kWorkTile);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_rhs_scales, d_heavy_rhs_tiles) firstprivate(total_work)    \
-        nowait depend(inout : heavy_dep_tok)
+    nowait depend(inout : heavy_dep_tok)
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_heavy_rhs_tiles[w >> 8];
       const int cell = tile.start_idx + static_cast<int>(w & 255u);
@@ -1594,12 +1591,11 @@ Eint MultigridSolverPersistentDevice(
       return;
     }
     const Real coef3 = Real(1.0) / Real(6.0);
-    const std::size_t total_work =
-        h_relax_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
+    const std::size_t total_work = h_relax_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
     for (int ipass = 0; ipass < 2; ++ipass) {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_active, d_tiles)                                  \
-    firstprivate(dep, ipass, coef3, total_work) nowait depend(inout : heavy_dep_tok)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
+    is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, ipass, coef3, total_work) \
+    nowait depend(inout : heavy_dep_tok)
       for (std::size_t w = 0; w < total_work; ++w) {
         const MGWorkTile tile = d_tiles[w >> 8];
         if (d_active[tile.patch_idx] == 0) {
@@ -1620,11 +1616,10 @@ Eint MultigridSolverPersistentDevice(
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
       return;
     }
-    const std::size_t total_work =
-        h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
+    const std::size_t total_work = h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-        nowait depend(inout : heavy_dep_tok)
+    nowait depend(inout : heavy_dep_tok)
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1648,7 +1643,7 @@ Eint MultigridSolverPersistentDevice(
         h_restrict_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-        nowait depend(inout : heavy_dep_tok)
+    nowait depend(inout : heavy_dep_tok)
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1668,11 +1663,10 @@ Eint MultigridSolverPersistentDevice(
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
       return;
     }
-    const std::size_t total_work =
-        h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
+    const std::size_t total_work = h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-        nowait depend(inout : heavy_dep_tok)
+    nowait depend(inout : heavy_dep_tok)
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1692,7 +1686,7 @@ Eint MultigridSolverPersistentDevice(
 #pragma omp target teams distribute parallel for num_teams(num_heavy) num_threads(kLightTPB) \
     thread_limit(kLightTPB) dist_schedule(static, kLightTPB) device(dev)                     \
     is_device_ptr(d_descs, d_active, d_heavy_patches) firstprivate(total_threads, num_heavy) \
-        nowait depend(inout : heavy_dep_tok)
+    nowait depend(inout : heavy_dep_tok)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1803,9 +1797,8 @@ Eint MultigridSolverPersistentDevice(
   int h_unconverged = 0;
   std::vector<Real> h_nm;
 
-  const bool has_pot_shell =
-      (d_pot_dests != nullptr && d_pot_overlaps != nullptr && d_shell_tiles != nullptr &&
-       !h_shell_tiles.empty());
+  const bool has_pot_shell = (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
+                              d_shell_tiles != nullptr && !h_shell_tiles.empty());
   const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
   bool any_heavy_has_shell = false;
   for (int hp = 0; hp < num_heavy; ++hp) {
@@ -2602,8 +2595,8 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #endif
           for (Eint k = 1; k < dd3 - 1; k++) {
             for (Eint j = 1; j < dd2 - 1; j++) {
-              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1,
-                                            fact2, fact3);
+              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
+                                            fact3);
             }
           }
 #ifdef _OPENMP
@@ -2631,8 +2624,8 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #endif
           for (Eint k = 1; k < dd3 - 1; k++) {
             for (Eint j = 1; j < dd2 - 1; j++) {
-              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1,
-                                            fact2, fact3);
+              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
+                                            fact3);
             }
           }
         }

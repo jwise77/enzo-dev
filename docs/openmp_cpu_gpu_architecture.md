@@ -39,32 +39,41 @@ Replacing CPU OpenMP loops with bare `#pragma omp target teams distribute parall
 
 ---
 
-## 3. Four-Layer Unified CPU & GPU Parallel Architecture
+## 3. Five-Layer Deduplicated CPU & GPU Parallel Architecture
 
-To run at peak speed on any architecture without duplicating physics math, Enzo separates **memory layout & residency**, **parallel dispatch**, **tile/brick decomposition**, and **single-source physics functors**:
+To run at peak speed on any architecture without duplicating physics math, staging plumbing, or driver-level batching, Enzo organizes GPU/OpenMP execution into five clean layers:
 
 ```text
 +-----------------------------------------------------------------------------+
-| Layer 4: Single-Source C++ Physics Functors (TriviallyCopyable POD)         |
-|          PPM_DE, Hydro_RK, MHD_RK, MHDCT, Zeus, RB-MG, Rate/Cool, CIC, DDA  |
+| Layer 5: High-Level AMR Drivers (EvolveLevel, RebuildHierarchy,             |
+|          PrepareDensityField, UpdateFromFinerGrids, SetBoundaryConditions)  |
 +-----------------------------------------------------------------------------+
-| Layer 3: Uniform Halo-Overlapped 3D Brick / Tile Decomposition (BrickBatch) |
-|          Splits 1x 256^3 or 500x 16^3 AMR grids into uniform 64x4x4 bricks  |
+| Layer 4: Level Orchestration & Work Partitioning (EnzoLevelPipeline.{h,C})  |
+|          WorkPartition (Heavy/Light), flat PPM/gravity/physics/halo facades |
++-----------------------------------------------------------------------------+
+| Layer 3: Single-Source Physics & Geometry Kernels                           |
+|          EnzoEOS.h, EnzoBoxGeometry.h, EnzoProlongationKernels.h,           |
+|          BrickBatch, PPM_DE, RB-MG inline helpers, Rate/Cool, Star, Moray   |
 +--------------------------------------+--------------------------------------+
 | Layer 2A: Native CPU OpenMP / Serial | Layer 2B: OpenMP GPU Target Dispatch |
-| - omp parallel for (dynamic/LPT)     | - omp target teams distribute        |
-| - 64B-aligned L1 stack scratch       | - Team shared scratch + parallel for |
-| - Inner #pragma omp simd along x     | - Coalesced SIMT warp lanes along x  |
-| - Thread-private scatter tiles       | - Hardware L2 / team-shared atomics  |
+| - EnzoExec.h (OffloadCallable<K>)    | - EnzoExec.h + EnzoBatchExec.h       |
+| - omp parallel for (dynamic/LPT)     | - for_each_tiled_batch<kTile>        |
+| - 64B-aligned L1 stack scratch       | - for_each_segmented (upper_bound)   |
+| - thread_local EnzoScratchPool       | - atomic_claim_slot & bitmask ops    |
 | - Persistent-team MG V-cycle         | - Persistent all-SM / 1-team-patch MG|
 +--------------------------------------+--------------------------------------+
-| Layer 1: 128B-Padded Contiguous Slabs & 3 Hardware Residency Modes          |
-| BaryonField[f] = BaryonSlab + f * field_stride                              |
-|   1. Host NUMA Parallel First-Touch  (CPU-only / runtime no-GPU fallback)   |
-|   2. Unified Shared Memory (USM)     (Grace-Hopper GH200, MI300A, Xe APU)   |
-|   3. Pooled Dirty-Bit Device Mirror  (Discrete PCIe/NVLink NVIDIA/AMD/Intel)|
+| Layer 1: Slabs, Staging Packs, & Persistent Buffers                         |
+|          EnzoDevicePool, EnzoDeviceStaging.h (StagingPack,                  |
+|          PersistentDeviceBuffer), EnzoParticleSlabLayout.h,                 |
+|          Grid_SlabManagement.C (Host NUMA / USM / Pooled Discrete Mirror)   |
 +-----------------------------------------------------------------------------+
 ```
+
+### Shared Abstraction Modules Across Layers 1–4
+- **Layer 1 (`EnzoDeviceStaging.h`, `EnzoParticleSlabLayout.h`, `Grid_SlabManagement.C`)**: `enzo::staging::StagingPack` coalesces heterogeneous descriptor/tile arrays into a single 128-byte-aligned pooled transfer with transparent unified-memory handling; `enzo::staging::PersistentDeviceBuffer` provides leak-safe trivially destructible monotonic device buffers for level/static caches; `enzo::slab::ParticleSlabLayout` and `copy_one_particle_3d` unify particle slab offset arithmetic and device-to-device particle scatter/migration.
+- **Layer 2 (`src/include/EnzoExec.h`, `src/enzo/EnzoBatchExec.h`)**: `enzo::exec::detail::OffloadCallable<K>` eliminates compiler-specific GCC/Clang target lambda duplication across `parallel_for_1d`, `parallel_reduce_{min,max,sum}`, `for_each_brick`, and `BrickBatch` reductions; `EnzoBatchExec.h` centralizes flat 256-thread tiled dispatch (`BatchTile`, `for_each_tiled_batch`), prefix-sum segmented dispatch (`upper_bound_segment`, `for_each_segmented`), atomic compaction (`atomic_claim_slot`), and 32-bit bitmask helpers (`bitmask_set_atomic`, `bitmask_test`, `popcount32`).
+- **Layer 3 (`EnzoBoxGeometry.h`, `EnzoProlongationKernels.h`, `EnzoEOS.h`)**: Single-source target-offloadable 3D index unflattening/offsets and 27-image periodic shift enumeration (`ExecuteHaloTransfer<HaloTransferMode>` in `BrickBatch.C`), shared `SecondOrderA`/CIC/potential prolongation and DualEnergy restoration kernels, centralized EOS/pressure/sound-speed primitives, and shared `ENZO_BEGIN_DECLARE_TARGET` inline helpers for pointwise physics, rate/cooling, star formation/feedback, PPM, Multigrid (keeping `MultigridSolverPersistentDevice*` entry points distinct to avoid register spilling), and Moray DDA (keeping `RunMorayWavefront{HIOnly,General}Device` entry points distinct).
+- **Layer 4 (`EnzoLevelPipeline.{h,C}`)**: Replaces `EnzoGpuBatch.h` with `enzo::level::WorkPartition` and `enzo::level::LevelPipeline`, encapsulating Heavy/Light grid partitioning, host residency synchronization, flat PPM batching, gravity/physics pre-batching, and halo/rebuild facades so high-level AMR drivers remain free of raw GPU staging plumbing.
 
 ### Layer 1: 128-Byte Padded Contiguous Slabs & Three Residency Modes
 
@@ -398,6 +407,7 @@ cmake -S . -B build_omp_gpu_fp32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
 - `test_multigrid_cic_device`: Verifies batched GPU `MultigridSolverBatch`, C++ CIC mass conservation, and fused CIC acceleration parity against CPU OpenMP.
 - `test_rate_cool_device`: Verifies 6-, 9-, and 12-species stiff ODE trajectories across $T \in [10, 10^9]\,\mathrm{K}$ and $n \in [10^{-6}, 10^{12}]\,\mathrm{cm}^{-3}$ against `solve_rate_cool.F90`.
 - `test_photon_soa_dda`: Extends `tests/unit/test_photon_soa_dda.C` to validate GPU DDA ray stepping, atomic rate deposition, and ray split/exit compaction.
+- `test_gpu_batch_abstractions`: Validates Layers 1–3 (`StagingPack`, `PersistentDeviceBuffer`, `ParticleSlabLayout`, `EnzoExec`/`EnzoBatchExec` tiled/segmented/reduction/compaction/bitmask primitives, `EnzoBoxGeometry`, `EnzoProlongationKernels`, target-offloadable `EnzoEOS.h`, and multi-threaded `thread_local` `EnzoScratchPool`).
 
 ### 3. Containerized GTX 1050 (`sm_61`) LLVM 19 + CUDA 12.6 Verification (`Dockerfile`)
 On Linux hosts whose distribution ships CUDA 13.x (which dropped offline Pascal `sm_61` support) alongside an NVIDIA GeForce GTX 1050 (2 GiB VRAM, Pascal `sm_61`), use the repository's Ubuntu 24.04 LTS + CUDA 12.6.3 + LLVM 19 `Dockerfile`:

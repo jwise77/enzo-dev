@@ -59,9 +59,9 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
   for (Eint idx = 0; idx < num_grids; ++idx) {
     const Eint g1 = grid_order[idx];
     if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      total_work += static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
-                    particle_weight *
-                        static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
+      total_work +=
+          static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
+          particle_weight * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
     }
   }
 
@@ -79,12 +79,10 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
     }
     const double asz = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
     const double w =
-        asz +
-        particle_weight * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
+        asz + particle_weight * static_cast<double>(Grids[g1]->GridData->ReturnNumberOfParticles());
     const bool is_heavy =
-        (max_t > 1) &&
-        (local_grids == 1 || (w >= min_heavy_work && w > main_thresh) ||
-         (alt_active_min > 0.0 && asz >= alt_active_min && w > alt_thresh));
+        (max_t > 1) && (local_grids == 1 || (w >= min_heavy_work && w > main_thresh) ||
+                        (alt_active_min > 0.0 && asz >= alt_active_min && w > alt_thresh));
     if (is_heavy) {
       part.heavy_grids.push_back(g1);
     } else {
@@ -243,8 +241,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     return false;
   }
 
-  const Eint n_flat_grids =
-      use_flat_ppm ? local_grids : static_cast<Eint>(heavy_ppm_grids.size());
+  const Eint n_flat_grids = use_flat_ppm ? local_grids : static_cast<Eint>(heavy_ppm_grids.size());
 
   struct FlatPPMGrid {
     Eint g1;
@@ -549,8 +546,8 @@ Eint LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], Eint Number
       }
     }
     if (!phys_grids.empty()) {
-      if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(), static_cast<Eint>(phys_grids.size()),
-                                             FALSE) == FAIL) {
+      if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(),
+                                             static_cast<Eint>(phys_grids.size()), FALSE) == FAIL) {
         return FAIL;
       }
     }

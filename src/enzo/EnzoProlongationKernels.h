@@ -30,10 +30,11 @@ ENZO_BEGIN_DECLARE_TARGET
 // Computes the monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell
 // corner averages (w000..w111) and cell-centered mean `fbar`. Latches error
 // code 1 (NaN input) or 2 (NaN slope sum) into `d_err` if non-null.
-inline void compute_second_order_a_slopes_from_corners(
-    Real fbar, Real w000, Real w100, Real w010, Real w110, Real w001, Real w101, Real w011,
-    Real w111, Real tiny_val, Real eps_denom, std::int32_t *d_err, Real &fx, Real &fy,
-    Real &fz) noexcept {
+inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Real w100, Real w010,
+                                                       Real w110, Real w001, Real w101, Real w011,
+                                                       Real w111, Real tiny_val, Real eps_denom,
+                                                       std::int32_t *d_err, Real &fx, Real &fy,
+                                                       Real &fz) noexcept {
   if (fbar != fbar) {
     enzo::exec::latch_device_error(d_err, 1);
   }
@@ -181,20 +182,20 @@ inline Real prolong_potential_cell_3d(const Real *src, Eint sdim0, Eint sdim1, E
   const Real edge1 = static_cast<Real>(sdim1) - half;
   const Real edge2 = static_cast<Real>(sdim2) - half;
 
-  const Real z = enzo::min(enzo::max((static_cast<Real>(k + start2) - Real(0.5)) * fact2, half),
-                           edge2);
+  const Real z =
+      enzo::min(enzo::max((static_cast<Real>(k + start2) - Real(0.5)) * fact2, half), edge2);
   const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
   const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
   const Real om_dz = Real(1.0) - dz;
 
-  const Real y = enzo::min(enzo::max((static_cast<Real>(j + start1) - Real(0.5)) * fact1, half),
-                           edge1);
+  const Real y =
+      enzo::min(enzo::max((static_cast<Real>(j + start1) - Real(0.5)) * fact1, half), edge1);
   const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
   const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
   const Real om_dy = Real(1.0) - dy;
 
-  const Real x = enzo::min(enzo::max((static_cast<Real>(i + start0) - Real(0.5)) * fact0, half),
-                           edge0);
+  const Real x =
+      enzo::min(enzo::max((static_cast<Real>(i + start0) - Real(0.5)) * fact0, half), edge0);
   const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
   const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
   const Real om_dx = Real(1.0) - dx;

@@ -19,6 +19,7 @@ struct LevelPipeline;
 
 class ProtoSubgrid {
   friend struct enzo::level::LevelPipeline;
+
  private:
   Eint GridRank;
   Eint GridDimension[MAX_DIMENSION];

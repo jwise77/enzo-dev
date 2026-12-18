@@ -144,8 +144,7 @@ struct UfgCellTask {
 inline Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off, std::size_t src_face,
                              Eint src_nf, Eint side, Eint fld, Eint pi, Eint pj, Eint pk, Eint d0,
                              Eint d1, Eint rx, Eint ry, Eint rz, Real dArea) noexcept {
-  const std::size_t sbase =
-      src_dim_off + static_cast<std::size_t>(side * src_nf + fld) * src_face;
+  const std::size_t sbase = src_dim_off + static_cast<std::size_t>(side * src_nf + fld) * src_face;
   Real sum = Real(0.0);
   for (Eint ok = 0; ok < rz; ++ok) {
     const Eint sk = pk * rz + ok;
@@ -1490,9 +1489,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     h_meta.is_color_density[fi] =
         (FieldTypeIsDensity(ref_ft[fld]) == TRUE && ref_ft[fld] != Density) ? 1 : 0;
     h_meta.is_pos_check[fi] =
-        (ref_ft[fld] == Density || ref_ft[fld] == TotalEnergy || ref_ft[fld] == InternalEnergy)
-            ? 1
-            : 0;
+        (ref_ft[fld] == Density || ref_ft[fld] == TotalEnergy || ref_ft[fld] == InternalEnergy) ? 1
+                                                                                                : 0;
   }
   for (Eint f = 0; f < ref_nbf; ++f) {
     h_meta.is_cons_scale[f] =

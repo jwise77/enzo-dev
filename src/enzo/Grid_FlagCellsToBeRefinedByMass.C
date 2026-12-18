@@ -277,9 +277,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     return false;
   }
 
-  const bool RestrictFlaggingToMustRefineParticles =
-      (level == MustRefineParticlesRefineToLevel) && (MustRefineParticlesCreateParticles > 0) &&
-      (!ParticleRefinementOnly);
+  const bool RestrictFlaggingToMustRefineParticles = (level == MustRefineParticlesRefineToLevel) &&
+                                                     (MustRefineParticlesCreateParticles > 0) &&
+                                                     (!ParticleRefinementOnly);
   const bool allow_non_m4 =
       (level >= MustRefineParticlesRefineToLevel || MustRefineParticlesCreateParticles == 0);
   const bool run_m2 = (m2_idx >= 0) && allow_non_m4;
@@ -344,14 +344,15 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   }
 
   const Real thresh2 =
-      run_m2 ? static_cast<Real>(MinimumMassForRefinement[m2_idx] *
-                                 enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m2_idx]))
+      run_m2 ? static_cast<Real>(
+                   MinimumMassForRefinement[m2_idx] *
+                   enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m2_idx]))
              : Real(0.0);
   const Real thresh4 =
-      need_pmff
-          ? static_cast<Real>(MinimumMassForRefinement[m4_idx] *
-                              enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m4_idx]))
-          : Real(0.0);
+      need_pmff ? static_cast<Real>(
+                      MinimumMassForRefinement[m4_idx] *
+                      enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[m4_idx]))
+                : Real(0.0);
 
   /* Pack ParticleMassFlaggingField into a 1-bit-per-cell mask on host (32x smaller H2D) only
      when GPU-deposited device PMFF bitmask was not already produced by RH_FlagDep. */
@@ -518,9 +519,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           if (GetUnits(&du, &lu, &tu, &tiu, &vu, g->Time) == FAIL) {
             ENZO_FAIL("Error in GetUnits.\n");
           }
-          FLOAT jlsq = static_cast<FLOAT>((double(Gamma * pi * kboltz / GravConst) /
-                                           (double(du) * double(Mu) * double(mh))) /
-                                          (double(lu) * double(lu)));
+          FLOAT jlsq = static_cast<FLOAT>(
+              (double(Gamma * pi * kboltz / GravConst) / (double(du) * double(Mu) * double(mh))) /
+              (double(lu) * double(lu)));
           jlsq /= enzo::pow(RefineByJeansLengthSafetyFactor, 2);
           cached_time = g->Time;
           cached_Tunits = tu;
@@ -577,9 +578,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   scratch_pack.allocate();
 
   const auto *d_grids = h2d_pack.device_ptr(s_grids);
-  const auto *d_bits = (use_dev_pmff && d_pmff_bits_ext != nullptr)
-                           ? d_pmff_bits_ext
-                           : h2d_pack.device_ptr(s_bits);
+  const auto *d_bits =
+      (use_dev_pmff && d_pmff_bits_ext != nullptr) ? d_pmff_bits_ext : h2d_pack.device_ptr(s_bits);
   const auto *d_t1 = h2d_pack.device_ptr(s_t1);
   const auto *d_t2 = h2d_pack.device_ptr(s_t2);
   auto *d_counts = h2d_pack.device_ptr(s_counts);
@@ -812,8 +812,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       const std::size_t sz = static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
       mask_offs[k] = cur;
       if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(h_masks.data() + cur,
-                    d_act + h_grids[static_cast<std::size_t>(gi)].act_off, sz);
+        std::memcpy(h_masks.data() + cur, d_act + h_grids[static_cast<std::size_t>(gi)].act_off,
+                    sz);
       } else {
         enzo::device_pool::memcpy_d2h(h_masks.data() + cur,
                                       d_act + h_grids[static_cast<std::size_t>(gi)].act_off, sz, 0,
@@ -875,11 +875,11 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         ThisGrid->ParentGrid = Grid;
         ThisGrid->GridData = new grid;
         ThisGrid->GridData->InheritProperties(CurrentGrid);
-        ThisGrid->GridData->PrepareGrid(SubgridList[static_cast<std::size_t>(si)]->ReturnGridRank(),
-                                        SubgridList[static_cast<std::size_t>(si)]->ReturnGridDimension(),
-                                        SubgridList[static_cast<std::size_t>(si)]->ReturnGridLeftEdge(),
-                                        SubgridList[static_cast<std::size_t>(si)]->ReturnGridRightEdge(),
-                                        0);
+        ThisGrid->GridData->PrepareGrid(
+            SubgridList[static_cast<std::size_t>(si)]->ReturnGridRank(),
+            SubgridList[static_cast<std::size_t>(si)]->ReturnGridDimension(),
+            SubgridList[static_cast<std::size_t>(si)]->ReturnGridLeftEdge(),
+            SubgridList[static_cast<std::size_t>(si)]->ReturnGridRightEdge(), 0);
         ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
         PreviousGrid = ThisGrid;
         delete SubgridList[static_cast<std::size_t>(si)];

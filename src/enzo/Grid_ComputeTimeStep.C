@@ -336,8 +336,8 @@ Real grid::ComputeTimeStep() {
         fb.h2i = h2i;
         fb.h2ii = h2ii;
       }
-      const enzo::eos::EOSParams ep = make_cfl_eos_params(
-          GridRank, units.TemperatureUnits, units.VelocityUnits, units.DensityUnits);
+      const enzo::eos::EOSParams ep = make_cfl_eos_params(GridRank, units.TemperatureUnits,
+                                                          units.VelocityUnits, units.DensityUnits);
       const Eint d0 = GridDimension[0];
       const Eint d1 = GridDimension[1];
       const Eint d2 = GridDimension[2];
@@ -1152,8 +1152,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
                 j <= pd.end[1] && k >= pd.start[2] && k <= pd.end[2]) {
               const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
               Real dtr = enzo::sqrt(
-                  dx / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) +
-                        tiny_v));
+                  dx /
+                  (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) + tiny_v));
               if (pd.rank > 1 && rp1 >= 0) {
                 const Real dty = enzo::sqrt(
                     dy / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
