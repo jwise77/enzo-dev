@@ -41,6 +41,8 @@ Eint grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
   Real X, Y, Vx, Vy, GasEnergy = Pressure / (Gamma - 1), TotalEnergy = 0;
   Eint index, i, j, k, field;
   Real Scale[3];

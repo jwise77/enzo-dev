@@ -51,6 +51,7 @@
 #undef DEFINE_STORAGE
 
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
@@ -742,6 +743,39 @@ void RunPhase0Benchmark() {
   enzo::device_pool::print_transfer_report(mem_loop_s + alu_loop_s);
 }
 
+void TestPersistentDeviceBufferAndEvictDiscard() {
+  /* C12: PersistentDeviceBuffer must work cleanly under both discrete and USM builds. */
+  if (enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+    enzo::staging::PersistentDeviceBuffer pbuf;
+    std::vector<std::uint32_t> src(64, 0x12345678u);
+    pbuf.upload(src.data(), src.size() * sizeof(std::uint32_t));
+    REQUIRE(pbuf.raw() != nullptr);
+    REQUIRE(pbuf.capacity() >= src.size() * sizeof(std::uint32_t));
+    pbuf.zero(src.size() * sizeof(std::uint32_t));
+    pbuf.release();
+    REQUIRE(pbuf.empty());
+  }
+
+  /* C13: evict_to_host(..., discard_device=true) on a kDeviceValid slot must not mark stale host
+     as kHostValid. */
+  enzo::GridDeviceState st;
+  const std::size_t bytes = 4096;
+  void *h_slab = enzo::device_pool::alloc_host_slab(bytes);
+  REQUIRE(h_slab != nullptr);
+  st.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, h_slab, bytes);
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    st.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                         enzo::target::AccessMode::kWriteOverwrite, h_slab, bytes);
+    REQUIRE(st.residency(enzo::target::FieldGroupIndex::kBaryons) ==
+            enzo::target::Residency::kDeviceValid);
+    st.evict_to_host(enzo::target::FieldGroupIndex::kBaryons, h_slab, bytes, 0,
+                     /*discard_device=*/true);
+    REQUIRE(st.residency(enzo::target::FieldGroupIndex::kBaryons) ==
+            enzo::target::Residency::kUnallocated);
+  }
+  enzo::device_pool::free_host_slab(h_slab, bytes);
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -765,6 +799,7 @@ int main(int argc, char *argv[]) {
     TestAlignmentAndHostPool();
     TestGridContiguousSlabsAndSafeOps();
     TestResidencyAndDualExec();
+    TestPersistentDeviceBufferAndEvictDiscard();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

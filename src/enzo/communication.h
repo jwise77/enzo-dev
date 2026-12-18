@@ -105,4 +105,24 @@ EXTERN FLOAT CommunicationReceiveArgument[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN Eint CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Errhandler CommunicationErrorHandler;
 
+#ifndef ENZO_COMMUNICATION_BUFFERED_SEND_DECLARED_
+#define ENZO_COMMUNICATION_BUFFERED_SEND_DECLARED_
+#include <type_traits>
+
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize);
+Eint CommunicationBufferedSendWithDeleter(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+                                          Eint Tag, MPI_Comm CommWorld, Eint BufferSize,
+                                          void (*deleter)(void *));
+
+template <typename T, typename = std::enable_if_t<!std::is_void_v<std::remove_cv_t<T>>>>
+inline Eint CommunicationBufferedSend(T *buffer, Eint size, MPI_Datatype Type, Eint Target,
+                                      Eint Tag, MPI_Comm CommWorld, Eint BufferSize) {
+  using NonCvT = std::remove_cv_t<T>;
+  void (*del)(void *) = [](void *p) { delete[] static_cast<NonCvT *>(p); };
+  return CommunicationBufferedSendWithDeleter(static_cast<void *>(const_cast<NonCvT *>(buffer)),
+                                              size, Type, Target, Tag, CommWorld, BufferSize, del);
+}
+#endif /* ENZO_COMMUNICATION_BUFFERED_SEND_DECLARED_ */
+
 #endif /* USE_MPI */

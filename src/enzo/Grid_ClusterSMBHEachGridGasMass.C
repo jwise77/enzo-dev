@@ -33,7 +33,9 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Return if not on most-refined level. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Return if not on most-refined level. */
 
   if (level != MaximumRefinementLevel)
     return SUCCESS;

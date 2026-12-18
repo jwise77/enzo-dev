@@ -57,6 +57,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
   ActiveParticleType *np;
 
   if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     for (i = 0; i < NumberOfActiveParticles; i++) {
       /* Compute index of particle position. */
 

@@ -67,6 +67,10 @@ Eint grid::TransferSubgridActiveParticles(
     if (NumberOfActiveParticles == 0)
       return SUCCESS;
 
+    if (MyProcessorNumber == ProcessorNumber) {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+
     /* Set boundaries (with and without ghost zones) */
 
     Eint StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};

@@ -36,7 +36,10 @@ Eint grid::MustRefineParticlesFlagInRegion() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Go through all the particles, and if they are inside the MustRefineRegion,
+  this->RequireOnHost(
+      enzo::target::kParticles,
+      enzo::target::AccessMode::
+          kReadWrite); /* Go through all the particles, and if they are inside the MustRefineRegion,
      convert from DARK_MATTER_PARTICLE to MUST_REFINE_PARTICLE. */
 
   for (n = 0; n < NumberOfParticles; n++) {

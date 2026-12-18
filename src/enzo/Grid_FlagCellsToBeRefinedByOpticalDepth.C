@@ -31,6 +31,9 @@
 #define MAX_TAU 1
 
 Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* declarations */
 
   Eint i, j, k;

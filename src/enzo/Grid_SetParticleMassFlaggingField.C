@@ -28,8 +28,6 @@
 #include "communication.h"
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 Eint Return_MPI_Tag(Eint grid_num, Eint proc);
 

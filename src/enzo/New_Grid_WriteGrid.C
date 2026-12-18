@@ -35,6 +35,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Grid_WriteGridCommon.h"
 #include "ActiveParticle.h"
 
 void my_exit(Eint status);
@@ -50,7 +51,7 @@ Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE
 #ifdef NEW_GRID_IO
 Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file_id,
                            Eint WriteEverything) {
-  Eint i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
+  Eint i, j, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
 
   Eint WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
 
@@ -599,6 +600,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
       /* If present, write out the GravitatingMassFieldParticles. */
 
       if (GravitatingMassFieldParticles != NULL) {
+        this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
         /* Set dimensions. */
 
         Eint StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
@@ -633,14 +635,9 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           }
         }
 
-        for (k = StartIndex[2]; k <= EndIndex[2]; k++)
-          for (j = StartIndex[1]; j <= EndIndex[1]; j++)
-            for (i = StartIndex[0]; i <= EndIndex[0]; i++)
-              temp[(i - StartIndex[0]) + (j - StartIndex[1]) * ActiveDim[0] +
-                   (k - StartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
-                  GravitatingMassFieldParticles[i + j * GravitatingMassFieldParticlesDimension[0] +
-                                                k * GravitatingMassFieldParticlesDimension[0] *
-                                                    GravitatingMassFieldParticlesDimension[1]];
+        enzo::io::CopyGravMassParticlesSubbox(GravitatingMassFieldParticles,
+                                              GravitatingMassFieldParticlesDimension, StartIndex,
+                                              EndIndex, ActiveDim, temp);
 
         /* It took me a while to understand this, but it looks to me like what's
        going on is that the flattened temp array just has empty space at the end,

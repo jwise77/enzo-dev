@@ -30,7 +30,9 @@ Eint grid::PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Find fields: density, total energy, velocity1-3. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {

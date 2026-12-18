@@ -137,6 +137,10 @@ inline void SSSe(Real *BsL, Real *BsR, Real WindDirection) {
 }
 
 Eint grid::ComputeElectricField(Real dT, Real **Fluxes) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   //loop variables.
   Eint i, j, k, dimX, dimY, dimZ, flag;
   Eint EndX = 1, EndY = 1, EndZ = 1;

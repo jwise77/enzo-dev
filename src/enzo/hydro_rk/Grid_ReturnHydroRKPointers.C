@@ -122,6 +122,9 @@ Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
 }  // namespace
 
 Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
@@ -129,6 +132,9 @@ Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
 }
 
 Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }

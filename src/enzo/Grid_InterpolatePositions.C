@@ -31,6 +31,10 @@ extern "C" void PFORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy, FLOAT *posz,
                                           FLOAT *cellsize);
 
 Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint Number) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAccel | enzo::target::kPotential,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   if (Number == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 

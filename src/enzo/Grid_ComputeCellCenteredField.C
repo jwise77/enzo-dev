@@ -30,7 +30,8 @@ Eint grid::ComputeCellCenteredField(Eint Num) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Error Check */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite); /* Error Check */
 
   if (InterpolatedField[Num] == NULL) {
     ENZO_VFAIL("Interpolated field #{} does not exist.\n", Num)

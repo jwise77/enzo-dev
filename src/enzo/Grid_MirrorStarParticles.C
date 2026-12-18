@@ -25,6 +25,7 @@ Eint grid::MirrorStarParticles(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   Eint i, dim, place = -1;
   Real MassConversion;
   Star *cstar;

@@ -58,6 +58,7 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
 
   /* Get easy to handle pointers for each variable. */

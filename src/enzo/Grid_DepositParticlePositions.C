@@ -68,8 +68,6 @@ extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *p
                                               Real *cellsize, Real *rsmooth);
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 double ReturnWallTime(void);
 

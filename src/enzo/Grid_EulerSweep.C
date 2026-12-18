@@ -395,6 +395,10 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real *pressure) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   return EulerSweepImpl<0>(this, BaryonField, AccelerationField, GridRank, GridDimension,
                            GridStartIndex, GridEndIndex, dtFixed, PPMDiffusionParameter,
                            PPMFlatteningParameter, PPMSteepeningParameter, k, NumberOfSubgrids,
@@ -405,6 +409,10 @@ Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real *pressure) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   return EulerSweepImpl<1>(this, BaryonField, AccelerationField, GridRank, GridDimension,
                            GridStartIndex, GridEndIndex, dtFixed, PPMDiffusionParameter,
                            PPMFlatteningParameter, PPMSteepeningParameter, i, NumberOfSubgrids,
@@ -415,6 +423,10 @@ Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
 Eint grid::zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real *pressure) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   return EulerSweepImpl<2>(this, BaryonField, AccelerationField, GridRank, GridDimension,
                            GridStartIndex, GridEndIndex, dtFixed, PPMDiffusionParameter,
                            PPMFlatteningParameter, PPMSteepeningParameter, j, NumberOfSubgrids,

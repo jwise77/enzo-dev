@@ -41,6 +41,10 @@ extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *p
                                               Real *cellsize, Real *rsmooth);
 
 Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint DepositField) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kGravMass | enzo::target::kGravMassParticles,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   if (Number == 0)
     return SUCCESS;
 

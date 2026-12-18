@@ -26,6 +26,7 @@ Eint grid::FindMassiveParticles(Real min_mass, Eint level, FLOAT *pos[], Eint &n
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   if (NumberOfParticles == 0)
     return SUCCESS;
 

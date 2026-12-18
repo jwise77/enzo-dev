@@ -33,6 +33,7 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   static Eint SphericalInfallGetProfileNumber = 0;
   static Eint SphericalInfallGetProfileLowestLevel = 0;
 

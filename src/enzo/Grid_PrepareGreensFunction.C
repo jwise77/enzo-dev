@@ -26,6 +26,10 @@
 #include "phys_constants.h"
 
 Eint grid::PrepareGreensFunction() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kPotential | enzo::target::kGravMass,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   /* Declarations. */
 
   Eint i, j, k, dim;

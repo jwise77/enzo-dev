@@ -53,6 +53,10 @@ Eint ActiveParticleType_Skeleton::InitializeParticleType() {
 
 Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
                                                     ActiveParticleFormationData &data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   // Create a 'friend' grid alias that we can use to access private grid data.
   SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisgrid_orig);
 
@@ -131,6 +135,10 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
 
 Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
                                                    ActiveParticleFormationData &data) {
+  if (thisGrid_orig != NULL) {
+    thisGrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadWrite);
+  }
   SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisGrid_orig);
 
   FLOAT xpos, ypos, zpos;

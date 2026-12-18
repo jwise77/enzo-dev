@@ -215,12 +215,20 @@ class PersistentDeviceBuffer {
       return d_ptr_;
     }
     if (d_ptr_ != nullptr) {
-      enzo::device_pool::free_device_slab(d_ptr_, capacity_);
+      if (enzo::target::unified_memory_compiled()) {
+        enzo::device_pool::free_host_slab(d_ptr_, capacity_);
+      } else {
+        enzo::device_pool::free_device_slab(d_ptr_, capacity_);
+      }
       d_ptr_ = nullptr;
       capacity_ = 0;
     }
-    d_ptr_ = enzo::device_pool::alloc_device_slab(aligned);
-    capacity_ = aligned;
+    if (enzo::target::unified_memory_compiled()) {
+      d_ptr_ = enzo::device_pool::alloc_host_slab(aligned);
+    } else {
+      d_ptr_ = enzo::device_pool::alloc_device_slab(aligned);
+    }
+    capacity_ = (d_ptr_ != nullptr) ? aligned : 0;
     return d_ptr_;
   }
 
@@ -230,7 +238,14 @@ class PersistentDeviceBuffer {
       return;
     }
     void *dst = ensure_bytes(bytes);
-    enzo::device_pool::memcpy_h2d(dst, h_src, bytes, level, group);
+    if (dst == nullptr) {
+      return;
+    }
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(dst, h_src, bytes);
+    } else {
+      enzo::device_pool::memcpy_h2d(dst, h_src, bytes, level, group);
+    }
   }
 
   void zero(std::size_t bytes) {
@@ -238,12 +253,23 @@ class PersistentDeviceBuffer {
       return;
     }
     void *dst = ensure_bytes(bytes);
-    enzo::device_pool::zero_device_slab(dst, bytes);
+    if (dst == nullptr) {
+      return;
+    }
+    if (enzo::target::unified_memory_compiled()) {
+      std::memset(dst, 0, bytes);
+    } else {
+      enzo::device_pool::zero_device_slab(dst, bytes);
+    }
   }
 
   void release() noexcept {
     if (d_ptr_ != nullptr) {
-      enzo::device_pool::free_device_slab(d_ptr_, capacity_);
+      if (enzo::target::unified_memory_compiled()) {
+        enzo::device_pool::free_host_slab(d_ptr_, capacity_);
+      } else {
+        enzo::device_pool::free_device_slab(d_ptr_, capacity_);
+      }
       d_ptr_ = nullptr;
       capacity_ = 0;
     }

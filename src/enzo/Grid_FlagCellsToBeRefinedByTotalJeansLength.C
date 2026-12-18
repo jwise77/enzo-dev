@@ -34,6 +34,10 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint
                                       Eint *sdim2, Eint *sdim3);
 
 Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   /* declarations */
 
   Eint i;

@@ -58,6 +58,10 @@ Eint ActiveParticleType_CenOstriker::InitializeParticleType() {
 Eint ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
                                                     ActiveParticleFormationData &data,
                                                     Eint particle_index) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   ActiveParticleType_CenOstriker *np = new ActiveParticleType_CenOstriker();
   data.NumberOfNewParticles++;
   data.NewParticles.insert(*np);
@@ -66,6 +70,10 @@ Eint ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
 }
 Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
                                                        ActiveParticleFormationData &data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   CenOstrikerGrid *thisGrid = static_cast<CenOstrikerGrid *>(thisgrid_orig);
 
   Real BaryonMass, VelocityDivergence, TotalDensity, DynamicalTime, IsothermalSoundSpeedSquared,
@@ -223,6 +231,10 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
 
 Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
                                                       ActiveParticleFormationData &data) {
+  if (thisGrid_orig != NULL) {
+    thisGrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadWrite);
+  }
   CenOstrikerGrid *thisGrid = static_cast<CenOstrikerGrid *>(thisGrid_orig);
 
   Real *density = thisGrid->BaryonField[data.DensNum];

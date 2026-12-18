@@ -30,6 +30,9 @@
 /* function prototypes */
 
 Eint grid::ComputeGammaField(Real *GammaField) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   const Eint size = this->GetGridSize();
 
   if (MultiSpecies < 2)

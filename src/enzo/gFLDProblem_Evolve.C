@@ -33,6 +33,8 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
     return SUCCESS;
 
+  ThisGrid->GridData->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
 #ifdef USE_MPI
   //  check that MyProcessorNumber agrees with MPI process ID
   int MPI_id;

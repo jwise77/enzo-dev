@@ -33,6 +33,7 @@ Eint grid::AddAmbipolarDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 

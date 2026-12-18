@@ -60,6 +60,10 @@ void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Re
 Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real **Fluxes) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   FLOAT a[4] = {1.0, 0.0, 1.0, 0.0};
 
   Eint line_size = enzo::max(GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));

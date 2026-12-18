@@ -393,6 +393,7 @@ struct DevArenaChunk {
   void *base = nullptr;
   std::size_t size = 0;
   std::size_t used = 0;
+  std::size_t live_count = 0;
   int dev = -1;
 };
 
@@ -404,6 +405,7 @@ inline constexpr std::size_t kDevArenaMaxSlabBytes = 2ull * 1024ull * 1024ull;
 struct DevicePoolState {
   std::mutex mtx;
   std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> free_bins;
+  std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> managed_free_bins;
   std::unordered_map<void *, DevSlabRec> live_bins;
   std::vector<DevArenaChunk> arena_chunks;
   std::size_t arena_total_bytes = 0;
@@ -413,6 +415,36 @@ struct DevicePoolState {
 
   void release_all_locked(bool release_arenas = false, bool free_managed_cuda = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    for (auto &kv : managed_free_bins) {
+      const std::size_t bin = kv.first.second;
+      for (const DevFreeEntry &e : kv.second) {
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+        if (free_managed_cuda) {
+          cuda_pin_runtime().free_managed(e.ptr);
+        }
+#else
+        (void)e;
+#endif
+        cached_bytes -= bin;
+      }
+    }
+    managed_free_bins.clear();
+
+    /* Identify idle arena chunks (live_count == 0) that can be reclaimed even when
+       release_arenas == false (e.g. under VRAM headroom / OOM recovery). */
+    auto ptr_in_idle_arena = [&](void *p) noexcept -> bool {
+      for (const DevArenaChunk &ch : arena_chunks) {
+        if (ch.live_count == 0 && ch.base != nullptr) {
+          const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+          const auto *p_b = static_cast<const std::uint8_t *>(p);
+          if (p_b >= base_b && p_b < base_b + ch.size) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
     for (auto &kv : free_bins) {
       const int dev = kv.first.first;
       const std::size_t bin = kv.first.second;
@@ -420,17 +452,9 @@ struct DevicePoolState {
       std::size_t dst = 0;
       for (std::size_t i = 0; i < vec.size(); ++i) {
         if (!vec[i].from_arena) {
-          if (vec[i].is_managed) {
-#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
-            if (free_managed_cuda) {
-              cuda_pin_runtime().free_managed(vec[i].ptr);
-            }
-#endif
-          } else {
-            omp_target_free(vec[i].ptr, dev);
-          }
+          omp_target_free(vec[i].ptr, dev);
           cached_bytes -= bin;
-        } else if (!release_arenas) {
+        } else if (!release_arenas && !ptr_in_idle_arena(vec[i].ptr)) {
           vec[dst++] = vec[i];
         } else {
           cached_bytes -= bin;
@@ -448,10 +472,22 @@ struct DevicePoolState {
       }
       arena_chunks.clear();
       arena_total_bytes = 0;
+    } else {
+      std::size_t dst = 0;
+      for (std::size_t i = 0; i < arena_chunks.size(); ++i) {
+        if (arena_chunks[i].live_count == 0 && arena_chunks[i].base != nullptr) {
+          omp_target_free(arena_chunks[i].base, arena_chunks[i].dev);
+          arena_total_bytes -= arena_chunks[i].size;
+        } else {
+          arena_chunks[dst++] = arena_chunks[i];
+        }
+      }
+      arena_chunks.resize(dst);
     }
 #else
     if (release_arenas) {
       free_bins.clear();
+      managed_free_bins.clear();
       arena_chunks.clear();
       arena_total_bytes = 0;
       cached_bytes = 0;
@@ -938,17 +974,32 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const int dev = enzo::target::target_device();
   const std::size_t bin = round_up_pool_bin(bytes);
   const std::size_t max_reuse = bin + (bin >> 1);  // <= 1.5x best-fit reuse
+#if defined(__unix__)
+  const bool want_managed = force_managed_device_slabs();
+#else
+  const bool want_managed = false;
+#endif
   DevicePoolState &pool = device_pool_state();
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
-    for (auto it = pool.free_bins.lower_bound({dev, bin});
-         it != pool.free_bins.end() && it->first.first == dev && it->first.second <= max_reuse;
-         ++it) {
+    auto &target_bins = want_managed ? pool.managed_free_bins : pool.free_bins;
+    for (auto it = target_bins.lower_bound({dev, bin});
+         it != target_bins.end() && it->first.first == dev && it->first.second <= max_reuse; ++it) {
       if (!it->second.empty()) {
         const DevFreeEntry entry = it->second.back();
         it->second.pop_back();
         const std::size_t actual_bin = it->first.second;
         pool.cached_bytes -= actual_bin;
+        if (entry.from_arena) {
+          for (DevArenaChunk &ch : pool.arena_chunks) {
+            const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+            const auto *p_b = static_cast<const std::uint8_t *>(entry.ptr);
+            if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
+              ch.live_count++;
+              break;
+            }
+          }
+        }
         pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, entry.from_arena, entry.is_managed};
         AtomicPoolStats &st = atomic_stats();
         st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
@@ -962,12 +1013,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
 
     // Fast bump-pointer sub-allocation from 32 MiB VRAM arena chunks for slabs <= 2 MiB.
-    if (bin <= kDevArenaMaxSlabBytes) {
+    if (!want_managed && bin <= kDevArenaMaxSlabBytes) {
       for (DevArenaChunk &ch : pool.arena_chunks) {
         if (ch.dev == dev && ch.used + bin <= ch.size) {
           void *ptr = static_cast<std::uint8_t *>(ch.base) + ch.used;
           ch.used += bin;
-          pool.live_bins[ptr] = DevSlabRec{bin, true};
+          ch.live_count++;
+          pool.live_bins[ptr] = DevSlabRec{bin, true, false};
           AtomicPoolStats &st = atomic_stats();
           st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
           const std::uint64_t live = st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
@@ -984,7 +1036,6 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const double t0 = prof ? enzo_omp::profile_wtime() : 0.0;
   const std::size_t max_cached = device_pool_max_cached_bytes();
 #if defined(__unix__)
-  const bool want_managed = force_managed_device_slabs();
   const std::size_t headroom = vram_headroom_bytes();
   auto has_vram_headroom = [&](std::size_t need) noexcept -> bool {
     if (headroom == 0) {
@@ -998,7 +1049,6 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     return free_b >= need + eff_headroom;
   };
 #else
-  const bool want_managed = false;
   auto has_vram_headroom = [](std::size_t) noexcept -> bool { return true; };
 #endif
   bool try_arena =
@@ -1019,9 +1069,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       void *d_ptr = chunk_base;
       {
         std::lock_guard<std::mutex> lock(pool.mtx);
-        pool.arena_chunks.push_back(DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, dev});
+        pool.arena_chunks.push_back(DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, 1, dev});
         pool.arena_total_bytes += kDevArenaChunkBytes;
-        pool.live_bins[d_ptr] = DevSlabRec{bin, true};
+        pool.live_bins[d_ptr] = DevSlabRec{bin, true, false};
       }
       AtomicPoolStats &st = atomic_stats();
       st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
@@ -1128,11 +1178,24 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
       is_managed = it->second.is_managed;
       pool.live_bins.erase(it);
     }
+    if (from_arena) {
+      for (DevArenaChunk &ch : pool.arena_chunks) {
+        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+        const auto *p_b = static_cast<const std::uint8_t *>(d_ptr);
+        if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
+          if (ch.live_count > 0) {
+            ch.live_count--;
+          }
+          break;
+        }
+      }
+    }
     atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
                                             std::memory_order_relaxed);
     if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
                        pool.cached_bytes + actual_bin <= max_cached)) {
-      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, is_managed});
+      auto &dest_bins = is_managed ? pool.managed_free_bins : pool.free_bins;
+      dest_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, is_managed});
       pool.cached_bytes += actual_bin;
       return;
     }

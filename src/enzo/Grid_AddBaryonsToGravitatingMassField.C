@@ -28,6 +28,10 @@
 #define INCLUDE_GHOST_ZONES
 
 Eint grid::AddBaryonsToGravitatingMassField() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kGravMass | enzo::target::kBaryons,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   /* Don't bother if there are no baryon fields or if this is not the
      grid's own processor. */
 

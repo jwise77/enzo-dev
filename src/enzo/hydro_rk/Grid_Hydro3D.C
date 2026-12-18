@@ -271,6 +271,9 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
 
 Eint grid::Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
                    Real fluxcoef, Real min_coeff, Eint fallback) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   return Compute3DFluxDivergence<false>(
       this, ProcessorNumber, GridRank, GridDimension, GridStartIndex, CellLeftEdge, CellWidth, Time,
       dtFixed, Prim, dU, dt, SubgridFluxes, NumberOfSubgrids, fluxcoef, min_coeff, fallback);
@@ -278,6 +281,9 @@ Eint grid::Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Ein
 
 Eint grid::MHD3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
                  Real fluxcoef, Real min_coeff, Eint fallback) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   return Compute3DFluxDivergence<true>(
       this, ProcessorNumber, GridRank, GridDimension, GridStartIndex, CellLeftEdge, CellWidth, Time,
       dtFixed, Prim, dU, dt, SubgridFluxes, NumberOfSubgrids, fluxcoef, min_coeff, fallback);

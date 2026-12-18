@@ -119,6 +119,9 @@ Eint InitializeXrayEmissivityTable(const char *XrayTableFileName) {
 
 Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
                                  char *XrayTableFileName) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)

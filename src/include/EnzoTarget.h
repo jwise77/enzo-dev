@@ -1,12 +1,14 @@
 #ifndef ENZO_INCLUDE_ENZO_TARGET_H_
 #define ENZO_INCLUDE_ENZO_TARGET_H_
 
+#include <atomic>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <type_traits>
 
 #include "EnzoTypes.h"
@@ -186,6 +188,16 @@ inline DeviceMode parse_env_device_mode() noexcept {
   return DeviceMode::kAuto;
 }
 
+inline std::mutex &runtime_state_mutex() noexcept {
+  static std::mutex mtx;
+  return mtx;
+}
+
+inline std::atomic<bool> &runtime_initialized_flag() noexcept {
+  static std::atomic<bool> flag{false};
+  return flag;
+}
+
 inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_rank) noexcept {
   st.initialized = true;
   st.mode = mode;
@@ -201,10 +213,12 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
     case DeviceMode::kCpu:
       st.gpu_active = false;
       st.target_device = st.host_device;
+      omp_set_default_device(st.host_device);
       break;
     case DeviceMode::kHostTargetTest:
       st.gpu_active = true;
       st.target_device = st.host_device;
+      omp_set_default_device(st.host_device);
       break;
     case DeviceMode::kGpu:
       if (st.num_devices > 0) {
@@ -217,6 +231,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
                      "falling back to native CPU OpenMP execution.\n");
         st.gpu_active = false;
         st.target_device = st.host_device;
+        omp_set_default_device(st.host_device);
       }
       break;
     case DeviceMode::kAuto:
@@ -228,6 +243,7 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
       } else {
         st.gpu_active = false;
         st.target_device = st.host_device;
+        omp_set_default_device(st.host_device);
       }
       break;
   }
@@ -237,23 +253,28 @@ inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_
   st.target_device = 0;
   st.gpu_active = false;
 #endif
+  runtime_initialized_flag().store(true, std::memory_order_release);
 }
 
 inline void ensure_initialized() noexcept {
-  RuntimeState &st = runtime_state();
-  if (!st.initialized) {
-    apply_runtime_mode(st, parse_env_device_mode(), 0);
+  if (!runtime_initialized_flag().load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> lock(runtime_state_mutex());
+    if (!runtime_initialized_flag().load(std::memory_order_relaxed)) {
+      apply_runtime_mode(runtime_state(), parse_env_device_mode(), 0);
+    }
   }
 }
 
 }  // namespace detail
 
 inline void initialize_device_runtime(int local_mpi_rank = 0) noexcept {
+  std::lock_guard<std::mutex> lock(detail::runtime_state_mutex());
   detail::RuntimeState &st = detail::runtime_state();
   detail::apply_runtime_mode(st, detail::parse_env_device_mode(), local_mpi_rank);
 }
 
 inline void set_device_mode(DeviceMode mode, int local_mpi_rank = -1) noexcept {
+  std::lock_guard<std::mutex> lock(detail::runtime_state_mutex());
   detail::RuntimeState &st = detail::runtime_state();
   const int rank = (local_mpi_rank >= 0) ? local_mpi_rank : st.local_rank;
   detail::apply_runtime_mode(st, mode, rank);

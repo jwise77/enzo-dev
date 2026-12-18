@@ -589,6 +589,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
       // If present, write out the GravitatingMassFieldParticles
 
       if (GravitatingMassFieldParticles != NULL) {
+        this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
         Eint GravStartIndex[] = {0, 0, 0}, GravEndIndex[] = {0, 0, 0};
 
         for (dim = 0; dim < GridRank; dim++) {

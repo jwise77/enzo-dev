@@ -32,6 +32,9 @@
 /* function prototypes */
 
 Eint grid::ComputeMetalLineLuminosity(Real *total_luminosity, Real *all_emis, Real *temperature) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0)

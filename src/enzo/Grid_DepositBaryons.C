@@ -46,8 +46,6 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
 extern "C" void FORTRAN_NAME(dep_grid_cic)(Real *source, Real *dest, Real *velx, Real *vely,

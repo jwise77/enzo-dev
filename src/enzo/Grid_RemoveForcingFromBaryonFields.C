@@ -24,6 +24,9 @@
 #include "Grid.h"
 
 Eint grid::RemoveForcingFromBaryonFields() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* check.
  
   if (debug)

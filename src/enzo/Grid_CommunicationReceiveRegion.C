@@ -40,8 +40,6 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint
                                      Eint *dstart2, Eint *dststart3);
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
 Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint SendField,

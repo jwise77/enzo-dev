@@ -37,7 +37,8 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* error check */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadOnly); /* error check */
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");

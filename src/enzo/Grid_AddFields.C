@@ -25,6 +25,9 @@
 #include "LevelHierarchy.h"
 
 Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Eint dim, i, j, n, size = 1;
   Real value;
 

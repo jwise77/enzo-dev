@@ -70,6 +70,9 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   told = ThisGrid->GridData->ReturnTime();
   tnew = told + dt;
 
+  // Ensure host residency before HYPRE/Fortran FLD reads/writes BaryonField.
+  ThisGrid->GridData->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   // attach radiation array to U0 vector (depends on how called)
   Real *Efold;
   if (RadiativeTransferFLD == 1)

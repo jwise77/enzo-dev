@@ -142,6 +142,7 @@ Eint grid::GrackleWrapper() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   LCAPERF_START("grid_GrackleWrapper");
   enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 

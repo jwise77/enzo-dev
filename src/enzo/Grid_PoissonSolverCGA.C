@@ -187,6 +187,8 @@ Eint grid::PoissonSolverCGA(Eint difftype, double *divB_p) {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];

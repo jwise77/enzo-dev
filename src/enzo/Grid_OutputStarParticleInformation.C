@@ -28,6 +28,9 @@
 #include "phys_constants.h"
 
 Eint grid::OutputStarParticleInformation(FILE *StarFile) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
   /* Declarations */
 
   Eint i, j, dim;

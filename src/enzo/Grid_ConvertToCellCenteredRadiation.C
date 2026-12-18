@@ -31,6 +31,7 @@ Eint grid::ConvertToCellCenteredRadiation() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (!HasRadiation)
     return SUCCESS;
 

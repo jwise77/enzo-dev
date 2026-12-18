@@ -76,6 +76,9 @@ Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, External
 }
 
 Eint grid::MHDCT_ConvertEnergyToConservedS() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
@@ -96,6 +99,9 @@ Eint grid::MHDCT_ConvertEnergyToConservedS() {
 }
 
 Eint grid::MHDCT_ConvertEnergyToConservedC() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
@@ -121,6 +127,9 @@ Eint grid::MHDCT_ConvertEnergyToConservedC() {
 }
 
 Eint grid::MHDCT_ConvertEnergyToSpecificC() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
   //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
@@ -149,6 +158,9 @@ Eint grid::MHDCT_ConvertEnergyToSpecificC() {
 }
 
 Eint grid::MHDCT_ConvertEnergyToSpecificS() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
   //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 

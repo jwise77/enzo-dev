@@ -44,6 +44,8 @@ Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, Real *
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticleAccel | enzo::target::kParticles,
+                      enzo::target::AccessMode::kReadWrite);
   Eint DiffFlag = 1, size = 1, i, dim, Offset[MAX_DIMENSION] = {0, 0, 0};
   Real CellSize[MAX_DIMENSION] = {1, 1, 1};
 

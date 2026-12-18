@@ -49,6 +49,9 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
                                 Eint &StarCounter, Eint StartIndex, Eint EndIndex, star_data *&List,
                                 bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
                                 Eint IncludeGhostZones, Eint CountOnly) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* Declarations. */
 
   Eint i, index, dim, n1, proc;

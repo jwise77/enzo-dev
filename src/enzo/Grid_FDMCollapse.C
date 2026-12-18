@@ -34,6 +34,10 @@
 #define READFILE ReadFile
 
 Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   /* declarations */
 
   Eint dim, i, size;

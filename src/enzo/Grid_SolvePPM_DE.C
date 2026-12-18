@@ -38,6 +38,10 @@
 Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                        Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
                        Eint NumberOfColours, Eint colnum[], Real MinimumSupportEnergyCoefficient) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadOnly);
+  }
   if (UseCUDA == 0 && ReconstructionMethod == PPM && !enzo::ppm::ForceLegacyFortranPPM()) {
     return this->SolvePPM_DE_SingleSource(CycleNumber, NumberOfSubgrids, SubgridFluxes,
                                           CellWidthTemp, GridGlobalStart, GravityOn,

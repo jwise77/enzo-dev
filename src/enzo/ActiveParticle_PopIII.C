@@ -41,6 +41,10 @@ Eint ActiveParticleType_PopIII::InitializeParticleType() {
 
 Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
                                                   ActiveParticleFormationData &supp_data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   PopIIIGrid *tg = static_cast<PopIIIGrid *>(thisgrid_orig);
 
   Real bmass, div, dtot, tdyn, LifetimeInYears;
@@ -182,6 +186,10 @@ bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time) {
 Eint ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
                                                ActiveParticleFormationData &data,
                                                Eint particle_index) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   ActiveParticleType_PopIII *np = new ActiveParticleType_PopIII();
   data.NumberOfNewParticles++;
   data.NewParticles.insert(*np);

@@ -29,6 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "Grid_WriteGridCommon.h"
 void my_exit(Eint status);
 
 // HDF5 function prototypes
@@ -815,6 +816,8 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
         /* If present, write out the GravitatingMassFieldParticles. */
 
         if (GravitatingMassFieldParticles != NULL) {
+          this->RequireOnHost(enzo::target::kGravMassParticles,
+                              enzo::target::AccessMode::kReadOnly);
           /* Set dimensions. */
 
           Eint StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
@@ -831,15 +834,9 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
 
           /* Copy active part of field into grid */
 
-          for (k = StartIndex[2]; k <= EndIndex[2]; k++)
-            for (j = StartIndex[1]; j <= EndIndex[1]; j++)
-              for (i = StartIndex[0]; i <= EndIndex[0]; i++)
-                temp[(i - StartIndex[0]) + (j - StartIndex[1]) * ActiveDim[0] +
-                     (k - StartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
-                    io_type(GravitatingMassFieldParticles
-                                [i + j * GravitatingMassFieldParticlesDimension[0] +
-                                 k * GravitatingMassFieldParticlesDimension[0] *
-                                     GravitatingMassFieldParticlesDimension[1]]);
+          enzo::io::CopyGravMassParticlesSubbox(GravitatingMassFieldParticles,
+                                                GravitatingMassFieldParticlesDimension, StartIndex,
+                                                EndIndex, ActiveDim, temp);
 
           file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
           if (io_log)

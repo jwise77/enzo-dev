@@ -28,6 +28,10 @@
 #include "EnzoEOS.h"
 
 Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
+                        enzo::target::AccessMode::kReadOnly);
+  }
   /* Error Check */
 
   if (time < OldTime || time > Time) {

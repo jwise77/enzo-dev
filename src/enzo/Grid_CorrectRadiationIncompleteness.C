@@ -28,6 +28,7 @@ Eint grid::CorrectRadiationIncompleteness(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 #ifdef TRANSFER
 
   Eint i, dim, size = 1;

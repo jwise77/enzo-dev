@@ -158,6 +158,9 @@ Real *grid::PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroField
 void grid::RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFieldIndices &h,
                                              const enzo::ctx::MHDFieldIndices &m,
                                              const Real *stripped_te) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (!m.active || enzo::eos::is_zeus_hydro()) {
     return;
   }

@@ -40,6 +40,11 @@ void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
 Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(
+        enzo::target::kBaryons | enzo::target::kGravMassParticles | enzo::target::kParticles,
+        enzo::target::AccessMode::kReadWrite);
+  }
   Eint i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
 
   float *temp = NULL;

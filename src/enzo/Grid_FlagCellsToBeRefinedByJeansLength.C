@@ -30,6 +30,9 @@
 /* function prototypes */
 
 Eint grid::FlagCellsToBeRefinedByJeansLength() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* declarations */
 
   Eint i;

@@ -33,6 +33,7 @@ Eint grid::FindAllStarParticles(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   if (NumberOfParticles == 0)
     return SUCCESS;
 

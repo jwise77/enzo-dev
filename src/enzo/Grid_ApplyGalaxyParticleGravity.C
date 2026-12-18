@@ -32,7 +32,10 @@ Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Check whether the cube that circumscribes the accretion zone intersects with this grid */
+  this->RequireOnHost(
+      enzo::target::kParticles | enzo::target::kGravMass,
+      enzo::target::AccessMode::
+          kReadWrite); /* Check whether the cube that circumscribes the accretion zone intersects with this grid */
 
   FLOAT *ParticlePosition = (*ThisParticle)->ReturnPosition();
   Real rad = static_cast<ActiveParticleType_GalaxyParticle *>(*ThisParticle)->Radius;

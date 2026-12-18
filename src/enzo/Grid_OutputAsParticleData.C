@@ -30,6 +30,11 @@
 Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
                                 ListOfParticles *ParticleList[NUM_PARTICLE_TYPES],
                                 Real BaseRadius) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(
+        enzo::target::kBaryons | enzo::target::kParticles | enzo::target::kGravMassParticles,
+        enzo::target::AccessMode::kReadWrite);
+  }
   if (BaryonField[NumberOfBaryonFields] == NULL) {
     ENZO_FAIL("UNDER_SUBGRID_FLAG field not set.\n");
   }

@@ -42,6 +42,11 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
                           Eint NumberOfProjectedFields, Eint level, Eint XrayUseLookupTable,
                           Real XrayLowerCutoffkeV, Real XrayUpperCutoffkeV,
                           char *XrayTableFileName) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(
+        enzo::target::kBaryons | enzo::target::kGravMassParticles | enzo::target::kParticles,
+        enzo::target::AccessMode::kReadWrite);
+  }
   if (GridRank != 3)
     return SUCCESS;
 

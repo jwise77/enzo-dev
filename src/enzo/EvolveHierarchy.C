@@ -361,19 +361,23 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
     // Start skipping
     if (CheckpointRestart == FALSE) {
-      std::vector<grid *> level0_grids;
+      std::vector<HierarchyEntry *> level0_entries;
       while (Temp != NULL) {
-        level0_grids.push_back(Temp->GridData);
+        level0_entries.push_back(Temp->GridHierarchyEntry);
         Temp = Temp->NextGridThisLevel;
       }
-      const Eint n0 = static_cast<Eint>(level0_grids.size());
+      const Eint n0 = static_cast<Eint>(level0_entries.size());
+      if (enzo::target::gpu_active() && n0 > 0) {
+        dtProc = grid::ComputeTimeStepBatched(level0_entries.data(), n0, 0);
+      } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (n0 > 1) schedule(dynamic, 1) reduction(min : dtProc)
 #endif
-      for (Eint g0 = 0; g0 < n0; g0++) {
-        Real dtProcTemp = level0_grids[g0]->ComputeTimeStep();
-        if (dtProcTemp < dtProc)
-          dtProc = dtProcTemp;
+        for (Eint g0 = 0; g0 < n0; g0++) {
+          Real dtProcTemp = level0_entries[g0]->GridData->ComputeTimeStep();
+          if (dtProcTemp < dtProc)
+            dtProc = dtProcTemp;
+        }
       }
 
       dt = RootGridCourantSafetyNumber * CommunicationMinValue(dtProc);

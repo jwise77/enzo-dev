@@ -28,6 +28,7 @@ Eint grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   Eint i, dim;
   Real *ForcingField[MAX_DIMENSION] = {NULL};
   Real levelNorm = (*norm) * dtFixed / dtTopGrid;

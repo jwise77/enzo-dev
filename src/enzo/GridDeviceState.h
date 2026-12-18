@@ -212,8 +212,13 @@ class GridDeviceState {
     d_ptr_[s] = nullptr;
     d_bytes_[s] = 0;
     if (discard_device) {
-      state_[s] =
-          (h_slab != nullptr) ? target::Residency::kHostValid : target::Residency::kUnallocated;
+      if ((state_[s] == target::Residency::kBothValid ||
+           state_[s] == target::Residency::kHostValid) &&
+          h_slab != nullptr) {
+        state_[s] = target::Residency::kHostValid;
+      } else {
+        state_[s] = target::Residency::kUnallocated;
+      }
     } else if (state_[s] != target::Residency::kUnallocated) {
       state_[s] = target::Residency::kHostValid;
     }

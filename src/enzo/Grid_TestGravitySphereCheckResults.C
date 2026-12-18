@@ -35,7 +35,8 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* declarations */
+  this->RequireOnHost(enzo::target::kParticles | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite); /* declarations */
 
   Eint dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION];

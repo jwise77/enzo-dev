@@ -55,6 +55,10 @@ Eint ActiveParticleType_SpringelHernquist::InitializeParticleType() {
 
 Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
     grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   SpringelHernquistGrid *tg = static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
   Real bmass, tstar;

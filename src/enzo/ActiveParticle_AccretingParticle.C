@@ -72,6 +72,10 @@ Eint ActiveParticleType_AccretingParticle::InitializeParticleType() {
 
 Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig,
                                                              ActiveParticleFormationData &data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   // No need to do the rest if we're not on the maximum refinement level.
   if (data.level != MaximumRefinementLevel)
     return SUCCESS;
@@ -190,6 +194,10 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
 
 Eint ActiveParticleType_AccretingParticle::EvaluateFeedback(grid *thisgrid_orig,
                                                             ActiveParticleFormationData &data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadWrite);
+  }
   AccretingParticleGrid *thisGrid = static_cast<AccretingParticleGrid *>(thisgrid_orig);
 
   Eint npart = thisGrid->NumberOfActiveParticles;

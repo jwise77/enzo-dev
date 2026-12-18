@@ -29,7 +29,8 @@ Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* declarations */
+  this->RequireOnHost(enzo::target::kParticles,
+                      enzo::target::AccessMode::kReadOnly); /* declarations */
 
   Eint dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION], Width[MAX_DIMENSION];

@@ -36,6 +36,7 @@ Eint grid::AddRadiationImpulse(Eint field, double Luminosity, double sigma, FLOA
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if ((FieldNum = FindField(field, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Failed to find radiation field.");
 

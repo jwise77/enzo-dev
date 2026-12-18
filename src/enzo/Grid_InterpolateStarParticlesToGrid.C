@@ -35,6 +35,7 @@ Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields == 0 || OutputGriddedStarParticle <= 0)
     return SUCCESS;
 

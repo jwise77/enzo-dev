@@ -47,12 +47,17 @@ inline void latch_device_error(std::int32_t *err_ptr, std::int32_t code) noexcep
 ENZO_END_DECLARE_TARGET
 
 namespace detail {
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__NVCOMPILER)
 template <typename K>
 struct OffloadCallable {
   alignas(K) unsigned char data[sizeof(K) > 0 ? sizeof(K) : 1];
   ENZO_BEGIN_DECLARE_TARGET
-  inline const K &get() const noexcept { return *reinterpret_cast<const K *>(data); }
+  inline K get() const noexcept {
+    alignas(K) unsigned char tmp[sizeof(K) > 0 ? sizeof(K) : 1];
+    __builtin_memcpy(tmp, data, sizeof(K));
+    K fn = *reinterpret_cast<const K *>(tmp);
+    return fn;
+  }
   ENZO_END_DECLARE_TARGET
 };
 template <typename K>

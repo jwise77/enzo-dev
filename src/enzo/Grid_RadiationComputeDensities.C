@@ -33,6 +33,7 @@ Eint grid::RadiationComputeDensities(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields == 0 || MultiSpecies < 1)
     return SUCCESS;
 

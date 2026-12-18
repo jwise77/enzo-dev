@@ -29,6 +29,9 @@
 /* function prototypes */
 Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondition[],
                            boundary_type RightFaceBoundaryCondition[]) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  }
   //
   // checks that there is something do be done on this processor, with this pair of grids, now.
   //

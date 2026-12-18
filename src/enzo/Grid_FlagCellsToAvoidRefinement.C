@@ -30,7 +30,8 @@ Eint grid::FlagCellsToAvoidRefinement() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* error check */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadOnly); /* error check */
 
   if (FlaggingField == NULL) {
     ENZO_FAIL("Flagging field is undefined.");

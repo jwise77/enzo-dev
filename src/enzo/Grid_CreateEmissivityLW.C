@@ -26,6 +26,9 @@
 #include "phys_constants.h"
 
 Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   if (RadiativeTransfer == FALSE || RadiativeTransferFLD == FALSE)
     return SUCCESS;
 

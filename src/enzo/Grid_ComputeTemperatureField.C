@@ -45,7 +45,10 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* If Gadget equilibrium cooling is on, call the appropriate routine,
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::
+          kReadOnly); /* If Gadget equilibrium cooling is on, call the appropriate routine,
      then exit - don't use the rest of the routine. */
 
   if (GadgetEquilibriumCooling) {

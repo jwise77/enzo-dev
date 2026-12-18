@@ -137,6 +137,9 @@ Eint ElementalTableSizes[6] = {
 Real ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4, 3.58e-5, 3.58e-5, 3.23e-5, 3.23e-5, 8.53e-4};
 
 Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, Eint Type) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   const Real DefaultMetallicity = 0.3;
 
   /* Return if this doesn't concern us. */

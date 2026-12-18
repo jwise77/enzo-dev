@@ -31,6 +31,9 @@
 
 Eint grid::ComputeVectorAnalysisFields(field_type fx, field_type fy, field_type fz, Real *&curl_x,
                                        Real *&curl_y, Real *&curl_z, Real *&div) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Eint F1Num, F2Num, F3Num;
   F1Num = FindField(fx, FieldType, NumberOfBaryonFields);
   F2Num = FindField(fy, FieldType, NumberOfBaryonFields);

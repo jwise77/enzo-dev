@@ -23,6 +23,9 @@
 
 Real grid::FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, Eint DensNum, Eint Vel1Num,
                                       Eint Vel2Num, Eint Vel3Num) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   Eint i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];

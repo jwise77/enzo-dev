@@ -23,6 +23,7 @@ Eint grid::FindMinimumParticleMass(Real &min_mass, Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   if (NumberOfParticles == 0)
     return SUCCESS;
 

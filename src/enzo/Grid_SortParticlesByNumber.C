@@ -35,6 +35,8 @@ void grid::SortParticlesByNumber() {
   if (ProcessorNumber != MyProcessorNumber || NumberOfParticles == 0)
     return;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+
   Eint dim, j;
 
   /* Allocate arrays of pointer, one for float type and one for FLOAT type,

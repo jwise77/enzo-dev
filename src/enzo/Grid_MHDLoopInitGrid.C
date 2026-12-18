@@ -31,6 +31,8 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
   enzo::print(stderr, "=================================\n");
   enzo::print(stderr, "=================================\n");
   enzo::print(stderr, "=================================\n");

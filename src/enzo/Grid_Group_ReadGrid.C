@@ -47,6 +47,10 @@ Eint ReadListOfInts(FILE *fptr, Eint N, Eint nums[]);
 #ifndef NEW_GRID_IO
 Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilename[],
                           Eint ReadText, Eint ReadData, bool ReadParticlesOnly) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   Eint i, j, k, field, size, active_size;
   char name[MAX_LINE_LENGTH], dummy[MAX_LINE_LENGTH];
   char logname[MAX_LINE_LENGTH];
@@ -918,7 +922,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
     /* Read ParticleAttributes. */
     if (AddParticleAttributes) {
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-        ParticleAttribute[j] = new Real[NumberOfParticles];
+        if (ParticleAttribute[j] == NULL)
+          ParticleAttribute[j] = new Real[NumberOfParticles];
         for (i = 0; i < NumberOfParticles; i++)
           ParticleAttribute[j][i] = 0;
       }
@@ -975,7 +980,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
         }  // ENDIF dset_id != h5_error
         else {
-          ParticleAttribute[j] = new Real[NumberOfParticles];
+          if (ParticleAttribute[j] == NULL)
+            ParticleAttribute[j] = new Real[NumberOfParticles];
           for (i = 0; i < NumberOfParticles; i++)
             ParticleAttribute[j][i] = 0;
 

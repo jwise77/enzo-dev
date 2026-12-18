@@ -16,6 +16,9 @@ Eint grid::AddSelfGravity(Real coef) {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons | enzo::target::kAccel,
+                      enzo::target::AccessMode::kReadWrite);
+
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");

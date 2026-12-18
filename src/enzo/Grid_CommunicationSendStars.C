@@ -33,8 +33,6 @@
 #ifdef USE_MPI
 static Eint FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_STAR;
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 Star *StarBufferToList(StarBuffer *buffer, Eint n);
 void InsertStarAfter(Star *&Node, Star *&NewNode);

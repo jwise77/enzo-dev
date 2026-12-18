@@ -27,6 +27,10 @@
 /* function prototypes */
 
 Eint grid::ComputeEnergy(Real EnergySum[]) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadOnly);
+  }
   /* declarations */
 
   Eint i, j, k, n, dim, index;

@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "communication.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
@@ -44,8 +45,6 @@ extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest, Eint *sdim1, Ei
 
 #ifdef USE_MPI
 Eint CommunicationBufferPurge(void);
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif
 
 Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j, region *Sends,

@@ -12,6 +12,8 @@ Eint grid::CopyOldBaryonFieldToBaryonField() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];

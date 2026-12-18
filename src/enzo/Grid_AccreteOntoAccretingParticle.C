@@ -35,7 +35,10 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Check whether the cube that circumscribes the accretion zone intersects
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::
+          kReadWrite); /* Check whether the cube that circumscribes the accretion zone intersects
    * with this grid */
 
   FLOAT xsink = ThisParticle->ReturnPosition()[0];

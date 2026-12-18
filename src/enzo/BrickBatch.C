@@ -413,16 +413,25 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
     HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     Real *sbuf = super_buf_ptr;
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute thread_limit(256) device(dev) is_device_ptr(d_blocks, sbuf) \
-    firstprivate(num_blocks)
-    for (Eint b = 0; b < num_blocks; ++b) {
+    constexpr int kHaloTPB = 256;
+    const std::int64_t total_threads =
+        static_cast<std::int64_t>(num_blocks) * static_cast<std::int64_t>(kHaloTPB);
+#pragma omp target teams distribute parallel for num_teams(num_blocks) num_threads(kHaloTPB) \
+    thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev)                       \
+    is_device_ptr(d_blocks, sbuf) firstprivate(num_blocks, total_threads)
+    for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
+      const Eint b = static_cast<Eint>(raw_id / kHaloTPB);
+      const std::uint32_t tid =
+          static_cast<std::uint32_t>(raw_id - static_cast<std::int64_t>(b) * kHaloTPB);
+      if (b >= num_blocks) {
+        continue;
+      }
       const HaloCopyBlock blk = d_blocks[b];
       const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
       const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
       const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
       const Eint nf = blk.num_fields;
-#pragma omp parallel for
-      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
+      for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
         std::uint32_t i = 0;
         std::uint32_t j = 0;
         std::uint32_t k = 0;

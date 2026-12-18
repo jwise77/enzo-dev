@@ -41,6 +41,11 @@ extern Real DepositParticleMaximumParticleMass;
 #endif
 
 Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, bool BothFlags) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(
+        enzo::target::kParticles | enzo::target::kGravMass | enzo::target::kGravMassParticles,
+        enzo::target::AccessMode::kReadWrite);
+  }
   /* Declarations. */
 
   Eint dim, i, size;

@@ -56,6 +56,9 @@ extern "C" void FORTRAN_NAME(combine3d)(Real *source1, Real *weight1, Real *sour
 /* InterpolateBoundaryFromParent function */
 
 Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* Return if this doesn't involve us. */
 
   if (RadiativeTransferFLD == FALSE)

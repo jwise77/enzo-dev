@@ -45,7 +45,9 @@ Eint grid::ProjectToPlane2(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldR
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Projection only allowed for 3D simulations */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Projection only allowed for 3D simulations */
 
   if (GridRank != 3)
     return SUCCESS;

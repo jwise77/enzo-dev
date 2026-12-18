@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <vector>
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && defined(__unix__)
 #include <dlfcn.h>
@@ -424,6 +425,8 @@ ENZO_MG_ALWAYS_INLINE void mg_team_sync() noexcept {
   __syncthreads();
 #elif defined(__AMDGCN__)
   __builtin_amdgcn_s_barrier();
+#else
+  __builtin_trap();
 #endif
 }
 
@@ -1065,8 +1068,33 @@ int QueryPersistentMultigridTeams() noexcept {
       enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
     return 0;
   }
-  static const int cached_nt = []() noexcept -> int {
-    const int dev = enzo::target::target_device();
+  const int dev = enzo::target::target_device();
+  static std::mutex probe_mtx;
+  static int cached_dev = -999;
+  static int cached_nt = 0;
+  std::lock_guard<std::mutex> lock(probe_mtx);
+  if (cached_dev == dev) {
+    return cached_nt;
+  }
+  cached_dev = dev;
+
+  /* Verify the active device image actually compiled a hardware intra-team barrier
+     (__NVPTX__ or __AMDGCN__) before enabling persistent team-sync multigrid. */
+  int hw_sync = 0;
+#pragma omp target device(dev) map(from : hw_sync)
+  {
+#if defined(__NVPTX__) || defined(__AMDGCN__)
+    hw_sync = 1;
+#else
+    hw_sync = 0;
+#endif
+  }
+  if (hw_sync == 0) {
+    cached_nt = 0;
+    return 0;
+  }
+
+  auto query_teams = [dev]() noexcept -> int {
     /* 1) Try NVIDIA CUDA Driver API (already loaded by libomptarget.rtl.cuda). */
     using CuInitFn = int (*)(unsigned int);
     using CuDevGetFn = int (*)(int *, int);
@@ -1108,7 +1136,8 @@ int QueryPersistentMultigridTeams() noexcept {
       }
     }
     return 0;
-  }();
+  };
+  cached_nt = query_teams();
   return cached_nt;
 #else
   return 0;

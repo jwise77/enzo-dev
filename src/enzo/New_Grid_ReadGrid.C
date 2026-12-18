@@ -508,7 +508,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
     /* Read ParticleAttributes. */
     if (AddParticleAttributes) {
       for (j = 0; j < NumberOfParticleAttributes; j++) {
-        ParticleAttribute[j] = new Real[NumberOfParticles];
+        if (ParticleAttribute[j] == NULL)
+          ParticleAttribute[j] = new Real[NumberOfParticles];
         for (i = 0; i < NumberOfParticles; i++)
           ParticleAttribute[j][i] = 0;
       }
@@ -524,7 +525,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
           this->read_dataset(1, TempIntArray, ParticleAttributeLabel[j], group_id,
                              enzo::hdf5_mem_type<Real>(), (void *)ParticleAttribute[j], FALSE);
         } else {
-          ParticleAttribute[j] = new Real[NumberOfParticles];
+          if (ParticleAttribute[j] == NULL)
+            ParticleAttribute[j] = new Real[NumberOfParticles];
           for (i = 0; i < NumberOfParticles; i++)
             ParticleAttribute[j][i] = 0;
         }

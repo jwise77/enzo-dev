@@ -35,6 +35,9 @@
 #define FT_NORM 1.4142135623730951
 
 Eint grid::FTStochasticForcing(Eint FieldDim) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Eint dim, m, mi, mj, mk;
   Eint size = Forcing.get_NumNonZeroModes();
   Eint numberOfGridZones = 1;

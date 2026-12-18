@@ -28,7 +28,9 @@ Eint grid::ComputeVertexCenteredField(Eint Num) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Return if the interpolated field is already calculated */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::
+                          kReadWrite); /* Return if the interpolated field is already calculated */
 
   if (InterpolatedField[Num] != NULL)
     return SUCCESS;

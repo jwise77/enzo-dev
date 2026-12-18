@@ -38,6 +38,9 @@
  * the derivation.
  */
 void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (debug1)
     enzo::print("[{}] grid::SGS_AddEMF_nonlinear_compressive start\n", MyProcessorNumber);
 
@@ -128,6 +131,9 @@ void grid::SGS_AddEMF_nonlinear_compressive(Real **EMF) {
  * See equation (23) and (13) in Grete2016a for details (such as coefficient values)
  */
 void grid::SGS_AddEMF_eddy_resistivity(Real **EMF) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (debug1)
     enzo::print("[{}] grid::SGS_AddEMF_eddy_resistivity start\n", MyProcessorNumber);
 
@@ -253,6 +259,8 @@ Eint grid::SGS_AddEMFTerms(Real **dU) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   if (Time == 0.)
     return SUCCESS;

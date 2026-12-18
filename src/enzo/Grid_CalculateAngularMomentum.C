@@ -32,7 +32,8 @@ Eint grid::CalculateAngularMomentum(FLOAT Center[], Real AngularMomentum[], Real
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Declarations */
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                      enzo::target::AccessMode::kReadOnly); /* Declarations */
 
   Real mass, TotalMass = 0;
   FLOAT xpos, ypos, zpos;

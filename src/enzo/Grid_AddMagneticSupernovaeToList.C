@@ -35,6 +35,8 @@ Eint grid::AddMagneticSupernovaeToList() {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Real random_u, random_v, random_phi, random_theta, phi_x, phi_y, phi_z;
   Real sn_birthtime, sn_duration, sn_radius, sn_energy, star_birthtime, star_lifetime;
 

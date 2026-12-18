@@ -28,6 +28,9 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint
                                      Eint *dstart2, Eint *dststart3);
 
 void grid::ConvertColorFieldsToFractions() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* Convert the species densities into fractional densities (i.e. divide
      by total baryonic density).  At the end we will multiply by the new
      density so that species fractions are maintained. */
@@ -50,6 +53,9 @@ void grid::ConvertColorFieldsToFractions() {
 }
 
 void grid::ConvertColorFieldsFromFractions() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* Convert the species densities into fractional densities (i.e. divide
      by total baryonic density).  At the end we will multiply by the new
      density so that species fractions are maintained. */
@@ -72,6 +78,9 @@ void grid::ConvertColorFieldsFromFractions() {
 }
 
 void grid::CopyDarkMatterFieldForSubgrid(Eint level, Real *dmfield) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadWrite);
+  }
   const Eint size = this->GetGridSize();
   Eint StartIndex[MAX_DIMENSION];
   Eint Zero[3] = {0, 0, 0};

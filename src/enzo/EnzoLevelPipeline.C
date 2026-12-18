@@ -22,6 +22,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoDevicePool.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoScratchPool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -291,16 +292,9 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
   }
 
-  static std::vector<Real> flat_pressure_arena;
-  static std::vector<Real> flat_cw_arena;
-  if (!use_ss_ppm && flat_pressure_arena.size() < tot_p) {
-    flat_pressure_arena.resize(tot_p);
-  }
-  if (flat_cw_arena.size() < tot_cw) {
-    flat_cw_arena.resize(tot_cw);
-  }
-  Real *p_ptr = use_ss_ppm ? nullptr : flat_pressure_arena.data();
-  Real *cw_ptr = flat_cw_arena.data();
+  enzo::ScratchScope flat_scratch;
+  Real *p_ptr = use_ss_ppm ? nullptr : flat_scratch.alloc<Real>(tot_p);
+  Real *cw_ptr = flat_scratch.alloc<Real>(tot_cw);
   std::vector<std::pair<Eint, Eint>> tasks[3];
   if (!use_ss_ppm) {
     for (Eint d = 0; d < 3; ++d) {

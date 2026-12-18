@@ -34,6 +34,7 @@ Eint grid::ComputeRandomForcingFields(Eint mode) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields < 3)
     ERROR_MESSAGE;
 

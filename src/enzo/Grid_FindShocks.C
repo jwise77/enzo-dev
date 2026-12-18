@@ -100,6 +100,7 @@ Eint grid::FindShocks() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -424,6 +425,7 @@ Eint grid::FindVelShocks() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -793,6 +795,7 @@ Eint grid::FindVelSplitShocks() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -964,6 +967,7 @@ Eint grid::FindTempSplitShocks() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 

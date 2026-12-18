@@ -28,6 +28,10 @@
 void ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration);
 
 Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles | enzo::target::kParticleAccel,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   FLOAT HoldLeftEdge[MAX_DIMENSION];
 
   /* Loop over all active dimensions */

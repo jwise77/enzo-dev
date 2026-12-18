@@ -37,6 +37,8 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
   this->DebugCheck("ComputeConductionTimeStep");

@@ -24,6 +24,9 @@
 #include "Grid.h"
 
 Eint grid::DetachForcingFromBaryonFields() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* Detach RandomForcingFields from BaryonFields. */
 
   for (Eint dim = 0; dim < GridRank; dim++) {

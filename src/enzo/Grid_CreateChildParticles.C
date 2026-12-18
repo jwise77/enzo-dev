@@ -48,6 +48,9 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
                                 Eint *NumberOfNewParticles)
 
 {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
   Eint partnum = 0, i = 0, child = 0, m = 0, innerchild = 0;
   Eint xindex = 0, yindex = 0, zindex = 0;
   Real rad = 0.0, sin60 = 0.0;

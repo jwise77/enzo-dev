@@ -30,6 +30,7 @@ Eint grid::SetIsolatedPotentialBoundary() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
   if (PotentialField == NULL || GravitatingMassFieldCellSize == FLOAT_UNDEFINED) {
     ENZO_FAIL("Potential NULL or gravity unitialized.\n");
   }

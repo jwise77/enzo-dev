@@ -165,6 +165,9 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
 }
 
 Eint grid::PoissonCleanStep(Eint level) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Eint iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
   Eint iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
   Eint iBz = 0;
@@ -509,6 +512,9 @@ Eint grid::PoissonSolverFFT() {
 }
 
 Eint grid::PoissonSolverMultigrid() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
 #ifdef NOUSE
 
   Eint ijk[3];
@@ -734,6 +740,10 @@ Eint grid::PrintToScreenBoundaries(Real *field, const char *display) {
 }
 
 Eint grid::PrintToScreenBoundaries() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   //   PrintToScreenBoundaries(field, display, 2, (int) floor(GridDimension[1]/2.0), 0, 0.0); return true;
   //PrintToScreenBoundaries(field, display, 1, GridDimension[1]-1-NumberOfGhostZones, 0, 0.0);
 
@@ -756,6 +766,9 @@ Eint grid::PrintToScreenBoundaries() {
 }
 
 Eint grid::PrintToScreenBoundaries(Eint field) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Eint i = field;
 
   PrintToScreenBoundaries(BaryonField[i], "Density");

@@ -44,6 +44,7 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   if (NewMovieParticleOn != NON_DM_PARTICLES_MERGED_ALL)
     return SUCCESS;
 

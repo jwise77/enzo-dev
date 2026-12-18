@@ -23,6 +23,9 @@
 #include "Grid.h"
 
 Eint grid::FlagCellsToBeRefinedByResistiveLength() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");
     return -1;

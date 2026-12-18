@@ -46,7 +46,9 @@ Eint grid::ComputeDustTemperatureField(Real *temperature, Real *dust_temperature
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Return if not using MultiSpecies chemistry. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Return if not using MultiSpecies chemistry. */
   if (!MultiSpecies) {
     ENZO_FAIL("Dust temperature calculation requires MultiSpecies > 0.\n");
   }

@@ -30,6 +30,9 @@
 /* function prototypes */
 
 Eint grid::AddExternalAcceleration() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+  }
   /* -----------------------------------------------------------------
      Problem: SphericalInfall
      ----------------------------------------------------------------- */

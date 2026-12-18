@@ -33,6 +33,7 @@ Eint grid::AddViscosity() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
@@ -196,6 +197,9 @@ Eint grid::AddViscosity() {
 }
 
 Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
        VelocityUnits = 1.0;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);

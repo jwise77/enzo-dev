@@ -50,6 +50,9 @@ CID_Parameters CID_Params;
 
 //MHD_ Calculate Interpolation Derivatives
 Eint grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  }
   //This is a flag for the interpolator.  Step = 1 tells mhd_interpolate to only take derivatives
   //don't actually interpolate.
   Eint Step = 1, ver = FALSE, ver2 = FALSE, Overlap, dim, i, OnlyOneFace, field;

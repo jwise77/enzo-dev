@@ -34,7 +34,8 @@ Eint grid::ElectronFractionEstimate(Real dt) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Find necessary fields. */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite); /* Find necessary fields. */
 
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;

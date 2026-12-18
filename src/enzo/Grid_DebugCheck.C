@@ -46,7 +46,10 @@ Eint grid::DebugCheck(const char *message) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Set this to zero so the compiler doesn't optimize everything away
+  this->RequireOnHost(
+      enzo::target::kBaryons | enzo::target::kParticles,
+      enzo::target::AccessMode::
+          kReadOnly);  // Set this to zero so the compiler doesn't optimize everything away
 
   Eint ThisIsZero = GridStartIndex[0] - NumberOfGhostZones, size = 1, dim, k1, k2;
   for (dim = 0; dim < GridRank; dim++)

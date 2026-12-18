@@ -31,7 +31,9 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Quick check to see if sphere overlaps this grid. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
 
   Eint i, j, k, index, dim;
 
@@ -156,7 +158,9 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* Quick check to see if sphere overlaps this grid. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
 
   Eint i, j, k, index, dim;
 

@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "communication.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
@@ -32,8 +33,6 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
 #endif /* USE_MPI */
 
 Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields, Eint Rank) {

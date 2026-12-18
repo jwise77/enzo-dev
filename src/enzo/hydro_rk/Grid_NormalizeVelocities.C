@@ -31,6 +31,7 @@ Eint grid::NormalizeVelocities(Real fac) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (fac == 0.)
     return SUCCESS;  // wouldn't call this a normalization
 

@@ -190,6 +190,10 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
 
 Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
                                                              ActiveParticleFormationData &data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadWrite);
+  }
   if (CheckForParticleAction(Root) == false)
     return SUCCESS;  //No particle to form yet
   RadiationParticleGrid *thisGrid = static_cast<RadiationParticleGrid *>(thisgrid_orig);

@@ -158,6 +158,11 @@ EnzoArray<bool> *grid::CreateFieldArrayBool(const char *field_name) {
 }
 
 EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kPotential |
+                            enzo::target::kGravMass | enzo::target::kGravMassParticles,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<Real> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};

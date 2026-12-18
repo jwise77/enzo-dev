@@ -54,6 +54,9 @@
 //          This is done after ElectricField is updated from it's subgrids.
 //          This techinique is equivalent to flux correction, but requires less machinery.
 Eint grid::MHD_Curl(Eint *Start, Eint *End, Eint Method) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  }
   // loop & index variables
   Eint i, j, k, dimX, dimY, dimZ;
   Eint Bdex, E1, E2, E3, E4;

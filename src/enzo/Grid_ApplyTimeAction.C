@@ -31,7 +31,10 @@ Eint grid::ApplyTimeAction(Eint Type, Real Parameter) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Get the cosmology units so we can convert temperature later. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::
+          kReadWrite); /* Get the cosmology units so we can convert temperature later. */
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
 

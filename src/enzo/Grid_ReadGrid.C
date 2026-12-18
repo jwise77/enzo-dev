@@ -49,6 +49,10 @@ static std::int32_t sd_id, sds_index;  // HDF4 (SD) handlers
 #endif
 
 Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText, Eint ReadData) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   bool TryHDF5 = TRUE;
   Eint i, j, k, dim, field, size, active_size;
   char name[MAX_LINE_LENGTH];
@@ -1077,7 +1081,8 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
         /* Read ParticleAttributes. */
         if (AddParticleAttributes) {
           for (j = 0; j < NumberOfParticleAttributes; j++) {
-            ParticleAttribute[j] = new Real[NumberOfParticles];
+            if (ParticleAttribute[j] == NULL)
+              ParticleAttribute[j] = new Real[NumberOfParticles];
             for (i = 0; i < NumberOfParticles; i++)
               ParticleAttribute[j][i] = 0;
           }

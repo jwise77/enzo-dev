@@ -38,8 +38,23 @@ static Eint CallCount = 0;
 #define MAX_NUMBER_OF_MPI_BUFFERS 200000
 
 static MPI_Request RequestHandle[MAX_NUMBER_OF_MPI_BUFFERS];
-static char *RequestBuffer[MAX_NUMBER_OF_MPI_BUFFERS];
+static void *RequestBuffer[MAX_NUMBER_OF_MPI_BUFFERS];
+static void (*RequestDeleter[MAX_NUMBER_OF_MPI_BUFFERS])(void *);
 static Eint LastActiveIndex = -1;
+
+namespace {
+inline void release_request_slot(Eint i) noexcept {
+  if (RequestBuffer[i] != nullptr) {
+    if (RequestDeleter[i] != nullptr) {
+      RequestDeleter[i](RequestBuffer[i]);
+    } else {
+      delete[] static_cast<char *>(RequestBuffer[i]);
+    }
+    RequestBuffer[i] = nullptr;
+    RequestDeleter[i] = nullptr;
+  }
+}
+}  // namespace
 
 /* function prototypes */
 
@@ -64,8 +79,7 @@ Eint CommunicationBufferPurge(void) {
 
         //fprintf(stderr,"CCO p%" ISYM": mem- thread %" ISYM" finished\n",MyProcessorNumber, i);
 
-        delete[] RequestBuffer[i];
-        RequestBuffer[i] = NULL;
+        release_request_slot(i);
         //fprintf(stderr, "CBP buffer %" ISYM" released\n", i);
 
       } else {
@@ -102,8 +116,7 @@ Eint CommunicationBufferedSendCancel(Eint Tag) {
       if (Status.MPI_TAG == Tag && !RequestDone) {
         MPI_Cancel(RequestHandle + i);
         MPI_Wait(RequestHandle + i, MPI_STATUS_IGNORE);
-        delete[] RequestBuffer[i];
-        RequestBuffer[i] = NULL;
+        release_request_slot(i);
       }  // ENDIF matching tag
       else {
         NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
@@ -116,8 +129,9 @@ Eint CommunicationBufferedSendCancel(Eint Tag) {
   return SUCCESS;
 }
 
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize) {
+Eint CommunicationBufferedSendWithDeleter(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
+                                          Eint Tag, MPI_Comm CommWorld, Eint BufferSize,
+                                          void (*deleter)(void *)) {
   Eint i;
   int RequestDone;
   int stat;
@@ -137,8 +151,7 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
         if (RequestDone) {
           /* If the request is done, deallocate associated buffer. */
 
-          delete[] RequestBuffer[i];
-          RequestBuffer[i] = NULL;
+          release_request_slot(i);
 
         } else
           NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
@@ -183,10 +196,17 @@ Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint 
 
   /* Store buffer info. */
 
-  RequestBuffer[index] = (char *)buffer_send;
+  RequestBuffer[index] = buffer_send;
+  RequestDeleter[index] = (BufferSize == BUFFER_IN_PLACE) ? deleter : nullptr;
   LastActiveIndex = enzo::max(LastActiveIndex, index);
 
   return SUCCESS;
+}
+
+Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
+                               MPI_Comm CommWorld, Eint BufferSize) {
+  return CommunicationBufferedSendWithDeleter(buffer, size, Type, Target, Tag, CommWorld,
+                                              BufferSize, nullptr);
 }
 
 #else

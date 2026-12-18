@@ -36,7 +36,9 @@ Eint grid::CoolingTestResetEnergies() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // Mu never varies for MultiSpecies = 0, so nothing to do.
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::
+                          kReadWrite);  // Mu never varies for MultiSpecies = 0, so nothing to do.
   if (MultiSpecies < 1) {
     return SUCCESS;
   }

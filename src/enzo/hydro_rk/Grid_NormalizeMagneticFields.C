@@ -31,7 +31,8 @@ Eint grid::NormalizeMagneticFields(Real fac) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  //  if (fac == 0.)
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);  //  if (fac == 0.)
   //    return SUCCESS; // wouldn't call this a normalization
 
   /* Find fields: density, total energy, velocity1-3. */

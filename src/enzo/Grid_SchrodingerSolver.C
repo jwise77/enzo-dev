@@ -71,6 +71,8 @@ Eint grid::SchrodingerSolver(Eint nhy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
+                      enzo::target::AccessMode::kReadWrite);
   Eint i, j, k;
   Eint dim;
 

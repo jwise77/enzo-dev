@@ -43,6 +43,7 @@ Eint grid::ComputeHeat(Real dedt[]) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 

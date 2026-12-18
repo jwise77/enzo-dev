@@ -174,6 +174,10 @@ Eint grid::IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3N
 }
 
 Eint grid::IdentifyPotentialField(Eint &PotenNum, Eint &Acce1Num, Eint &Acce2Num, Eint &Acce3Num) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kPotential | enzo::target::kAccel,
+                        enzo::target::AccessMode::kReadOnly);
+  }
   PotenNum = Acce1Num = Acce2Num = Acce3Num = 0;
 
   if ((PotenNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {
@@ -196,6 +200,9 @@ Eint grid::IdentifyPotentialField(Eint &PotenNum, Eint &Acce1Num, Eint &Acce2Num
 }
 
 Eint grid::IdentifyPotentialField(Eint &PotenNum) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+  }
   PotenNum = 0;
 
   if ((PotenNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {

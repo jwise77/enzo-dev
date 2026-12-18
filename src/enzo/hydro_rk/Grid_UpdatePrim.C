@@ -31,6 +31,9 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
+
   Eint i, j, k, n, dim, igrid, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];

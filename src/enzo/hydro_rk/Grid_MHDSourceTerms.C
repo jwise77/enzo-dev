@@ -37,6 +37,9 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kOldBaryons,
+                      enzo::target::AccessMode::kReadOnly);
+
   Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
        B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 

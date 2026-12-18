@@ -33,7 +33,8 @@ Eint grid::FlagCellsToBeRefinedByMetalMass(Eint level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  /* error check */
+  this->RequireOnHost(enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite); /* error check */
 
   if (FlaggingField == NULL) {
     enzo::print(stderr, "Flagging Field is undefined.\n");

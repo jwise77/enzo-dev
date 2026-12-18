@@ -89,13 +89,18 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
         NumberOfNewParticles += nCount[i];
       }
 
-      std::int32_t local_buffer_size = 0;
+      std::int64_t local_buffer_size_64 = 0;
       if (NumberToSend > 0) {
-        local_buffer_size =
-            static_cast<std::int32_t>(ap_info->ReturnListBufferSize(SendOfType, NumberToSend));
+        local_buffer_size_64 =
+            static_cast<std::int64_t>(ap_info->ReturnListBufferSize(SendOfType, NumberToSend));
       }
+      if (local_buffer_size_64 < 0 || local_buffer_size_64 > INT32_MAX) {
+        ENZO_VFAIL("CommunicationShareActiveParticles: local buffer size {} exceeds MPI int32 max",
+                   local_buffer_size_64)
+      }
+      std::int32_t local_buffer_size = static_cast<std::int32_t>(local_buffer_size_64);
 
-      char *send_buffer = new char[local_buffer_size];
+      char *send_buffer = new char[(local_buffer_size > 0) ? local_buffer_size : 1];
       if (NumberToSend > 0) {
         ap_info->FillBuffer(SendOfType, NumberToSend, send_buffer);
       }
@@ -104,24 +109,29 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
       std::int32_t *displace = new std::int32_t[NumberOfProcessors];
       std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
-      std::int32_t total_buffer_size = 0, position = 0;
+      std::int64_t total_buffer_size_64 = 0;
+      std::int64_t position_64 = 0;
 
       MPI_Allgather(&local_buffer_size, 1, MPI_INT32_T, all_buffer_sizes, 1, MPI_INT32_T,
                     MPI_COMM_WORLD);
 
       for (i = 0; i < NumberOfProcessors; i++) {
-        total_buffer_size += all_buffer_sizes[i];
+        total_buffer_size_64 += static_cast<std::int64_t>(all_buffer_sizes[i]);
+      }
+      if (total_buffer_size_64 > INT32_MAX) {
+        ENZO_VFAIL("CommunicationShareActiveParticles: total buffer size {} exceeds MPI int32 max",
+                   total_buffer_size_64)
       }
 
-      displace[0] = position;
+      displace[0] = 0;
       for (i = 1; i < NumberOfProcessors; i++) {
-        position += all_buffer_sizes[i - 1];
-        displace[i] = position;
+        position_64 += static_cast<std::int64_t>(all_buffer_sizes[i - 1]);
+        displace[i] = static_cast<std::int32_t>(position_64);
       }
 
       /* Allocate the receive buffer and gather the particle buffers */
 
-      char *recv_buffer = new char[total_buffer_size];
+      char *recv_buffer = new char[(total_buffer_size_64 > 0) ? total_buffer_size_64 : 1];
 
       MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED, recv_buffer, all_buffer_sizes,
                      displace, MPI_PACKED, MPI_COMM_WORLD);

@@ -40,6 +40,9 @@
  * the derivation.
  */
 void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic start\n", MyProcessorNumber);
 
@@ -107,6 +110,9 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
  * See equation (43) and (13) in Grete2016a for details (such as coefficient values)
  */
 void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic_scaled start\n", MyProcessorNumber);
 
@@ -250,6 +256,9 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
  * values) or (in practice) equations (8), (10) and (12) in Grete2017.
  */
 void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_eddy_viscosity_scaled start\n", MyProcessorNumber);
 
@@ -428,6 +437,8 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   if (Time == 0.)
     return SUCCESS;

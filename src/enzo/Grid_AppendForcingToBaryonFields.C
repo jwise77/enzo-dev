@@ -24,6 +24,9 @@
 #include "Grid.h"
 
 Eint grid::AppendForcingToBaryonFields() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
   /* check if this does concern us. */
 
   if (ProcessorNumber == MyProcessorNumber) {

@@ -510,6 +510,11 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
     }
     BaryonField[f] = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
   }
+  for (Eint f = required_fields; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+    if (BaryonField[f] != NULL && IsSlabOwnedBaryonPtr(BaryonField[f])) {
+      BaryonField[f] = NULL;
+    }
+  }
 
   if (BaryonSlab_ != NULL) {
     enzo::device_pool::free_host_slab(BaryonSlab_, BaryonSlabBytes_);

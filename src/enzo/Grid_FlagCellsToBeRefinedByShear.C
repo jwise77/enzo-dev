@@ -28,6 +28,9 @@
 #include "EnzoScratchPool.h"
 
 Eint grid::FlagCellsToBeRefinedByShear() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   /* declarations */
 
   Eint i, j, k, index, dim, LeftOffset, RightOffset;

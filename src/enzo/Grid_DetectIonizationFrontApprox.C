@@ -27,6 +27,7 @@ Eint grid::DetectIonizationFrontApprox(Real TemperatureUnits) {
   if (MyProcessorNumber != ProcessorNumber)
     return FALSE;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   if (!this->RadiationPresent())
     return FALSE;
 

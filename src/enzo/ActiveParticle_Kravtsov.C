@@ -46,6 +46,10 @@ Eint ActiveParticleType_Kravtsov::InitializeParticleType(void) {
 
 Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
                                                     ActiveParticleFormationData &supp_data) {
+  if (thisgrid_orig != NULL) {
+    thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                                 enzo::target::AccessMode::kReadOnly);
+  }
   KravtsovGrid *tg = static_cast<KravtsovGrid *>(thisgrid_orig);
 
   /* Make it pretty */

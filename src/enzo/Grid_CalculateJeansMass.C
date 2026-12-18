@@ -23,6 +23,9 @@
 
 #define TAKEAVERAGE 1
 Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   Eint i = 0, j = 0, k = 0;
   Eint index = 0, count = 0;
   Real avgdensity = -1, JeansMass = 0.0;

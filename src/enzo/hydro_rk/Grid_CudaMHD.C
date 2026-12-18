@@ -45,6 +45,9 @@ void grid::CudaMHDMalloc(void **p, size_t size) {
 
 // allocate space for all GPU arrays
 void grid::CudaMHDMallocGPUData() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+  }
   // Init parameters for GPU MHD solvers
   for (Eint i = 0; i < GridRank; i++) {
     MHDData.Dimension[i] = GridDimension[i];

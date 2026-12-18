@@ -30,7 +30,9 @@ Eint grid::PrepareVelocityNormalization(double *v_rms, double *Volume) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* Find fields: density, total energy, velocity1-3. */
+  this->RequireOnHost(
+      enzo::target::kBaryons,
+      enzo::target::AccessMode::kReadOnly); /* Find fields: density, total energy, velocity1-3. */
 
   Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   enzo::print(stderr, "GPREPARVN: \n");

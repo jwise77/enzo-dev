@@ -36,6 +36,10 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
                              Eint NumberOfFieldsToInterpolate, Eint FillMode);
 
 Eint grid::TracerParticleSetVelocity() {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadOnly);
+  }
   if (NumberOfParticles == 0 || NumberOfBaryonFields == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 

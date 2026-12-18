@@ -21,6 +21,9 @@
 #include "Hierarchy.h"
 
 Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   Eint i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
@@ -48,6 +51,9 @@ Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum) {
 }
 
 Real grid::FindMassinGrid(Eint DensNum) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   Eint i = 0, j = 0, k = 0;
   FLOAT dx = CellWidth[0][0];
   Real TotalMass = 0.0;

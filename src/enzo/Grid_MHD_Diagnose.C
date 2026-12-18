@@ -27,7 +27,10 @@ Eint grid::MHD_Diagnose(const char *label, Real *&DivB) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  // if Crash is true, MHD_Diagnose returns FAIL, and halts the function
+  this->RequireOnHost(
+      enzo::target::kMhdCt,
+      enzo::target::AccessMode::
+          kReadWrite);  // if Crash is true, MHD_Diagnose returns FAIL, and halts the function
   // of enzo on large divergences. If false, it only prints the warning.
   Eint Crash = FALSE;
 

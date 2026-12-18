@@ -31,6 +31,9 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
     return SUCCESS;
   }
 
+  this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
+
   Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
        B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 

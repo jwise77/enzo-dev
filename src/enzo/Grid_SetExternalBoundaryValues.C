@@ -403,42 +403,40 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
   /* Now we handle the particles (if any). */
 
   if (NumberOfParticles > 0) {
-    if (enzo::target::gpu_active() && Exterior->BoundaryRank == GridRank &&
-        Exterior->ParticleBoundaryType == periodic) {
-      if (NumberOfProcessors == 1) {
-        this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-        FLOAT *dx = this->GetDeviceParticlePosition(0);
-        FLOAT *dy = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
-        FLOAT *dz = (GridRank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
-        if (dx != nullptr) {
-          const FLOAT dl0 = DomainLeftEdge[0];
-          const FLOAT dr0 = DomainRightEdge[0];
-          const FLOAT dl1 = DomainLeftEdge[1];
-          const FLOAT dr1 = DomainRightEdge[1];
-          const FLOAT dl2 = DomainLeftEdge[2];
-          const FLOAT dr2 = DomainRightEdge[2];
-          const Eint rank = GridRank;
-          enzo::exec::ExecPolicy pol;
-          pol.allow_gpu = true;
-          enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint p) {
-            if (dx[p] < dl0)
-              dx[p] += (dr0 - dl0);
-            if (dx[p] > dr0)
-              dx[p] -= (dr0 - dl0);
-            if (rank > 1 && dy != nullptr) {
-              if (dy[p] < dl1)
-                dy[p] += (dr1 - dl1);
-              if (dy[p] > dr1)
-                dy[p] -= (dr1 - dl1);
-            }
-            if (rank > 2 && dz != nullptr) {
-              if (dz[p] < dl2)
-                dz[p] += (dr2 - dl2);
-              if (dz[p] > dr2)
-                dz[p] -= (dr2 - dl2);
-            }
-          });
-        }
+    if (enzo::target::gpu_active() && NumberOfProcessors == 1 &&
+        Exterior->BoundaryRank == GridRank && Exterior->ParticleBoundaryType == periodic) {
+      this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+      FLOAT *dx = this->GetDeviceParticlePosition(0);
+      FLOAT *dy = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
+      FLOAT *dz = (GridRank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
+      if (dx != nullptr) {
+        const FLOAT dl0 = DomainLeftEdge[0];
+        const FLOAT dr0 = DomainRightEdge[0];
+        const FLOAT dl1 = DomainLeftEdge[1];
+        const FLOAT dr1 = DomainRightEdge[1];
+        const FLOAT dl2 = DomainLeftEdge[2];
+        const FLOAT dr2 = DomainRightEdge[2];
+        const Eint rank = GridRank;
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint p) {
+          if (dx[p] < dl0)
+            dx[p] += (dr0 - dl0);
+          if (dx[p] > dr0)
+            dx[p] -= (dr0 - dl0);
+          if (rank > 1 && dy != nullptr) {
+            if (dy[p] < dl1)
+              dy[p] += (dr1 - dl1);
+            if (dy[p] > dr1)
+              dy[p] -= (dr1 - dl1);
+          }
+          if (rank > 2 && dz != nullptr) {
+            if (dz[p] < dl2)
+              dz[p] += (dr2 - dl2);
+            if (dz[p] > dr2)
+              dz[p] -= (dr2 - dl2);
+          }
+        });
       }
     } else {
       if (enzo::target::gpu_active()) {

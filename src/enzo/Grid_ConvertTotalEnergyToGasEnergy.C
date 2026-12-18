@@ -32,6 +32,7 @@ Eint grid::ConvertTotalEnergyToGasEnergy() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   Eint dim, i, size = 1;
 
   /* Compute the size of the grid. */

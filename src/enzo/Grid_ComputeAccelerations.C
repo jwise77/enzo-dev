@@ -82,7 +82,7 @@ Eint grid::ComputeAccelerations(Eint level) {
         }
       }
       const Real half_coef = (Real(0.5) * dtFixed) / a_exp;
-      this->AllocateParticleAccelSlab(NumberOfParticles, 3, false);
+      this->AllocateParticleAccelSlab(NumberOfParticles, false, false);
 
       const FLOAT le0 = CellLeftEdge[0][0];
       const FLOAT le1 = CellLeftEdge[1][0];
@@ -391,7 +391,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 
       if (npart > 0) {
         g->DeleteParticleAcceleration();
-        g->AllocateParticleAccelSlab(npart, 3, false);
+        g->AllocateParticleAccelSlab(npart, false, false);
         g->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
         g->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kWriteOverwrite);
 
