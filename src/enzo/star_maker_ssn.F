@@ -90,6 +90,7 @@ c
         R_PREC   sformsum
         save   sformsum
         data   sformsum/0/
+!$omp threadprivate(sformsum)
 c
 c  Locals:
 c
@@ -106,10 +107,12 @@ c
 c     Initialize RNG the first time this routine is called
 c     Use MPI rank to seed the RNG, ensuring different streams
 c     on each processor.
+!$omp critical(star_maker_ssn_ran1_init)
         if(ran1_init .eq. 0) then
           call init_random_seed(procnum)
           ran1_init = 1
         endif
+!$omp end critical(star_maker_ssn_ran1_init)
 
 c
 c  for each zone, : "star" particle is created if the density is
@@ -119,8 +122,9 @@ c
           do j=1+ibuff,ny-ibuff
             do i=1+ibuff,nx-ibuff
 c
-c              1) is density greater than threshold (if we are using it)?
+c              1) Calculate cell baryon mass and check density/mass threshold.
 c
+              bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3 / SolarMass
               if (useodthresh .eq. 1) then
                 if (d(i,j,k) .lt. odthresh) then
                   goto 10
@@ -141,7 +145,6 @@ c
               dtot = ( d(i,j,k) + dm(i,j,k) )*d1
               tdyn  = sqrt(3._RKIND*pi_val/32._RKIND/
      &                     GravConst/dtot)/t1
-              bmass = d(i,j,k)*dble(d1)*dble(x1*dx)**3 / SolarMass
               isosndsp2 = sndspdC * temp(i,j,k)
               jeanmass = pi_val/(6._RKIND*
      &             sqrt(d(i,j,k)*dble(d1))) *

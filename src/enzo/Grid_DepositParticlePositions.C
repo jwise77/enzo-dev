@@ -568,7 +568,7 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
           if (DepositField == MASS_FLAGGING_FIELD && DepositParticleMaximumParticleMass > 0 &&
               MassFactor != 1.0)
             ActiveParticleMassPointer[i] =
-                enzo::min(DepositParticleMaximumParticleMass, ParticleMassPointer[i]);
+                enzo::min(DepositParticleMaximumParticleMass, ActiveParticleMassPointer[i]);
         }
 
         if (SmoothField == FALSE) {

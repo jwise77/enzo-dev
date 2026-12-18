@@ -158,7 +158,7 @@ Eint grid::AddAmbipolarDiffusion() {
   printf("\n");*/
 
   for (Eint dim = 0; dim < 3; dim++) {
-    delete D[dim];
+    delete[] D[dim];
   }
 
   return SUCCESS;

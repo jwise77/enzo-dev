@@ -51,13 +51,6 @@ extern "C" void FORTRAN_NAME(cool_multi_lum)(
     Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end, Real *inutot, Eint *iradfield,
     Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp, Real *avgsighep,
     Real *avgsighe2p, Eint *iradtrans, Real *photogamma);
-extern "C" void FORTRAN_NAME(cool_time)(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
-                                        Real *cooltime, Eint *in, Eint *jn, Eint *kn, Eint *nratec,
-                                        Eint *iexpand, hydro_method *imethod, Eint *idual,
-                                        Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie,
-                                        Eint *je, Eint *ke, Real *dt, Real *aye, Real *temstart,
-                                        Real *temend, Real *fh, Real *utem, Real *urho, Real *eta1,
-                                        Real *eta2, Real *gamma, Real *coola, Real *mu);
 
 Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
   /* Return if this doesn't concern us. */

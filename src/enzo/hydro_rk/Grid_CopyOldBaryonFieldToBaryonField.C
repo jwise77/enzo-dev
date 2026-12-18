@@ -13,7 +13,7 @@ Eint grid::CopyOldBaryonFieldToBaryonField() {
     return SUCCESS;
 
   Eint size = 1;
-  for (Eint dim = 0; dim < GridDimension[dim]; dim++)
+  for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   for (Eint field = 0; field < NumberOfBaryonFields; field++) {

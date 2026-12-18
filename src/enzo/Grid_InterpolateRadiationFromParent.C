@@ -227,9 +227,9 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
 
   /* Copy needed portion of temp field to current grid. */
 
-  if (BaryonField[Field] == NULL)
-    BaryonField[Field] = new Real[GridSize];
-  if (BaryonField[Field] == NULL)
+  if (BaryonField[FieldNum] == NULL)
+    BaryonField[FieldNum] = new Real[GridSize];
+  if (BaryonField[FieldNum] == NULL)
     ENZO_FAIL("malloc error (out of memory?)");
 
   FORTRAN_NAME(copy3d)(TemporaryField, BaryonField[FieldNum], TempDim, TempDim + 1, TempDim + 2,

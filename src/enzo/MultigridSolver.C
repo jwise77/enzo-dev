@@ -2455,7 +2455,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       double mean;
       double pad[6];
     };
-    PaddedAccum tacc[64];
+    const int max_tacc = (inner_nt > 0) ? inner_nt : 1;
+    std::vector<PaddedAccum> tacc_buf(static_cast<std::size_t>(max_tacc),
+                                      PaddedAccum{0.0, 0.0, {}});
+    PaddedAccum *tacc = tacc_buf.data();
 
 #ifdef _OPENMP
 #pragma omp parallel num_threads(inner_nt)
@@ -2566,7 +2569,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
         const Real loc_norm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[0]));
         const Real loc_mean = static_cast<Real>(smn / static_cast<double>(Size[0]));
-        loc_tol = loc_norm / loc_mean;
+        loc_tol = (loc_mean > enzo::real_epsilon) ? (loc_norm / loc_mean) : loc_norm;
         if (inc_iter)
           loc_iter++;
         if (inc_repeat)
@@ -2832,7 +2835,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
     mean = lmean;
 
     iter++;
-    tol_check = norm / mean;
+    tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
 
     //  printf("%" ISYM" (%" ISYM" %" ISYM" %" ISYM") %" GSYM" %" GSYM" %" GSYM"\n", iter, Dims[0][0], Dims[1][0],
     //	 Dims[2][0], norm, mean, tol_check);
@@ -2849,7 +2852,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       lmean += fabs(Solution[0][i]);
     lmean /= Real(Size[0]);
     mean = lmean;
-    tol_check = norm / mean;
+    tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
     //    printf("%" ISYM" (%" ISYM" %" ISYM" %" ISYM") %" GSYM" %" GSYM" %" GSYM"\n", repeat, Dims[0][0], Dims[1][0],
     //	   Dims[2][0], norm, mean, tol_check);
     repeat++;
@@ -3033,7 +3036,9 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     double sq[kMaxBatch];
     double mean[kMaxBatch];
   };
-  BatchAccum tacc[64];
+  const int max_batch_tacc = (max_t > 0) ? max_t : 1;
+  std::vector<BatchAccum> tacc_buf(static_cast<std::size_t>(max_batch_tacc), BatchAccum{{}, {}});
+  BatchAccum *tacc = tacc_buf.data();
 
 #ifdef _OPENMP
 #pragma omp parallel num_threads(max_t)
@@ -3130,7 +3135,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           }
           const Real nm = static_cast<Real>(sqrt(ssq) / static_cast<double>(Size[b][0]));
           const Real mn = static_cast<Real>(smn / static_cast<double>(Size[b][0]));
-          tol_check[b] = nm / mn;
+          tol_check[b] = (mn > enzo::real_epsilon) ? (nm / mn) : nm;
           const bool still = (tol_check[b] > tol_in[b]);
           if (!still)
             changed = true;

@@ -226,7 +226,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
                    Parameters->TopGridStart,
                    Parameters->TopGridEnd,
                    Parameters->RootGridDims);
-	delete TempField;
+	delete[] TempField;
       }
       else
 	WriteField(1, &NumberOfParticles,
@@ -301,7 +301,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
                    Parameters->TopGridStart,
                    Parameters->TopGridEnd,
                    Parameters->RootGridDims);
-	delete TempField;
+	delete[] TempField;
       }
       else
 	WriteField(1, &NumberOfParticles,
@@ -333,7 +333,7 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters)
  
     // Free field
  
-    delete ParticleField;
+    delete[] ParticleField;
 
  
     if (Parameters->ParticleTypeName != NULL) {

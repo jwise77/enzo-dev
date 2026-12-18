@@ -160,7 +160,8 @@ Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGr
             ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
           }
 
-          TempList[list->NumberOfSiblings++] = current_link->GridData;
+          TempList.push_back(current_link->GridData);
+          list->NumberOfSiblings++;
         }
       }
 

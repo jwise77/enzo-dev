@@ -29,6 +29,7 @@
 c     INTG_PREC j, k
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
 
         sqhalf = 0.7071067811865475244_RKIND
         gm1 = gamma - 1._RKIND
@@ -309,6 +310,7 @@ c...................................................................
         INTG_PREC i
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
 
         sqhalf = 0.7071067811865475244_RKIND
         gm1 = gamma - 1._RKIND
@@ -524,6 +526,7 @@ c...  local variable
         INTG_PREC i,j, ihll
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
         data half/0.5_RKIND/
 
         gm1 = gamma - 1.0_RKIND
@@ -954,6 +957,7 @@ c
         R_PREC  denr, denl
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
 
         gm1 = gamma - 1._RKIND
 
@@ -1029,6 +1033,7 @@ c
         R_PREC  denr, denl
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
 
         gm1 = gamma - 1._RKIND
 
@@ -1110,6 +1115,7 @@ c...  local variable
         INTG_PREC i,j
         INTG_PREC printflag
         common /printff/printflag
+!$omp threadprivate(/printff/)
         data half/0.5_RKIND/
 
         gm1 = gamma - 1._RKIND

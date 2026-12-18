@@ -172,6 +172,7 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
     delete[] RefineByArray;
     for (field = 0; field < nFields; field++)
       delete[] FieldNames[field];
+    delete[] FieldNames;
 
   }  // ENDIF open == TRUE
 

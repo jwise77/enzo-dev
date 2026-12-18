@@ -679,8 +679,10 @@ static Eint star_maker8_impl(
               }
 
               if (big_star_mode) {
+                /* Synchronized collectively across ranks in StarParticleFinalize via
+                   CommunicationMaxValue(BigStarFormationDone); never invoke a collective
+                   MPI_Bcast inside a per-grid cell loop. */
                 BigStarFormationDone = 1;
-                CommunicationBroadcastValue(&BigStarFormationDone, MyProcessorNumber);
                 enzo::print("BigStarFormation: Star made at {:f}, {:f}, {:f} \n ", xpos, ypos,
                             zpos);
               } else {

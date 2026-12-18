@@ -432,7 +432,7 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
           if (OldBaryonField[field] == NULL) {
             OldBaryonField[field] = new Real[GridSize];
             for (i = 0; i < GridSize; i++)
-              BaryonField[field][i] = 0;
+              OldBaryonField[field][i] = 0;
           }
           FORTRAN_NAME(copy3d)(&buffer[index], OldBaryonField[field], RegionDim, RegionDim + 1,
                                RegionDim + 2, GridDimension, GridDimension + 1, GridDimension + 2,

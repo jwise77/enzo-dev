@@ -55,13 +55,9 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 
   LCAPERF_START("grid_ParticleSplitter");
 
-  /* Compute size (in floats) of the current grid. */
+  /* Find fields: density, total energy, velocity1-3. */
 
-  for (dim = 0; dim < GridRank; dim++)
-
-    /* Find fields: density, total energy, velocity1-3. */
-
-    this->DebugCheck("ParticleSplitter");
+  this->DebugCheck("ParticleSplitter");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");

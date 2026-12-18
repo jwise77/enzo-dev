@@ -89,7 +89,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
       MassIncrease *= RefinementFactors[dim];
 
     index = 0;
-    for (i = 0; i < NumberOfActiveParticles; i++) {
+    for (i = NumberOfActiveParticles - 1; i >= 0; i--) {
       if (subgrid[i] >= 0) {
         np = this->ActiveParticles[i]->clone();
         this->ActiveParticles.erase(i);

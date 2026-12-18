@@ -85,7 +85,7 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
 {
   Eint iprim;
   const Eint offset = NumberOfGhostZones - 1;
-  static Real sum[MAX_ANY_SINGLE_DIRECTION];
+  Real sum[MAX_ANY_SINGLE_DIRECTION];
 
   for (Eint field = 0; field < NSpecies; field++) {
     iprim = offset;

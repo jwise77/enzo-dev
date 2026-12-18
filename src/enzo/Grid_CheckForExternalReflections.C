@@ -198,7 +198,7 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
                                       static_cast<std::size_t>(d1 - 1 - j) * d0 +
                                       static_cast<std::size_t>(k) * d0 * d1;
               const std::size_t src =
-                  dst - static_cast<std::size_t>(2 * (d1 - 1 - e1 - j) + 1) * d0;
+                  dst - static_cast<std::size_t>(2 * (d1 - 1 - e1 - j) - 1) * d0;
               slab[dst] = sgn * slab[src];
             } else {
               const Eint k = rem / (d0 * d1);
@@ -209,7 +209,7 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
                                       static_cast<std::size_t>(j) * d0 +
                                       static_cast<std::size_t>(d2 - 1 - k) * d0 * d1;
               const std::size_t src =
-                  dst - static_cast<std::size_t>(2 * (d2 - 1 - e2 - k) + 1) * d0 * d1;
+                  dst - static_cast<std::size_t>(2 * (d2 - 1 - e2 - k) - 1) * d0 * d1;
               slab[dst] = sgn * slab[src];
             }
           });
@@ -277,14 +277,14 @@ Eint grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[]
             for (Eint i = 0; i < d0; i++)
               for (Eint k = 0; k < d2; k++) {
                 Real *idx = BaryonField[field] + i + (d1 - 1 - j) * d0 + k * d1 * d0;
-                *idx = Sign * (*(idx - (2 * (d1 - 1 - e1 - j) + 1) * d0));
+                *idx = Sign * (*(idx - (2 * (d1 - 1 - e1 - j) - 1) * d0));
               }
         } else {
           for (Eint k = 0; k < d2 - e2 - 1 - GridRightOffset[2]; k++)
             for (Eint i = 0; i < d0; i++)
               for (Eint j = 0; j < d1; j++) {
                 Real *idx = BaryonField[field] + i + j * d0 + (d2 - 1 - k) * d1 * d0;
-                *idx = Sign * (*(idx - (2 * (d2 - 1 - e2 - k) + 1) * d0 * d1));
+                *idx = Sign * (*(idx - (2 * (d2 - 1 - e2 - k) - 1) * d0 * d1));
               }
         }
       }

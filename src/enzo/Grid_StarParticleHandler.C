@@ -47,18 +47,6 @@ std::uint64_t mt_random();
 
 #define NO_STAR1
 
-#ifdef STAR1
-extern "C" void FORTRAN_NAME(star_maker1)(Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm,
-                                          Real *temp, Real *u, Real *v, Real *w, Real *cooltime,
-                                          Real *dt, Real *r, Real *dx, FLOAT *t, Real *z,
-                                          Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1,
-                                          Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-                                          Eint *ibuff, hydro_method *imethod, Real *odthresh,
-                                          Real *massff, Real *smthresh, Eint *level, Eint *np,
-                                          FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
-                                          Real *wp, Real *mp, Real *tdp, Real *tcp);
-#endif /* STAR1 */
-
 extern "C" void FORTRAN_NAME(star_maker2)(
     Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
     Real *h2, Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z,
@@ -172,17 +160,6 @@ extern "C" void FORTRAN_NAME(star_maker10)(
     Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, Eint *level, Eint *np, FLOAT *xp,
     FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
     Real *metalf);
-
-#ifdef STAR1
-extern "C" void FORTRAN_NAME(star_feedback1)(Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm,
-                                             Real *temp, Real *u, Real *v, Real *w, Real *dt,
-                                             Real *r, Real *dx, FLOAT *t, Real *z, Real *d1,
-                                             Real *x1, Real *v1, Real *t1, Eint *nmax,
-                                             FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-                                             Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
-                                             Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-                                             Real *te, Real *ge, Eint *idual);
-#endif /* STAR1 */
 
 extern "C" void FORTRAN_NAME(star_feedback2)(
     Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
@@ -416,7 +393,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         fprm.f_by = static_cast<std::int16_t>(B2Num);
         fprm.f_bz = static_cast<std::int16_t>(B3Num);
       }
-      fprm.check_div = 1;
+      fprm.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
       fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
       fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
       fprm.use_mhd = UseMHD ? 1 : 0;
@@ -517,7 +494,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
         const Real *d_pattr2 =
             (NumberOfParticleAttributes >= 3) ? this->GetDeviceParticleAttribute(2) : nullptr;
-        enzo::star::RunNormalStarFeedbackDevice(
+        const Real gpu_justburn = enzo::star::RunNormalStarFeedbackDevice(
             this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(),
             this->GetDeviceParticlePosition(0), this->GetDeviceParticlePosition(1),
             this->GetDeviceParticlePosition(2), this->GetDeviceParticleVelocity(0),
@@ -525,6 +502,12 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
             this->GetDeviceParticleMass(), this->GetDeviceParticleType(),
             this->GetDeviceParticleAttribute(0), this->GetDeviceParticleAttribute(1), d_pattr2,
             static_cast<std::int32_t>(NumberOfParticles), fb_prm, true);
+        if (gpu_justburn != Real(0.0)) {
+#ifdef _OPENMP
+#pragma omp atomic
+#endif
+          RadiationData.IntegratedStarFormation += gpu_justburn;
+        }
 
         LCAPERF_STOP("grid_StarParticleHandler");
         return SUCCESS;
@@ -633,7 +616,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       fprm.f_vx = static_cast<std::int16_t>(Vel1Num);
       fprm.f_vy = static_cast<std::int16_t>(Vel2Num);
       fprm.f_vz = static_cast<std::int16_t>(Vel3Num);
-      fprm.check_div = 1;
+      fprm.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
       fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
       fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
       fprm.use_mhd = UseMHD ? 1 : 0;
@@ -934,23 +917,6 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     Eint NumberOfNewParticlesSoFar = 0;
     Eint NumberOfNewParticles = 0;
-
-#ifdef STAR1
-    //    if (StarParticleCreation == 1) {
-    if (0) {
-      FORTRAN_NAME(star_maker1)(
-          GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
-          temperature, BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
-          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred,
-          &MyProcessorNumber, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
-          &MaximumNumberOfNewParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2],
-          &GhostZones, &HydroMethod, &StarMakerOverDensityThreshold, &StarMakerMassEfficiency,
-          &StarMakerMinimumMass, &level, &NumberOfNewParticles, tg->ParticlePosition[0],
-          tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
-          tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
-          tg->ParticleAttribute[1], tg->ParticleAttribute[0]);
-    }
-#endif /* STAR1 */
 
     if (STARMAKE_METHOD(NORMAL_STAR) &&
         (this->MakeStars || !StarFormationOncePerRootGridTimeStep)) {
@@ -1516,24 +1482,6 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   /* ------------------------------------------------------------------- */
   /* 2) StarParticle feedback. */
 
-#ifdef STAR1
-  //if (StarParticleFeedback == 1) {
-  if (0) {
-    //---- THIS IS THE ORIGINAL ENZO STAR FORMATION ALG.
-
-    FORTRAN_NAME(star_feedback1)(
-        GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
-        temperature, BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num], &dtFixed,
-        BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred, &DensityUnits,
-        &LengthUnits, &VelocityUnits, &TimeUnits, &NumberOfParticles, CellLeftEdge[0],
-        CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
-        ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
-        ParticleMass, ParticleAttribute[1], ParticleAttribute[0], BaryonField[TENum],
-        BaryonField[GENum], &DualEnergyFormalism);
-
-  }  // end: if (StarParticleFeedback == 1)
-#endif /* STAR1 */
-
   if (STARFEED_METHOD(NORMAL_STAR)) {
     //---- THIS IS THE MODIFIED STAR FORMATION ALGORITHM
 
@@ -1666,10 +1614,10 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     enzo::ScratchScope ssn_scratch;
     const std::size_t npart_s = static_cast<std::size_t>(NumberOfParticles);
-    Eint *explosionFlag = ssn_scratch.alloc<Eint>(npart_s);
-    Eint *willExplode = ssn_scratch.alloc<Eint>(npart_s);
-    Real *soonestExplosion = ssn_scratch.alloc<Real>(npart_s);
-    Real *s49_tot = ssn_scratch.alloc<Real>(npart_s);
+    Eint *explosionFlag = ssn_scratch.alloc_zeroed<Eint>(npart_s);
+    Eint *willExplode = ssn_scratch.alloc_zeroed<Eint>(npart_s);
+    Real *soonestExplosion = ssn_scratch.alloc_zeroed<Real>(npart_s);
+    Real *s49_tot = ssn_scratch.alloc_zeroed<Real>(npart_s);
     std::uint64_t rand_int;
     Real year = 60 * 60 * 24 * 365.25;
 

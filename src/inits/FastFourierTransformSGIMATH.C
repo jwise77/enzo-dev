@@ -76,7 +76,7 @@ Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
       if (dir == FFT_INVERSE)
         CTOC_SCALE(1d)(Dimension[0], 1.0 / FLOAT(Dimension[0]), CMPLX_CAST buffer, 1);
     }
-    delete Work;
+    delete[] Work;
   }  // end of 1D FFT
 
   /* 2D transform. */
@@ -100,7 +100,7 @@ Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
         CTOC_SCALE(2d)(Dimension[0], Dimension[1], 1.0 / FLOAT(Dimension[0] * Dimension[1]),
                        CMPLX_CAST buffer, DimensionReal[0]);
     }
-    delete Work;
+    delete[] Work;
   }  // end of 2D FFT
 
   /* 3D transform. */
@@ -129,7 +129,7 @@ Eint FastFourierTransformSGIMATH(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
                        1.0 / FLOAT(Dimension[0] * Dimension[1] * Dimension[2]), CMPLX_CAST buffer,
                        DimensionReal[0], DimensionReal[1]);
     }
-    delete Work;
+    delete[] Work;
   }  // end of 3D FFT
 
   return SUCCESS;

@@ -88,7 +88,6 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   Real *MaxDensity = scratch.alloc<Real>(n_cells);
   for (i = 0; i < size; i++) {
     MaxDensity[i] = BaryonField[DensNum][i];
-    BaryonField[NumberOfBaryonFields - 1][i] = MaxDensity[i];
   }
 
   FLOAT CellWidthSquared = CellWidth[0][0] * CellWidth[0][0];
@@ -170,9 +169,6 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
         // largest component
         //MaxDensity[index] = max(rhoxz, max(rhoyz, max(rhoxy,max(max(rhox, max(rhoy, rhoz)),tiny_number))))/ GravitationalConstant/CellWidthSquared ;
 
-        BaryonField[NumberOfBaryonFields - 1][index] =
-            MaxDensity[index];  // for debugging copy into Debug field
-        //	BaryonField[NumberOfBaryonFields-1][index] = Phi[index]; // for debugging copy into Debug field
         MaxDensity[index] = enzo::max(MaxDensity[index], BaryonField[DensNum][index]);
       }
     }

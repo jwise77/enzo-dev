@@ -86,6 +86,7 @@ c
         R_PREC   sformsum
         save   sformsum
         data   sformsum/0/
+!$omp threadprivate(sformsum)
 c
 c  Locals:
 c

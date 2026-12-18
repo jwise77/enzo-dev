@@ -90,50 +90,68 @@ Eint grid::AddViscosity() {
           d2Vz[0][n] = (BaryonField[Vel3Num][ip1] - 2.0 * BaryonField[Vel3Num][igrid] +
                         BaryonField[Vel3Num][im1]);
 
-          Eint jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
-          Eint jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
-          d2Vx[1][n] = (BaryonField[Vel1Num][jp1] - 2.0 * BaryonField[Vel1Num][igrid] +
-                        BaryonField[Vel1Num][jm1]);
-          d2Vy[1][n] = (BaryonField[Vel2Num][jp1] - 2.0 * BaryonField[Vel2Num][igrid] +
-                        BaryonField[Vel2Num][jm1]);
-          d2Vz[1][n] = (BaryonField[Vel3Num][jp1] - 2.0 * BaryonField[Vel3Num][igrid] +
-                        BaryonField[Vel3Num][jm1]);
+          if (GridRank > 1) {
+            Eint jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+            Eint jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+            d2Vx[1][n] = (BaryonField[Vel1Num][jp1] - 2.0 * BaryonField[Vel1Num][igrid] +
+                          BaryonField[Vel1Num][jm1]);
+            d2Vy[1][n] = (BaryonField[Vel2Num][jp1] - 2.0 * BaryonField[Vel2Num][igrid] +
+                          BaryonField[Vel2Num][jm1]);
+            d2Vz[1][n] = (BaryonField[Vel3Num][jp1] - 2.0 * BaryonField[Vel3Num][igrid] +
+                          BaryonField[Vel3Num][jm1]);
 
-          Eint kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
-          Eint km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
-          d2Vx[2][n] = (BaryonField[Vel1Num][kp1] - 2.0 * BaryonField[Vel1Num][igrid] +
-                        BaryonField[Vel1Num][km1]);
-          d2Vy[2][n] = (BaryonField[Vel2Num][kp1] - 2.0 * BaryonField[Vel2Num][igrid] +
-                        BaryonField[Vel2Num][km1]);
-          d2Vz[2][n] = (BaryonField[Vel3Num][kp1] - 2.0 * BaryonField[Vel3Num][igrid] +
-                        BaryonField[Vel3Num][km1]);
+            Eint ip1jp1 = i + 1 + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+            Eint ip1jm1 = i + 1 + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+            Eint im1jp1 = i - 1 + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+            Eint im1jm1 = i - 1 + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+            d2Vx[3][n] = (BaryonField[Vel1Num][ip1jp1] + BaryonField[Vel1Num][im1jm1] -
+                          BaryonField[Vel1Num][ip1jm1] - BaryonField[Vel1Num][im1jp1]);
+            d2Vy[3][n] = (BaryonField[Vel2Num][ip1jp1] + BaryonField[Vel2Num][im1jm1] -
+                          BaryonField[Vel2Num][ip1jm1] - BaryonField[Vel2Num][im1jp1]);
+          } else {
+            d2Vx[1][n] = Real(0);
+            d2Vy[1][n] = Real(0);
+            d2Vz[1][n] = Real(0);
+            d2Vx[3][n] = Real(0);
+            d2Vy[3][n] = Real(0);
+          }
 
-          Eint ip1jp1 = i + 1 + (j + 1 + k * GridDimension[1]) * GridDimension[0];
-          Eint ip1jm1 = i + 1 + (j - 1 + k * GridDimension[1]) * GridDimension[0];
-          Eint im1jp1 = i - 1 + (j + 1 + k * GridDimension[1]) * GridDimension[0];
-          Eint im1jm1 = i - 1 + (j - 1 + k * GridDimension[1]) * GridDimension[0];
-          d2Vx[3][n] = (BaryonField[Vel1Num][ip1jp1] + BaryonField[Vel1Num][im1jm1] -
-                        BaryonField[Vel1Num][ip1jm1] - BaryonField[Vel1Num][im1jp1]);
-          d2Vy[3][n] = (BaryonField[Vel2Num][ip1jp1] + BaryonField[Vel2Num][im1jm1] -
-                        BaryonField[Vel2Num][ip1jm1] - BaryonField[Vel2Num][im1jp1]);
+          if (GridRank > 2) {
+            Eint kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+            d2Vx[2][n] = (BaryonField[Vel1Num][kp1] - 2.0 * BaryonField[Vel1Num][igrid] +
+                          BaryonField[Vel1Num][km1]);
+            d2Vy[2][n] = (BaryonField[Vel2Num][kp1] - 2.0 * BaryonField[Vel2Num][igrid] +
+                          BaryonField[Vel2Num][km1]);
+            d2Vz[2][n] = (BaryonField[Vel3Num][kp1] - 2.0 * BaryonField[Vel3Num][igrid] +
+                          BaryonField[Vel3Num][km1]);
 
-          Eint ip1kp1 = i + 1 + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
-          Eint ip1km1 = i + 1 + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
-          Eint im1kp1 = i - 1 + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
-          Eint im1km1 = i - 1 + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
-          d2Vx[4][n] = (BaryonField[Vel1Num][ip1kp1] + BaryonField[Vel1Num][im1km1] -
-                        BaryonField[Vel1Num][ip1km1] - BaryonField[Vel1Num][im1kp1]);
-          d2Vz[3][n] = (BaryonField[Vel3Num][ip1kp1] + BaryonField[Vel3Num][im1km1] -
-                        BaryonField[Vel3Num][ip1km1] - BaryonField[Vel3Num][im1kp1]);
+            Eint ip1kp1 = i + 1 + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint ip1km1 = i + 1 + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+            Eint im1kp1 = i - 1 + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint im1km1 = i - 1 + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+            d2Vx[4][n] = (BaryonField[Vel1Num][ip1kp1] + BaryonField[Vel1Num][im1km1] -
+                          BaryonField[Vel1Num][ip1km1] - BaryonField[Vel1Num][im1kp1]);
+            d2Vz[3][n] = (BaryonField[Vel3Num][ip1kp1] + BaryonField[Vel3Num][im1km1] -
+                          BaryonField[Vel3Num][ip1km1] - BaryonField[Vel3Num][im1kp1]);
 
-          Eint jp1kp1 = i + (j + 1 + (k + 1) * GridDimension[1]) * GridDimension[0];
-          Eint jp1km1 = i + (j + 1 + (k - 1) * GridDimension[1]) * GridDimension[0];
-          Eint jm1kp1 = i + (j - 1 + (k + 1) * GridDimension[1]) * GridDimension[0];
-          Eint jm1km1 = i + (j - 1 + (k - 1) * GridDimension[1]) * GridDimension[0];
-          d2Vy[4][n] = (BaryonField[Vel2Num][jp1kp1] + BaryonField[Vel2Num][jm1km1] -
-                        BaryonField[Vel2Num][jp1km1] - BaryonField[Vel2Num][jm1kp1]);
-          d2Vz[4][n] = (BaryonField[Vel3Num][jp1kp1] + BaryonField[Vel3Num][jm1km1] -
-                        BaryonField[Vel3Num][jp1km1] - BaryonField[Vel3Num][jm1kp1]);
+            Eint jp1kp1 = i + (j + 1 + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint jp1km1 = i + (j + 1 + (k - 1) * GridDimension[1]) * GridDimension[0];
+            Eint jm1kp1 = i + (j - 1 + (k + 1) * GridDimension[1]) * GridDimension[0];
+            Eint jm1km1 = i + (j - 1 + (k - 1) * GridDimension[1]) * GridDimension[0];
+            d2Vy[4][n] = (BaryonField[Vel2Num][jp1kp1] + BaryonField[Vel2Num][jm1km1] -
+                          BaryonField[Vel2Num][jp1km1] - BaryonField[Vel2Num][jm1kp1]);
+            d2Vz[4][n] = (BaryonField[Vel3Num][jp1kp1] + BaryonField[Vel3Num][jm1km1] -
+                          BaryonField[Vel3Num][jp1km1] - BaryonField[Vel3Num][jm1kp1]);
+          } else {
+            d2Vx[2][n] = Real(0);
+            d2Vy[2][n] = Real(0);
+            d2Vz[2][n] = Real(0);
+            d2Vx[4][n] = Real(0);
+            d2Vy[4][n] = Real(0);
+            d2Vz[3][n] = Real(0);
+            d2Vz[4][n] = Real(0);
+          }
         }
       }
     }

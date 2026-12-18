@@ -432,10 +432,9 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
     return SUCCESS;
   }
 
-  if (AllStars == NULL)
-    return SUCCESS;
-
-  /* Verify all local grids are 3D before taking the batched GPU path. */
+  /* Verify all local grids are 3D before taking the batched GPU path.
+     Note: do not return early when AllStars == NULL because grids with
+     kdissH2IActiveNonZero == TRUE still need stale kdissH2I cleared. */
   for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g != NULL && g->ProcessorNumber == MyProcessorNumber && g->NumberOfBaryonFields > 0 &&

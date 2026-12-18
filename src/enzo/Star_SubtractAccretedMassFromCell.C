@@ -31,6 +31,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "EnzoEOS.h"
 
 Eint Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
@@ -46,11 +47,12 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, and MHD fields. */
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-      FAIL) {
+  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                              B1Num, B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
@@ -114,6 +116,20 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   CurrentGrid->BaryonField[DensNum][index] *= factor;
   //CurrentGrid->BaryonField[Vel1Num][index] = (densgrid*ugrid - drho*ugrid) / (densgrid - drho);
   //                                         = ugrid;  //velocity of the grids will be unchanged!
+  if (enzo::eos::is_mhd_active() && !enzo::eos::is_zeus_hydro() && B1Num >= 0 && B2Num >= 0 &&
+      B3Num >= 0 && TENum >= 0) {
+    const Real bx = CurrentGrid->BaryonField[B1Num][index];
+    const Real by = CurrentGrid->BaryonField[B2Num][index];
+    const Real bz = CurrentGrid->BaryonField[B3Num][index];
+    const Real ge_val =
+        (DualEnergyFormalism && GENum >= 0) ? CurrentGrid->BaryonField[GENum][index] : Real(0);
+    const Real eint = enzo::eos::extract_internal_energy(
+        CurrentGrid->BaryonField[TENum][index], ge_val, static_cast<Real>(OldDensity), ugrid, vgrid,
+        wgrid, bx, by, bz, DualEnergyFormalism != 0, true, false);
+    CurrentGrid->BaryonField[TENum][index] =
+        enzo::eos::compose_total_energy(eint, CurrentGrid->BaryonField[DensNum][index], ugrid,
+                                        vgrid, wgrid, bx, by, bz, true, false);
+  }
 
   //  fprintf(stdout, "star::SubtractAccretedMass[%" ISYM "]:  DeltaMass = %e, OldDensity =%e, NewDensity =%e, factor =%e\n",
   //	  this->Identifier, this->DeltaMass, OldDensity, NewDensity, factor);
@@ -138,7 +154,6 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   if (MultiSpecies > 2) {
     CurrentGrid->BaryonField[DINum][index] *= factor;
     CurrentGrid->BaryonField[DIINum][index] *= factor;
-    CurrentGrid->BaryonField[HIINum][index] *= factor;
     CurrentGrid->BaryonField[HDINum][index] *= factor;
   }
 

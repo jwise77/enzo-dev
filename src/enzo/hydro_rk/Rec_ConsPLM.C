@@ -20,6 +20,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
+#include "EnzoScratchPool.h"
 #include "ReconstructionRoutines.h"
 
 inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm) {
@@ -34,12 +35,13 @@ inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm) {
 
 Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, char direc) {
   Eint iprim;
-  Eint idual = (DualEnergyFormalism) ? 1 : 0;
-  Real *dv[MAX_NUMBER_OF_BARYON_FIELDS];
-  for (Eint field = 0; field < NEQ_MHD - idual; field++)
-    dv[field] = new Real[ActiveSize + 1];
+  const Eint nslope = ActiveSize + 2;
+  enzo::ScratchScope scratch;
+  Real *dv[MAX_NUMBER_OF_BARYON_FIELDS] = {nullptr};
+  for (Eint field = 0; field < Neq; field++)
+    dv[field] = scratch.alloc<Real>(static_cast<std::size_t>(nslope));
 
-  for (Eint i = 0; i < ActiveSize + 1; i++) {
+  for (Eint i = 0; i < nslope; i++) {
     iprim = i + NumberOfGhostZones - 1;
     for (Eint field = 0; field < Neq; field++)
       dv_plm_point(prim[field][iprim - 1], prim[field][iprim], prim[field][iprim + 1],
@@ -47,7 +49,7 @@ Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq
   }
 
   // limiting certain slopes 3.14
-  for (Eint i = 0; i < ActiveSize + 1; i++) {
+  for (Eint i = 0; i < nslope; i++) {
     iprim = i + NumberOfGhostZones - 1;
     // density
     dv[0][i] = enzo::sign(dv[0][i]) * enzo::min(fabs(dv[0][i]), prim[0][iprim] / 2);
@@ -69,9 +71,6 @@ Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq
     for (Eint field = 0; field < 2; field++) {
       priml[field][i] = prim[field][iprim] + 0.5 * dv[field][i];
       primr[field][i] = prim[field][iprim] - 0.5 * dv[field][i + 1];
-      if (field == 0)
-        enzo::print("field i :priml, prim, primr: {} {} : {:g} {:g} {:g} \n", field, i,
-                    primr[field][i], prim[field][iprim], priml[field][i]);
     }
     // velocities
     for (Eint field = 2; field < 5; field++) {

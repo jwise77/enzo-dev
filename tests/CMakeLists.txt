@@ -122,6 +122,10 @@ add_executable(test_gpu_batch_abstractions unit/test_gpu_batch_abstractions.C)
 target_link_libraries(test_gpu_batch_abstractions PRIVATE enzo_lib)
 add_test(NAME test_gpu_batch_abstractions COMMAND test_gpu_batch_abstractions)
 
+add_executable(test_code_review_regressions unit/test_code_review_regressions.C)
+target_link_libraries(test_code_review_regressions PRIVATE enzo_lib)
+add_test(NAME test_code_review_regressions COMMAND test_code_review_regressions)
+
 add_executable(test_smartstar_and_ap_transfer unit/test_smartstar_and_ap_transfer.C)
 target_link_libraries(test_smartstar_and_ap_transfer PRIVATE enzo_lib)
 add_test(NAME test_smartstar_and_ap_transfer COMMAND test_smartstar_and_ap_transfer)
@@ -148,6 +152,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_star_feedback_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_gpu_batch_abstractions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_code_review_regressions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
@@ -156,5 +161,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rate_cool_device.C
         unit/test_star_feedback_device.C
         unit/test_gpu_batch_abstractions.C
+        unit/test_code_review_regressions.C
+        unit/test_smartstar_and_ap_transfer.C
     )
 endif()

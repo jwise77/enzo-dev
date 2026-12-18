@@ -112,7 +112,7 @@ int ReadParameterFile(FILE *fptr, parmstruct *Parameters)
  
   // Clean up
  
-  delete dummy;
+  delete[] dummy;
  
   // Set parameters that were left undefined
  

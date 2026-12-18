@@ -192,7 +192,6 @@ inline Real compute_cell_cfl_dt(const Real *bslab, Eint fstride, std::size_t cel
                              bslab[static_cast<std::size_t>(fb.heiii) * fstride + cell]);
     n_h2 = Real(0.5) * (bslab[static_cast<std::size_t>(fb.h2i) * fstride + cell] +
                         bslab[static_cast<std::size_t>(fb.h2ii) * fstride + cell]);
-    num_dens += n_h2;
   }
   const Real pres =
       enzo::eos::compute_cell_pressure(rho, te, ge, vx, vy, vz, bx, by, bz, cr, num_dens, n_h2, ep);

@@ -155,7 +155,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
         const Real bz = is_mhd ? BaryonField[ctx.mhd.B3][i] : Real(0);
         thermal_energy[i] = enzo::eos::extract_internal_energy(
             BaryonField[ctx.hydro.TE][i], Real(0), BaryonField[ctx.hydro.Dens][i],
-            BaryonField[ctx.hydro.Vel1][i], vy, vz, bx, by, bz, false, false, is_mhd);
+            BaryonField[ctx.hydro.Vel1][i], vy, vz, bx, by, bz, false, is_mhd, false);
       }
     }
 
@@ -184,20 +184,32 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     my_fields.y_velocity = buf_v2.prepare(velocity2, size);
     my_fields.z_velocity = buf_v3.prepare(velocity3, size);
 
-    my_fields.HI_density = buf_HI.prepare(BaryonField[ctx.species.HI], size);
-    my_fields.HII_density = buf_HII.prepare(BaryonField[ctx.species.HII], size);
-    my_fields.HeI_density = buf_HeI.prepare(BaryonField[ctx.species.HeI], size);
-    my_fields.HeII_density = buf_HeII.prepare(BaryonField[ctx.species.HeII], size);
-    my_fields.HeIII_density = buf_HeIII.prepare(BaryonField[ctx.species.HeIII], size);
-    my_fields.e_density = buf_e.prepare(BaryonField[ctx.species.De], size);
+    my_fields.HI_density =
+        buf_HI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HI] : NULL, size);
+    my_fields.HII_density =
+        buf_HII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HII] : NULL, size);
+    my_fields.HeI_density =
+        buf_HeI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeI] : NULL, size);
+    my_fields.HeII_density =
+        buf_HeII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeII] : NULL, size);
+    my_fields.HeIII_density =
+        buf_HeIII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeIII] : NULL, size);
+    my_fields.e_density =
+        buf_e.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.De] : NULL, size);
 
-    my_fields.HM_density = buf_HM.prepare(BaryonField[ctx.species.HM], size);
-    my_fields.H2I_density = buf_H2I.prepare(BaryonField[ctx.species.H2I], size);
-    my_fields.H2II_density = buf_H2II.prepare(BaryonField[ctx.species.H2II], size);
+    my_fields.HM_density =
+        buf_HM.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL, size);
+    my_fields.H2I_density =
+        buf_H2I.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL, size);
+    my_fields.H2II_density =
+        buf_H2II.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL, size);
 
-    my_fields.DI_density = buf_DI.prepare(BaryonField[ctx.species.DI], size);
-    my_fields.DII_density = buf_DII.prepare(BaryonField[ctx.species.DII], size);
-    my_fields.HDI_density = buf_HDI.prepare(BaryonField[ctx.species.HDI], size);
+    my_fields.DI_density =
+        buf_DI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DI] : NULL, size);
+    my_fields.DII_density =
+        buf_DII.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DII] : NULL, size);
+    my_fields.HDI_density =
+        buf_HDI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.HDI] : NULL, size);
 
     my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
 
@@ -220,11 +232,12 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
       if (MultiSpecies > 1)
         my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[ctx.rt.kdissH2I], size);
 
-      /* need to convert to CGS units */
+      /* Convert RT heating rate to CGS in a scratch buffer (preserving kReadOnly residency). */
+      Real *rt_heat_cgs = scratch.alloc<Real>(static_cast<std::size_t>(size));
       for (Eint i = 0; i < size; i++)
-        BaryonField[ctx.rt.gamma][i] *= rtunits;
+        rt_heat_cgs[i] = BaryonField[ctx.rt.gamma][i] * rtunits;
 
-      my_fields.RT_heating_rate = buf_rt_heat.prepare(BaryonField[ctx.rt.gamma], size);
+      my_fields.RT_heating_rate = buf_rt_heat.prepare(rt_heat_cgs, size);
     }
 #endif  // TRANSFER
 
@@ -238,14 +251,6 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     for (Eint i = 0; i < size; i++) {
       cooling_time[i] = fabs(cooling_time[i]);
     }
-
-#ifdef TRANSFER
-    if (RadiativeTransfer) {
-      /* convert the RT units back to Enzo */
-      for (Eint i = 0; i < size; i++)
-        BaryonField[ctx.rt.gamma][i] /= rtunits;
-    }
-#endif  // TRANSFER
 
     return SUCCESS;
   }

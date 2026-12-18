@@ -223,7 +223,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         });
 
     // 4. 3^3 weighted average + min-reduction over I-front cells
-    const std::int32_t i1_lim = enzo::min(ge1, dim0 - 1);
+    const std::int32_t i1_lim = enzo::min(ge0, dim0 - 1);
     const Real dt_min = enzo::exec::parallel_reduce_min(
         static_cast<enzo::Int>(nact), huge_d, kPolicy,
         [d_alldt, d_kph, nxy, nx, gs0, gs1, gs2, ge1, ge2, dim0, dim1, i1_lim, Ifront_kph,

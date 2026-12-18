@@ -845,11 +845,11 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
         }
 
         if (GridRank == 3) {
-          delete curlx;
-          delete curly;
+          delete[] curlx;
+          delete[] curly;
         }
-        delete curlz;
-        delete div;
+        delete[] curlz;
+        delete[] div;
       }
 
       if (OutputCoolingTime != FALSE) {

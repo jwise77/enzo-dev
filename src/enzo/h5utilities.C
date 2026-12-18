@@ -90,8 +90,10 @@ int readAttribute(const hid_t loc_id, const hid_t type_id, const char *attrName,
   int err = 0;
 
   err |= checkErr(attr = H5Aopen_name(loc_id, attrName), attrName, callAssert);
-  err |= checkErr(H5Aread(attr, type_id, result), attrName, callAssert);
-  err |= checkErr(H5Aclose(attr), attrName, callAssert);
+  if (attr >= 0) {
+    err |= checkErr(H5Aread(attr, type_id, result), attrName, callAssert);
+    err |= checkErr(H5Aclose(attr), attrName, callAssert);
+  }
 
   return err;
 }
@@ -156,6 +158,7 @@ int writeStringAttribute(hid_t loc_id, const char *name, const char *data) {
   err |= checkErr(H5Awrite(attr, datatype, data), data);
   err |= checkErr(H5Sclose(dataspace), data);
   err |= checkErr(H5Aclose(attr), data);
+  err |= checkErr(H5Tclose(datatype), data);
 
   return err;
 }

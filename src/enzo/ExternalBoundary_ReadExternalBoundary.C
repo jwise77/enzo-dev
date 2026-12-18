@@ -661,7 +661,7 @@ Eint ExternalBoundary::ReadExternalBoundaryHDF4(FILE *fptr) {
             }
           }  // end of loop over fields
 
-        delete buffer;
+        delete[] buffer;
 
       }  // end of loop over dims
   }

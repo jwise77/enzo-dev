@@ -201,6 +201,7 @@ struct MorayStepParams {
   double rp_unit_denom = 1.0;
   enzo::Real RadiationPressureScale = enzo::Real(1);
   enzo::Real RadiativeTransferPhotonEscapeRadius = enzo::Real(0);
+  enzo::Coord RadiativeTransferPhotonMergeRadius = enzo::Coord(0);
   enzo::Real RadiativeTransferFluxBackgroundLimit = enzo::Real(0);
   enzo::Real kphHI_bg = enzo::Real(0);
   enzo::Real kphHeI_bg = enzo::Real(0);
@@ -1320,9 +1321,21 @@ inline void RunMorayWavefrontGeneralDevice(
     if (prm.RadiativeTransferSourceClustering) {
       if (r_ssid >= 0 && r_ssid < prm.ss_table.count && prm.ss_table.Valid != nullptr &&
           prm.ss_table.Valid[r_ssid] != 0) {
-        const std::int32_t pid = prm.ss_table.ParentID[r_ssid];
-        if (pid >= 0 && pid < prm.ss_table.count && prm.ss_table.Valid[pid] != 0) {
-          PauseRadius = static_cast<enzo::Coord>(prm.ss_table.ClusteringRadius[r_ssid]);
+        const enzo::Coord r_merge = prm.RadiativeTransferPhotonMergeRadius *
+                                    static_cast<enzo::Coord>(prm.ss_table.ClusteringRadius[r_ssid]);
+        const enzo::Coord d0 = s0 - prm.ss_table.PosX[r_ssid];
+        const enzo::Coord d1 = s1 - prm.ss_table.PosY[r_ssid];
+        const enzo::Coord d2 = s2 - prm.ss_table.PosZ[r_ssid];
+        const enzo::Coord d2_ss = d0 * d0 + d1 * d1 + d2 * d2;
+        const enzo::Coord u_dot_d = static_cast<enzo::Coord>(rd.dir_vec[0]) * d0 +
+                                    static_cast<enzo::Coord>(rd.dir_vec[1]) * d1 +
+                                    static_cast<enzo::Coord>(rd.dir_vec[2]) * d2;
+        const enzo::Coord disc = u_dot_d * u_dot_d - d2_ss + r_merge * r_merge;
+        if (disc >= enzo::Coord(0.0)) {
+          const enzo::Coord sqrt_term = enzo::sqrt(disc);
+          PauseRadius = (sqrt_term > u_dot_d) ? (-u_dot_d + sqrt_term) : (-u_dot_d - sqrt_term);
+          if (PauseRadius < enzo::Coord(0.0))
+            PauseRadius = HugeRayDist();
         }
       }
     }
@@ -1376,36 +1389,32 @@ inline void RunMorayWavefrontGeneralDevice(
     }
 
     const enzo::Coord f1 = enzo::Coord(1.0) / r_edti;
-    const enzo::Coord ex0 = f1 * (r_energy - kEnergyThresholds[0]);
-    const enzo::Coord ex1 = f1 * (r_energy - kEnergyThresholds[1]);
-    const enzo::Coord ex2 = f1 * (r_energy - kEnergyThresholds[2]);
+    const bool xray_sec = (type == kPhotonXRay && prm.RadiationXRaySecondaryIon != 0);
+    const enzo::Coord ex0 = xray_sec ? (f1 * r_energy) : (f1 * (r_energy - kEnergyThresholds[0]));
+    const enzo::Coord ex1 = xray_sec ? (f1 * r_energy) : (f1 * (r_energy - kEnergyThresholds[1]));
+    const enzo::Coord ex2 = xray_sec ? (f1 * r_energy) : (f1 * (r_energy - kEnergyThresholds[2]));
     const enzo::Coord ex_ir = f1 * (r_energy - kEnergyThresholds[4]);
 
     enzo::Real flux_floor = enzo::Real(0.0);
-    if (prm.RadiationFieldType > 0 && prm.RadiativeTransferSourceClustering > 0) {
+    if (prm.RadiationFieldType > 0 && prm.RadiativeTransferSourceClustering > 0 &&
+        type >= kPhotonHI && type <= kPhotonHeII) {
       enzo::Real bg = enzo::Real(0.0);
-      double sig_cm2 = 0.0;
+      enzo::Coord sig_type = enzo::Coord(0.0);
       if (type == kPhotonHI) {
         bg = prm.kphHI_bg;
-        sig_cm2 = static_cast<double>(sig0) / prm.LengthUnits;
+        sig_type = sig0;
       } else if (type == kPhotonHeI) {
         bg = prm.kphHeI_bg;
-        sig_cm2 = static_cast<double>(sig1) / prm.LengthUnits;
+        sig_type = sig1;
       } else if (type == kPhotonHeII) {
         bg = prm.kphHeII_bg;
-        sig_cm2 = static_cast<double>(sig2) / prm.LengthUnits;
-      } else if (type == kPhotonLW) {
-        bg = prm.kdissH2I_bg;
-        sig_cm2 = static_cast<double>(sig_lw) / prm.LengthUnits;
-      } else if (type == kPhotonIR) {
-        bg = prm.kphHM_bg;
-        sig_cm2 = static_cast<double>(sig_ir) / prm.LengthUnits;
+        sig_type = sig2;
       }
-      if (sig_cm2 > 0.0 && bg > enzo::Real(0.0)) {
-        flux_floor = static_cast<enzo::Real>(
-            static_cast<double>(prm.RadiativeTransferFluxBackgroundLimit) *
-            static_cast<double>(bg) * static_cast<double>(r_edti) *
-            static_cast<double>(prm.LengthUnits) * static_cast<double>(prm.LengthUnits) / sig_cm2);
+      if (sig_type > enzo::Coord(0.0) && bg > enzo::Real(0.0)) {
+        flux_floor =
+            static_cast<enzo::Real>(static_cast<double>(prm.dtPhoton) *
+                                    static_cast<double>(prm.RadiativeTransferFluxBackgroundLimit) *
+                                    static_cast<double>(bg) / static_cast<double>(sig_type));
       }
     }
 

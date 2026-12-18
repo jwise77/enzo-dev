@@ -55,6 +55,7 @@ c     Note that for the most part things are treated identically as adiabatic.
         INTG_PREC uchoice(ndx,npu)
         R_PREC total
         common /printff/printflag
+!$omp threadprivate(/printff/)
 
         data alpha1/0.008_RKIND/, cdiff/0.1_RKIND/,prelow/1.0e-16_RKIND/
 

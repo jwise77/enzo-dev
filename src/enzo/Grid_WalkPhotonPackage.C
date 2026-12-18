@@ -863,10 +863,11 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
     prm.rp_unit_denom = rp_unit_denom;
     prm.RadiationPressureScale = RadiationPressureScale;
     prm.RadiativeTransferPhotonEscapeRadius = RadiativeTransferPhotonEscapeRadius;
+    prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
     prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
-    prm.kphHI_bg = CoolData.piHI;
-    prm.kphHeI_bg = CoolData.piHeI;
-    prm.kphHeII_bg = CoolData.piHeII;
+    prm.kphHI_bg = RateData.k24;
+    prm.kphHeI_bg = RateData.k25;
+    prm.kphHeII_bg = RateData.k26;
     prm.kdissH2I_bg = RateData.k31;
     prm.kphHM_bg = RateData.k27;
     prm.total_grids = static_cast<std::int32_t>(total_grids);
@@ -1299,6 +1300,11 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
         }
       }
 
+      if (NumberOfProcessors > 1) {
+        Eint global_err = static_cast<Eint>(any_err);
+        CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
+        any_err = static_cast<std::int32_t>(global_err);
+      }
       if (any_err)
         break;
 

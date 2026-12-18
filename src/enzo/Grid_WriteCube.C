@@ -311,7 +311,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         file_offset[1] = StartIndex[1];
         file_stride[1] = 1;
         file_count[1] = InDim[1];
-        file_block[2] = 1;
+        file_block[1] = 1;
 
         file_offset[2] = StartIndex[0];
         file_stride[2] = 1;
@@ -387,7 +387,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        delete temp;
+        delete[] temp;
 
       }  // if cube is in active output list
 
@@ -489,7 +489,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         file_offset[1] = StartIndex[1];
         file_stride[1] = 1;
         file_count[1] = InDim[1];
-        file_block[2] = 1;
+        file_block[1] = 1;
 
         file_offset[2] = StartIndex[0];
         file_stride[2] = 1;
@@ -565,8 +565,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        delete temperature;
-        delete temp;
+        delete[] temperature;
+        delete[] temp;
 
       }  // end: if (ComovingCoordinates)
 
@@ -684,7 +684,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         file_offset[1] = StartIndex[1];
         file_stride[1] = 1;
         file_count[1] = InDim[1];
-        file_block[2] = 1;
+        file_block[1] = 1;
 
         file_offset[2] = StartIndex[0];
         file_stride[2] = 1;
@@ -762,7 +762,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
       }  // end of (if GravitatingMassFieldParticles != NULL)
 
-      delete temp;
+      delete[] temp;
 
     }  // if output cube active
 
@@ -1065,7 +1065,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }  // if output cube active for this dim
       }
 
-      delete temp;
+      delete[] temp;
 
       // particle mass
 
@@ -1192,7 +1192,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        delete temp;
+        delete[] temp;
 
       }  // if output cube active
 
@@ -1322,7 +1322,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        delete tempint;
+        delete[] tempint;
 
       }  // if output cube active
 
@@ -1585,7 +1585,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }  // if output cube active for this attribute
       }
 
-      delete temp;
+      delete[] temp;
 
     }  // end: if (MyProcessorNumber)
 

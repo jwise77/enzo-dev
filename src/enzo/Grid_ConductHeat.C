@@ -55,11 +55,9 @@ Eint grid::ConductHeat() {
   enzo::ScratchScope scratch;
   Real *dedt = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
-  if (UseMHD) {
-    iBx = ctx.mhd.B1;
-    iBy = ctx.mhd.B2;
-    iBz = ctx.mhd.B3;
-  }
+  const Eint b1_idx = ctx.mhd.B1;
+  const Eint b2_idx = ctx.mhd.B2;
+  const Eint b3_idx = ctx.mhd.B3;
 
   // figure out what is actually internal energy and set it.  If we
   // use PPM, convert total energy into internal energy regardless,
@@ -112,8 +110,8 @@ Eint grid::ConductHeat() {
           e[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
         e[i] -= 0.5 *
-                (enzo::pow(BaryonField[iBx][i], 2.0) + enzo::pow(BaryonField[iBy][i], 2.0) +
-                 enzo::pow(BaryonField[iBz][i], 2.0)) /
+                (enzo::pow(BaryonField[b1_idx][i], 2.0) + enzo::pow(BaryonField[b2_idx][i], 2.0) +
+                 enzo::pow(BaryonField[b3_idx][i], 2.0)) /
                 BaryonField[DensNum][i];
       }
     }
@@ -164,11 +162,11 @@ Eint grid::ConductHeat() {
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
             if (UseMHD)
-              BaryonField[TENum][idx] +=
-                  0.5 *
-                  (enzo::pow(BaryonField[iBx][idx], 2.0) + enzo::pow(BaryonField[iBy][idx], 2.0) +
-                   enzo::pow(BaryonField[iBz][idx], 2.0)) /
-                  BaryonField[DensNum][idx];
+              BaryonField[TENum][idx] += 0.5 *
+                                         (enzo::pow(BaryonField[b1_idx][idx], 2.0) +
+                                          enzo::pow(BaryonField[b2_idx][idx], 2.0) +
+                                          enzo::pow(BaryonField[b3_idx][idx], 2.0)) /
+                                         BaryonField[DensNum][idx];
 
           }  // if(HydroMethod != Zeus_Hydro)
 

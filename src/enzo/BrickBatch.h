@@ -241,18 +241,19 @@ class BrickBatch {
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
       const Eint nb = num_bricks_;
-      const Eint total_work = nb * max_bc;
-      constexpr Eint kMaxWorkers = 8192;
-      const Eint nw = (total_work < kMaxWorkers) ? total_work : kMaxWorkers;
+      const std::int64_t total_work =
+          static_cast<std::int64_t>(nb) * static_cast<std::int64_t>(max_bc);
+      constexpr std::int64_t kMaxWorkers = 8192;
+      const std::int64_t nw = (total_work < kMaxWorkers) ? total_work : kMaxWorkers;
       const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_bricks, d_patches) reduction(min : acc)                    \
     firstprivate(fn, max_bc, total_work, nw, identity_val)
-      for (Eint wid = 0; wid < nw; ++wid) {
+      for (std::int64_t wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
-        for (Eint w = wid; w < total_work; w += nw) {
-          const Eint b = w / max_bc;
-          const Eint t = w - b * max_bc;
+        for (std::int64_t w = wid; w < total_work; w += nw) {
+          const Eint b = static_cast<Eint>(w / max_bc);
+          const Eint t = static_cast<Eint>(w - static_cast<std::int64_t>(b) * max_bc);
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
           const Eint ni = bd.ni;
           const Eint plane = ni * bd.nj;

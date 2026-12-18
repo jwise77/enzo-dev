@@ -348,20 +348,32 @@ Eint grid::GrackleWrapper() {
   my_fields.x_velocity = buf_v1.prepare(velocity1, size);
   my_fields.y_velocity = buf_v2.prepare(velocity2, size);
   my_fields.z_velocity = buf_v3.prepare(velocity3, size);
-  my_fields.HI_density = buf_HI.prepare(BaryonField[ctx.species.HI], size);
-  my_fields.HII_density = buf_HII.prepare(BaryonField[ctx.species.HII], size);
-  my_fields.HeI_density = buf_HeI.prepare(BaryonField[ctx.species.HeI], size);
-  my_fields.HeII_density = buf_HeII.prepare(BaryonField[ctx.species.HeII], size);
-  my_fields.HeIII_density = buf_HeIII.prepare(BaryonField[ctx.species.HeIII], size);
-  my_fields.e_density = buf_e.prepare(BaryonField[ctx.species.De], size);
+  my_fields.HI_density =
+      buf_HI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HI] : NULL, size);
+  my_fields.HII_density =
+      buf_HII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HII] : NULL, size);
+  my_fields.HeI_density =
+      buf_HeI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeI] : NULL, size);
+  my_fields.HeII_density =
+      buf_HeII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeII] : NULL, size);
+  my_fields.HeIII_density =
+      buf_HeIII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeIII] : NULL, size);
+  my_fields.e_density =
+      buf_e.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.De] : NULL, size);
 
-  my_fields.HM_density = buf_HM.prepare(BaryonField[ctx.species.HM], size);
-  my_fields.H2I_density = buf_H2I.prepare(BaryonField[ctx.species.H2I], size);
-  my_fields.H2II_density = buf_H2II.prepare(BaryonField[ctx.species.H2II], size);
+  my_fields.HM_density =
+      buf_HM.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL, size);
+  my_fields.H2I_density =
+      buf_H2I.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL, size);
+  my_fields.H2II_density =
+      buf_H2II.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL, size);
 
-  my_fields.DI_density = buf_DI.prepare(BaryonField[ctx.species.DI], size);
-  my_fields.DII_density = buf_DII.prepare(BaryonField[ctx.species.DII], size);
-  my_fields.HDI_density = buf_HDI.prepare(BaryonField[ctx.species.HDI], size);
+  my_fields.DI_density =
+      buf_DI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DI] : NULL, size);
+  my_fields.DII_density =
+      buf_DII.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DII] : NULL, size);
+  my_fields.HDI_density =
+      buf_HDI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.HDI] : NULL, size);
 
   my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
 
@@ -549,7 +561,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     grid *g = NULL;
     Eint size = 0;
     Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-    Eint iBx = 0, iBy = 0, iBz = 0;
+    Eint iBx = -1, iBy = -1, iBz = -1;
     Eint gammaNum = 0;
     Real rtunits = Real(1.0);
     double dt_cool = 0.0;
@@ -796,9 +808,10 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         if (v3 != NULL)
           e -= Real(0.5) * v3[idx] * v3[idx];
         if (UseMHD) {
-          Real b2 = g->BaryonField[c.iBx][idx] * g->BaryonField[c.iBx][idx] +
-                    g->BaryonField[c.iBy][idx] * g->BaryonField[c.iBy][idx] +
-                    g->BaryonField[c.iBz][idx] * g->BaryonField[c.iBz][idx];
+          const Real bx = (c.iBx >= 0) ? g->BaryonField[c.iBx][idx] : Real(0);
+          const Real by = (c.iBy >= 0) ? g->BaryonField[c.iBy][idx] : Real(0);
+          const Real bz = (c.iBz >= 0) ? g->BaryonField[c.iBz][idx] : Real(0);
+          Real b2 = bx * bx + by * by + bz * bz;
           e -= Real(0.5) * b2 / g->BaryonField[c.DensNum][idx];
         }
         c.thermal_energy[idx] = e;
@@ -816,18 +829,29 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.x_velocity = c.buf_v1.prepare(g->BaryonField[c.Vel1Num], sz);
     c.my_fields.y_velocity = c.buf_v2.prepare(g->BaryonField[c.Vel2Num], sz);
     c.my_fields.z_velocity = c.buf_v3.prepare(g->BaryonField[c.Vel3Num], sz);
-    c.my_fields.HI_density = c.buf_HI.prepare(g->BaryonField[HINum], sz);
-    c.my_fields.HII_density = c.buf_HII.prepare(g->BaryonField[HIINum], sz);
-    c.my_fields.HeI_density = c.buf_HeI.prepare(g->BaryonField[HeINum], sz);
-    c.my_fields.HeII_density = c.buf_HeII.prepare(g->BaryonField[HeIINum], sz);
-    c.my_fields.HeIII_density = c.buf_HeIII.prepare(g->BaryonField[HeIIINum], sz);
-    c.my_fields.e_density = c.buf_e.prepare(g->BaryonField[DeNum], sz);
-    c.my_fields.HM_density = c.buf_HM.prepare(g->BaryonField[HMNum], sz);
-    c.my_fields.H2I_density = c.buf_H2I.prepare(g->BaryonField[H2INum], sz);
-    c.my_fields.H2II_density = c.buf_H2II.prepare(g->BaryonField[H2IINum], sz);
-    c.my_fields.DI_density = c.buf_DI.prepare(g->BaryonField[DINum], sz);
-    c.my_fields.DII_density = c.buf_DII.prepare(g->BaryonField[DIINum], sz);
-    c.my_fields.HDI_density = c.buf_HDI.prepare(g->BaryonField[HDINum], sz);
+    c.my_fields.HI_density =
+        c.buf_HI.prepare((MultiSpecies > 0) ? g->BaryonField[HINum] : NULL, sz);
+    c.my_fields.HII_density =
+        c.buf_HII.prepare((MultiSpecies > 0) ? g->BaryonField[HIINum] : NULL, sz);
+    c.my_fields.HeI_density =
+        c.buf_HeI.prepare((MultiSpecies > 0) ? g->BaryonField[HeINum] : NULL, sz);
+    c.my_fields.HeII_density =
+        c.buf_HeII.prepare((MultiSpecies > 0) ? g->BaryonField[HeIINum] : NULL, sz);
+    c.my_fields.HeIII_density =
+        c.buf_HeIII.prepare((MultiSpecies > 0) ? g->BaryonField[HeIIINum] : NULL, sz);
+    c.my_fields.e_density = c.buf_e.prepare((MultiSpecies > 0) ? g->BaryonField[DeNum] : NULL, sz);
+    c.my_fields.HM_density =
+        c.buf_HM.prepare((MultiSpecies > 1) ? g->BaryonField[HMNum] : NULL, sz);
+    c.my_fields.H2I_density =
+        c.buf_H2I.prepare((MultiSpecies > 1) ? g->BaryonField[H2INum] : NULL, sz);
+    c.my_fields.H2II_density =
+        c.buf_H2II.prepare((MultiSpecies > 1) ? g->BaryonField[H2IINum] : NULL, sz);
+    c.my_fields.DI_density =
+        c.buf_DI.prepare((MultiSpecies > 2) ? g->BaryonField[DINum] : NULL, sz);
+    c.my_fields.DII_density =
+        c.buf_DII.prepare((MultiSpecies > 2) ? g->BaryonField[DIINum] : NULL, sz);
+    c.my_fields.HDI_density =
+        c.buf_HDI.prepare((MultiSpecies > 2) ? g->BaryonField[HDINum] : NULL, sz);
     c.my_fields.metal_density = c.buf_metal.prepare(MetalPointer, sz);
     Real *null_heat = NULL;
     c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(null_heat, sz);
@@ -1005,9 +1029,9 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       Real *v1_ptr = g->BaryonField[c.Vel1Num];
       Real *v2_ptr = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
       Real *v3_ptr = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
-      Real *bx_ptr = UseMHD ? g->BaryonField[c.iBx] : NULL;
-      Real *by_ptr = UseMHD ? g->BaryonField[c.iBy] : NULL;
-      Real *bz_ptr = UseMHD ? g->BaryonField[c.iBz] : NULL;
+      Real *bx_ptr = (UseMHD && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
+      Real *by_ptr = (UseMHD && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
+      Real *bz_ptr = (UseMHD && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
       for (Eint idx = 0; idx < sz; idx++) {
         Real v2 = v1_ptr[idx] * v1_ptr[idx];
         if (v2_ptr != NULL)
@@ -1016,10 +1040,10 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           v2 += v3_ptr[idx] * v3_ptr[idx];
         Real te = c.thermal_energy[idx] + Real(0.5) * v2;
         if (UseMHD) {
-          te +=
-              Real(0.5) *
-              (bx_ptr[idx] * bx_ptr[idx] + by_ptr[idx] * by_ptr[idx] + bz_ptr[idx] * bz_ptr[idx]) /
-              dens_chk[idx];
+          const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
+          const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
+          const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
+          te += Real(0.5) * (bx * bx + by * by + bz * bz) / dens_chk[idx];
         }
         te_ptr[idx] = te;
       }

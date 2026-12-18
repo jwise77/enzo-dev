@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -342,10 +343,12 @@ struct HostSlabRec {
   std::size_t bin = 0;
   bool pinned = false;
   bool pin_attempted = false;
+  bool pinning_in_flight = false;
 };
 
 struct HostPoolState {
   std::mutex mtx;
+  std::condition_variable pin_cv;
   std::map<std::size_t, std::vector<void *>> pinned_free_bins;
   std::map<std::size_t, std::vector<void *>> pageable_free_bins;
   std::unordered_map<const void *, HostSlabRec> live_slabs;
@@ -547,18 +550,24 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
       return;
     }
     it->second.pin_attempted = true;
+    it->second.pinning_in_flight = true;
   }
 
-  if (cuda_pin_runtime().register_host(const_cast<void *>(h_ptr), reg_bytes)) {
-    bool kept = false;
-    {
-      std::lock_guard<std::mutex> lock(pool.mtx);
-      auto it = pool.live_slabs.find(h_ptr);
-      if (it != pool.live_slabs.end()) {
+  const bool ok = cuda_pin_runtime().register_host(const_cast<void *>(h_ptr), reg_bytes);
+  bool kept = false;
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    auto it = pool.live_slabs.find(h_ptr);
+    if (it != pool.live_slabs.end()) {
+      it->second.pinning_in_flight = false;
+      if (ok) {
         it->second.pinned = true;
         kept = true;
       }
     }
+  }
+  pool.pin_cv.notify_all();
+  if (ok) {
     if (kept) {
       AtomicPoolStats &st = atomic_stats();
       const std::uint64_t cur =
@@ -887,7 +896,11 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   bool is_pinned = false;
   bool should_free = false;
   {
-    std::lock_guard<std::mutex> lock(pool.mtx);
+    std::unique_lock<std::mutex> lock(pool.mtx);
+    pool.pin_cv.wait(lock, [&]() {
+      auto cur = pool.live_slabs.find(ptr);
+      return cur == pool.live_slabs.end() || !cur->second.pinning_in_flight;
+    });
     auto it = pool.live_slabs.find(ptr);
     if (it != pool.live_slabs.end()) {
       actual_bin = it->second.bin;

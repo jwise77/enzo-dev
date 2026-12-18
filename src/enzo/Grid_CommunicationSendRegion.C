@@ -340,11 +340,11 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
         for (field = 0; field < 3; field++) {
           ToGrid->FreeMagneticFieldSlot(field);
           ToGrid->MagneticField[field] = new Real[MHDRegionSize[field]];
-          FORTRAN_NAME(copy3d)(&buffer[index], MagneticField[field], &MHDRegionDim[field][0],
-                               &MHDRegionDim[field][1], &MHDRegionDim[field][2],
+          FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->MagneticField[field],
                                &MHDRegionDim[field][0], &MHDRegionDim[field][1],
-                               &MHDRegionDim[field][2], Zero, Zero + 1, Zero + 2, Zero, Zero + 1,
-                               Zero + 2);
+                               &MHDRegionDim[field][2], &MHDRegionDim[field][0],
+                               &MHDRegionDim[field][1], &MHDRegionDim[field][2], Zero, Zero + 1,
+                               Zero + 2, Zero, Zero + 1, Zero + 2);
           index += MHDRegionSize[field];
         }
       }
@@ -355,11 +355,11 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
             enzo::print(stderr, "Warning: CommSendRegion: OldMagneticField != NULL");
           ToGrid->FreeOldMagneticFieldSlot(field);
           ToGrid->OldMagneticField[field] = new Real[MHDRegionSize[field]];
-          FORTRAN_NAME(copy3d)(&buffer[index], OldMagneticField[field], &MHDRegionDim[field][0],
-                               &MHDRegionDim[field][1], &MHDRegionDim[field][2],
+          FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->OldMagneticField[field],
                                &MHDRegionDim[field][0], &MHDRegionDim[field][1],
-                               &MHDRegionDim[field][2], Zero, Zero + 1, Zero + 2, Zero, Zero + 1,
-                               Zero + 2);
+                               &MHDRegionDim[field][2], &MHDRegionDim[field][0],
+                               &MHDRegionDim[field][1], &MHDRegionDim[field][2], Zero, Zero + 1,
+                               Zero + 2, Zero, Zero + 1, Zero + 2);
           index += MHDRegionSize[field];
         }
     }  // if( UseMHDCT && SendField == ALL_FIELDS )

@@ -173,7 +173,7 @@ void grid::RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFi
     const Real *vy = BaryonField[h.Vel2];
     const Real *vz = BaryonField[h.Vel3];
     for (Eint n = 0; n < size; n++) {
-      te[n] = enzo::eos::compose_total_energy(ge[n], vx[n], vy[n], vz[n], rho[n], bx[n], by[n],
+      te[n] = enzo::eos::compose_total_energy(ge[n], rho[n], vx[n], vy[n], vz[n], bx[n], by[n],
                                               bz[n], true);
     }
   } else {

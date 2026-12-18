@@ -837,6 +837,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
                h_grids[static_cast<std::size_t>(flagged_idx[static_cast<std::size_t>(b)])].nact;
       });
     }
+    Eint omp_err_kind = 0;
+    Eint omp_bad_subgrids = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nflag > 1) schedule(dynamic, 1)
 #endif
@@ -855,11 +857,34 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
           SubgridList[0], CurrentGrid, h_masks.data() + mask_offs[static_cast<std::size_t>(k)]);
 
       if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
-        ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
+        for (ProtoSubgrid *ps : SubgridList) {
+          delete ps;
+        }
+#ifdef _OPENMP
+#pragma omp critical(flag_mass_subgrid_err)
+#endif
+        {
+          if (omp_err_kind == 0) {
+            omp_err_kind = 1;
+          }
+        }
+        continue;
       }
 
       if (NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS) {
-        ENZO_VFAIL("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS\n", MyProcessorNumber)
+        for (ProtoSubgrid *ps : SubgridList) {
+          delete ps;
+        }
+#ifdef _OPENMP
+#pragma omp critical(flag_mass_subgrid_err)
+#endif
+        {
+          if (omp_err_kind == 0) {
+            omp_err_kind = 2;
+            omp_bad_subgrids = NumberOfSubgrids;
+          }
+        }
+        continue;
       }
 
       HierarchyEntry *PreviousGrid = Grid;
@@ -884,6 +909,14 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         PreviousGrid = ThisGrid;
         delete SubgridList[static_cast<std::size_t>(si)];
       }
+    }
+
+    if (omp_err_kind == 1) {
+      ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
+    }
+    if (omp_err_kind == 2) {
+      ENZO_VFAIL("PE {} NumberOfSubgrids ({}) > MAX_NUMBER_OF_SUBGRIDS\n", MyProcessorNumber,
+                 omp_bad_subgrids)
     }
   }
 

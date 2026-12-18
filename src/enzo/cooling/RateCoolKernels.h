@@ -424,7 +424,7 @@ inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_
   return static_cast<Real>((tdustnow > 0.0) ? tdustnow : trad);
 }
 
-/* Scalar helper for a single Cloudy table axis (zero local arrays) */
+/* Scalar helper for a single uniform Cloudy table axis (zero local arrays) */
 inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint &idx_out,
                            Real &w_out) noexcept {
   Eint ii = static_cast<Eint>((val - par[0]) / dpar);
@@ -433,6 +433,31 @@ inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint 
   }
   if (ii > dim - 2) {
     ii = dim - 2;
+  }
+  idx_out = ii;
+  w_out = (val - par[ii]) / (par[ii + 1] - par[ii]);
+}
+
+/* Bisection helper for non-uniform Cloudy axis 4 (redshift) matching cool1d_cloudy.F */
+inline void rc_cloudy_axis_bisect(Real val, const Real *par, Eint dim, Eint &idx_out,
+                                  Real &w_out) noexcept {
+  Eint ii = 0;
+  if (val <= par[0]) {
+    ii = 0;
+  } else if (val >= par[dim - 2]) {
+    ii = dim - 2;
+  } else {
+    Eint lo = 0;
+    Eint hi = dim - 1;
+    while ((hi - lo) > 1) {
+      const Eint mid = (lo + hi) / 2;
+      if (val >= par[mid]) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    ii = lo;
   }
   idx_out = ii;
   w_out = (val - par[ii]) / (par[ii + 1] - par[ii]);
@@ -450,10 +475,12 @@ inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, R
     rc_cloudy_axis(x1, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
   if (rank >= 3)
     rc_cloudy_axis(x2, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
-  if (rank >= 4)
+  if (rank == 4) {
     rc_cloudy_axis(x3, tv.cl_par[3], tv.cl_dim[3], tv.cl_dpar[3], i3, w3);
-  if (rank >= 5)
+  } else if (rank >= 5) {
+    rc_cloudy_axis_bisect(x3, tv.cl_par[3], tv.cl_dim[3], i3, w3);
     rc_cloudy_axis(x4, tv.cl_par[4], tv.cl_dim[4], tv.cl_dpar[4], i4, w4);
+  }
 
   const Eint ncorners = 1 << rank;
   Real val = Real(0.0);

@@ -95,13 +95,17 @@ Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &Partic
     /* Assign the merged particles to grids. */
 
     if (NumberOfProcessors == 1) {
+      if (LevelMax < 0 || SavedGrid < 0) {
+        ENZO_VFAIL(
+            "AssignActiveParticlesToGrids: particle ID {} at ({:g}, {:g}, {:g}) fell outside all "
+            "grids (LevelMax={}, SavedGrid={}).\n",
+            ParticleList[i]->ReturnID(), pos1[0], pos1[1], pos1[2], LevelMax, SavedGrid)
+      }
       grid *OldGrid = ParticleList[i]->ReturnCurrentGrid();
       Eint ID = ParticleList[i]->ReturnID();
       NumberOfGrids = GenerateGridArray(LevelArray, LevelMax, &LevelGrids);
 
-      if (SavedGrid != -1) {
-        OldGrid->RemoveActiveParticle(ID, LevelGrids[SavedGrid]->GridData->ReturnProcessorNumber());
-      }
+      OldGrid->RemoveActiveParticle(ID, LevelGrids[SavedGrid]->GridData->ReturnProcessorNumber());
       if (LevelGrids[SavedGrid]->GridData->AddActiveParticle(
               static_cast<ActiveParticleType *>(ParticleList[i])) == FAIL)
         ENZO_FAIL("Active particle grid assignment failed!\n");

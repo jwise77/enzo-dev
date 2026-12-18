@@ -162,6 +162,7 @@
         R_PREC    cbovcool(NIT,NID), cbovheat(NIT,NID), denwk(NID),
      &          radt(NIB), eb(NIB)
         common  /cen_metal_com/ cbovcool, cbovheat, denwk
+!$omp threadprivate(/cen_metal_com/)
 #endif /* CEN_METALS */
 
 !  Iteration mask

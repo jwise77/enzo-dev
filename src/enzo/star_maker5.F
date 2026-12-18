@@ -103,6 +103,7 @@ c
         R_PREC   sformsum
         save   sformsum
         data   sformsum/0/
+!$omp threadprivate(sformsum)
         INTG_PREC ran1_init
         save   ran1_init
         data   ran1_init/0/
@@ -124,10 +125,12 @@ c
 
         ii = 0
 c     Initialize Random Number Generator Once
+!$omp critical(star_maker5_ran1_init)
         if(ran1_init .eq. 0)then
           call random_seed
           ran1_init = 1
         endif
+!$omp end critical(star_maker5_ran1_init)
 c      Uncomment the stuff below to write star formation stuff to disk.
 c      write(fname, "(a6, i2.2, a4)") "smout", procnum, ".txt"
 c      open (unit=1701,file=fname,access="APPEND",status="UNKNOWN")

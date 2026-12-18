@@ -1105,7 +1105,7 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
     }
 
     Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
-    if (MultiSpecies > 1) {
+    if (MultiSpecies > 1 || EOSType > 0) {
       if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                    g->Time) == FAIL) {
         ENZO_FAIL("SolvePPM_DE_Batch: GetUnits failed.\n");
@@ -1194,10 +1194,19 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
     gd.eos_p.gamma = Gamma;
     gd.eos_p.cr_gamma = CRgamma;
     gd.eos_p.iso_cs = IsothermalSoundSpeed;
-    gd.eos_p.eos_cs = EOSSoundSpeed;
-    gd.eos_p.eos_gamma = Gamma;
-    gd.eos_p.eos_rho_cr = EOSCriticalDensity;
-    gd.eos_p.eos_pmin_coeff = Real(0.0);
+    gd.eos_p.eos_cs = (EOSType > 0 && VelocityUnits > Real(0.0))
+                          ? static_cast<Real>(EOSSoundSpeed / VelocityUnits)
+                          : EOSSoundSpeed;
+    gd.eos_p.eos_gamma = EOSGamma;
+    gd.eos_p.eos_rho_cr = (EOSType > 0 && DensityUnits > Real(0.0))
+                              ? static_cast<Real>(EOSCriticalDensity / DensityUnits)
+                              : EOSCriticalDensity;
+    gd.eos_p.eos_pmin_coeff =
+        (EOSType > 0 && DensityUnits > Real(0.0) && VelocityUnits > Real(0.0))
+            ? static_cast<Real>(
+                  EOSCriticalDensity * enzo::phys::kboltz * Real(10.0) /
+                  (Real(1.22) * enzo::phys::mh * DensityUnits * VelocityUnits * VelocityUnits))
+            : Real(0.0);
     gd.eos_p.min_support_coeff =
         (MinSupportCoeffPerGrid != nullptr) ? MinSupportCoeffPerGrid[gidx] : Real(0.0);
     gd.eos_p.temp_units = TemperatureUnits;

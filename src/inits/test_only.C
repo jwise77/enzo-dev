@@ -209,7 +209,7 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
         WriteField(1, &NumberOfParticles, TempField, Parameters->ParticleVelocityName, dim, 3,
                    Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
                    Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
-        delete TempField;
+        delete[] TempField;
       } else
         WriteField(1, &NumberOfParticles, ParticleField, Parameters->ParticleVelocityName, dim, 3,
                    Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
@@ -273,7 +273,7 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
         WriteField(1, &NumberOfParticles, TempField, Parameters->ParticlePositionName, dim, 3,
                    Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
                    Parameters->EndIndexInNewCenterTopGridSystem, Parameters->RootGridDims);
-        delete TempField;
+        delete[] TempField;
       } else
         WriteField(1, &NumberOfParticles, ParticleField, Parameters->ParticlePositionName, dim, 3,
                    Parameters->Rank, Parameters->StartIndexInNewCenterTopGridSystem,
@@ -296,7 +296,7 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
 
     // Free field
 
-    delete ParticleField;
+    delete[] ParticleField;
 
     /*
     // Generate and write out bogus particle type field
