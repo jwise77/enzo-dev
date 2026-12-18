@@ -780,17 +780,21 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
     const InterpSubDesc *d_subs = pack.device_ptr(s_subs);
     const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
 
-    enzo::exec::ExecPolicy pol;
-    pol.allow_gpu = true;
+    [[maybe_unused]] const int dev = enzo::target::target_device();
 
     /* Launch 1: fused combine3d + conservative multiply-by-density across all subgrids & fields. */
     if (max_ptsz > 0) {
-      enzo::exec::parallel_for_1d(nb * max_ptsz, pol, [=](Eint w) {
+      const Eint n_work = nb * max_ptsz;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_subs, d_metas)
+#endif
+      for (Eint w = 0; w < n_work; ++w) {
         const Eint s = w / max_ptsz;
         const InterpSubDesc &sd = d_subs[s];
         const Eint rem = w - s * max_ptsz;
         if (rem >= sd.ptsz) {
-          return;
+          continue;
         }
         Eint i = 0, j = 0, k = 0;
         enzo::geo::unflatten_3d_plane(rem, sd.ptd0, sd.ptplane, i, j, k);
@@ -826,22 +830,27 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
           }
           sd.d_ptemp[static_cast<std::size_t>(f) * ptsz_s + static_cast<std::size_t>(rem)] = val;
         }
-      });
+      }
     }
 
     /* Launch 2: SecondOrderA corner averages across all subgrids & fields (boundary corners only). */
     if (any_second_order_a && max_nbf_ncorners > 0) {
-      enzo::exec::parallel_for_1d(nb * max_nbf_ncorners, pol, [=](Eint w) {
+      const Eint n_work = nb * max_nbf_ncorners;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_subs, d_metas, d_err)
+#endif
+      for (Eint w = 0; w < n_work; ++w) {
         const Eint s = w / max_nbf_ncorners;
         const InterpSubDesc &sd = d_subs[s];
         const Eint local = w - s * max_nbf_ncorners;
         if (local >= sd.nbf * sd.ncorners) {
-          return;
+          continue;
         }
         const Eint f = local / sd.ncorners;
         const InterpFieldMeta fm = d_metas[sd.meta_off + f];
         if (fm.method != kMethodSecondOrderA) {
-          return;
+          continue;
         }
         const Eint idx = local - f * sd.ncorners;
         Eint i = 0, j = 0, k = 0;
@@ -851,7 +860,7 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
         if ((i - 1) * sd.r0 - sd.off0 >= sd.gs0 && i * sd.r0 + sd.r0 - 1 - sd.off0 <= sd.ge0 &&
             (j - 1) * sd.r1 - sd.off1 >= sd.gs1 && j * sd.r1 + sd.r1 - 1 - sd.off1 <= sd.ge1 &&
             (k - 1) * sd.r2 - sd.off2 >= sd.gs2 && k * sd.r2 + sd.r2 - 1 - sd.off2 <= sd.ge2) {
-          return;
+          continue;
         }
 
         const Eint pi = sd.psc0 + i;
@@ -870,24 +879,29 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
             (at_p(pi - 1, pj - 1, pk - 1) + at_p(pi - 1, pj - 1, pk) + at_p(pi - 1, pj, pk - 1) +
              at_p(pi - 1, pj, pk) + at_p(pi, pj - 1, pk - 1) + at_p(pi, pj - 1, pk) +
              at_p(pi, pj, pk - 1) + p_ijk);
-      });
+      }
     }
 
     /* Launch 3: direct coarse-to-ghost-shell prolongation across all subgrids & fields. */
     if (max_nbf_ncoarse > 0) {
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
-      enzo::exec::parallel_for_1d(nb * max_nbf_ncoarse, pol, [=](Eint w) {
+      const Eint n_work = nb * max_nbf_ncoarse;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_subs, d_metas, d_err)
+#endif
+      for (Eint w = 0; w < n_work; ++w) {
         const Eint s = w / max_nbf_ncoarse;
         const InterpSubDesc &sd = d_subs[s];
         const Eint local = w - s * max_nbf_ncoarse;
         if (local >= sd.nbf * sd.ncoarse) {
-          return;
+          continue;
         }
         const Eint f = local / sd.ncoarse;
         const InterpFieldMeta fm = d_metas[sd.meta_off + f];
         if (fm.method == kMethodSkip) {
-          return;
+          continue;
         }
         const Eint idx = local - f * sd.ncoarse;
         Eint i = 0, j = 0, k = 0;
@@ -903,11 +917,11 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
         /* Skip coarse cells completely inside the active interior or outside the child grid. */
         if (ci_lo >= sd.gs0 && ci_hi <= sd.ge0 && cj_lo >= sd.gs1 && cj_hi <= sd.ge1 &&
             ck_lo >= sd.gs2 && ck_hi <= sd.ge2) {
-          return;
+          continue;
         }
         if (ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
             ck_lo >= sd.gd2) {
-          return;
+          continue;
         }
 
         Real *dst_f =
@@ -938,7 +952,7 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
               }
             }
           }
-          return;
+          continue;
         }
 
         const Real *parent =
@@ -1071,20 +1085,25 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
             }
           }
         }
-      });
+      }
     }
 
     /* Launch 4: fused conservative /= rho and DualEnergyFormalism restore on ghost shell only. */
     if (any_post_pass && max_n_shell > 0) {
-      enzo::exec::parallel_for_1d(nb * max_n_shell, pol, [=](Eint w) {
+      const Eint n_work = nb * max_n_shell;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_subs, d_metas)
+#endif
+      for (Eint w = 0; w < n_work; ++w) {
         const Eint s = w / max_n_shell;
         const InterpSubDesc &sd = d_subs[s];
         if (!sd.conservative_interp && !sd.dual_energy) {
-          return;
+          continue;
         }
         const Eint sh = w - s * max_n_shell;
         if (sh >= sd.n_shell) {
-          return;
+          continue;
         }
         const Eint nz_lo = sd.gs2;
         const Eint nz_hi = sd.gd2 - 1 - sd.ge2;
@@ -1136,7 +1155,7 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
                                                        sd.te_f, sd.v1_f, sd.v2_f, sd.v3_f, sd.b1_f,
                                                        sd.b2_f, sd.b3_f, sd.use_mhd_rk != 0);
         }
-      });
+      }
     }
 
     h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
