@@ -1382,13 +1382,15 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
     }
     if (max_np > 0) {
       const std::size_t slot_bytes = gpu_part_slots.size() * sizeof(PartCflSlot);
+      enzo::device_pool::ScopedStagingBuffer slot_stage(
+          enzo::target::unified_memory_compiled() ? 0 : slot_bytes);
       PartCflSlot *d_slots = nullptr;
       if (enzo::target::unified_memory_compiled()) {
         d_slots = gpu_part_slots.data();
       } else {
-        d_slots = static_cast<PartCflSlot *>(enzo::device_pool::alloc_device_slab(slot_bytes));
-        enzo::device_pool::memcpy_h2d(d_slots, gpu_part_slots.data(), slot_bytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
+        std::memcpy(slot_stage.host(), gpu_part_slots.data(), slot_bytes);
+        slot_stage.upload(slot_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+        d_slots = reinterpret_cast<PartCflSlot *>(slot_stage.device());
       }
       Real dtp_gpu = enzo::exec::parallel_reduce_min<Real>(
           nslots_i * max_np, huge_v, pol, [=](Eint idx) -> Real {
@@ -1410,9 +1412,6 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
             }
             return v;
           });
-      if (!enzo::target::unified_memory_compiled()) {
-        enzo::device_pool::free_device_slab(d_slots, slot_bytes);
-      }
       if (dtp_gpu < huge_v) {
         dtp_gpu *= ParticleCourantSafetyNumber;
         if (dtp_gpu < dtMin)

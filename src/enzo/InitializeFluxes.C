@@ -30,6 +30,34 @@ inline Eint compute_face_size(const fluxes *F, Eint dim, Eint rank) noexcept {
   return size;
 }
 
+void ensure_flux_host_slab(fluxes *Fluxes) {
+  if (Fluxes == nullptr || Fluxes->FluxSlabBytes == 0 || Fluxes->FluxHostSlab != nullptr) {
+    return;
+  }
+  const Eint rank = Fluxes->FluxRank;
+  const Eint nfields = Fluxes->FluxNumFields;
+  Fluxes->FluxHostSlab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(Fluxes->FluxSlabBytes));
+  for (Eint dim = 0; dim < rank; ++dim) {
+    const std::size_t fsz = static_cast<std::size_t>(Fluxes->FluxFaceSize[dim]);
+    for (Eint field = 0; field < nfields; ++field) {
+      Fluxes->LeftFluxes[field][dim] =
+          Fluxes->FluxHostSlab + Fluxes->FluxDimOffset[dim] + static_cast<std::size_t>(field) * fsz;
+      Fluxes->RightFluxes[field][dim] = Fluxes->FluxHostSlab + Fluxes->FluxDimOffset[dim] +
+                                        static_cast<std::size_t>(nfields + field) * fsz;
+    }
+    for (Eint field = nfields; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
+      Fluxes->LeftFluxes[field][dim] = NULL;
+      Fluxes->RightFluxes[field][dim] = NULL;
+    }
+  }
+  for (Eint dim = rank; dim < MAX_DIMENSION; ++dim) {
+    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
+      Fluxes->LeftFluxes[field][dim] = NULL;
+      Fluxes->RightFluxes[field][dim] = NULL;
+    }
+  }
+}
+
 }  // namespace
 
 void InitializeFluxes(fluxes *Fluxes) {
@@ -85,10 +113,13 @@ void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
   const std::size_t bytes = total_elems * sizeof(Real);
 
   const bool same_shape =
-      (Fluxes->FluxHostSlab != nullptr && Fluxes->FluxRank == rank &&
-       Fluxes->FluxNumFields == nfields && Fluxes->FluxTotalElems == total_elems &&
-       Fluxes->FluxFaceSize[0] == face_sizes[0] && Fluxes->FluxFaceSize[1] == face_sizes[1] &&
-       Fluxes->FluxFaceSize[2] == face_sizes[2]);
+      ((Fluxes->FluxHostSlab != nullptr || Fluxes->FluxDeviceSlab != nullptr) &&
+       Fluxes->FluxRank == rank && Fluxes->FluxNumFields == nfields &&
+       Fluxes->FluxTotalElems == total_elems && Fluxes->FluxFaceSize[0] == face_sizes[0] &&
+       Fluxes->FluxFaceSize[1] == face_sizes[1] && Fluxes->FluxFaceSize[2] == face_sizes[2]);
+
+  const bool device_only_init =
+      (prefer_device && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled());
 
   if (!same_shape) {
     DeleteFluxes(Fluxes);
@@ -100,28 +131,11 @@ void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
       Fluxes->FluxFaceSize[dim] = face_sizes[dim];
       Fluxes->FluxDimOffset[dim] = dim_offsets[dim];
     }
-    if (bytes > 0) {
-      Fluxes->FluxHostSlab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
-      for (Eint dim = 0; dim < rank; ++dim) {
-        const std::size_t fsz = static_cast<std::size_t>(face_sizes[dim]);
-        for (Eint field = 0; field < nfields; ++field) {
-          Fluxes->LeftFluxes[field][dim] =
-              Fluxes->FluxHostSlab + dim_offsets[dim] + static_cast<std::size_t>(field) * fsz;
-          Fluxes->RightFluxes[field][dim] = Fluxes->FluxHostSlab + dim_offsets[dim] +
-                                            static_cast<std::size_t>(nfields + field) * fsz;
-        }
-        for (Eint field = nfields; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
-          Fluxes->LeftFluxes[field][dim] = NULL;
-          Fluxes->RightFluxes[field][dim] = NULL;
-        }
-      }
-      for (Eint dim = rank; dim < MAX_DIMENSION; ++dim) {
-        for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
-          Fluxes->LeftFluxes[field][dim] = NULL;
-          Fluxes->RightFluxes[field][dim] = NULL;
-        }
-      }
+    if (bytes > 0 && !device_only_init) {
+      ensure_flux_host_slab(Fluxes);
     }
+  } else if (bytes > 0 && !device_only_init && Fluxes->FluxHostSlab == nullptr) {
+    ensure_flux_host_slab(Fluxes);
   }
 
   if (bytes == 0) {
@@ -167,7 +181,8 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
   }
 
   /* Adopt legacy non-slab allocations into a contiguous pooled slab if present. */
-  if (Fluxes->FluxHostSlab == nullptr && rank > 0 && nfields > 0) {
+  if (Fluxes->FluxHostSlab == nullptr && Fluxes->FluxDeviceSlab == nullptr && rank > 0 &&
+      nfields > 0) {
     bool has_legacy = false;
     for (Eint dim = 0; dim < rank && !has_legacy; ++dim) {
       if (Fluxes->LeftFluxes[0][dim] != NULL) {
@@ -213,7 +228,8 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
     }
   }
 
-  if (Fluxes->FluxSlabBytes == 0 || Fluxes->FluxHostSlab == nullptr) {
+  if (Fluxes->FluxSlabBytes == 0 ||
+      (Fluxes->FluxHostSlab == nullptr && Fluxes->FluxDeviceSlab == nullptr)) {
     return;
   }
 
@@ -250,7 +266,13 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
 }
 
 void RequireFluxesOnHost(fluxes *Fluxes, enzo::target::AccessMode mode) {
-  if (Fluxes == nullptr || Fluxes->FluxHostSlab == nullptr || Fluxes->FluxSlabBytes == 0) {
+  if (Fluxes == nullptr || Fluxes->FluxSlabBytes == 0) {
+    return;
+  }
+  if (Fluxes->FluxHostSlab == nullptr) {
+    ensure_flux_host_slab(Fluxes);
+  }
+  if (Fluxes->FluxHostSlab == nullptr) {
     return;
   }
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {

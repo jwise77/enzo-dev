@@ -429,43 +429,45 @@ void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
     const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
+    enzo::device_pool::ScopedStagingBuffer blk_stage(
+        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
     HaloCopyBlock *d_blocks = nullptr;
     if (enzo::target::unified_memory_compiled()) {
       d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
     } else {
-      d_blocks = static_cast<HaloCopyBlock *>(enzo::device_pool::alloc_device_slab(blk_bytes));
-      enzo::device_pool::memcpy_h2d(d_blocks, h_blocks, blk_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
+      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
     }
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute device(dev) is_device_ptr(d_blocks, super_buf_ptr) \
-    firstprivate(num_blocks)
+#pragma omp target teams distribute thread_limit(256) device(dev) \
+    is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
     for (Eint b = 0; b < num_blocks; ++b) {
       const HaloCopyBlock blk = d_blocks[b];
-      const std::size_t plane =
-          static_cast<std::size_t>(blk.dim0) * static_cast<std::size_t>(blk.dim1);
-      const std::size_t reg_sz = plane * static_cast<std::size_t>(blk.dim2);
-      const std::size_t total = blk.total_elems;
+      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
+      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
+      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
+      const Eint nf = blk.num_fields;
+      const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
+      const Real *src_slab = blk.src_slab;
       Real *dst_buf = super_buf_ptr + blk.buf_offset;
 #pragma omp parallel for
-      for (std::size_t idx = 0; idx < total; ++idx) {
-        const std::size_t f = idx / reg_sz;
-        const std::size_t rem = idx - f * reg_sz;
-        const std::size_t k = rem / plane;
-        const std::size_t rem2 = rem - k * plane;
-        const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
-        const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t sidx = f * static_cast<std::size_t>(blk.src_stride) +
-                                 ((k + static_cast<std::size_t>(blk.src_start2)) *
-                                      static_cast<std::size_t>(blk.src_dim1) +
-                                  (j + static_cast<std::size_t>(blk.src_start1))) *
-                                     static_cast<std::size_t>(blk.src_dim0) +
-                                 (i + static_cast<std::size_t>(blk.src_start0));
-        dst_buf[idx] = blk.src_slab[sidx];
+      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
+        const std::uint32_t k = cell / plane;
+        const std::uint32_t rem = cell - k * plane;
+        const std::uint32_t j = rem / d0;
+        const std::uint32_t i = rem - j * d0;
+        const std::size_t scell =
+            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.src_start2)) *
+                 static_cast<std::size_t>(blk.src_dim1) +
+             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.src_start1))) *
+                static_cast<std::size_t>(blk.src_dim0) +
+            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.src_start0));
+        for (Eint f = 0; f < nf; ++f) {
+          dst_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell] =
+              src_slab[static_cast<std::size_t>(f) * sstride + scell];
+        }
       }
-    }
-    if (!enzo::target::unified_memory_compiled()) {
-      enzo::device_pool::free_device_slab(d_blocks, blk_bytes);
     }
     return;
   }
@@ -506,43 +508,45 @@ void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
     const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
+    enzo::device_pool::ScopedStagingBuffer blk_stage(
+        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
     HaloCopyBlock *d_blocks = nullptr;
     if (enzo::target::unified_memory_compiled()) {
       d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
     } else {
-      d_blocks = static_cast<HaloCopyBlock *>(enzo::device_pool::alloc_device_slab(blk_bytes));
-      enzo::device_pool::memcpy_h2d(d_blocks, h_blocks, blk_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
+      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
     }
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute device(dev) is_device_ptr(d_blocks, super_buf_ptr) \
-    firstprivate(num_blocks)
+#pragma omp target teams distribute thread_limit(256) device(dev) \
+    is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
     for (Eint b = 0; b < num_blocks; ++b) {
       const HaloCopyBlock blk = d_blocks[b];
-      const std::size_t plane =
-          static_cast<std::size_t>(blk.dim0) * static_cast<std::size_t>(blk.dim1);
-      const std::size_t reg_sz = plane * static_cast<std::size_t>(blk.dim2);
-      const std::size_t total = blk.total_elems;
+      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
+      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
+      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
+      const Eint nf = blk.num_fields;
+      const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
+      Real *dst_slab = blk.dst_slab;
       const Real *src_buf = super_buf_ptr + blk.buf_offset;
 #pragma omp parallel for
-      for (std::size_t idx = 0; idx < total; ++idx) {
-        const std::size_t f = idx / reg_sz;
-        const std::size_t rem = idx - f * reg_sz;
-        const std::size_t k = rem / plane;
-        const std::size_t rem2 = rem - k * plane;
-        const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
-        const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t didx = f * static_cast<std::size_t>(blk.dst_stride) +
-                                 ((k + static_cast<std::size_t>(blk.dst_start2)) *
-                                      static_cast<std::size_t>(blk.dst_dim1) +
-                                  (j + static_cast<std::size_t>(blk.dst_start1))) *
-                                     static_cast<std::size_t>(blk.dst_dim0) +
-                                 (i + static_cast<std::size_t>(blk.dst_start0));
-        blk.dst_slab[didx] = src_buf[idx];
+      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
+        const std::uint32_t k = cell / plane;
+        const std::uint32_t rem = cell - k * plane;
+        const std::uint32_t j = rem / d0;
+        const std::uint32_t i = rem - j * d0;
+        const std::size_t dcell =
+            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.dst_start2)) *
+                 static_cast<std::size_t>(blk.dst_dim1) +
+             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.dst_start1))) *
+                static_cast<std::size_t>(blk.dst_dim0) +
+            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.dst_start0));
+        for (Eint f = 0; f < nf; ++f) {
+          dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
+              src_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell];
+        }
       }
-    }
-    if (!enzo::target::unified_memory_compiled()) {
-      enzo::device_pool::free_device_slab(d_blocks, blk_bytes);
     }
     return;
   }
@@ -582,47 +586,52 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
     const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
+    enzo::device_pool::ScopedStagingBuffer blk_stage(
+        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
     HaloCopyBlock *d_blocks = nullptr;
     if (enzo::target::unified_memory_compiled()) {
       d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
     } else {
-      d_blocks = static_cast<HaloCopyBlock *>(enzo::device_pool::alloc_device_slab(blk_bytes));
-      enzo::device_pool::memcpy_h2d(d_blocks, h_blocks, blk_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
+      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
     }
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute device(dev) is_device_ptr(d_blocks) firstprivate(num_blocks)
+#pragma omp target teams distribute thread_limit(256) device(dev) is_device_ptr(d_blocks) \
+    firstprivate(num_blocks)
     for (Eint b = 0; b < num_blocks; ++b) {
       const HaloCopyBlock blk = d_blocks[b];
-      const std::size_t plane =
-          static_cast<std::size_t>(blk.dim0) * static_cast<std::size_t>(blk.dim1);
-      const std::size_t reg_sz = plane * static_cast<std::size_t>(blk.dim2);
-      const std::size_t total = blk.total_elems;
+      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
+      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
+      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
+      const Eint nf = blk.num_fields;
+      const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
+      const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
+      const Real *src_slab = blk.src_slab;
+      Real *dst_slab = blk.dst_slab;
 #pragma omp parallel for
-      for (std::size_t idx = 0; idx < total; ++idx) {
-        const std::size_t f = idx / reg_sz;
-        const std::size_t rem = idx - f * reg_sz;
-        const std::size_t k = rem / plane;
-        const std::size_t rem2 = rem - k * plane;
-        const std::size_t j = rem2 / static_cast<std::size_t>(blk.dim0);
-        const std::size_t i = rem2 - j * static_cast<std::size_t>(blk.dim0);
-        const std::size_t sidx = f * static_cast<std::size_t>(blk.src_stride) +
-                                 ((k + static_cast<std::size_t>(blk.src_start2)) *
-                                      static_cast<std::size_t>(blk.src_dim1) +
-                                  (j + static_cast<std::size_t>(blk.src_start1))) *
-                                     static_cast<std::size_t>(blk.src_dim0) +
-                                 (i + static_cast<std::size_t>(blk.src_start0));
-        const std::size_t didx = f * static_cast<std::size_t>(blk.dst_stride) +
-                                 ((k + static_cast<std::size_t>(blk.dst_start2)) *
-                                      static_cast<std::size_t>(blk.dst_dim1) +
-                                  (j + static_cast<std::size_t>(blk.dst_start1))) *
-                                     static_cast<std::size_t>(blk.dst_dim0) +
-                                 (i + static_cast<std::size_t>(blk.dst_start0));
-        blk.dst_slab[didx] = blk.src_slab[sidx];
+      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
+        const std::uint32_t k = cell / plane;
+        const std::uint32_t rem = cell - k * plane;
+        const std::uint32_t j = rem / d0;
+        const std::uint32_t i = rem - j * d0;
+        const std::size_t scell =
+            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.src_start2)) *
+                 static_cast<std::size_t>(blk.src_dim1) +
+             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.src_start1))) *
+                static_cast<std::size_t>(blk.src_dim0) +
+            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.src_start0));
+        const std::size_t dcell =
+            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.dst_start2)) *
+                 static_cast<std::size_t>(blk.dst_dim1) +
+             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.dst_start1))) *
+                static_cast<std::size_t>(blk.dst_dim0) +
+            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.dst_start0));
+        for (Eint f = 0; f < nf; ++f) {
+          dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
+              src_slab[static_cast<std::size_t>(f) * sstride + scell];
+        }
       }
-    }
-    if (!enzo::target::unified_memory_compiled()) {
-      enzo::device_pool::free_device_slab(d_blocks, blk_bytes);
     }
     return;
   }
