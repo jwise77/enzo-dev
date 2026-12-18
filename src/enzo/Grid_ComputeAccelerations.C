@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -219,6 +220,43 @@ struct GravRadPresGridDesc {
   Eint nx, ny, nz;
   Eint rp0, rp1, rp2;
 };
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline Real compute_potential_gradient_axis(const Real *d_pot, std::size_t sidx, std::size_t stride,
+                                            Real dx) noexcept {
+#if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  const Real f = Real(-1.0) / (dx * Real(12.0));
+  return f * (-d_pot[sidx + 2 * stride] + Real(8.0) * d_pot[sidx + stride] -
+              Real(8.0) * d_pot[sidx - stride] + d_pot[sidx - 2 * stride]);
+#elif defined(GRAVITY_6S)
+  const Real f = Real(-1.0) / (dx * Real(60.0));
+  return f * (d_pot[sidx + 3 * stride] - Real(9.0) * d_pot[sidx + 2 * stride] +
+              Real(45.0) * d_pot[sidx + stride] - Real(45.0) * d_pot[sidx - stride] +
+              Real(9.0) * d_pot[sidx - 2 * stride] - d_pot[sidx - 3 * stride]);
+#else
+  const Real f = Real(-0.5) / dx;
+  return f * (d_pot[sidx + stride] - d_pot[sidx - stride]);
+#endif
+}
+
+inline void compute_potential_gradient_cell(const Real *d_pot, Real *d_acc, std::size_t sidx,
+                                            std::size_t idx, std::size_t astride, std::size_t sy,
+                                            std::size_t sz, Real dx, Real dy, Real dz) noexcept {
+  d_acc[idx] = compute_potential_gradient_axis(d_pot, sidx, std::size_t(1), dx);
+  d_acc[astride + idx] = compute_potential_gradient_axis(d_pot, sidx, sy, dy);
+  d_acc[2 * astride + idx] = compute_potential_gradient_axis(d_pot, sidx, sz, dz);
+}
+
+inline void add_radiation_pressure_accel_cell(Real *d_acc, const Real *d_baryon, std::size_t idx,
+                                              std::size_t astride, std::size_t bstride, Eint rp0,
+                                              Eint rp1, Eint rp2) noexcept {
+  d_acc[idx] += d_baryon[static_cast<std::size_t>(rp0) * bstride + idx];
+  d_acc[astride + idx] += d_baryon[static_cast<std::size_t>(rp1) * bstride + idx];
+  d_acc[2 * astride + idx] += d_baryon[static_cast<std::size_t>(rp2) * bstride + idx];
+}
+
+ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
@@ -457,52 +495,14 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
           const Eint idx = static_cast<Eint>(idx_i32);
           const Eint size = pd.ddim0 * pd.ddim1 * pd.ddim2;
           if (idx < size) {
-            const Eint dplane = pd.ddim0 * pd.ddim1;
-            const Eint k = idx / dplane;
-            const Eint rem = idx - k * dplane;
-            const Eint j = rem / pd.ddim0;
-            const Eint i = rem - j * pd.ddim0;
+            Eint i = 0, j = 0, k = 0;
+            enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.ddim0 * pd.ddim1, i, j, k);
             const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
             const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
-            const std::size_t sidx = static_cast<std::size_t>(k + pd.st2) * sz +
-                                     static_cast<std::size_t>(j + pd.st1) * sy +
-                                     static_cast<std::size_t>(i + pd.st0);
-            const Real *d_pot = pd.d_pot;
-            Real *d_acc = pd.d_acc;
-            const std::size_t astride = pd.astride;
-#if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-            const Real f1 = Real(-1.0) / (pd.dx * Real(12.0));
-            const Real f2 = Real(-1.0) / (pd.dy * Real(12.0));
-            const Real f3 = Real(-1.0) / (pd.dz * Real(12.0));
-            d_acc[idx] = f1 * (-d_pot[sidx + 2] + Real(8.0) * d_pot[sidx + 1] -
-                               Real(8.0) * d_pot[sidx - 1] + d_pot[sidx - 2]);
-            d_acc[astride + idx] = f2 * (-d_pot[sidx + 2 * sy] + Real(8.0) * d_pot[sidx + sy] -
-                                         Real(8.0) * d_pot[sidx - sy] + d_pot[sidx - 2 * sy]);
-            d_acc[2 * astride + idx] = f3 * (-d_pot[sidx + 2 * sz] + Real(8.0) * d_pot[sidx + sz] -
-                                             Real(8.0) * d_pot[sidx - sz] + d_pot[sidx - 2 * sz]);
-#elif defined(GRAVITY_6S)
-            const Real f1 = Real(-1.0) / (pd.dx * Real(60.0));
-            const Real f2 = Real(-1.0) / (pd.dy * Real(60.0));
-            const Real f3 = Real(-1.0) / (pd.dz * Real(60.0));
-            d_acc[idx] = f1 * (d_pot[sidx + 3] - Real(9.0) * d_pot[sidx + 2] +
-                               Real(45.0) * d_pot[sidx + 1] - Real(45.0) * d_pot[sidx - 1] +
-                               Real(9.0) * d_pot[sidx - 2] - d_pot[sidx - 3]);
-            d_acc[astride + idx] =
-                f2 * (d_pot[sidx + 3 * sy] - Real(9.0) * d_pot[sidx + 2 * sy] +
-                      Real(45.0) * d_pot[sidx + sy] - Real(45.0) * d_pot[sidx - sy] +
-                      Real(9.0) * d_pot[sidx - 2 * sy] - d_pot[sidx - 3 * sy]);
-            d_acc[2 * astride + idx] =
-                f3 * (d_pot[sidx + 3 * sz] - Real(9.0) * d_pot[sidx + 2 * sz] +
-                      Real(45.0) * d_pot[sidx + sz] - Real(45.0) * d_pot[sidx - sz] +
-                      Real(9.0) * d_pot[sidx - 2 * sz] - d_pot[sidx - 3 * sz]);
-#else
-            const Real f1 = Real(-0.5) / pd.dx;
-            const Real f2 = Real(-0.5) / pd.dy;
-            const Real f3 = Real(-0.5) / pd.dz;
-            d_acc[idx] = f1 * (d_pot[sidx + 1] - d_pot[sidx - 1]);
-            d_acc[astride + idx] = f2 * (d_pot[sidx + sy] - d_pot[sidx - sy]);
-            d_acc[2 * astride + idx] = f3 * (d_pot[sidx + sz] - d_pot[sidx - sz]);
-#endif
+            const std::size_t sidx =
+                enzo::geo::grid_offset_3d(i + pd.st0, j + pd.st1, k + pd.st2, pd.sdim0, pd.sdim1);
+            compute_potential_gradient_cell(pd.d_pot, pd.d_acc, sidx, static_cast<std::size_t>(idx),
+                                            pd.astride, sy, sz, pd.dx, pd.dy, pd.dz);
           }
         });
   }
@@ -530,18 +530,12 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
           const Eint c = static_cast<Eint>(c_i32);
           const Eint nact = rpd.nx * rpd.ny * rpd.nz;
           if (c < nact) {
-            const Eint nxy = rpd.nx * rpd.ny;
-            const Eint kk = c / nxy;
-            const Eint rem = c - kk * nxy;
-            const Eint jj = rem / rpd.nx;
-            const Eint ii = rem - jj * rpd.nx;
-            const std::size_t idx = static_cast<std::size_t>(
-                ((kk + rpd.gs2) * rpd.dim1 + (jj + rpd.gs1)) * rpd.dim0 + (ii + rpd.gs0));
-            rpd.d_acc[idx] += rpd.d_baryon[static_cast<std::size_t>(rpd.rp0) * rpd.bstride + idx];
-            rpd.d_acc[rpd.astride + idx] +=
-                rpd.d_baryon[static_cast<std::size_t>(rpd.rp1) * rpd.bstride + idx];
-            rpd.d_acc[2 * rpd.astride + idx] +=
-                rpd.d_baryon[static_cast<std::size_t>(rpd.rp2) * rpd.bstride + idx];
+            Eint ii = 0, jj = 0, kk = 0;
+            enzo::geo::unflatten_3d_plane(c, rpd.nx, rpd.nx * rpd.ny, ii, jj, kk);
+            const std::size_t idx = enzo::geo::grid_offset_3d(ii + rpd.gs0, jj + rpd.gs1,
+                                                              kk + rpd.gs2, rpd.dim0, rpd.dim1);
+            add_radiation_pressure_accel_cell(rpd.d_acc, rpd.d_baryon, idx, rpd.astride,
+                                              rpd.bstride, rpd.rp0, rpd.rp1, rpd.rp2);
           }
         });
   }

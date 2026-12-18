@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdint>
 #include "macros_and_parameters.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
@@ -106,11 +107,10 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         static_cast<enzo::Int>(nact), std::int32_t(0), kPolicy,
         [d_kph, nxy, nx, gs0, gs1, gs2, dim0, dim1, Ifront_kph](enzo::Int c_in) noexcept {
           const std::int32_t c = static_cast<std::int32_t>(c_in);
-          const std::int32_t kk = c / nxy;
-          const std::int32_t r2 = c - kk * nxy;
-          const std::int32_t jj = r2 / nx;
-          const std::int32_t ii = r2 - jj * nx;
-          const std::int32_t idx = ((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0);
+          std::int32_t ii, jj, kk;
+          enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
+          const std::size_t idx =
+              enzo::geo::grid_offset_3d(ii + gs0, jj + gs1, kk + gs2, dim0, dim1);
           const Real kv = d_kph[idx];
           return (kv > Real(0.0) && kv <= Ifront_kph) ? std::int32_t(1) : std::int32_t(0);
         });
@@ -193,10 +193,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
          a3inv_d, a6inv_d, cs_factor_d, gamma_d, csn_d, aye, dxinv_d, dyinv_d,
          dzinv_d](enzo::Int idx_in) noexcept {
           const std::int32_t idx = static_cast<std::int32_t>(idx_in);
-          const std::int32_t kk = idx / d01;
-          const std::int32_t rem = idx - kk * d01;
-          const std::int32_t jj = rem / dim0;
-          const std::int32_t ii = rem - jj * dim0;
+          std::int32_t ii, jj, kk;
+          enzo::geo::unflatten_3d_plane(idx, dim0, d01, ii, jj, kk);
           if (ii < gs0 || ii > ge0 || jj < gs1 || jj > ge1 || kk < gs2 || kk > ge2) {
             d_alldt[idx] = -huge_d;
             return;
@@ -204,16 +202,11 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           const Real kv = d_kph[idx];
           const Real tv_c = d_temp[idx];
           if (kv <= Ifront_kph && kv > Real(0.0)) {
-            const Real logtem = enzo::min(enzo::max(std::log(tv_c), logtem0_d), logtem9_d);
-            const std::int32_t raw_t =
-                static_cast<std::int32_t>((logtem - logtem0_d) / dlogtem_d) + 1;
-            const std::int32_t tidx_c = enzo::min(nbins_d - 1, enzo::max(std::int32_t(1), raw_t));
-            const Real t1 = logtem0_d + (tidx_c - 1) * dlogtem_d;
-            const Real tdef = dlogtem_d;
-            const Real kr1 =
-                d_k1[tidx_c] + (logtem - t1) * (d_k1[tidx_c + 1] - d_k1[tidx_c]) / tdef;
-            const Real kr2 =
-                d_k2[tidx_c] + (logtem - t1) * (d_k2[tidx_c + 1] - d_k2[tidx_c]) / tdef;
+            const Eint nbins_e = static_cast<Eint>(nbins_d);
+            const Real kr1 = enzo::cooling::interp_log_temp_rate(d_k1, tv_c, logtem0_d, logtem9_d,
+                                                                 dlogtem_d, nbins_e, true);
+            const Real kr2 = enzo::cooling::interp_log_temp_rate(d_k2, tv_c, logtem0_d, logtem9_d,
+                                                                 dlogtem_d, nbins_e, true);
             const Real hi_v = d_hi[idx];
             const Real hii_v = d_hii[idx];
             const Real de_v = d_de[idx];
@@ -236,10 +229,11 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         [d_alldt, d_kph, nxy, nx, gs0, gs1, gs2, ge1, ge2, dim0, dim1, i1_lim, Ifront_kph,
          huge_d](enzo::Int c_in) noexcept {
           const std::int32_t c = static_cast<std::int32_t>(c_in);
-          const std::int32_t kk = c / nxy + gs2;
-          const std::int32_t r2 = c - (kk - gs2) * nxy;
-          const std::int32_t jj = r2 / nx + gs1;
-          const std::int32_t ii = (r2 - (jj - gs1) * nx) + gs0;
+          std::int32_t ii, jj, kk;
+          enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
+          ii += gs0;
+          jj += gs1;
+          kk += gs2;
           const std::int32_t idx = (kk * dim1 + jj) * dim0 + ii;
           const Real kv = d_kph[idx];
           if (kv <= Ifront_kph && kv > Real(0.0)) {
@@ -307,10 +301,10 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  Eint tidx, nbins;
+  Eint nbins;
   Real dxinv, dyinv, dzinv;
   Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
-  Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef, cs_factor;
+  Real logtem0, logtem9, dlogtem, cs_factor;
   Real *alldt = scratch.alloc<Real>(static_cast<std::size_t>(size));
   for (i = 0; i < size; i++)
     alldt[i] = -huge_number;
@@ -322,12 +316,16 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   dzinv = 1.0 / CellWidth[2][0];
   cs_factor = 9.082e3 / VelocityUnits / Mu;
 
+  const Real *k1_tab = RateData.k1;
+  const Real *k2_tab = RateData.k2;
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
     dlogtem = (logtem9 - logtem0) / Real(nbins - 1);
+    k1_tab = grackle_rates.k1;
+    k2_tab = grackle_rates.k2;
   } else
 #endif
   {
@@ -354,26 +352,10 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
         //tau = sigma_dx * BaryonField[HINum][index];
         if (BaryonField[kphHINum][index] <= Ifront_kph && BaryonField[kphHINum][index] > 0) {
-          logtem = enzo::min(enzo::max(log(temperature[index]), logtem0), logtem9);
-          tidx = enzo::min(nbins - 1, enzo::max(1, Eint((logtem - logtem0) / dlogtem) + 1));
-          t1 = logtem0 + (tidx - 1) * dlogtem;
-          t2 = logtem0 + (tidx)*dlogtem;
-          tdef = t2 - t1;
-
-#ifdef USE_GRACKLE
-          if (grackle_data->use_grackle == TRUE) {
-            kr1 = grackle_rates.k1[tidx] +
-                  (logtem - t1) * (grackle_rates.k1[tidx + 1] - grackle_rates.k1[tidx]) / tdef;
-            kr2 = grackle_rates.k2[tidx] +
-                  (logtem - t1) * (grackle_rates.k2[tidx + 1] - grackle_rates.k2[tidx]) / tdef;
-          } else
-#endif
-          {
-            kr1 = RateData.k1[tidx] +
-                  (logtem - t1) * (RateData.k1[tidx + 1] - RateData.k1[tidx]) / tdef;
-            kr2 = RateData.k2[tidx] +
-                  (logtem - t1) * (RateData.k2[tidx + 1] - RateData.k2[tidx]) / tdef;
-          }
+          kr1 = enzo::cooling::interp_log_temp_rate(k1_tab, temperature[index], logtem0, logtem9,
+                                                    dlogtem, nbins, true);
+          kr2 = enzo::cooling::interp_log_temp_rate(k2_tab, temperature[index], logtem0, logtem9,
+                                                    dlogtem, nbins, true);
 
           HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
                             kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +

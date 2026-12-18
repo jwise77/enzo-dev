@@ -28,6 +28,7 @@
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "EnzoBoxGeometry.h"
 #include "PotentialBatchTypes.h"
 
 /* function prototypes */
@@ -176,9 +177,9 @@ ENZO_MG_ALWAYS_INLINE void mg_store_val(T *p, T val) noexcept {
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, typename IdxT = int>
 ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *__restrict__ rhs,
-                                           int idx, int d1, int plane, Real h3,
+                                           IdxT idx, IdxT d1, IdxT plane, Real h3,
                                            Real coef3) noexcept {
   const Real val =
       coef3 * (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
@@ -189,16 +190,34 @@ ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *_
   mg_store_val<CoherentL2>(&sol[idx], val);
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, typename IdxT = int>
 ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(const Real *__restrict__ sol,
-                                             const Real *__restrict__ rhs, int idx, int d1,
-                                             int plane, Real h3_neg) noexcept {
-  return h3_neg * (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
-                   mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
-                   mg_load_val<CoherentL2>(&sol[idx - plane]) +
-                   mg_load_val<CoherentL2>(&sol[idx + plane]) -
-                   Real(6.0) * mg_load_val<CoherentL2>(&sol[idx])) +
+                                             const Real *__restrict__ rhs, IdxT idx, IdxT d1,
+                                             IdxT plane, Real h3_neg) noexcept {
+  return h3_neg *
+             (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
+              mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
+              mg_load_val<CoherentL2>(&sol[idx - plane]) +
+              mg_load_val<CoherentL2>(&sol[idx + plane]) -
+              Real(6.0) * mg_load_val<CoherentL2>(&sol[idx])) +
          mg_load_val<CoherentL2>(&rhs[idx]);
+}
+
+template <bool CoherentL2 = false, typename IdxT = int>
+ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(const Real *__restrict__ src, IdxT s00, IdxT s01,
+                                                  IdxT s10, IdxT s11, Real dx, Real om_dx, Real dy,
+                                                  Real om_dy, Real dz, Real om_dz) noexcept {
+  const Real w00 =
+      (mg_load_val<CoherentL2>(&src[s00]) * dx + mg_load_val<CoherentL2>(&src[s00 + 1]) * om_dx) *
+          dy +
+      (mg_load_val<CoherentL2>(&src[s01]) * dx + mg_load_val<CoherentL2>(&src[s01 + 1]) * om_dx) *
+          om_dy;
+  const Real w10 =
+      (mg_load_val<CoherentL2>(&src[s10]) * dx + mg_load_val<CoherentL2>(&src[s10 + 1]) * om_dx) *
+          dy +
+      (mg_load_val<CoherentL2>(&src[s11]) * dx + mg_load_val<CoherentL2>(&src[s11 + 1]) * om_dx) *
+          om_dy;
+  return w00 * dz + w10 * om_dz;
 }
 
 template <bool CoherentL2 = false>
@@ -305,15 +324,95 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int
   const int s01 = s00 + sd1;
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
-  const auto s = [&](int sidx) noexcept -> Real {
-    return mg_load_val<CoherentL2>(&src[sidx]);
-  };
+  return mg_trilinear_interp_3d<CoherentL2>(src, s00, s01, s10, s11, dx, om_dx, dy, om_dy, dz,
+                                            om_dz);
+}
 
-  const Real w00 =
-      (s(s00) * dx + s(s00 + 1) * om_dx) * dy + (s(s01) * dx + s(s01 + 1) * om_dx) * om_dy;
-  const Real w10 =
-      (s(s10) * dx + s(s10 + 1) * om_dx) * dy + (s(s11) * dx + s(s11 + 1) * om_dx) * om_dy;
-  return w00 * dz + w10 * om_dz;
+ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
+                                                     Eint ipass, Eint c, Real coef3) noexcept {
+  const Eint d1 = pd.dims[dep][0];
+  const Eint d2 = pd.dims[dep][1];
+  const Eint d3 = pd.dims[dep][2];
+  const Eint nx = d1 - 2;
+  const Eint ny = d2 - 2;
+  const Eint nz = d3 - 2;
+  const Eint hx = (nx + 1) / 2;
+  const Eint nhalf = hx * ny * nz;
+  if (c >= nhalf) {
+    return;
+  }
+  Eint ih = 0, jj = 0, kk = 0;
+  enzo::geo::unflatten_3d_plane(c, hx, hx * ny, ih, jj, kk);
+  const Eint k = kk + 1;
+  const Eint j = jj + 1;
+  const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
+  if (i < d1 - 1) {
+    const Eint plane = d1 * d2;
+    mg_rbgs_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(k * plane + j * d1 + i),
+                    static_cast<int>(d1), static_cast<int>(plane), pd.h3[dep], coef3);
+  }
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
+                                                 Eint idx) noexcept {
+  const Eint d1 = pd.dims[dep][0];
+  const Eint d2 = pd.dims[dep][1];
+  const Eint d3 = pd.dims[dep][2];
+  const Eint plane = d1 * d2;
+  Eint i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
+  pd.def[dep][idx] = (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
+                         ? mg_defect_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(idx),
+                                             static_cast<int>(d1), static_cast<int>(plane),
+                                             pd.h3_neg[dep])
+                         : Real(0.0);
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
+                                                   Eint c) noexcept {
+  const Eint dd1 = pd.dims[dep + 1][0];
+  const Eint dd2 = pd.dims[dep + 1][1];
+  const Eint dd3 = pd.dims[dep + 1][2];
+  const Eint dplane = dd1 * dd2;
+  Eint i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
+  pd.rhs[dep + 1][c] = mg_restrict_point_3d(
+      pd.def[dep], static_cast<int>(pd.dims[dep][0]), static_cast<int>(pd.dims[dep][1]),
+      static_cast<int>(pd.dims[dep][2]), static_cast<int>(dd1), static_cast<int>(dd2),
+      static_cast<int>(dd3), pd.fact_r[dep], static_cast<int>(i), static_cast<int>(j),
+      static_cast<int>(k));
+  pd.sol[dep + 1][c] = Real(0.0);
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
+                                                      Eint c) noexcept {
+  const Eint dd1 = pd.dims[dep][0];
+  const Eint dd2 = pd.dims[dep][1];
+  const Eint dplane = dd1 * dd2;
+  Eint i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
+  pd.sol[dep][c] += mg_prolong_point_3d(
+      pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]),
+      static_cast<int>(pd.dims[dep + 1][1]), static_cast<int>(pd.dims[dep + 1][2]),
+      pd.fact_p[dep], static_cast<int>(i), static_cast<int>(j), static_cast<int>(k));
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, Eint idx,
+                                                     Real &lsq, Real &lmn) noexcept {
+  const Eint d1 = pd.dims[0][0];
+  const Eint d2 = pd.dims[0][1];
+  const Eint d3 = pd.dims[0][2];
+  const Eint plane = d1 * d2;
+  const Real *sol = pd.sol[0];
+  const Real *rhs = pd.rhs[0];
+  lmn += enzo::abs(sol[idx]);
+  Eint i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
+  if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
+    const Real dv = mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
+                                      static_cast<int>(plane), pd.h3_neg[0]);
+    lsq += dv * dv;
+  }
 }
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
@@ -343,6 +442,90 @@ ENZO_MG_ALWAYS_INLINE int mg_frac_idx(int n, std::uint32_t frac) noexcept {
                           15);
 }
 
+ENZO_MG_ALWAYS_INLINE void mg_fdiv_unflatten_3d(int flat, int d1, int plane,
+                                                const MGFastDiv &fd1, const MGFastDiv &fpl,
+                                                int &i, int &j, int &k) noexcept {
+  k = mg_fdiv_q(flat, fpl);
+  const int rem = flat - k * plane;
+  j = mg_fdiv_q(rem, fd1);
+  i = rem - j * d1;
+}
+
+template <bool CoherentL2 = false>
+ENZO_MG_ALWAYS_INLINE void mg_relax_gs_point_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
+                                                     int ipass, int c, Real coef3) noexcept {
+  const int d1 = static_cast<int>(pd.dims[dep][0]);
+  const int d2 = static_cast<int>(pd.dims[dep][1]);
+  const int nx = d1 - 2;
+  const int ny = d2 - 2;
+  const int hx = (nx + 1) >> 1;
+  const int hxy = hx * ny;
+  const int kk = mg_fdiv_q(c, pd.fd_hxy[dep]);
+  const int rem = c - kk * hxy;
+  const int jj = mg_fdiv_q(rem, pd.fd_hx[dep]);
+  const int ih = rem - jj * hx;
+  const int k = kk + 1;
+  const int j = jj + 1;
+  const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
+  if (i < d1 - 1) {
+    const int plane = d1 * d2;
+    mg_rbgs_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], k * plane + j * d1 + i, d1, plane,
+                                pd.h3[dep], coef3);
+  }
+}
+
+template <bool CoherentL2 = false>
+ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
+                                                  int idx) noexcept {
+  const int d1 = static_cast<int>(pd.dims[dep][0]);
+  const int d2 = static_cast<int>(pd.dims[dep][1]);
+  const int d3 = static_cast<int>(pd.dims[dep][2]);
+  const int plane = d1 * d2;
+  int i = 0, j = 0, k = 0;
+  mg_fdiv_unflatten_3d(idx, d1, plane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
+  const Real dval = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
+                        ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane,
+                                                        pd.h3_neg[dep])
+                        : Real(0.0);
+  mg_store_val<CoherentL2>(&pd.def[dep][idx], dval);
+}
+
+template <bool CoherentL2 = false>
+ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
+                                                    int c) noexcept {
+  const int sd1 = static_cast<int>(pd.dims[dep][0]);
+  const int sd2 = static_cast<int>(pd.dims[dep][1]);
+  const int sd3 = static_cast<int>(pd.dims[dep][2]);
+  const int dd1 = static_cast<int>(pd.dims[dep + 1][0]);
+  const int dd2 = static_cast<int>(pd.dims[dep + 1][1]);
+  const int dd3 = static_cast<int>(pd.dims[dep + 1][2]);
+  const int dplane = dd1 * dd2;
+  int i = 0, j = 0, k = 0;
+  mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep + 1], pd.fd_pl[dep + 1], i, j, k);
+  mg_store_val<CoherentL2>(&pd.rhs[dep + 1][c],
+                           mg_restrict_point_3d<CoherentL2>(pd.def[dep], sd1, sd2, sd3, dd1, dd2,
+                                                            dd3, pd.fact_r[dep], i, j, k));
+  mg_store_val<CoherentL2>(&pd.sol[dep + 1][c], Real(0.0));
+}
+
+template <bool CoherentL2 = false>
+ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
+                                                       int c) noexcept {
+  const int sd1 = static_cast<int>(pd.dims[dep + 1][0]);
+  const int sd2 = static_cast<int>(pd.dims[dep + 1][1]);
+  const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
+  const int dd1 = static_cast<int>(pd.dims[dep][0]);
+  const int dd2 = static_cast<int>(pd.dims[dep][1]);
+  const int dplane = dd1 * dd2;
+  int i = 0, j = 0, k = 0;
+  mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
+  Real *__restrict__ dst = pd.sol[dep];
+  mg_store_val<CoherentL2>(
+      &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
+                   mg_prolong_point_3d<CoherentL2>(pd.sol[dep + 1], sd1, sd2, sd3,
+                                                   pd.fact_p[dep], i, j, k));
+}
+
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int dep, int ipass,
                                              std::uint32_t flo, std::uint32_t fhi, int tid,
@@ -350,36 +533,16 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
   const int d1 = static_cast<int>(pd.dims[dep][0]);
   const int d2 = static_cast<int>(pd.dims[dep][1]);
   const int d3 = static_cast<int>(pd.dims[dep][2]);
-  const int nx = d1 - 2;
-  const int ny = d2 - 2;
-  const int nz = d3 - 2;
-  if (nx <= 0 || ny <= 0 || nz <= 0) {
+  if (d1 <= 2 || d2 <= 2 || d3 <= 2) {
     return;
   }
-  const int plane = d1 * d2;
-  const int hx = (nx + 1) >> 1;
-  const int hxy = hx * ny;
   const int nhalf = pd.nhalf[dep];
   const int c_lo = mg_frac_idx(nhalf, flo);
   const int c_hi = mg_frac_idx(nhalf, fhi);
-  Real *__restrict__ sol = pd.sol[dep];
-  const Real *__restrict__ rhs = pd.rhs[dep];
-  const Real h3 = pd.h3[dep];
   const Real coef3 = Real(1.0) / Real(6.0);
-  const MGFastDiv fhxy = pd.fd_hxy[dep];
-  const MGFastDiv fhx = pd.fd_hx[dep];
   ENZO_MG_NO_UNROLL
   for (int c = c_lo + tid; c < c_hi; c += stride) {
-    const int kk = mg_fdiv_q(c, fhxy);
-    const int rem = c - kk * hxy;
-    const int jj = mg_fdiv_q(rem, fhx);
-    const int ih = rem - jj * hx;
-    const int k = kk + 1;
-    const int j = jj + 1;
-    const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-    if (i < d1 - 1) {
-      mg_rbgs_cell_3d<CoherentL2>(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
-    }
+    mg_relax_gs_point_fdiv_3d<CoherentL2>(pd, dep, ipass, c, coef3);
   }
 }
 
@@ -475,18 +638,9 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
     const int sz = static_cast<int>(pd.size[dep]);
     const int c_lo = mg_frac_idx(sz, flo);
     const int c_hi = mg_frac_idx(sz, fhi);
-    const MGFastDiv fpl = pd.fd_pl[dep];
-    const MGFastDiv fd1 = pd.fd_d1[dep];
     ENZO_MG_NO_UNROLL
     for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
-      const int k = mg_fdiv_q(idx, fpl);
-      const int rem = idx - k * plane;
-      const int j = mg_fdiv_q(rem, fd1);
-      const int i = rem - j * d1;
-      const Real dval = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                            ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
-                            : Real(0.0);
-      mg_store_val<CoherentL2>(&def[idx], dval);
+      mg_defect_cell_fdiv_3d<CoherentL2>(pd, dep, idx);
     }
   } else {
     const int nx = d1 - 2;
@@ -502,10 +656,8 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
     const MGFastDiv fnx = pd.fd_nx[dep];
     ENZO_MG_NO_UNROLL
     for (int c = c_lo + tid; c < c_hi; c += stride) {
-      const int kk = mg_fdiv_q(c, fnxy);
-      const int rem = c - kk * nxy;
-      const int jj = mg_fdiv_q(rem, fnx);
-      const int ii = rem - jj * nx;
+      int ii = 0, jj = 0, kk = 0;
+      mg_fdiv_unflatten_3d(c, nx, nxy, fnx, fnxy, ii, jj, kk);
       const int idx = (kk + 1) * plane + (jj + 1) * d1 + (ii + 1);
       mg_store_val<CoherentL2>(&def[idx],
                                mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
@@ -517,31 +669,12 @@ template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                 std::uint32_t flo, std::uint32_t fhi, int tid,
                                                 int stride) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int dd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dplane = dd1 * dd2;
   const int dsz = static_cast<int>(pd.size[dep + 1]);
   const int c_lo = mg_frac_idx(dsz, flo);
   const int c_hi = mg_frac_idx(dsz, fhi);
-  const Real *__restrict__ src = pd.def[dep];
-  Real *__restrict__ dst = pd.rhs[dep + 1];
-  Real *__restrict__ sol_nxt = pd.sol[dep + 1];
-  const MGFastDiv fpl = pd.fd_pl[dep + 1];
-  const MGFastDiv fd1 = pd.fd_d1[dep + 1];
   ENZO_MG_NO_UNROLL
   for (int c = c_lo + tid; c < c_hi; c += stride) {
-    const int k = mg_fdiv_q(c, fpl);
-    const int rem = c - k * dplane;
-    const int j = mg_fdiv_q(rem, fd1);
-    const int i = rem - j * dd1;
-    mg_store_val<CoherentL2>(
-        &dst[c],
-        mg_restrict_point_3d<CoherentL2>(src, sd1, sd2, sd3, dd1, dd2, dd3, pd.fact_r[dep], i, j, k));
-    mg_store_val<CoherentL2>(&sol_nxt[c], Real(0.0));
+    mg_restrict_cell_fdiv_3d<CoherentL2>(pd, dep, c);
   }
 }
 
@@ -549,28 +682,12 @@ template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                std::uint32_t flo, std::uint32_t fhi, int tid,
                                                int stride) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep][1]);
-  const int dplane = dd1 * dd2;
   const int dsz = static_cast<int>(pd.size[dep]);
   const int c_lo = mg_frac_idx(dsz, flo);
   const int c_hi = mg_frac_idx(dsz, fhi);
-  const Real *__restrict__ src = pd.sol[dep + 1];
-  Real *__restrict__ dst = pd.sol[dep];
-  const MGFastDiv fpl = pd.fd_pl[dep];
-  const MGFastDiv fd1 = pd.fd_d1[dep];
   ENZO_MG_NO_UNROLL
   for (int c = c_lo + tid; c < c_hi; c += stride) {
-    const int k = mg_fdiv_q(c, fpl);
-    const int rem = c - k * dplane;
-    const int j = mg_fdiv_q(rem, fd1);
-    const int i = rem - j * dd1;
-    mg_store_val<CoherentL2>(
-        &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
-                     mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, pd.fact_p[dep], i, j, k));
+    mg_prolong_add_cell_fdiv_3d<CoherentL2>(pd, dep, c);
   }
 }
 
@@ -595,10 +712,8 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
   ENZO_MG_NO_UNROLL
   for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
     loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
-    const int k = mg_fdiv_q(idx, fpl);
-    const int rem = idx - k * plane;
-    const int j = mg_fdiv_q(rem, fd1);
-    const int i = rem - j * d1;
+    int i = 0, j = 0, k = 0;
+    mg_fdiv_unflatten_3d(idx, d1, plane, fd1, fpl, i, j, k);
     if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
       const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
       loc_sq += dv * dv;
@@ -608,12 +723,336 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
   out_mn = loc_mn;
 }
 
+template <bool CoherentL2 = false>
+ENZO_MG_ALWAYS_INLINE void mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int start_dep,
+                                              bool zero_bdy, int tid, int actual_nth) noexcept {
+  const int bot = static_cast<int>(pd.bottom);
+  ENZO_MG_NO_UNROLL
+  for (int dep = start_dep; dep <= bot; ++dep) {
+    if (dep == bot && pd.dims[dep][0] == 3 && pd.dims[dep][1] == 3 && pd.dims[dep][2] == 3) {
+      if (tid == 0) {
+        mg_rbgs_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], 13, 3, 9, pd.h3[dep],
+                                    Real(1.0) / Real(6.0));
+      }
+      mg_team_sync();
+    } else {
+      const int nh = 2 * ((dep == bot) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
+      ENZO_MG_NO_UNROLL
+      for (int hp = 0; hp < nh; ++hp) {
+        mg_relax_1d_slice<CoherentL2>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
+        mg_team_sync();
+      }
+    }
+    if (dep < bot) {
+      mg_defect_1d_slice<CoherentL2>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
+      mg_team_sync();
+      mg_restrict_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
+      mg_team_sync();
+    }
+  }
+  ENZO_MG_NO_UNROLL
+  for (int dep = bot - 1; dep >= start_dep; --dep) {
+    mg_prolong_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
+    mg_team_sync();
+    ENZO_MG_NO_UNROLL
+    for (int hp = 0; hp < 2 * POST_SMOOTH; ++hp) {
+      mg_relax_1d_slice<CoherentL2>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
+      mg_team_sync();
+    }
+  }
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_team_reduce_sq_mn(Real *t_sq, Real *t_mn, Real loc_sq, Real loc_mn,
+                                                int tid, int actual_nth, Real &out_sq,
+                                                Real &out_mn) noexcept {
+  t_sq[tid] = loc_sq;
+  t_mn[tid] = loc_mn;
+  mg_team_sync();
+  if (tid < 32) {
+    Real s_sq = Real(0.0);
+    Real s_mn = Real(0.0);
+    ENZO_MG_NO_UNROLL
+    for (int k = tid; k < actual_nth; k += 32) {
+      s_sq += t_sq[k];
+      s_mn += t_mn[k];
+    }
+    t_sq[tid] = s_sq;
+    t_mn[tid] = s_mn;
+  }
+  mg_team_sync();
+  if (tid == 0) {
+    const int nlanes = (actual_nth < 32) ? actual_nth : 32;
+    Real s_sq = Real(0.0);
+    Real s_mn = Real(0.0);
+    ENZO_MG_NO_UNROLL
+    for (int k = 0; k < nlanes; ++k) {
+      s_sq += t_sq[k];
+      s_mn += t_mn[k];
+    }
+    out_sq = s_sq;
+    out_mn = s_mn;
+  }
+}
+
+ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real s_sq,
+                                              Real s_mn) noexcept {
+  const Real inv_sz = pd.inv_size0;
+  const Real p_norm = enzo::sqrt(s_sq) * inv_sz;
+  const Real p_mean = s_mn * inv_sz;
+  const Real rhs_tol = (p_mean > Real(0.0)) ? (pd.tol * p_mean) : pd.tol;
+  return (p_norm <= rhs_tol);
+}
+
 #endif
 
 #undef ENZO_MG_NO_UNROLL
 #undef ENZO_MG_ALWAYS_INLINE
 
 ENZO_END_DECLARE_TARGET
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Real *d_sol0,
+                                         const Eint top_dims[MAX_DIMENSION], Real tol,
+                                         std::size_t &total_ws_elems,
+                                         Eint &max_fine_bottom) noexcept {
+  pd.active = 1;
+  pd.tol = tol;
+  pd.dims[0][0] = top_dims[0];
+  pd.dims[0][1] = top_dims[1];
+  pd.dims[0][2] = top_dims[2];
+  pd.size[0] = pd.dims[0][0] * pd.dims[0][1] * pd.dims[0][2];
+  pd.inv_size0 = (pd.size[0] > 0) ? (Real(1.0) / static_cast<Real>(pd.size[0])) : Real(0.0);
+  pd.sol[0] = d_sol0;
+  pd.rhs[0] = d_rhs0;
+
+  Eint dep = 0;
+  for (dep = 0; dep < kMaxGpuMGDepth - 1; ++dep) {
+    Eint min_d = pd.dims[dep][0];
+    Eint sz = 1;
+    for (Eint d = 0; d < 3; ++d) {
+      pd.dims[dep + 1][d] = (pd.dims[dep][d] + 1) / 2;
+      if (pd.dims[dep + 1][d] < min_d) {
+        min_d = pd.dims[dep + 1][d];
+      }
+      sz *= pd.dims[dep + 1][d];
+    }
+    pd.size[dep + 1] = sz;
+    if (min_d < 3) {
+      break;
+    }
+  }
+  pd.bottom = dep;
+
+  /* Only run all-SM fine kernels at depths with > 32,768 cells; coarser depths run
+     inside ONE fused coarse sub-V-cycle launch instead of many fine launches. */
+  Eint fb = 0;
+  while (fb < pd.bottom) {
+    if (pd.size[fb] <= 32768) {
+      break;
+    }
+    ++fb;
+  }
+  pd.fine_bottom = fb;
+  if (fb > max_fine_bottom) {
+    max_fine_bottom = fb;
+  }
+
+  for (Eint d = 0; d <= pd.bottom; ++d) {
+    const Real denom = static_cast<Real>(pd.dims[d][0] - 1) *
+                       static_cast<Real>(pd.dims[d][1] - 1) *
+                       static_cast<Real>(pd.dims[d][2] - 1);
+    pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
+    pd.h3_neg[d] = -denom;
+  }
+
+  for (Eint d = 0; d < pd.bottom; ++d) {
+    for (Eint a = 0; a < 3; ++a) {
+      pd.fact_r[d][a] =
+          static_cast<Real>(pd.dims[d][a] - 1) / static_cast<Real>(pd.dims[d + 1][a] - 1);
+      pd.fact_p[d][a] =
+          static_cast<Real>(pd.dims[d + 1][a] - 1) / static_cast<Real>(pd.dims[d][a] - 1);
+    }
+    total_ws_elems +=
+        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
+    total_ws_elems +=
+        2 * enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
+  }
+}
+
+inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
+                                        std::size_t &off) noexcept {
+  for (Eint d = 0; d < pd.bottom; ++d) {
+    const std::size_t s_cur =
+        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
+    const std::size_t s_nxt =
+        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
+    pd.def[d] = d_pyr + off;
+    off += s_cur;
+    pd.rhs[d + 1] = d_pyr + off;
+    off += s_nxt;
+    pd.sol[d + 1] = d_pyr + off;
+    off += s_nxt;
+  }
+  pd.def[pd.bottom] = nullptr;
+}
+#endif
+
+#if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+inline void zero_3d_boundary_faces(Real *def, Eint d1, Eint d2, Eint d3) noexcept {
+  const Eint plane = d1 * d2;
+  for (Eint j = 0; j < d2; j++) {
+    for (Eint ii = 0; ii < d1; ii++) {
+      def[j * d1 + ii] = Real(0.0);
+      def[(d3 - 1) * plane + j * d1 + ii] = Real(0.0);
+    }
+  }
+  for (Eint k = 1; k < d3 - 1; k++) {
+    for (Eint ii = 0; ii < d1; ii++) {
+      def[k * plane + ii] = Real(0.0);
+      def[k * plane + (d2 - 1) * d1 + ii] = Real(0.0);
+    }
+    for (Eint j = 1; j < d2 - 1; j++) {
+      def[k * plane + j * d1] = Real(0.0);
+      def[k * plane + j * d1 + d1 - 1] = Real(0.0);
+    }
+  }
+}
+
+inline Real mg_restrict_plane_row_host(const Real *src, Eint sk, Eint sjm, Eint sj0, Eint sjp,
+                                         Eint i1, Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
+                                         Real dyp) noexcept {
+  const Real ym = src[sk + sjm + i1 - 1] * dxm + src[sk + sjm + i1] * dx0 +
+                  src[sk + sjm + i1 + 1] * dxp;
+  const Real y0 = src[sk + sj0 + i1 - 1] * dxm + src[sk + sj0 + i1] * dx0 +
+                  src[sk + sj0 + i1 + 1] * dxp;
+  const Real yp = src[sk + sjp + i1 - 1] * dxm + src[sk + sjp + i1] * dx0 +
+                  src[sk + sjp + i1 + 1] * dxp;
+  return ym * dym + y0 * dy0 + yp * dyp;
+}
+
+inline void mg_restrict_interior_row_host(const Real *src, Real *dst, Eint sd1, Eint splane,
+                                          Eint dd1, Eint dplane, Eint k, Eint j, Real fact1,
+                                          Real fact2, Real fact3) noexcept {
+  const Real r_coef3 = Real(0.52);
+  const Real z = Real(k) * fact3 + Real(0.5);
+  const Eint k1 = static_cast<Eint>(z);
+  const Real tmz = Real(k1 + 1) - z;
+  const Real tpz = z - Real(k1);
+  const Real dzm = Real(0.5) * tmz * tmz;
+  const Real dzp = Real(0.5) * tpz * tpz;
+  const Real dz0 = Real(1.0) - dzp - dzm;
+
+  const Real y = Real(j) * fact2 + Real(0.5);
+  const Eint j1 = static_cast<Eint>(y);
+  const Real tmy = Real(j1 + 1) - y;
+  const Real tpy = y - Real(j1);
+  const Real dym = Real(0.5) * tmy * tmy;
+  const Real dyp = Real(0.5) * tpy * tpy;
+  const Real dy0 = Real(1.0) - dyp - dym;
+
+  const Eint dbase = k * dplane + j * dd1;
+  const Eint skm = (k1 - 1) * splane;
+  const Eint sk0 = k1 * splane;
+  const Eint skp = (k1 + 1) * splane;
+  const Eint sjm = (j1 - 1) * sd1;
+  const Eint sj0 = j1 * sd1;
+  const Eint sjp = (j1 + 1) * sd1;
+
+  for (Eint ii = 1; ii < dd1 - 1; ii++) {
+    const Real x = Real(ii) * fact1 + Real(0.5);
+    const Eint i1 = static_cast<Eint>(x);
+    const Real tmx = Real(i1 + 1) - x;
+    const Real tpx = x - Real(i1);
+    const Real dxm = Real(0.5) * tmx * tmx;
+    const Real dxp = Real(0.5) * tpx * tpx;
+    const Real dx0 = Real(1.0) - dxp - dxm;
+
+    const Real p_km =
+        mg_restrict_plane_row_host(src, skm, sjm, sj0, sjp, i1, dxm, dx0, dxp, dym, dy0, dyp);
+    const Real p_k0 =
+        mg_restrict_plane_row_host(src, sk0, sjm, sj0, sjp, i1, dxm, dx0, dxp, dym, dy0, dyp);
+    const Real p_kp =
+        mg_restrict_plane_row_host(src, skp, sjm, sj0, sjp, i1, dxm, dx0, dxp, dym, dy0, dyp);
+    dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
+  }
+  dst[dbase] = src[sk0 + sj0];
+  dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+}
+
+inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint splane,
+                                      Eint dd1, Eint dd2, Eint dplane, Eint k, Real fact1,
+                                      Real fact3) noexcept {
+  const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
+  const Eint sk0 = k1 * splane;
+  const Eint dbase0 = k * dplane;
+  const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
+  for (Eint ii = 0; ii < dd1; ii++) {
+    Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+    if (i1 < 0)
+      i1 = 0;
+    if (i1 >= sd1)
+      i1 = sd1 - 1;
+    dst[dbase0 + ii] = src[sk0 + i1];
+    dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
+  }
+}
+
+inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint sd3,
+                                      Eint splane, Eint dd1, Eint dd3, Eint dplane, Eint j,
+                                      Real fact1, Real fact2) noexcept {
+  Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
+  if (j1 < 0)
+    j1 = 0;
+  if (j1 >= sd2)
+    j1 = sd2 - 1;
+  const Eint dbase0 = j * dd1;
+  const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
+  for (Eint ii = 0; ii < dd1; ii++) {
+    Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+    if (i1 < 0)
+      i1 = 0;
+    if (i1 >= sd1)
+      i1 = sd1 - 1;
+    dst[dbase0 + ii] = src[j1 * sd1 + i1];
+    dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
+  }
+}
+
+inline void mg_prolong_add_row_host(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint sd3,
+                                    Eint dd1, Eint dplane, Eint k, Eint j, Real fact1, Real fact2,
+                                    Real fact3) noexcept {
+  const Real p_half = Real(0.5001);
+  const Real edge1 = Real(sd1) - p_half;
+  const Real edge2 = Real(sd2) - p_half;
+  const Real edge3 = Real(sd3) - p_half;
+  const Eint splane = sd1 * sd2;
+
+  const Real z = enzo::min(enzo::max(Real(k) * fact3 + Real(0.5), p_half), edge3);
+  const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+  const Real dz = Real(k1 + 1) + Real(0.5) - z;
+  const Real om_dz = Real(1.0) - dz;
+
+  const Real y = enzo::min(enzo::max(Real(j) * fact2 + Real(0.5), p_half), edge2);
+  const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+  const Real dy = Real(j1 + 1) + Real(0.5) - y;
+  const Real om_dy = Real(1.0) - dy;
+
+  const Eint dbase = k * dplane + j * dd1;
+  const Eint s00 = k1 * splane + j1 * sd1;
+  const Eint s01 = s00 + sd1;
+  const Eint s10 = s00 + splane;
+  const Eint s11 = s01 + splane;
+
+  for (Eint ii = 0; ii < dd1; ii++) {
+    const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
+    const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+    const Real dx = Real(i1 + 1) + Real(0.5) - x;
+    const Real om_dx = Real(1.0) - dx;
+    dst[dbase + ii] += mg_trilinear_interp_3d<false, Eint>(
+        src, s00 + i1, s01 + i1, s10 + i1, s11 + i1, dx, om_dx, dy, om_dy, dz, om_dz);
+  }
+}
+#endif
 
 }  // namespace
 
@@ -720,51 +1159,15 @@ Eint MultigridSolverPersistentDevice(
 
   std::size_t total_ws_elems = 0;
   Eint max_fine_bottom = 0;
-  Eint max_nhalf_at_depth[kMaxGpuMGDepth] = {};
   for (Eint p = 0; p < num_patches; ++p) {
     MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    pd.active = 1;
-    pd.tol = tol_in[p];
-    pd.dims[0][0] = TopDims_in[p][0];
-    pd.dims[0][1] = TopDims_in[p][1];
-    pd.dims[0][2] = TopDims_in[p][2];
-    pd.size[0] = pd.dims[0][0] * pd.dims[0][1] * pd.dims[0][2];
-    pd.inv_size0 = (pd.size[0] > 0) ? (Real(1.0) / static_cast<Real>(pd.size[0])) : Real(0.0);
-    pd.sol[0] = d_Sol_in[p];
-    pd.rhs[0] = d_RHS_in[p];
-
-    Eint dep = 0;
-    for (dep = 0; dep < kMaxGpuMGDepth - 1; ++dep) {
-      Eint min_d = pd.dims[dep][0];
-      Eint sz = 1;
-      for (Eint d = 0; d < 3; ++d) {
-        pd.dims[dep + 1][d] = (pd.dims[dep][d] + 1) / 2;
-        if (pd.dims[dep + 1][d] < min_d)
-          min_d = pd.dims[dep + 1][d];
-        sz *= pd.dims[dep + 1][d];
-      }
-      pd.size[dep + 1] = sz;
-      if (min_d < 3)
-        break;
-    }
-    pd.bottom = dep;
-
-    /* Only run all-SM fine kernels at depths with > 32,768 cells; coarser depths run
-       inside ONE fused 512-thread coarse_sub_vcycle launch instead of 13 fine launches. */
-    Eint fb = 0;
-    while (fb < pd.bottom) {
-      if (pd.size[fb] <= 32768)
-        break;
-      fb++;
-    }
-    pd.fine_bottom = fb;
-    if (fb > max_fine_bottom)
-      max_fine_bottom = fb;
-
-    if (static_cast<int>(dep) < h_ctrl.min_bottom)
-      h_ctrl.min_bottom = static_cast<int>(dep);
-    if (static_cast<int>(dep) > h_ctrl.max_bottom)
-      h_ctrl.max_bottom = static_cast<int>(dep);
+    init_mg_device_patch_pyramid(pd, d_RHS_in[p], d_Sol_in[p], TopDims_in[p], tol_in[p],
+                                 total_ws_elems, max_fine_bottom);
+    const int dep = static_cast<int>(pd.bottom);
+    if (dep < h_ctrl.min_bottom)
+      h_ctrl.min_bottom = dep;
+    if (dep > h_ctrl.max_bottom)
+      h_ctrl.max_bottom = dep;
 
     for (Eint d = 0; d <= pd.bottom; ++d) {
       const int dd1 = static_cast<int>(pd.dims[d][0]);
@@ -774,10 +1177,6 @@ Eint MultigridSolverPersistentDevice(
       const int ny = std::max(dd2 - 2, 1);
       const int nz = std::max(dd3 - 2, 1);
       const int hx = (nx + 1) / 2;
-      const Real denom =
-          static_cast<Real>(dd1 - 1) * static_cast<Real>(dd2 - 1) * static_cast<Real>(dd3 - 1);
-      pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
-      pd.h3_neg[d] = -denom;
       pd.nint[d] = (dd1 > 2 && dd2 > 2 && dd3 > 2) ? (nx * ny * nz) : 0;
       pd.nhalf[d] = (dd1 > 2 && dd2 > 2 && dd3 > 2) ? (hx * ny * nz) : 0;
       pd.sdk_i[d] = kNWarps / ny;
@@ -794,21 +1193,6 @@ Eint MultigridSolverPersistentDevice(
         h_ctrl.max_yz[d] = static_cast<int>(yz);
       if (pd.size[d] > h_ctrl.max_cells[d])
         h_ctrl.max_cells[d] = static_cast<int>(pd.size[d]);
-      if (pd.nhalf[d] > max_nhalf_at_depth[d])
-        max_nhalf_at_depth[d] = pd.nhalf[d];
-    }
-
-    for (Eint d = 0; d < pd.bottom; ++d) {
-      for (Eint a = 0; a < 3; ++a) {
-        pd.fact_r[d][a] =
-            static_cast<Real>(pd.dims[d][a] - 1) / static_cast<Real>(pd.dims[d + 1][a] - 1);
-        pd.fact_p[d][a] =
-            static_cast<Real>(pd.dims[d + 1][a] - 1) / static_cast<Real>(pd.dims[d][a] - 1);
-      }
-      total_ws_elems +=
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-      total_ws_elems += 2 * enzo::target::align_up_elements(
-                                static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
     }
     if (h_rhs_scales != nullptr && h_rhs_scales[p].sz > h_ctrl.max_rhs_sz) {
       h_ctrl.max_rhs_sz = static_cast<int>(h_rhs_scales[p].sz);
@@ -1004,20 +1388,7 @@ Eint MultigridSolverPersistentDevice(
 
   std::size_t off = 0;
   for (Eint p = 0; p < num_patches; ++p) {
-    MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    for (Eint d = 0; d < pd.bottom; ++d) {
-      const std::size_t s_cur =
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-      const std::size_t s_nxt =
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
-      pd.def[d] = d_pyr + off;
-      off += s_cur;
-      pd.rhs[d + 1] = d_pyr + off;
-      off += s_nxt;
-      pd.sol[d + 1] = d_pyr + off;
-      off += s_nxt;
-    }
-    pd.def[pd.bottom] = nullptr;
+    bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_pyr, off);
   }
 
   /* Stage contiguous pinned host metadata buffer (with embedded device pointers) and upload in 1 H2D. */
@@ -1157,58 +1528,19 @@ Eint MultigridSolverPersistentDevice(
       if (pit_base > 0 && pd.has_shell_overlap == 0) {
         continue;
       }
-      const int pbot = static_cast<int>(pd.bottom);
       const int max_it = d_ctrl->max_iter;
       Real *t_sq = d_ctrl->team_scr +
                    static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * kLightTPB);
       Real *t_mn = t_sq + kLightTPB;
-
       bool converged = false;
 #pragma clang loop unroll(disable)
       for (int step = 0; step < max_it + 200; ++step) {
         const bool is_vcycle = (step < max_it);
         if (is_vcycle) {
-#pragma clang loop unroll(disable)
-          for (int dep = 0; dep <= pbot; ++dep) {
-            if (dep == pbot && pd.dims[dep][0] == 3 && pd.dims[dep][1] == 3 &&
-                pd.dims[dep][2] == 3) {
-              if (tid == 0) {
-                Real *sol = pd.sol[dep];
-                const Real *rhs = pd.rhs[dep];
-                const Real coef3 = Real(1.0) / Real(6.0);
-                sol[13] = coef3 * (sol[12] + sol[14] + sol[10] + sol[16] + sol[4] + sol[22] -
-                                   pd.h3[dep] * rhs[13]);
-              }
-              mg_team_sync();
-            } else {
-              const int nh = 2 * ((dep == pbot) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
-#pragma clang loop unroll(disable)
-              for (int hp = 0; hp < nh; ++hp) {
-                mg_relax_1d_slice<false>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
-                mg_team_sync();
-              }
-            }
-            if (dep < pbot) {
-              mg_defect_1d_slice<false>(pd, dep, (pit_base == 0 && step == 0), 0u, 32768u, tid,
-                                        actual_nth);
-              mg_team_sync();
-              mg_restrict_1d_slice<false>(pd, dep, 0u, 32768u, tid, actual_nth);
-              mg_team_sync();
-            }
-          }
-        }
-
-        const int up_start = is_vcycle ? (pbot - 1) : 0;
-#pragma clang loop unroll(disable)
-        for (int dep = up_start; dep >= 0; --dep) {
-          if (is_vcycle) {
-            mg_prolong_1d_slice<false>(pd, dep, 0u, 32768u, tid, actual_nth);
-            mg_team_sync();
-          }
-          const int n_up_half = is_vcycle ? (2 * POST_SMOOTH) : 2;
-#pragma clang loop unroll(disable)
-          for (int hp = 0; hp < n_up_half; ++hp) {
-            mg_relax_1d_slice<false>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
+          mg_team_sub_vcycle<false>(pd, 0, (pit_base == 0 && step == 0), tid, actual_nth);
+        } else {
+          for (int hp = 0; hp < 2; ++hp) {
+            mg_relax_1d_slice<false>(pd, 0, hp & 1, 0u, 32768u, tid, actual_nth);
             mg_team_sync();
           }
         }
@@ -1216,37 +1548,13 @@ Eint MultigridSolverPersistentDevice(
         Real loc_sq = Real(0.0);
         Real loc_mn = Real(0.0);
         mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
-        t_sq[tid] = loc_sq;
-        t_mn[tid] = loc_mn;
-        mg_team_sync();
-        if (tid < 32) {
-          Real s_sq = Real(0.0);
-          Real s_mn = Real(0.0);
-#pragma clang loop unroll(disable)
-          for (int k = tid; k < actual_nth; k += 32) {
-            s_sq += t_sq[k];
-            s_mn += t_mn[k];
-          }
-          t_sq[tid] = s_sq;
-          t_mn[tid] = s_mn;
-        }
-        mg_team_sync();
+        Real s_sq = Real(0.0);
+        Real s_mn = Real(0.0);
+        mg_team_reduce_sq_mn(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, s_sq, s_mn);
         if (tid == 0) {
-          const int nlanes = (actual_nth < 32) ? actual_nth : 32;
-          Real s_sq = Real(0.0);
-          Real s_mn = Real(0.0);
-#pragma clang loop unroll(disable)
-          for (int k = 0; k < nlanes; ++k) {
-            s_sq += t_sq[k];
-            s_mn += t_mn[k];
-          }
           d_ctrl->nm[2 * p] = s_sq;
           d_ctrl->nm[2 * p + 1] = s_mn;
-          const Real inv_sz = pd.inv_size0;
-          const Real p_norm = enzo::sqrt(s_sq) * inv_sz;
-          const Real p_mean = s_mn * inv_sz;
-          const Real rhs_tol = (p_mean > Real(0.0)) ? (pd.tol * p_mean) : pd.tol;
-          t_sq[0] = (p_norm <= rhs_tol) ? Real(0.0) : Real(1.0);
+          t_sq[0] = mg_patch_converged(pd, s_sq, s_mn) ? Real(0.0) : Real(1.0);
         }
         mg_team_sync();
         if (t_sq[0] == Real(0.0)) {
@@ -1302,24 +1610,7 @@ Eint MultigridSolverPersistentDevice(
         if (c >= pd.nhalf[dep]) {
           continue;
         }
-        const int d1 = static_cast<int>(pd.dims[dep][0]);
-        const int d2 = static_cast<int>(pd.dims[dep][1]);
-        const int nx = d1 - 2;
-        const int ny = d2 - 2;
-        const int hx = (nx + 1) >> 1;
-        const int hxy = hx * ny;
-        const int kk = mg_fdiv_q(c, pd.fd_hxy[dep]);
-        const int rem = c - kk * hxy;
-        const int jj = mg_fdiv_q(rem, pd.fd_hx[dep]);
-        const int ih = rem - jj * hx;
-        const int k = kk + 1;
-        const int j = jj + 1;
-        const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-        if (i < d1 - 1) {
-          const int plane = d1 * d2;
-          mg_rbgs_cell_3d<false>(pd.sol[dep], pd.rhs[dep], k * plane + j * d1 + i, d1, plane,
-                                 pd.h3[dep], coef3);
-        }
+        mg_relax_gs_point_fdiv_3d<false>(pd, static_cast<int>(dep), ipass, c, coef3);
       }
     }
   };
@@ -1344,18 +1635,7 @@ Eint MultigridSolverPersistentDevice(
       if (idx >= static_cast<int>(pd.size[dep])) {
         continue;
       }
-      const int d1 = static_cast<int>(pd.dims[dep][0]);
-      const int d2 = static_cast<int>(pd.dims[dep][1]);
-      const int d3 = static_cast<int>(pd.dims[dep][2]);
-      const int plane = d1 * d2;
-      const int k = mg_fdiv_q(idx, pd.fd_pl[dep]);
-      const int rem = idx - k * plane;
-      const int j = mg_fdiv_q(rem, pd.fd_d1[dep]);
-      const int i = rem - j * d1;
-      pd.def[dep][idx] = (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
-                             ? mg_defect_cell_3d<false>(pd.sol[dep], pd.rhs[dep], idx, d1, plane,
-                                                        pd.h3_neg[dep])
-                             : Real(0.0);
+      mg_defect_cell_fdiv_3d<false>(pd, static_cast<int>(dep), idx);
     }
   };
 
@@ -1379,18 +1659,7 @@ Eint MultigridSolverPersistentDevice(
       if (c >= static_cast<int>(pd.size[dep + 1])) {
         continue;
       }
-      const int dd1 = static_cast<int>(pd.dims[dep + 1][0]);
-      const int dd2 = static_cast<int>(pd.dims[dep + 1][1]);
-      const int dd3 = static_cast<int>(pd.dims[dep + 1][2]);
-      const int dplane = dd1 * dd2;
-      const int k = mg_fdiv_q(c, pd.fd_pl[dep + 1]);
-      const int rem = c - k * dplane;
-      const int j = mg_fdiv_q(rem, pd.fd_d1[dep + 1]);
-      const int i = rem - j * dd1;
-      pd.rhs[dep + 1][c] = mg_restrict_point_3d<false>(
-          pd.def[dep], static_cast<int>(pd.dims[dep][0]), static_cast<int>(pd.dims[dep][1]),
-          static_cast<int>(pd.dims[dep][2]), dd1, dd2, dd3, pd.fact_r[dep], i, j, k);
-      pd.sol[dep + 1][c] = Real(0.0);
+      mg_restrict_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
     }
   };
 
@@ -1414,17 +1683,7 @@ Eint MultigridSolverPersistentDevice(
       if (c >= static_cast<int>(pd.size[dep])) {
         continue;
       }
-      const int dd1 = static_cast<int>(pd.dims[dep][0]);
-      const int dd2 = static_cast<int>(pd.dims[dep][1]);
-      const int dplane = dd1 * dd2;
-      const int k = mg_fdiv_q(c, pd.fd_pl[dep]);
-      const int rem = c - k * dplane;
-      const int j = mg_fdiv_q(rem, pd.fd_d1[dep]);
-      const int i = rem - j * dd1;
-      pd.sol[dep][c] += mg_prolong_point_3d<false>(
-          pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]),
-          static_cast<int>(pd.dims[dep + 1][1]), static_cast<int>(pd.dims[dep + 1][2]),
-          pd.fact_p[dep], i, j, k);
+      mg_prolong_add_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
     }
   };
 
@@ -1446,47 +1705,7 @@ Eint MultigridSolverPersistentDevice(
         continue;
       }
       const MGDevicePatchDesc &pd = d_descs[p];
-      const int fb = static_cast<int>(pd.fine_bottom);
-      const int bot = static_cast<int>(pd.bottom);
-
-#pragma clang loop unroll(disable)
-      for (int dep = fb; dep <= bot; ++dep) {
-        if (dep == bot && pd.dims[dep][0] == 3 && pd.dims[dep][1] == 3 &&
-            pd.dims[dep][2] == 3) {
-          if (tid == 0) {
-            Real *sol = pd.sol[dep];
-            const Real *rhs = pd.rhs[dep];
-            const Real coef3 = Real(1.0) / Real(6.0);
-            sol[13] = coef3 * (sol[12] + sol[14] + sol[10] + sol[16] + sol[4] + sol[22] -
-                               pd.h3[dep] * rhs[13]);
-          }
-          mg_team_sync();
-        } else {
-          const int nh = 2 * ((dep == bot) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
-#pragma clang loop unroll(disable)
-          for (int hp = 0; hp < nh; ++hp) {
-            mg_relax_1d_slice<false>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
-            mg_team_sync();
-          }
-        }
-        if (dep < bot) {
-          mg_defect_1d_slice<false>(pd, dep, true, 0u, 32768u, tid, actual_nth);
-          mg_team_sync();
-          mg_restrict_1d_slice<false>(pd, dep, 0u, 32768u, tid, actual_nth);
-          mg_team_sync();
-        }
-      }
-
-#pragma clang loop unroll(disable)
-      for (int dep = bot - 1; dep >= fb; --dep) {
-        mg_prolong_1d_slice<false>(pd, dep, 0u, 32768u, tid, actual_nth);
-        mg_team_sync();
-#pragma clang loop unroll(disable)
-        for (int hp = 0; hp < 2 * POST_SMOOTH; ++hp) {
-          mg_relax_1d_slice<false>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
-          mg_team_sync();
-        }
-      }
+      mg_team_sub_vcycle<false>(pd, static_cast<int>(pd.fine_bottom), true, tid, actual_nth);
     }
   };
 
@@ -1518,30 +1737,10 @@ Eint MultigridSolverPersistentDevice(
       Real *t_sq = d_ctrl->heavy_team_scr +
                    static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * kTPB);
       Real *t_mn = t_sq + kTPB;
-      t_sq[tid] = loc_sq;
-      t_mn[tid] = loc_mn;
-      mg_team_sync();
-      if (tid < 32) {
-        Real s_sq = Real(0.0);
-        Real s_mn = Real(0.0);
-#pragma clang loop unroll(disable)
-        for (int k = tid; k < actual_nth; k += 32) {
-          s_sq += t_sq[k];
-          s_mn += t_mn[k];
-        }
-        t_sq[tid] = s_sq;
-        t_mn[tid] = s_mn;
-      }
-      mg_team_sync();
+      Real s_sq = Real(0.0);
+      Real s_mn = Real(0.0);
+      mg_team_reduce_sq_mn(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, s_sq, s_mn);
       if (tid == 0) {
-        const int nlanes = (actual_nth < 32) ? actual_nth : 32;
-        Real s_sq = Real(0.0);
-        Real s_mn = Real(0.0);
-#pragma clang loop unroll(disable)
-        for (int k = 0; k < nlanes; ++k) {
-          s_sq += t_sq[k];
-          s_mn += t_mn[k];
-        }
         Real *nm_part = d_ctrl->nm_part;
         nm_part[(2 * hp) * norm_tpp + t] = s_sq;
         nm_part[(2 * hp + 1) * norm_tpp + t] = s_mn;
@@ -1578,11 +1777,7 @@ Eint MultigridSolverPersistentDevice(
         }
         d_ctrl->nm[2 * p] = s_sq;
         d_ctrl->nm[2 * p + 1] = s_mn;
-        const Real inv_sz = pd.inv_size0;
-        const Real p_norm = enzo::sqrt(s_sq) * inv_sz;
-        const Real p_mean = s_mn * inv_sz;
-        const Real rhs_tol = (p_mean > Real(0.0)) ? (pd.tol * p_mean) : pd.tol;
-        if (p_norm <= rhs_tol) {
+        if (mg_patch_converged(pd, s_sq, s_mn)) {
           d_active[p] = 0;
         } else {
           d_active[p] = 1;
@@ -1753,66 +1948,8 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
   Eint max_fine_bottom = 0;
 
   for (Eint p = 0; p < num_patches; ++p) {
-    MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    pd.active = 1;
-    pd.tol = tol_in[p];
-    pd.dims[0][0] = TopDims_in[p][0];
-    pd.dims[0][1] = TopDims_in[p][1];
-    pd.dims[0][2] = TopDims_in[p][2];
-    pd.size[0] = pd.dims[0][0] * pd.dims[0][1] * pd.dims[0][2];
-    pd.sol[0] = d_Sol_in[p];
-    pd.rhs[0] = d_RHS_in[p];
-
-    Eint dep = 0;
-    for (dep = 0; dep < kMaxGpuMGDepth - 1; ++dep) {
-      Eint min_d = pd.dims[dep][0];
-      Eint sz = 1;
-      for (Eint d = 0; d < 3; ++d) {
-        pd.dims[dep + 1][d] = (pd.dims[dep][d] + 1) / 2;
-        if (pd.dims[dep + 1][d] < min_d)
-          min_d = pd.dims[dep + 1][d];
-        sz *= pd.dims[dep + 1][d];
-      }
-      pd.size[dep + 1] = sz;
-      if (min_d < 3)
-        break;
-    }
-    pd.bottom = dep;
-
-    for (Eint d = 0; d <= pd.bottom; ++d) {
-      const Real denom = static_cast<Real>(pd.dims[d][0] - 1) *
-                         static_cast<Real>(pd.dims[d][1] - 1) *
-                         static_cast<Real>(pd.dims[d][2] - 1);
-      pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
-      pd.h3_neg[d] = -denom;
-    }
-
-    /* Fallback path (HOST_FALLBACK / unknown runtime): fine levels >= 25 run in multi-launch
-       pure-SPMD; smaller coarse levels run inside launch_coarse_sub_vcycle. */
-    /* Only run all-SM fine kernels at depths with > 32,768 cells; coarser depths run
-       inside ONE fused 512-thread coarse_sub_vcycle launch instead of 13 fine launches. */
-    Eint fb = 0;
-    while (fb < pd.bottom) {
-      if (pd.size[fb] <= 32768)
-        break;
-      fb++;
-    }
-    pd.fine_bottom = fb;
-    if (fb > max_fine_bottom)
-      max_fine_bottom = fb;
-
-    for (Eint d = 0; d < pd.bottom; ++d) {
-      for (Eint a = 0; a < 3; ++a) {
-        pd.fact_r[d][a] =
-            static_cast<Real>(pd.dims[d][a] - 1) / static_cast<Real>(pd.dims[d + 1][a] - 1);
-        pd.fact_p[d][a] =
-            static_cast<Real>(pd.dims[d + 1][a] - 1) / static_cast<Real>(pd.dims[d][a] - 1);
-      }
-      total_ws_elems +=
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-      total_ws_elems += 2 * enzo::target::align_up_elements(
-                                static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
-    }
+    init_mg_device_patch_pyramid(h_descs[static_cast<std::size_t>(p)], d_RHS_in[p], d_Sol_in[p],
+                                 TopDims_in[p], tol_in[p], total_ws_elems, max_fine_bottom);
   }
 
   constexpr Eint kNormThreadsPerPatch = 256;
@@ -1831,20 +1968,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 
   std::size_t off = 0;
   for (Eint p = 0; p < num_patches; ++p) {
-    MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    for (Eint d = 0; d < pd.bottom; ++d) {
-      const std::size_t s_cur =
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-      const std::size_t s_nxt =
-          enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
-      pd.def[d] = d_ws + off;
-      off += s_cur;
-      pd.rhs[d + 1] = d_ws + off;
-      off += s_nxt;
-      pd.sol[d + 1] = d_ws + off;
-      off += s_nxt;
-    }
-    pd.def[pd.bottom] = nullptr;
+    bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_ws, off);
   }
 
   const std::size_t nm_bytes = static_cast<std::size_t>(2 * num_patches) * sizeof(Real);
@@ -1900,29 +2024,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         const MGDevicePatchDesc &pd = d_descs[p];
         if (!pd.active || dep >= pd.fine_bottom)
           continue;
-        const Eint d1 = pd.dims[dep][0];
-        const Eint d2 = pd.dims[dep][1];
-        const Eint d3 = pd.dims[dep][2];
-        const Eint nx = d1 - 2;
-        const Eint ny = d2 - 2;
-        const Eint nz = d3 - 2;
-        const Eint hx = (nx + 1) / 2;
-        const Eint nhalf = hx * ny * nz;
-        const Eint c = w - p * half_mi;
-        if (c >= nhalf)
-          continue;
-        const Eint row = c / hx;
-        const Eint ih = c - row * hx;
-        const Eint kk = row / ny;
-        const Eint jj = row - kk * ny;
-        const Eint k = kk + 1;
-        const Eint j = jj + 1;
-        const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-        if (i < d1 - 1) {
-          const Eint plane = d1 * d2;
-          mg_rbgs_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(k * plane + j * d1 + i),
-                          static_cast<int>(d1), static_cast<int>(plane), pd.h3[dep], coef3);
-        }
+        mg_relax_rbgs_cell_div_3d(pd, dep, ipass, w - p * half_mi, coef3);
       }
     }
   };
@@ -1942,21 +2044,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
       const Eint idx = w - p * mc;
       if (idx >= pd.size[dep])
         continue;
-      const Eint d1 = pd.dims[dep][0];
-      const Eint d2 = pd.dims[dep][1];
-      const Eint d3 = pd.dims[dep][2];
-      const Eint plane = d1 * d2;
-      const Eint k = idx / plane;
-      const Eint rem = idx - k * plane;
-      const Eint j = rem / d1;
-      const Eint i = rem - j * d1;
-      if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
-        pd.def[dep][idx] =
-            mg_defect_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(idx), static_cast<int>(d1),
-                              static_cast<int>(plane), pd.h3_neg[dep]);
-      } else {
-        pd.def[dep][idx] = Real(0.0);
-      }
+      mg_defect_cell_div_3d(pd, dep, idx);
     }
   };
 
@@ -1975,20 +2063,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
       const Eint c = w - p * mc;
       if (c >= pd.size[dep + 1])
         continue;
-      const Eint dd1 = pd.dims[dep + 1][0];
-      const Eint dd2 = pd.dims[dep + 1][1];
-      const Eint dd3 = pd.dims[dep + 1][2];
-      const Eint dplane = dd1 * dd2;
-      const Eint k = c / dplane;
-      const Eint rem = c - k * dplane;
-      const Eint j = rem / dd1;
-      const Eint i = rem - j * dd1;
-      pd.rhs[dep + 1][c] = mg_restrict_point_3d(
-          pd.def[dep], static_cast<int>(pd.dims[dep][0]), static_cast<int>(pd.dims[dep][1]),
-          static_cast<int>(pd.dims[dep][2]), static_cast<int>(dd1), static_cast<int>(dd2),
-          static_cast<int>(dd3), pd.fact_r[dep], static_cast<int>(i), static_cast<int>(j),
-          static_cast<int>(k));
-      pd.sol[dep + 1][c] = Real(0.0);
+      mg_restrict_cell_div_3d(pd, dep, c);
     }
   };
 
@@ -2007,17 +2082,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
       const Eint c = w - p * mc;
       if (c >= pd.size[dep])
         continue;
-      const Eint dd1 = pd.dims[dep][0];
-      const Eint dd2 = pd.dims[dep][1];
-      const Eint dplane = dd1 * dd2;
-      const Eint k = c / dplane;
-      const Eint rem = c - k * dplane;
-      const Eint j = rem / dd1;
-      const Eint i = rem - j * dd1;
-      pd.sol[dep][c] += mg_prolong_point_3d(
-          pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]),
-          static_cast<int>(pd.dims[dep + 1][1]), static_cast<int>(pd.dims[dep + 1][2]),
-          pd.fact_p[dep], static_cast<int>(i), static_cast<int>(j), static_cast<int>(k));
+      mg_prolong_add_cell_div_3d(pd, dep, c);
     }
   };
 
@@ -2034,105 +2099,43 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
       const Eint bot = pd.bottom;
 #pragma omp parallel
       {
+        auto calc_nhalf = [&](Eint dep) -> Eint {
+          const Eint nx = pd.dims[dep][0] - 2;
+          const Eint ny = pd.dims[dep][1] - 2;
+          const Eint nz = pd.dims[dep][2] - 2;
+          return ((nx + 1) / 2) * ny * nz;
+        };
         /* Coarse down-sweep: fb .. bot - 1 */
         for (Eint dep = fb; dep < bot; ++dep) {
-          const Eint d1 = pd.dims[dep][0];
-          const Eint d2 = pd.dims[dep][1];
-          const Eint d3 = pd.dims[dep][2];
-          const Eint plane = d1 * d2;
-          const Real h3 = pd.h3[dep];
-          const Real h3_neg = pd.h3_neg[dep];
-          const Eint nx = d1 - 2;
-          const Eint ny = d2 - 2;
-          const Eint nz = d3 - 2;
-          const Eint hx = (nx + 1) / 2;
-          const Eint nhalf = hx * ny * nz;
-          Real *sol = pd.sol[dep];
-          Real *rhs = pd.rhs[dep];
-          Real *def = pd.def[dep];
-
+          const Eint nhalf = calc_nhalf(dep);
           for (Eint sm = 0; sm < PRE_SMOOTH; ++sm) {
             for (Eint ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
               for (Eint c = 0; c < nhalf; ++c) {
-                const Eint row = c / hx;
-                const Eint ih = c - row * hx;
-                const Eint kk = row / ny;
-                const Eint jj = row - kk * ny;
-                const Eint k = kk + 1;
-                const Eint j = jj + 1;
-                const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-                if (i < d1 - 1) {
-                  mg_rbgs_cell_3d(sol, rhs, static_cast<int>(k * plane + j * d1 + i),
-                                  static_cast<int>(d1), static_cast<int>(plane), h3, coef3);
-                }
+                mg_relax_rbgs_cell_div_3d(pd, dep, ipass, c, coef3);
               }
             }
           }
 #pragma omp for schedule(static)
           for (Eint idx = 0; idx < pd.size[dep]; ++idx) {
-            const Eint k = idx / plane;
-            const Eint rem = idx - k * plane;
-            const Eint j = rem / d1;
-            const Eint i = rem - j * d1;
-            if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
-              def[idx] = mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
-                                           static_cast<int>(plane), h3_neg);
-            } else {
-              def[idx] = Real(0.0);
-            }
+            mg_defect_cell_div_3d(pd, dep, idx);
           }
 
-          const Eint dd1 = pd.dims[dep + 1][0];
-          const Eint dd2 = pd.dims[dep + 1][1];
-          const Eint dd3 = pd.dims[dep + 1][2];
-          const Eint dplane = dd1 * dd2;
           const Eint dsz = pd.size[dep + 1];
-          Real *nrhs = pd.rhs[dep + 1];
-          Real *nsol = pd.sol[dep + 1];
 #pragma omp for schedule(static)
           for (Eint c = 0; c < dsz; ++c) {
-            const Eint k = c / dplane;
-            const Eint rem = c - k * dplane;
-            const Eint j = rem / dd1;
-            const Eint i = rem - j * dd1;
-            nrhs[c] = mg_restrict_point_3d(
-                def, static_cast<int>(d1), static_cast<int>(d2), static_cast<int>(d3),
-                static_cast<int>(dd1), static_cast<int>(dd2), static_cast<int>(dd3), pd.fact_r[dep],
-                static_cast<int>(i), static_cast<int>(j), static_cast<int>(k));
-            nsol[c] = Real(0.0);
+            mg_restrict_cell_div_3d(pd, dep, c);
           }
         }
 
         /* Bottom solve */
         {
-          const Eint d1 = pd.dims[bot][0];
-          const Eint d2 = pd.dims[bot][1];
-          const Eint d3 = pd.dims[bot][2];
-          const Eint plane = d1 * d2;
-          const Real h3 = pd.h3[bot];
-          const Eint nx = d1 - 2;
-          const Eint ny = d2 - 2;
-          const Eint nz = d3 - 2;
-          const Eint hx = (nx + 1) / 2;
-          const Eint nhalf = hx * ny * nz;
-          Real *sol = pd.sol[bot];
-          Real *rhs = pd.rhs[bot];
+          const Eint nhalf = calc_nhalf(bot);
           for (Eint sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
             for (Eint ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
               for (Eint c = 0; c < nhalf; ++c) {
-                const Eint row = c / hx;
-                const Eint ih = c - row * hx;
-                const Eint kk = row / ny;
-                const Eint jj = row - kk * ny;
-                const Eint k = kk + 1;
-                const Eint j = jj + 1;
-                const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-                if (i < d1 - 1) {
-                  mg_rbgs_cell_3d(sol, rhs, static_cast<int>(k * plane + j * d1 + i),
-                                  static_cast<int>(d1), static_cast<int>(plane), h3, coef3);
-                }
+                mg_relax_rbgs_cell_div_3d(pd, bot, ipass, c, coef3);
               }
             }
           }
@@ -2140,49 +2143,18 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 
         /* Coarse up-sweep: bot - 1 .. fb */
         for (Eint dep = bot - 1; dep >= fb; --dep) {
-          const Eint d1 = pd.dims[dep][0];
-          const Eint d2 = pd.dims[dep][1];
-          const Eint d3 = pd.dims[dep][2];
-          const Eint plane = d1 * d2;
           const Eint sz = pd.size[dep];
-          const Eint sd1 = pd.dims[dep + 1][0];
-          const Eint sd2 = pd.dims[dep + 1][1];
-          const Eint sd3 = pd.dims[dep + 1][2];
-          Real *sol = pd.sol[dep];
-          Real *csol = pd.sol[dep + 1];
-          Real *rhs = pd.rhs[dep];
 #pragma omp for schedule(static)
           for (Eint c = 0; c < sz; ++c) {
-            const Eint k = c / plane;
-            const Eint rem = c - k * plane;
-            const Eint j = rem / d1;
-            const Eint i = rem - j * d1;
-            sol[c] += mg_prolong_point_3d(
-                csol, static_cast<int>(sd1), static_cast<int>(sd2), static_cast<int>(sd3),
-                pd.fact_p[dep], static_cast<int>(i), static_cast<int>(j), static_cast<int>(k));
+            mg_prolong_add_cell_div_3d(pd, dep, c);
           }
 
-          const Real h3 = pd.h3[dep];
-          const Eint nx = d1 - 2;
-          const Eint ny = d2 - 2;
-          const Eint nz = d3 - 2;
-          const Eint hx = (nx + 1) / 2;
-          const Eint nhalf = hx * ny * nz;
+          const Eint nhalf = calc_nhalf(dep);
           for (Eint sm = 0; sm < POST_SMOOTH; ++sm) {
             for (Eint ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
               for (Eint c = 0; c < nhalf; ++c) {
-                const Eint row = c / hx;
-                const Eint ih = c - row * hx;
-                const Eint kk = row / ny;
-                const Eint jj = row - kk * ny;
-                const Eint k = kk + 1;
-                const Eint j = jj + 1;
-                const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-                if (i < d1 - 1) {
-                  mg_rbgs_cell_3d(sol, rhs, static_cast<int>(k * plane + j * d1 + i),
-                                  static_cast<int>(d1), static_cast<int>(plane), h3, coef3);
-                }
+                mg_relax_rbgs_cell_div_3d(pd, dep, ipass, c, coef3);
               }
             }
           }
@@ -2203,27 +2175,10 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
     is_device_ptr(d_descs) reduction(+ : lsq, lmn) firstprivate(sz0, nw)
         for (Eint wid = 0; wid < nw; ++wid) {
           const MGDevicePatchDesc &pd = d_descs[0];
-          const Eint d1 = pd.dims[0][0];
-          const Eint d2 = pd.dims[0][1];
-          const Eint d3 = pd.dims[0][2];
-          const Eint plane = d1 * d2;
-          Real *sol = pd.sol[0];
-          Real *rhs = pd.rhs[0];
-          const Real h3_neg = pd.h3_neg[0];
           Real loc_sq = Real(0.0);
           Real loc_mn = Real(0.0);
           for (Eint idx = wid; idx < sz0; idx += nw) {
-            loc_mn += enzo::abs(sol[idx]);
-            const Eint k = idx / plane;
-            const Eint rem = idx - k * plane;
-            const Eint j = rem / d1;
-            const Eint i = rem - j * d1;
-            if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
-              const Real dv =
-                  mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
-                                    static_cast<int>(plane), h3_neg);
-              loc_sq += dv * dv;
-            }
+            mg_norm_accum_cell_div_3d(pd, idx, loc_sq, loc_mn);
           }
           lsq += loc_sq;
           lmn += loc_mn;
@@ -2242,26 +2197,9 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         Real lsq = Real(0.0);
         Real lmn = Real(0.0);
         if (pd.active) {
-          const Eint d1 = pd.dims[0][0];
-          const Eint d2 = pd.dims[0][1];
-          const Eint d3 = pd.dims[0][2];
-          const Eint plane = d1 * d2;
           const Eint sz = pd.size[0];
-          Real *sol = pd.sol[0];
-          Real *rhs = pd.rhs[0];
-          const Real h3_neg = pd.h3_neg[0];
           for (Eint idx = tid; idx < sz; idx += kNormThreadsPerPatch) {
-            lmn += enzo::abs(sol[idx]);
-            const Eint k = idx / plane;
-            const Eint rem = idx - k * plane;
-            const Eint j = rem / d1;
-            const Eint i = rem - j * d1;
-            if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
-              const Real dv =
-                  mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
-                                    static_cast<int>(plane), h3_neg);
-              lsq += dv * dv;
-            }
+            mg_norm_accum_cell_div_3d(pd, idx, lsq, lmn);
           }
         }
         d_nm_part[(2 * p) * kNormThreadsPerPatch + tid] = lsq;
@@ -2351,29 +2289,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         const MGDevicePatchDesc &pd = d_descs[p];
         if (!pd.active)
           continue;
-        const Eint d1 = pd.dims[0][0];
-        const Eint d2 = pd.dims[0][1];
-        const Eint d3 = pd.dims[0][2];
-        const Eint nx = d1 - 2;
-        const Eint ny = d2 - 2;
-        const Eint nz = d3 - 2;
-        const Eint hx = (nx + 1) / 2;
-        const Eint nhalf = hx * ny * nz;
-        const Eint c = w - p * half_mi;
-        if (c >= nhalf)
-          continue;
-        const Eint row = c / hx;
-        const Eint ih = c - row * hx;
-        const Eint kk = row / ny;
-        const Eint jj = row - kk * ny;
-        const Eint k = kk + 1;
-        const Eint j = jj + 1;
-        const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-        if (i < d1 - 1) {
-          const Eint plane = d1 * d2;
-          mg_rbgs_cell_3d(pd.sol[0], pd.rhs[0], static_cast<int>(k * plane + j * d1 + i),
-                          static_cast<int>(d1), static_cast<int>(plane), pd.h3[0], coef3);
-        }
+        mg_relax_rbgs_cell_div_3d(pd, 0, ipass, w - p * half_mi, coef3);
       }
     }
     repeat++;
@@ -2529,30 +2445,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (Rank == 3 && inner_nt > 1 && Size[0] >= 2048) {
     const Real coef3 = Real(1.0) / Real(6.0);
-    const Real r_coef3 = Real(0.52);
-    const Real p_half = Real(0.5001);
     const Eint par_thresh = 2048;
     // Pre-zero all defect boundaries once (interior is overwritten each defect call).
     for (Eint dep = 0; dep < bottom; dep++) {
-      const Eint d1 = Dims[0][dep], d2 = Dims[1][dep], d3 = Dims[2][dep];
-      const Eint plane = d1 * d2;
-      Real *def = defect[dep];
-      for (Eint j = 0; j < d2; j++) {
-        for (Eint ii = 0; ii < d1; ii++) {
-          def[j * d1 + ii] = 0.0;
-          def[(d3 - 1) * plane + j * d1 + ii] = 0.0;
-        }
-      }
-      for (Eint k = 1; k < d3 - 1; k++) {
-        for (Eint ii = 0; ii < d1; ii++) {
-          def[k * plane + ii] = 0.0;
-          def[k * plane + (d2 - 1) * d1 + ii] = 0.0;
-        }
-        for (Eint j = 1; j < d2 - 1; j++) {
-          def[k * plane + j * d1] = 0.0;
-          def[k * plane + j * d1 + d1 - 1] = 0.0;
-        }
-      }
+      zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
     }
 
     // Find deepest level that runs in parallel; everything below runs in ONE single block.
@@ -2602,9 +2498,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #pragma omp simd
 #endif
               for (Eint ii = istart; ii < d1 - 1; ii += 2) {
-                const Eint idx = base + ii;
-                sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                                    sol[idx - plane] + sol[idx + plane] - h3 * rhs[idx]);
+                mg_rbgs_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3, coef3);
               }
             }
           }
@@ -2630,10 +2524,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #pragma omp simd
 #endif
             for (Eint ii = 1; ii < d1 - 1; ii++) {
-              const Eint idx = base + ii;
-              def[idx] = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                               sol[idx - plane] + sol[idx + plane] - Real(6.0) * sol[idx]) +
-                         rhs[idx];
+              def[base + ii] = mg_defect_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3);
             }
           }
         }
@@ -2659,11 +2550,8 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
               lmn += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
               for (Eint ii = 1; ii < d1 - 1; ii++) {
                 const Eint idx = base + ii;
-                const Real s0 = sol[idx];
-                lmn += fabs(s0);
-                const Real dv = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                                      sol[idx - plane] + sol[idx + plane] - Real(6.0) * s0) +
-                                rhs[idx];
+                lmn += fabs(sol[idx]);
+                const Real dv = mg_defect_cell_3d<false, Eint>(sol, rhs, idx, d1, plane, h3);
                 lsq += static_cast<double>(dv) * static_cast<double>(dv);
               }
             } else {
@@ -2714,110 +2602,23 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #endif
           for (Eint k = 1; k < dd3 - 1; k++) {
             for (Eint j = 1; j < dd2 - 1; j++) {
-              const Real z = Real(k) * fact3 + Real(0.5);
-              const Eint k1 = static_cast<Eint>(z);
-              const Real tmz = Real(k1 + 1) - z;
-              const Real tpz = z - Real(k1);
-              const Real dzm = Real(0.5) * tmz * tmz;
-              const Real dzp = Real(0.5) * tpz * tpz;
-              const Real dz0 = Real(1.0) - dzp - dzm;
-
-              const Real y = Real(j) * fact2 + Real(0.5);
-              const Eint j1 = static_cast<Eint>(y);
-              const Real tmy = Real(j1 + 1) - y;
-              const Real tpy = y - Real(j1);
-              const Real dym = Real(0.5) * tmy * tmy;
-              const Real dyp = Real(0.5) * tpy * tpy;
-              const Real dy0 = Real(1.0) - dyp - dym;
-
-              const Eint dbase = k * dplane + j * dd1;
-              const Eint skm = (k1 - 1) * splane;
-              const Eint sk0 = k1 * splane;
-              const Eint skp = (k1 + 1) * splane;
-              const Eint sjm = (j1 - 1) * sd1;
-              const Eint sj0 = j1 * sd1;
-              const Eint sjp = (j1 + 1) * sd1;
-
-              for (Eint ii = 1; ii < dd1 - 1; ii++) {
-                const Real x = Real(ii) * fact1 + Real(0.5);
-                const Eint i1 = static_cast<Eint>(x);
-                const Real tmx = Real(i1 + 1) - x;
-                const Real tpx = x - Real(i1);
-                const Real dxm = Real(0.5) * tmx * tmx;
-                const Real dxp = Real(0.5) * tpx * tpx;
-                const Real dx0 = Real(1.0) - dxp - dxm;
-
-                const Real p_km = (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
-                                   src[skm + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
-                                   src[skm + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
-                                   src[skm + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                const Real p_k0 = (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
-                                   src[sk0 + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
-                                   src[sk0 + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
-                                   src[sk0 + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                const Real p_kp = (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
-                                   src[skp + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
-                                   src[skp + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
-                                   src[skp + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
-              }
-              dst[dbase] = src[sk0 + sj0];
-              dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1,
+                                            fact2, fact3);
             }
           }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
           for (Eint k = 1; k < dd3 - 1; k++) {
-            const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
-            const Eint sk0 = k1 * splane;
-            const Eint dbase0 = k * dplane;
-            const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
-            for (Eint ii = 0; ii < dd1; ii++) {
-              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-              if (i1 < 0)
-                i1 = 0;
-              if (i1 >= sd1)
-                i1 = sd1 - 1;
-              dst[dbase0 + ii] = src[sk0 + i1];
-              dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
-            }
+            mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
+                                      fact3);
           }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
           for (Eint j = 0; j < dd2; j++) {
-            Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
-            if (j1 < 0)
-              j1 = 0;
-            if (j1 >= sd2)
-              j1 = sd2 - 1;
-            const Eint dbase0 = j * dd1;
-            const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
-            for (Eint ii = 0; ii < dd1; ii++) {
-              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-              if (i1 < 0)
-                i1 = 0;
-              if (i1 >= sd1)
-                i1 = sd1 - 1;
-              dst[dbase0 + ii] = src[j1 * sd1 + i1];
-              dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
-            }
+            mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1,
+                                      fact2);
           }
 #ifdef _OPENMP
 #pragma omp for schedule(static)
@@ -2830,70 +2631,8 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #endif
           for (Eint k = 1; k < dd3 - 1; k++) {
             for (Eint j = 1; j < dd2 - 1; j++) {
-              const Real z = Real(k) * fact3 + Real(0.5);
-              const Eint k1 = static_cast<Eint>(z);
-              const Real tmz = Real(k1 + 1) - z;
-              const Real tpz = z - Real(k1);
-              const Real dzm = Real(0.5) * tmz * tmz;
-              const Real dzp = Real(0.5) * tpz * tpz;
-              const Real dz0 = Real(1.0) - dzp - dzm;
-
-              const Real y = Real(j) * fact2 + Real(0.5);
-              const Eint j1 = static_cast<Eint>(y);
-              const Real tmy = Real(j1 + 1) - y;
-              const Real tpy = y - Real(j1);
-              const Real dym = Real(0.5) * tmy * tmy;
-              const Real dyp = Real(0.5) * tpy * tpy;
-              const Real dy0 = Real(1.0) - dyp - dym;
-
-              const Eint dbase = k * dplane + j * dd1;
-              const Eint skm = (k1 - 1) * splane;
-              const Eint sk0 = k1 * splane;
-              const Eint skp = (k1 + 1) * splane;
-              const Eint sjm = (j1 - 1) * sd1;
-              const Eint sj0 = j1 * sd1;
-              const Eint sjp = (j1 + 1) * sd1;
-
-              for (Eint ii = 1; ii < dd1 - 1; ii++) {
-                const Real x = Real(ii) * fact1 + Real(0.5);
-                const Eint i1 = static_cast<Eint>(x);
-                const Real tmx = Real(i1 + 1) - x;
-                const Real tpx = x - Real(i1);
-                const Real dxm = Real(0.5) * tmx * tmx;
-                const Real dxp = Real(0.5) * tpx * tpx;
-                const Real dx0 = Real(1.0) - dxp - dxm;
-
-                const Real p_km = (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
-                                   src[skm + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
-                                   src[skm + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
-                                   src[skm + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                const Real p_k0 = (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
-                                   src[sk0 + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
-                                   src[sk0 + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
-                                   src[sk0 + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                const Real p_kp = (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
-                                   src[skp + sjm + i1 + 1] * dxp) *
-                                      dym +
-                                  (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
-                                   src[skp + sj0 + i1 + 1] * dxp) *
-                                      dy0 +
-                                  (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
-                                   src[skp + sjp + i1 + 1] * dxp) *
-                                      dyp;
-                dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
-              }
-              dst[dbase] = src[sk0 + sj0];
-              dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+              mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1,
+                                            fact2, fact3);
             }
           }
         }
@@ -2907,44 +2646,14 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
         const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
         const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-        const Real edge1 = Real(sd1) - p_half;
-        const Real edge2 = Real(sd2) - p_half;
-        const Real edge3 = Real(sd3) - p_half;
-        const Eint splane = sd1 * sd2;
         const Eint dplane = dd1 * dd2;
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static)
 #endif
         for (Eint k = 0; k < dd3; k++) {
           for (Eint j = 0; j < dd2; j++) {
-            const Real z = enzo::min(enzo::max(Real(k) * fact3 + Real(0.5), p_half), edge3);
-            const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
-            const Real dz = Real(k1 + 1) + Real(0.5) - z;
-            const Real om_dz = Real(1.0) - dz;
-
-            const Real y = enzo::min(enzo::max(Real(j) * fact2 + Real(0.5), p_half), edge2);
-            const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
-            const Real dy = Real(j1 + 1) + Real(0.5) - y;
-            const Real om_dy = Real(1.0) - dy;
-
-            const Eint dbase = k * dplane + j * dd1;
-            const Eint s00 = k1 * splane + j1 * sd1;
-            const Eint s01 = s00 + sd1;
-            const Eint s10 = s00 + splane;
-            const Eint s11 = s01 + splane;
-
-            for (Eint ii = 0; ii < dd1; ii++) {
-              const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
-              const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
-              const Real dx = Real(i1 + 1) + Real(0.5) - x;
-              const Real om_dx = Real(1.0) - dx;
-
-              const Real w00 = (src[s00 + i1] * dx + src[s00 + i1 + 1] * om_dx) * dy +
-                               (src[s01 + i1] * dx + src[s01 + i1 + 1] * om_dx) * om_dy;
-              const Real w10 = (src[s10 + i1] * dx + src[s10 + i1 + 1] * om_dx) * dy +
-                               (src[s11 + i1] * dx + src[s11 + i1 + 1] * om_dx) * om_dy;
-              dst[dbase + ii] += w00 * dz + w10 * om_dz;
-            }
+            mg_prolong_add_row_host(src, dst, sd1, sd2, sd3, dd1, dplane, k, j, fact1, fact2,
+                                    fact3);
           }
         }
       };
@@ -2980,37 +2689,12 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
               const Eint splane = sd1 * sd2;
               const Eint dplane = dd1 * dd2;
               for (Eint k = 1; k < dd3 - 1; k++) {
-                const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
-                const Eint sk0 = k1 * splane;
-                const Eint dbase0 = k * dplane;
-                const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
-                for (Eint ii = 0; ii < dd1; ii++) {
-                  Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-                  if (i1 < 0)
-                    i1 = 0;
-                  if (i1 >= sd1)
-                    i1 = sd1 - 1;
-                  dst[dbase0 + ii] = src[sk0 + i1];
-                  dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
-                }
+                mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
+                                          fact3);
               }
               for (Eint j = 0; j < dd2; j++) {
-                Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
-                if (j1 < 0)
-                  j1 = 0;
-                if (j1 >= sd2)
-                  j1 = sd2 - 1;
-                const Eint dbase0 = j * dd1;
-                const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
-                for (Eint ii = 0; ii < dd1; ii++) {
-                  Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-                  if (i1 < 0)
-                    i1 = 0;
-                  if (i1 >= sd1)
-                    i1 = sd1 - 1;
-                  dst[dbase0 + ii] = src[j1 * sd1 + i1];
-                  dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
-                }
+                mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j,
+                                          fact1, fact2);
               }
               for (Eint ii = 0; ii < Size[par_bottom]; ii++)
                 Solution[par_bottom][ii] = 0;
@@ -3302,25 +2986,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
       ws_ptr += Size[b][d + 1];
     }
     // Pre-zero defect[b][0] boundary faces once.
-    const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
-    const Eint plane = d1 * d2;
-    Real *def = defect[b][0];
-    for (Eint j = 0; j < d2; j++) {
-      for (Eint ii = 0; ii < d1; ii++) {
-        def[j * d1 + ii] = 0.0;
-        def[(d3 - 1) * plane + j * d1 + ii] = 0.0;
-      }
-    }
-    for (Eint k = 1; k < d3 - 1; k++) {
-      for (Eint ii = 0; ii < d1; ii++) {
-        def[k * plane + ii] = 0.0;
-        def[k * plane + (d2 - 1) * d1 + ii] = 0.0;
-      }
-      for (Eint j = 1; j < d2 - 1; j++) {
-        def[k * plane + j * d1] = 0.0;
-        def[k * plane + j * d1 + d1 - 1] = 0.0;
-      }
-    }
+    zero_3d_boundary_faces(defect[b][0], Dims[b][0][0], Dims[b][1][0], Dims[b][2][0]);
   }
 
   struct BatchLine {
@@ -3358,8 +3024,6 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
   Eint n_coarse_int = static_cast<Eint>(coarse_int_lines.size());
 
   const Real coef3 = Real(1.0) / Real(6.0);
-  const Real r_coef3 = Real(0.52);
-  const Real p_half = Real(0.5001);
   Eint Rank = 3;
 
   Real tol_check[kMaxBatch];
@@ -3411,9 +3075,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 #pragma omp simd
 #endif
           for (Eint ii = istart; ii < d1 - 1; ii += 2) {
-            const Eint idx = base + ii;
-            sol[idx] = coef3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                                sol[idx - plane] + sol[idx + plane] - h3 * rhs[idx]);
+            mg_rbgs_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3, coef3);
           }
         }
       }
@@ -3445,11 +3107,8 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           lmn[b] += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
           for (Eint ii = 1; ii < d1 - 1; ii++) {
             const Eint idx = base + ii;
-            const Real s0 = sol[idx];
-            lmn[b] += fabs(s0);
-            const Real dv = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                                  sol[idx - plane] + sol[idx + plane] - Real(6.0) * s0) +
-                            rhs[idx];
+            lmn[b] += fabs(sol[idx]);
+            const Real dv = mg_defect_cell_3d<false, Eint>(sol, rhs, idx, d1, plane, h3);
             lsq[b] += static_cast<double>(dv) * static_cast<double>(dv);
           }
         } else {
@@ -3534,10 +3193,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           Real *def = defect[b][0];
           const Eint base = (k * d2 + j) * d1;
           for (Eint ii = 1; ii < d1 - 1; ii++) {
-            const Eint idx = base + ii;
-            def[idx] = h3 * (sol[idx - 1] + sol[idx + 1] + sol[idx - d1] + sol[idx + d1] +
-                             sol[idx - plane] + sol[idx + plane] - Real(6.0) * sol[idx]) +
-                       rhs[idx];
+            def[base + ii] = mg_defect_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3);
           }
         }
 
@@ -3560,61 +3216,8 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
           const Eint splane = sd1 * sd2;
           const Eint dplane = dd1 * dd2;
-
-          const Real z = Real(k) * fact3 + Real(0.5);
-          const Eint k1 = static_cast<Eint>(z);
-          const Real tmz = Real(k1 + 1) - z, tpz = z - Real(k1);
-          const Real dzm = Real(0.5) * tmz * tmz, dzp = Real(0.5) * tpz * tpz;
-          const Real dz0 = Real(1.0) - dzp - dzm;
-
-          const Real y = Real(j) * fact2 + Real(0.5);
-          const Eint j1 = static_cast<Eint>(y);
-          const Real tmy = Real(j1 + 1) - y, tpy = y - Real(j1);
-          const Real dym = Real(0.5) * tmy * tmy, dyp = Real(0.5) * tpy * tpy;
-          const Real dy0 = Real(1.0) - dyp - dym;
-
-          const Eint dbase = k * dplane + j * dd1;
-          const Eint skm = (k1 - 1) * splane, sk0 = k1 * splane, skp = (k1 + 1) * splane;
-          const Eint sjm = (j1 - 1) * sd1, sj0 = j1 * sd1, sjp = (j1 + 1) * sd1;
-
-          for (Eint ii = 1; ii < dd1 - 1; ii++) {
-            const Real x = Real(ii) * fact1 + Real(0.5);
-            const Eint i1 = static_cast<Eint>(x);
-            const Real tmx = Real(i1 + 1) - x, tpx = x - Real(i1);
-            const Real dxm = Real(0.5) * tmx * tmx, dxp = Real(0.5) * tpx * tpx;
-            const Real dx0 = Real(1.0) - dxp - dxm;
-
-            const Real p_km = (src[skm + sjm + i1 - 1] * dxm + src[skm + sjm + i1] * dx0 +
-                               src[skm + sjm + i1 + 1] * dxp) *
-                                  dym +
-                              (src[skm + sj0 + i1 - 1] * dxm + src[skm + sj0 + i1] * dx0 +
-                               src[skm + sj0 + i1 + 1] * dxp) *
-                                  dy0 +
-                              (src[skm + sjp + i1 - 1] * dxm + src[skm + sjp + i1] * dx0 +
-                               src[skm + sjp + i1 + 1] * dxp) *
-                                  dyp;
-            const Real p_k0 = (src[sk0 + sjm + i1 - 1] * dxm + src[sk0 + sjm + i1] * dx0 +
-                               src[sk0 + sjm + i1 + 1] * dxp) *
-                                  dym +
-                              (src[sk0 + sj0 + i1 - 1] * dxm + src[sk0 + sj0 + i1] * dx0 +
-                               src[sk0 + sj0 + i1 + 1] * dxp) *
-                                  dy0 +
-                              (src[sk0 + sjp + i1 - 1] * dxm + src[sk0 + sjp + i1] * dx0 +
-                               src[sk0 + sjp + i1 + 1] * dxp) *
-                                  dyp;
-            const Real p_kp = (src[skp + sjm + i1 - 1] * dxm + src[skp + sjm + i1] * dx0 +
-                               src[skp + sjm + i1 + 1] * dxp) *
-                                  dym +
-                              (src[skp + sj0 + i1 - 1] * dxm + src[skp + sj0 + i1] * dx0 +
-                               src[skp + sj0 + i1 + 1] * dxp) *
-                                  dy0 +
-                              (src[skp + sjp + i1 - 1] * dxm + src[skp + sjp + i1] * dx0 +
-                               src[skp + sjp + i1 + 1] * dxp) *
-                                  dyp;
-            dst[dbase + ii] = r_coef3 * (p_km * dzm + p_k0 * dz0 + p_kp * dzp);
-          }
-          dst[dbase] = src[sk0 + sj0];
-          dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+          mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
+                                        fact3);
         }
 
         // Complete RHS[b][1] boundary faces, zero Solution[b][1], and run coarse sub-V-cycles
@@ -3635,37 +3238,12 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           const Eint splane = sd1 * sd2;
           const Eint dplane = dd1 * dd2;
           for (Eint k = 1; k < dd3 - 1; k++) {
-            const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
-            const Eint sk0 = k1 * splane;
-            const Eint dbase0 = k * dplane;
-            const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
-            for (Eint ii = 0; ii < dd1; ii++) {
-              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-              if (i1 < 0)
-                i1 = 0;
-              if (i1 >= sd1)
-                i1 = sd1 - 1;
-              dst[dbase0 + ii] = src[sk0 + i1];
-              dst[dbase1 + ii] = src[sk0 + (sd2 - 1) * sd1 + i1];
-            }
+            mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
+                                      fact3);
           }
           for (Eint j = 0; j < dd2; j++) {
-            Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
-            if (j1 < 0)
-              j1 = 0;
-            if (j1 >= sd2)
-              j1 = sd2 - 1;
-            const Eint dbase0 = j * dd1;
-            const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
-            for (Eint ii = 0; ii < dd1; ii++) {
-              Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
-              if (i1 < 0)
-                i1 = 0;
-              if (i1 >= sd1)
-                i1 = sd1 - 1;
-              dst[dbase0 + ii] = src[j1 * sd1 + i1];
-              dst[dbase1 + ii] = src[(sd3 - 1) * splane + j1 * sd1 + i1];
-            }
+            mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1,
+                                      fact2);
           }
           for (Eint ii = 0; ii < Size[b][1]; ii++)
             Solution[b][1][ii] = 0;
@@ -3718,40 +3296,8 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
           const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
           const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
           const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-          const Real edge1 = Real(sd1) - p_half;
-          const Real edge2 = Real(sd2) - p_half;
-          const Real edge3 = Real(sd3) - p_half;
-          const Eint splane = sd1 * sd2;
           const Eint dplane = dd1 * dd2;
-
-          const Real z = enzo::min(enzo::max(Real(k) * fact3 + Real(0.5), p_half), edge3);
-          const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
-          const Real dz = Real(k1 + 1) + Real(0.5) - z;
-          const Real om_dz = Real(1.0) - dz;
-
-          const Real y = enzo::min(enzo::max(Real(j) * fact2 + Real(0.5), p_half), edge2);
-          const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
-          const Real dy = Real(j1 + 1) + Real(0.5) - y;
-          const Real om_dy = Real(1.0) - dy;
-
-          const Eint dbase = k * dplane + j * dd1;
-          const Eint s00 = k1 * splane + j1 * sd1;
-          const Eint s01 = s00 + sd1;
-          const Eint s10 = s00 + splane;
-          const Eint s11 = s01 + splane;
-
-          for (Eint ii = 0; ii < dd1; ii++) {
-            const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
-            const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
-            const Real dx = Real(i1 + 1) + Real(0.5) - x;
-            const Real om_dx = Real(1.0) - dx;
-
-            const Real w00 = (src[s00 + i1] * dx + src[s00 + i1 + 1] * om_dx) * dy +
-                             (src[s01 + i1] * dx + src[s01 + i1 + 1] * om_dx) * om_dy;
-            const Real w10 = (src[s10 + i1] * dx + src[s10 + i1 + 1] * om_dx) * dy +
-                             (src[s11 + i1] * dx + src[s11 + i1 + 1] * om_dx) * om_dy;
-            dst[dbase + ii] += w00 * dz + w10 * om_dz;
-          }
+          mg_prolong_add_row_host(src, dst, sd1, sd2, sd3, dd1, dplane, k, j, fact1, fact2, fact3);
         }
 
         for (Eint sm = 0; sm < POST_SMOOTH; sm++)

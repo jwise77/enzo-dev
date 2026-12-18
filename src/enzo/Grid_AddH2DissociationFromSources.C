@@ -23,6 +23,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -44,6 +45,63 @@
 static double CalculateH2IICrossSection(Real Energy);
 static double CalculateIRCrossSection(Real Energy);
 static double JeansLength(Real T, Real dens, Real density_units);
+
+namespace {
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline Real lw_inv_r2_contrib(double kdr2_d, double r2, double dil_r2_d) noexcept {
+  const double r2c = (r2 < dil_r2_d) ? dil_r2_d : r2;
+  return static_cast<Real>(kdr2_d / r2c);
+}
+
+inline double periodic_dist_sq_3d(FLOAT cx, FLOAT cy, FLOAT cz, FLOAT px, FLOAT py, FLOAT pz,
+                                  FLOAT dw0, FLOAT dw1, FLOAT dw2) noexcept {
+  FLOAT dx = enzo::abs(cx - px);
+  dx = enzo::min(dx, dw0 - dx);
+  FLOAT dy = enzo::abs(cy - py);
+  dy = enzo::min(dy, dw1 - dy);
+  FLOAT dz = enzo::abs(cz - pz);
+  dz = enzo::min(dz, dw2 - dz);
+  const double dx_d = static_cast<double>(dx);
+  const double dy_d = static_cast<double>(dy);
+  const double dz_d = static_cast<double>(dz);
+  return dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
+}
+
+ENZO_END_DECLARE_TARGET
+
+template <bool Overwrite>
+inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, const FLOAT *ddr2_y,
+                                    const FLOAT *ddr2_z, Eint nx_act, Eint ny_act, Eint nz_act,
+                                    Eint gs0, Eint gs1, Eint gs2, Eint gdim0, Eint gdim1,
+                                    double kdr2_d, double dil_r2_d,
+                                    [[maybe_unused]] bool par_k) noexcept {
+#ifdef _OPENMP
+#pragma omp parallel for if (par_k) schedule(static)
+#endif
+  for (Eint kk = 0; kk < nz_act; kk++) {
+    const double z2 = static_cast<double>(ddr2_z[kk]);
+    for (Eint jj = 0; jj < ny_act; jj++) {
+      const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
+      const std::size_t base = enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (Eint ii = 0; ii < nx_act; ii++) {
+        const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
+        const Real contrib = lw_inv_r2_contrib(kdr2_d, r2, dil_r2_d);
+        if constexpr (Overwrite) {
+          kdiss_field[base + static_cast<std::size_t>(ii)] = contrib;
+        } else {
+          kdiss_field[base + static_cast<std::size_t>(ii)] += contrib;
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
 Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   Star *cstar;
   FLOAT DomainWidth[MAX_DIMENSION];
@@ -271,9 +329,10 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 #endif
         for (Eint kk = 0; kk < nz_act; kk++) {
           for (Eint jj = 0; jj < ny_act; jj++) {
-            const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
+            const std::size_t base =
+                enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
             for (Eint ii = 0; ii < nx_act; ii++)
-              kdiss_field[base + ii] = Real(0.0);
+              kdiss_field[base + static_cast<std::size_t>(ii)] = Real(0.0);
           }
         }
         kdissH2IActiveNonZero = FALSE;
@@ -295,43 +354,12 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
         const bool overwrite_pass = (can_overwrite_first && si == 0);
 
         if (overwrite_pass) {
-#ifdef _OPENMP
-#pragma omp parallel for if (par_k) schedule(static)
-#endif
-          for (Eint kk = 0; kk < nz_act; kk++) {
-            const double z2 = static_cast<double>(ddr2_z[kk]);
-            for (Eint jj = 0; jj < ny_act; jj++) {
-              const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
-              const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-              for (Eint ii = 0; ii < nx_act; ii++) {
-                const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
-                const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
-                kdiss_field[base + ii] = static_cast<Real>(kdr2_d / r2_clamped);
-              }
-            }
-          }
+          apply_lw_star_field_cpu<true>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act, nz_act,
+                                        gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d, par_k);
         } else {
-#ifdef _OPENMP
-#pragma omp parallel for if (par_k) schedule(static)
-#endif
-          for (Eint kk = 0; kk < nz_act; kk++) {
-            const double z2 = static_cast<double>(ddr2_z[kk]);
-            for (Eint jj = 0; jj < ny_act; jj++) {
-              const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
-              const Eint base = ((kk + gs2) * gdim1 + (jj + gs1)) * gdim0 + gs0;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-              for (Eint ii = 0; ii < nx_act; ii++) {
-                const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
-                const double r2_clamped = (r2 < dil_r2_d) ? dil_r2_d : r2;
-                kdiss_field[base + ii] += static_cast<Real>(kdr2_d / r2_clamped);
-              }
-            }
-          }
+          apply_lw_star_field_cpu<false>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act,
+                                         nz_act, gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d,
+                                         par_k);
         }
       }
       kdissH2IActiveNonZero = TRUE;
@@ -540,9 +568,8 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
-  const double H2ISigma =
-      3.71e-18 * static_cast<double>(TimeUnits) /
-      (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
+  const double H2ISigma = 3.71e-18 * static_cast<double>(TimeUnits) /
+                          (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
   const Real dilutionRadius = 4.848e-6 * pc_cm / static_cast<double>(LengthUnits);
   const double dil_r2_d = static_cast<double>(dilutionRadius * dilutionRadius);
   const FLOAT dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
@@ -659,11 +686,10 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
         const Eint aidx = static_cast<Eint>(aidx_i32);
         const Eint nact = gd.nx * gd.ny * gd.nz;
         if (aidx < nact) {
-          const Eint ii = aidx % gd.nx;
-          const Eint rem = aidx / gd.nx;
-          const Eint jj = rem % gd.ny;
-          const Eint kk = rem / gd.ny;
-          const Eint cell = ((kk + gd.gs2) * gd.gd1 + (jj + gd.gs1)) * gd.gd0 + (ii + gd.gs0);
+          Eint ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
+          const std::size_t cell =
+              enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
           if (nstars == 0) {
             gd.d_kdiss[cell] = Real(0.0);
           } else {
@@ -673,18 +699,8 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
             Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
             for (Eint si = 0; si < nstars; ++si) {
               const LWStarDesc st = d_stars[si];
-              FLOAT dx = enzo::abs(cx - st.px);
-              dx = enzo::min(dx, dw0 - dx);
-              FLOAT dy = enzo::abs(cy - st.py);
-              dy = enzo::min(dy, dw1 - dy);
-              FLOAT dz = enzo::abs(cz - st.pz);
-              dz = enzo::min(dz, dw2 - dz);
-              const double dx_d = static_cast<double>(dx);
-              const double dy_d = static_cast<double>(dy);
-              const double dz_d = static_cast<double>(dz);
-              const double r2 = dx_d * dx_d + dy_d * dy_d + dz_d * dz_d;
-              const double r2c = (r2 < dil_r2_d) ? dil_r2_d : r2;
-              acc += static_cast<Real>(st.kdr2 / r2c);
+              const double r2 = periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2);
+              acc += lw_inv_r2_contrib(st.kdr2, r2, dil_r2_d);
             }
             gd.d_kdiss[cell] = acc;
           }

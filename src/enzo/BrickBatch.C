@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ErrorExceptions.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -370,48 +371,143 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
                                  const boundary_type LeftFaceBoundaryCondition[],
                                  const boundary_type RightFaceBoundaryCondition[], CallbackT &&cb) {
   const Eint rank = dst->GetGridRank();
-  FLOAT offset[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT dst_left[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT dst_right[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  for (Eint dim = 0; dim < rank; ++dim) {
+    const Eint gdim = dst->GetGridDimension(dim);
+    dst_left[dim] = dst->GetCellLeftEdge(dim, 0);
+    dst_right[dim] = dst->GetCellLeftEdge(dim, gdim - 1);
+  }
+  enzo::geo::enumerate_periodic_images_3d(rank, dst_left, dst_right, LeftFaceBoundaryCondition,
+                                          RightFaceBoundaryCondition, DomainLeftEdge,
+                                          DomainRightEdge, dst != src,
+                                          [&](const FLOAT offset[MAX_DIMENSION]) {
+                                            HaloCopyBlock blk;
+                                            if (compute_sibling_halo_block(dst, src, offset, blk)) {
+                                              cb(blk);
+                                            }
+                                          });
+}
 
-  if (dst != src) {
-    HaloCopyBlock blk;
-    if (compute_sibling_halo_block(dst, src, offset, blk)) {
-      cb(blk);
+enum class HaloTransferMode { kPack, kUnpack, kLocalD2D };
+
+template <HaloTransferMode Mode>
+void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_buf_ptr,
+                         bool on_device) {
+  if (num_blocks <= 0 || h_blocks == nullptr) {
+    return;
+  }
+  if constexpr (Mode != HaloTransferMode::kLocalD2D) {
+    if (super_buf_ptr == nullptr) {
+      return;
     }
   }
 
-  bool bcheck[2 * MAX_DIMENSION];
-  FLOAT domain_w[MAX_DIMENSION];
-  for (Eint dim = 0; dim < rank; ++dim) {
-    const Eint gdim = dst->GetGridDimension(dim);
-    bcheck[2 * dim] = (LeftFaceBoundaryCondition[dim] == periodic &&
-                       dst->GetCellLeftEdge(dim, 0) < DomainLeftEdge[dim]);
-    bcheck[2 * dim + 1] = (RightFaceBoundaryCondition[dim] == periodic &&
-                           dst->GetCellLeftEdge(dim, gdim - 1) > DomainRightEdge[dim]);
-    domain_w[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
-  }
-  for (Eint dim = rank; dim < MAX_DIMENSION; ++dim) {
-    bcheck[2 * dim] = true;
-    bcheck[2 * dim + 1] = true;
-    domain_w[dim] = FLOAT(0.0);
-  }
-
-  const Eint kdim = (rank > 2) ? 1 : 0;
-  const Eint jdim = (rank > 1) ? 1 : 0;
-  for (Eint k = -kdim; k <= kdim; ++k) {
-    offset[2] = FLOAT(k) * domain_w[2];
-    const bool zcheck = (k != 1 || bcheck[4]) && (k != -1 || bcheck[5]);
-    for (Eint j = -jdim; j <= jdim; ++j) {
-      offset[1] = FLOAT(j) * domain_w[1];
-      const bool ycheck = (j != 1 || bcheck[2]) && (j != -1 || bcheck[3]);
-      for (Eint i = -1; i <= 1; ++i) {
-        if (i == 0 && j == 0 && k == 0) {
-          continue;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (on_device && enzo::target::gpu_active()) {
+    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
+    enzo::staging::StagingPack blk_pack;
+    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
+    blk_pack.allocate();
+    blk_pack.copy_in(s_blocks, h_blocks, nblk);
+    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
+    Real *sbuf = super_buf_ptr;
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute thread_limit(256) device(dev) \
+    is_device_ptr(d_blocks, sbuf) firstprivate(num_blocks)
+    for (Eint b = 0; b < num_blocks; ++b) {
+      const HaloCopyBlock blk = d_blocks[b];
+      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
+      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
+      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
+      const Eint nf = blk.num_fields;
+#pragma omp parallel for
+      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
+        std::uint32_t i = 0;
+        std::uint32_t j = 0;
+        std::uint32_t k = 0;
+        enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
+        if constexpr (Mode == HaloTransferMode::kPack) {
+          const std::size_t scell = enzo::geo::grid_offset_3d(
+              static_cast<Eint>(i) + blk.src_start0, static_cast<Eint>(j) + blk.src_start1,
+              static_cast<Eint>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+          const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
+          const Real *src_slab = blk.src_slab;
+          Real *dst_buf = sbuf + blk.buf_offset;
+          for (Eint f = 0; f < nf; ++f) {
+            dst_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell] =
+                src_slab[static_cast<std::size_t>(f) * sstride + scell];
+          }
+        } else if constexpr (Mode == HaloTransferMode::kUnpack) {
+          const std::size_t dcell = enzo::geo::grid_offset_3d(
+              static_cast<Eint>(i) + blk.dst_start0, static_cast<Eint>(j) + blk.dst_start1,
+              static_cast<Eint>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+          const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
+          Real *dst_slab = blk.dst_slab;
+          const Real *src_buf = sbuf + blk.buf_offset;
+          for (Eint f = 0; f < nf; ++f) {
+            dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
+                src_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell];
+          }
+        } else {
+          const std::size_t scell = enzo::geo::grid_offset_3d(
+              static_cast<Eint>(i) + blk.src_start0, static_cast<Eint>(j) + blk.src_start1,
+              static_cast<Eint>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+          const std::size_t dcell = enzo::geo::grid_offset_3d(
+              static_cast<Eint>(i) + blk.dst_start0, static_cast<Eint>(j) + blk.dst_start1,
+              static_cast<Eint>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+          const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
+          const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
+          const Real *src_slab = blk.src_slab;
+          Real *dst_slab = blk.dst_slab;
+          for (Eint f = 0; f < nf; ++f) {
+            dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
+                src_slab[static_cast<std::size_t>(f) * sstride + scell];
+          }
         }
-        offset[0] = FLOAT(i) * domain_w[0];
-        if ((i != 1 || bcheck[0]) && (i != -1 || bcheck[1]) && ycheck && zcheck) {
-          HaloCopyBlock blk;
-          if (compute_sibling_halo_block(dst, src, offset, blk)) {
-            cb(blk);
+      }
+    }
+    return;
+  }
+#endif
+
+#ifdef _OPENMP
+#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
+#endif
+  for (Eint b = 0; b < num_blocks; ++b) {
+    const HaloCopyBlock &blk = h_blocks[b];
+    const std::size_t row_bytes = static_cast<std::size_t>(blk.dim0) * sizeof(Real);
+    std::size_t buf_idx = 0;
+    for (Eint f = 0; f < blk.num_fields; ++f) {
+      const Real *sfield =
+          (Mode != HaloTransferMode::kUnpack)
+              ? (blk.src_slab +
+                 static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.src_stride))
+              : nullptr;
+      Real *dfield =
+          (Mode != HaloTransferMode::kPack)
+              ? (blk.dst_slab +
+                 static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride))
+              : nullptr;
+      for (Eint k = 0; k < blk.dim2; ++k) {
+        for (Eint j = 0; j < blk.dim1; ++j) {
+          if constexpr (Mode == HaloTransferMode::kPack) {
+            const std::size_t sbase = enzo::geo::grid_offset_3d(
+                blk.src_start0, j + blk.src_start1, k + blk.src_start2, blk.src_dim0, blk.src_dim1);
+            std::memcpy(super_buf_ptr + blk.buf_offset + buf_idx, sfield + sbase, row_bytes);
+            buf_idx += static_cast<std::size_t>(blk.dim0);
+          } else if constexpr (Mode == HaloTransferMode::kUnpack) {
+            const std::size_t dbase = enzo::geo::grid_offset_3d(
+                blk.dst_start0, j + blk.dst_start1, k + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+            std::memcpy(dfield + dbase, super_buf_ptr + blk.buf_offset + buf_idx, row_bytes);
+            buf_idx += static_cast<std::size_t>(blk.dim0);
+          } else {
+            const std::size_t sbase = enzo::geo::grid_offset_3d(
+                blk.src_start0, j + blk.src_start1, k + blk.src_start2, blk.src_dim0, blk.src_dim1);
+            const std::size_t dbase = enzo::geo::grid_offset_3d(
+                blk.dst_start0, j + blk.dst_start1, k + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+            std::memcpy(dfield + dbase, sfield + sbase, row_bytes);
           }
         }
       }
@@ -423,237 +519,17 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
 
 void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_buf_ptr,
                     bool on_device) {
-  if (num_blocks <= 0 || h_blocks == nullptr || super_buf_ptr == nullptr) {
-    return;
-  }
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (on_device && enzo::target::gpu_active()) {
-    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
-    enzo::staging::StagingPack blk_pack;
-    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
-    blk_pack.allocate();
-    blk_pack.copy_in(s_blocks, h_blocks, nblk);
-    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
-    const int dev = enzo::target::target_device();
-#pragma omp target teams distribute thread_limit(256) device(dev) \
-    is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
-    for (Eint b = 0; b < num_blocks; ++b) {
-      const HaloCopyBlock blk = d_blocks[b];
-      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-      const Eint nf = blk.num_fields;
-      const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-      const Real *src_slab = blk.src_slab;
-      Real *dst_buf = super_buf_ptr + blk.buf_offset;
-#pragma omp parallel for
-      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
-        const std::uint32_t k = cell / plane;
-        const std::uint32_t rem = cell - k * plane;
-        const std::uint32_t j = rem / d0;
-        const std::uint32_t i = rem - j * d0;
-        const std::size_t scell =
-            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.src_start2)) *
-                 static_cast<std::size_t>(blk.src_dim1) +
-             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.src_start1))) *
-                static_cast<std::size_t>(blk.src_dim0) +
-            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.src_start0));
-        for (Eint f = 0; f < nf; ++f) {
-          dst_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell] =
-              src_slab[static_cast<std::size_t>(f) * sstride + scell];
-        }
-      }
-    }
-    return;
-  }
-#endif
-
-#ifdef _OPENMP
-#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
-#endif
-  for (Eint b = 0; b < num_blocks; ++b) {
-    const HaloCopyBlock &blk = h_blocks[b];
-    Real *dst_buf = super_buf_ptr + blk.buf_offset;
-    std::size_t out_idx = 0;
-    for (Eint f = 0; f < blk.num_fields; ++f) {
-      const Real *sfield =
-          blk.src_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.src_stride);
-      for (Eint k = 0; k < blk.dim2; ++k) {
-        for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t sbase = (static_cast<std::size_t>(k + blk.src_start2) *
-                                         static_cast<std::size_t>(blk.src_dim1) +
-                                     static_cast<std::size_t>(j + blk.src_start1)) *
-                                        static_cast<std::size_t>(blk.src_dim0) +
-                                    static_cast<std::size_t>(blk.src_start0);
-          std::memcpy(dst_buf + out_idx, sfield + sbase,
-                      static_cast<std::size_t>(blk.dim0) * sizeof(Real));
-          out_idx += static_cast<std::size_t>(blk.dim0);
-        }
-      }
-    }
-  }
+  ExecuteHaloTransfer<HaloTransferMode::kPack>(h_blocks, num_blocks, super_buf_ptr, on_device);
 }
 
 void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real *super_buf_ptr,
                       bool on_device) {
-  if (num_blocks <= 0 || h_blocks == nullptr || super_buf_ptr == nullptr) {
-    return;
-  }
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (on_device && enzo::target::gpu_active()) {
-    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
-    enzo::staging::StagingPack blk_pack;
-    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
-    blk_pack.allocate();
-    blk_pack.copy_in(s_blocks, h_blocks, nblk);
-    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
-    const int dev = enzo::target::target_device();
-#pragma omp target teams distribute thread_limit(256) device(dev) \
-    is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
-    for (Eint b = 0; b < num_blocks; ++b) {
-      const HaloCopyBlock blk = d_blocks[b];
-      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-      const Eint nf = blk.num_fields;
-      const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-      Real *dst_slab = blk.dst_slab;
-      const Real *src_buf = super_buf_ptr + blk.buf_offset;
-#pragma omp parallel for
-      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
-        const std::uint32_t k = cell / plane;
-        const std::uint32_t rem = cell - k * plane;
-        const std::uint32_t j = rem / d0;
-        const std::uint32_t i = rem - j * d0;
-        const std::size_t dcell =
-            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.dst_start2)) *
-                 static_cast<std::size_t>(blk.dst_dim1) +
-             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.dst_start1))) *
-                static_cast<std::size_t>(blk.dst_dim0) +
-            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.dst_start0));
-        for (Eint f = 0; f < nf; ++f) {
-          dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-              src_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell];
-        }
-      }
-    }
-    return;
-  }
-#endif
-
-#ifdef _OPENMP
-#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
-#endif
-  for (Eint b = 0; b < num_blocks; ++b) {
-    const HaloCopyBlock &blk = h_blocks[b];
-    const Real *src_buf = super_buf_ptr + blk.buf_offset;
-    std::size_t in_idx = 0;
-    for (Eint f = 0; f < blk.num_fields; ++f) {
-      Real *dfield =
-          blk.dst_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride);
-      for (Eint k = 0; k < blk.dim2; ++k) {
-        for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t dbase = (static_cast<std::size_t>(k + blk.dst_start2) *
-                                         static_cast<std::size_t>(blk.dst_dim1) +
-                                     static_cast<std::size_t>(j + blk.dst_start1)) *
-                                        static_cast<std::size_t>(blk.dst_dim0) +
-                                    static_cast<std::size_t>(blk.dst_start0);
-          std::memcpy(dfield + dbase, src_buf + in_idx,
-                      static_cast<std::size_t>(blk.dim0) * sizeof(Real));
-          in_idx += static_cast<std::size_t>(blk.dim0);
-        }
-      }
-    }
-  }
+  ExecuteHaloTransfer<HaloTransferMode::kUnpack>(
+      h_blocks, num_blocks, const_cast<Real *>(super_buf_ptr), on_device);
 }
 
 void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool on_device) {
-  if (num_blocks <= 0 || h_blocks == nullptr) {
-    return;
-  }
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (on_device && enzo::target::gpu_active()) {
-    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
-    enzo::staging::StagingPack blk_pack;
-    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
-    blk_pack.allocate();
-    blk_pack.copy_in(s_blocks, h_blocks, nblk);
-    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
-    const int dev = enzo::target::target_device();
-#pragma omp target teams distribute thread_limit(256) device(dev) is_device_ptr(d_blocks) \
-    firstprivate(num_blocks)
-    for (Eint b = 0; b < num_blocks; ++b) {
-      const HaloCopyBlock blk = d_blocks[b];
-      const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-      const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-      const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-      const Eint nf = blk.num_fields;
-      const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-      const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-      const Real *src_slab = blk.src_slab;
-      Real *dst_slab = blk.dst_slab;
-#pragma omp parallel for
-      for (std::uint32_t cell = 0; cell < reg_sz; ++cell) {
-        const std::uint32_t k = cell / plane;
-        const std::uint32_t rem = cell - k * plane;
-        const std::uint32_t j = rem / d0;
-        const std::uint32_t i = rem - j * d0;
-        const std::size_t scell =
-            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.src_start2)) *
-                 static_cast<std::size_t>(blk.src_dim1) +
-             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.src_start1))) *
-                static_cast<std::size_t>(blk.src_dim0) +
-            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.src_start0));
-        const std::size_t dcell =
-            ((static_cast<std::size_t>(k) + static_cast<std::size_t>(blk.dst_start2)) *
-                 static_cast<std::size_t>(blk.dst_dim1) +
-             (static_cast<std::size_t>(j) + static_cast<std::size_t>(blk.dst_start1))) *
-                static_cast<std::size_t>(blk.dst_dim0) +
-            (static_cast<std::size_t>(i) + static_cast<std::size_t>(blk.dst_start0));
-        for (Eint f = 0; f < nf; ++f) {
-          dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-              src_slab[static_cast<std::size_t>(f) * sstride + scell];
-        }
-      }
-    }
-    return;
-  }
-#endif
-
-#ifdef _OPENMP
-#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
-#endif
-  for (Eint b = 0; b < num_blocks; ++b) {
-    const HaloCopyBlock &blk = h_blocks[b];
-    for (Eint f = 0; f < blk.num_fields; ++f) {
-      const Real *sfield =
-          blk.src_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.src_stride);
-      Real *dfield =
-          blk.dst_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride);
-      for (Eint k = 0; k < blk.dim2; ++k) {
-        for (Eint j = 0; j < blk.dim1; ++j) {
-          const std::size_t sbase = (static_cast<std::size_t>(k + blk.src_start2) *
-                                         static_cast<std::size_t>(blk.src_dim1) +
-                                     static_cast<std::size_t>(j + blk.src_start1)) *
-                                        static_cast<std::size_t>(blk.src_dim0) +
-                                    static_cast<std::size_t>(blk.src_start0);
-          const std::size_t dbase = (static_cast<std::size_t>(k + blk.dst_start2) *
-                                         static_cast<std::size_t>(blk.dst_dim1) +
-                                     static_cast<std::size_t>(j + blk.dst_start1)) *
-                                        static_cast<std::size_t>(blk.dst_dim0) +
-                                    static_cast<std::size_t>(blk.dst_start0);
-          std::memcpy(dfield + dbase, sfield + sbase,
-                      static_cast<std::size_t>(blk.dim0) * sizeof(Real));
-        }
-      }
-    }
-  }
+  ExecuteHaloTransfer<HaloTransferMode::kLocalD2D>(h_blocks, num_blocks, nullptr, on_device);
 }
 
 Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,

@@ -49,6 +49,139 @@ extern "C" void FORTRAN_NAME(expand_mhd_terms)(Eint *rank, Eint *isize, Eint *id
                                                Real *eold, Real *geold, Real *uold, Real *vold,
                                                Real *wold, Real *bxold, Real *byold, Real *bzold);
 
+namespace {
+
+struct ComovingGridDesc {
+  Real *d_b;
+  const Real *d_ob;
+  std::size_t fs;
+  std::size_t ofs;
+  Real coef;
+  Real efac;
+  Real vfac;
+  Real crfac;
+  Eint rank;
+  Eint dens, te, ge, v1, v2, v3, cr;
+  Eint de, hi, hii, hei, heii, heiii, h2i, h2ii;
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
+                                    std::size_t ofs, std::size_t idx, Eint field, Real c_new,
+                                    Real c_old) noexcept {
+  const Real v_new = d_b[static_cast<std::size_t>(field) * fs + idx];
+  return c_new * v_new + ((d_ob != nullptr)
+                              ? c_old * d_ob[static_cast<std::size_t>(field) * ofs + idx]
+                              : Real(0.0));
+}
+
+inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr, Real *u_arr,
+                                            Real *v_arr, Real *w_arr, std::size_t idx, Real d_now,
+                                            Real d_old, Real p_mid, Real coef, Real efac, Real vfac,
+                                            Real crfac, Real gterm, bool need_p, Eint idual_l,
+                                            Eint imethod_l, Eint icr_l) noexcept {
+  if (idual_l == 1) {
+    ge_arr[idx] *= efac;
+  }
+  if (icr_l > 0) {
+    cr_arr[idx] *= crfac;
+  }
+  if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
+    if (icr_l > 0) {
+      e_arr[idx] *= efac;
+    } else {
+      const Real e_cur = e_arr[idx];
+      e_arr[idx] = enzo::max(e_cur - coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
+    }
+  } else {
+    Real e_cur = e_arr[idx] * efac;
+    if (need_p) {
+      e_cur = enzo::max(e_cur - coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
+    }
+    e_arr[idx] = e_cur;
+  }
+  u_arr[idx] *= vfac;
+  if (v_arr != nullptr) {
+    v_arr[idx] *= vfac;
+  }
+  if (w_arr != nullptr) {
+    w_arr[idx] *= vfac;
+  }
+}
+
+inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
+                                          const enzo::eos::EOSParams &ep, Real gterm, bool need_p,
+                                          Eint idual_l, Eint imethod_l, Eint icr_l) noexcept {
+  Real *d_b = gd.d_b;
+  const Real *d_ob = gd.d_ob;
+  const std::size_t fs = gd.fs;
+  const std::size_t ofs = gd.ofs;
+
+  Real *d_arr = d_b + static_cast<std::size_t>(gd.dens) * fs;
+  Real *e_arr = d_b + static_cast<std::size_t>(gd.te) * fs;
+  Real *u_arr = d_b + static_cast<std::size_t>(gd.v1) * fs;
+  Real *v_arr = (gd.rank > 1) ? (d_b + static_cast<std::size_t>(gd.v2) * fs) : nullptr;
+  Real *w_arr = (gd.rank > 2) ? (d_b + static_cast<std::size_t>(gd.v3) * fs) : nullptr;
+  Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(gd.ge) * fs) : nullptr;
+  Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(gd.cr) * fs) : nullptr;
+
+  const Real d_now = d_arr[idx];
+  const Real d_old =
+      (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : d_now;
+  Real p_mid = Real(0.0);
+  if (need_p) {
+    const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
+    const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
+    const Real rho_m = c_new * d_now + c_old * d_old;
+    const Real te_m = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.te, c_new, c_old);
+    const Real ge_m = (idual_l == 1)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.ge, c_new, c_old)
+                          : Real(0.0);
+    const Real vx_m = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v1, c_new, c_old);
+    const Real vy_m = (gd.rank > 1)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v2, c_new, c_old)
+                          : Real(0.0);
+    const Real vz_m = (gd.rank > 2)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v3, c_new, c_old)
+                          : Real(0.0);
+    const Real cr_m = (icr_l > 0)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.cr, c_new, c_old)
+                          : Real(0.0);
+    Real nd = Real(0.0);
+    Real nh2 = Real(0.0);
+    if (ep.multi_species > 1 && gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 &&
+        gd.heii >= 0 && gd.heiii >= 0 && gd.h2i >= 0 && gd.h2ii >= 0) {
+      const Real hei = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hei, c_new, c_old);
+      const Real heii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heii, c_new, c_old);
+      const Real heiii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heiii, c_new, c_old);
+      const Real hi = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hi, c_new, c_old);
+      const Real hii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hii, c_new, c_old);
+      const Real de = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.de, c_new, c_old);
+      const Real h2i = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2i, c_new, c_old);
+      const Real h2ii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2ii, c_new, c_old);
+      nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
+      nh2 = Real(0.5) * (h2i + h2ii);
+    }
+    enzo::eos::EOSParams ep_g = ep;
+    ep_g.rank = gd.rank;
+    if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<Eint>(MHD_RK) &&
+        ep_g.use_mhd_ct == 0) {
+      ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
+    }
+    p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
+                                             Real(0.0), Real(0.0), cr_m, nd, nh2, ep_g);
+  }
+
+  apply_comoving_expansion_update(e_arr, ge_arr, cr_arr, u_arr, v_arr, w_arr, idx, d_now, d_old,
+                                  p_mid, gd.coef, gd.efac, gd.vfac, gd.crfac, gterm, need_p,
+                                  idual_l, imethod_l, icr_l);
+}
+
+ENZO_END_DECLARE_TARGET
+
+}  // namespace
+
 Eint grid::ComovingExpansionTerms() {
   /* Return if this doesn't concern us. */
 
@@ -106,20 +239,35 @@ Eint grid::ComovingExpansionTerms() {
 
       const enzo::eos::EOSParams ep = enzo::eos::make_cell_eos_params(GridRank, TempUnits);
 
-      Real *d_b = this->GetDeviceBaryonSlab();
-      const Real *d_ob = has_old ? this->GetDeviceOldBaryonSlab() : nullptr;
-      const std::size_t fs = static_cast<std::size_t>(this->GetBaryonFieldStride());
-      const std::size_t ofs =
-          has_old ? static_cast<std::size_t>(this->GetOldBaryonFieldStride()) : 0;
+      ComovingGridDesc gd{};
+      gd.d_b = this->GetDeviceBaryonSlab();
+      gd.d_ob = has_old ? this->GetDeviceOldBaryonSlab() : nullptr;
+      gd.fs = static_cast<std::size_t>(this->GetBaryonFieldStride());
+      gd.ofs = has_old ? static_cast<std::size_t>(this->GetOldBaryonFieldStride()) : 0;
+      gd.coef = Coefficient;
+      gd.efac = (Real(1.0) - Coefficient) / (Real(1.0) + Coefficient);
+      gd.vfac = (Real(1.0) - Real(0.5) * Coefficient) / (Real(1.0) + Real(0.5) * Coefficient);
+      gd.crfac = (Real(2.0) - Coefficient) / (Real(2.0) + Coefficient);
+      gd.rank = GridRank;
+      gd.dens = DensNum;
+      gd.te = TENum;
+      gd.ge = GENum;
+      gd.v1 = Vel1Num;
+      gd.v2 = Vel2Num;
+      gd.v3 = Vel3Num;
+      gd.cr = CRNum;
+      gd.de = DeNum;
+      gd.hi = HINum;
+      gd.hii = HIINum;
+      gd.hei = HeINum;
+      gd.heii = HeIINum;
+      gd.heiii = HeIIINum;
+      gd.h2i = H2INum;
+      gd.h2ii = H2IINum;
 
-      const Real coef = Coefficient;
-      const Real efac = (Real(1.0) - coef) / (Real(1.0) + coef);
-      const Real vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
-      const Real crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
       const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
       const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
                           (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
-      const Eint rank_l = GridRank;
       const Eint idual_l = DualEnergyFormalism;
       const Eint imethod_l = static_cast<Eint>(HydroMethod);
       const Eint icr_l = CRModel;
@@ -127,128 +275,8 @@ Eint grid::ComovingExpansionTerms() {
       enzo::exec::ExecPolicy pol{};
       pol.allow_gpu = true;
       enzo::exec::parallel_for_1d(size, pol, [=](Eint i_cell) noexcept {
-        const std::size_t idx = static_cast<std::size_t>(i_cell);
-        Real *d_arr = d_b + static_cast<std::size_t>(DensNum) * fs;
-        Real *e_arr = d_b + static_cast<std::size_t>(TENum) * fs;
-        Real *u_arr = d_b + static_cast<std::size_t>(Vel1Num) * fs;
-        Real *v_arr = (rank_l > 1) ? (d_b + static_cast<std::size_t>(Vel2Num) * fs) : nullptr;
-        Real *w_arr = (rank_l > 2) ? (d_b + static_cast<std::size_t>(Vel3Num) * fs) : nullptr;
-        Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(GENum) * fs) : nullptr;
-        Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(CRNum) * fs) : nullptr;
-
-        const Real d_now = d_arr[idx];
-        const Real d_old =
-            (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(DensNum) * ofs + idx] : d_now;
-        Real p_mid = Real(0.0);
-        if (need_p) {
-          const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
-          const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
-          const Real rho_m = c_new * d_now + c_old * d_old;
-          const Real te_m =
-              c_new * e_arr[idx] + ((d_ob != nullptr)
-                                        ? c_old * d_ob[static_cast<std::size_t>(TENum) * ofs + idx]
-                                        : Real(0.0));
-          const Real ge_m =
-              (idual_l == 1)
-                  ? (c_new * ge_arr[idx] +
-                     ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(GENum) * ofs + idx]
-                                        : Real(0.0)))
-                  : Real(0.0);
-          const Real vx_m =
-              c_new * u_arr[idx] +
-              ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(Vel1Num) * ofs + idx]
-                                 : Real(0.0));
-          const Real vy_m =
-              (v_arr != nullptr)
-                  ? (c_new * v_arr[idx] +
-                     ((d_ob != nullptr)
-                          ? c_old * d_ob[static_cast<std::size_t>(Vel2Num) * ofs + idx]
-                          : Real(0.0)))
-                  : Real(0.0);
-          const Real vz_m =
-              (w_arr != nullptr)
-                  ? (c_new * w_arr[idx] +
-                     ((d_ob != nullptr)
-                          ? c_old * d_ob[static_cast<std::size_t>(Vel3Num) * ofs + idx]
-                          : Real(0.0)))
-                  : Real(0.0);
-          const Real cr_m =
-              (cr_arr != nullptr)
-                  ? (c_new * cr_arr[idx] +
-                     ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(CRNum) * ofs + idx]
-                                        : Real(0.0)))
-                  : Real(0.0);
-          Real nd = Real(0.0);
-          Real nh2 = Real(0.0);
-          if (ep.multi_species > 1 && DeNum >= 0 && HINum >= 0 && HIINum >= 0 && HeINum >= 0 &&
-              HeIINum >= 0 && HeIIINum >= 0 && H2INum >= 0 && H2IINum >= 0) {
-            const Real hei =
-                c_new * d_b[static_cast<std::size_t>(HeINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeINum) * ofs + idx]
-                                   : Real(0.0));
-            const Real heii =
-                c_new * d_b[static_cast<std::size_t>(HeIINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeIINum) * ofs + idx]
-                                   : Real(0.0));
-            const Real heiii =
-                c_new * d_b[static_cast<std::size_t>(HeIIINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HeIIINum) * ofs + idx]
-                                   : Real(0.0));
-            const Real hi =
-                c_new * d_b[static_cast<std::size_t>(HINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HINum) * ofs + idx]
-                                   : Real(0.0));
-            const Real hii =
-                c_new * d_b[static_cast<std::size_t>(HIINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(HIINum) * ofs + idx]
-                                   : Real(0.0));
-            const Real de =
-                c_new * d_b[static_cast<std::size_t>(DeNum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(DeNum) * ofs + idx]
-                                   : Real(0.0));
-            const Real h2i =
-                c_new * d_b[static_cast<std::size_t>(H2INum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(H2INum) * ofs + idx]
-                                   : Real(0.0));
-            const Real h2ii =
-                c_new * d_b[static_cast<std::size_t>(H2IINum) * fs + idx] +
-                ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(H2IINum) * ofs + idx]
-                                   : Real(0.0));
-            nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
-            nh2 = Real(0.5) * (h2i + h2ii);
-          }
-          p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
-                                                   Real(0.0), Real(0.0), cr_m, nd, nh2, ep);
-        }
-
-        if (idual_l == 1) {
-          ge_arr[idx] *= efac;
-        }
-        if (icr_l > 0) {
-          cr_arr[idx] *= crfac;
-        }
-        if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
-          if (icr_l > 0) {
-            e_arr[idx] *= efac;
-          } else {
-            const Real e_cur = e_arr[idx];
-            e_arr[idx] =
-                enzo::max(e_cur - coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
-          }
-        } else {
-          Real e_cur = e_arr[idx] * efac;
-          if (need_p) {
-            e_cur = enzo::max(e_cur - coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
-          }
-          e_arr[idx] = e_cur;
-        }
-        u_arr[idx] *= vfac;
-        if (v_arr != nullptr) {
-          v_arr[idx] *= vfac;
-        }
-        if (w_arr != nullptr) {
-          w_arr[idx] *= vfac;
-        }
+        apply_comoving_expansion_cell(gd, static_cast<std::size_t>(i_cell), ep, gterm, need_p,
+                                      idual_l, imethod_l, icr_l);
       });
 
       LCAPERF_STOP("ComovingExpansionTerms");
@@ -306,168 +334,33 @@ Eint grid::ComovingExpansionTerms() {
 
     this->ComputePressure(PressureTime, Pressure);
 
-    for (i = 0; i < size; i++)
+    const Real coef = Coefficient;
+    const Real efac = (Real(1.0) - coef) / (Real(1.0) + coef);
+    const Real vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
+    const Real crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
+    const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
+    const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
+                        (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+    const Eint idual_l = DualEnergyFormalism;
+    const Eint imethod_l = static_cast<Eint>(HydroMethod);
+    const Eint icr_l = CRModel;
+    Real *d_arr = BaryonField[DensNum];
+    const Real *d_old_arr = (OldBaryonField[0] != NULL) ? OldBaryonField[DensNum] : nullptr;
+    Real *e_arr = BaryonField[TENum];
+    Real *u_arr = BaryonField[Vel1Num];
+    Real *v_arr = (GridRank > 1) ? BaryonField[Vel2Num] : nullptr;
+    Real *w_arr = (GridRank > 2) ? BaryonField[Vel3Num] : nullptr;
+    Real *ge_arr = (idual_l == 1) ? BaryonField[GENum] : nullptr;
+    Real *cr_arr = (icr_l > 0) ? BaryonField[CRNum] : nullptr;
 
-      /* Apply the expansion terms using time-centered quantities
-       (BaryonFields are at t, OldBaryonFields at t-dt).  We apply
-       the expansion term over the entire grid because we can and
-       its faster. */
-
-      if (CRModel) {
-        double cr_coeff = (2.0 - Coefficient) / (2.0 + Coefficient);
-        for (i = 0; i != size; ++i)
-          BaryonField[CRNum][i] *= cr_coeff;
-      }
-
-    if (HydroMethod == Zeus_Hydro) {
-      if (CRModel) {
-        double gas_coeff = (1.0 - Coefficient) / (1.0 + Coefficient);
-        for (i = 0; i < size; i++)
-          BaryonField[TENum][i] *= gas_coeff;
-      }  // end CR model if
-      else {
-        for (i = 0; i < size; i++) {
-          BaryonField[TENum][i] -=
-              enzo::min(Coefficient * 6.0 * Pressure[i] /
-                            (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
-                        0.5 * BaryonField[TENum][i]);
-        }  // end for
-      }  // end CR if/else
-
-    } else {
-      for (i = 0; i < size; i++) {
-        /* (A) Total energy (first add v^2 to sum in pressure field). */
-
-#define ENERGY_METHOD3
-
-#ifdef ENERGY_METHOD1
-        Pressure[i] = 6.0 * Pressure[i] / (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]);
-        Pressure[i] += 0.25 * (BaryonField[Vel1Num][i] * BaryonField[Vel1Num][i] +
-                               OldBaryonField[Vel1Num][i] * OldBaryonField[Vel1Num][i]);
-        if (Vel2Num != 0)
-          Pressure[i] += 0.25 * (BaryonField[Vel2Num][i] * BaryonField[Vel2Num][i] +
-                                 OldBaryonField[Vel2Num][i] * OldBaryonField[Vel2Num][i]);
-        if (Vel3Num != 0)
-          Pressure[i] += 0.25 * (BaryonField[Vel3Num][i] * BaryonField[Vel3Num][i] +
-                                 OldBaryonField[Vel3Num][i] * OldBaryonField[Vel3Num][i]);
-        BaryonField[TENum][i] -= enzo::min(Coefficient * Pressure[i], 0.5 * BaryonField[TENum][i]);
-#endif /* ENERGY_METHOD1 */
-
-#ifdef ENERGY_METHOD2
-        Pressure[i] = 3.0 * Pressure[i] / BaryonField[DensNum][i];
-        Pressure[i] += BaryonField[Vel1Num][i] * BaryonField[Vel1Num][i];
-        if (Vel2Num != 0)
-          Pressure[i] += BaryonField[Vel2Num][i] * BaryonField[Vel2Num][i];
-        if (Vel3Num != 0)
-          Pressure[i] += BaryonField[Vel3Num][i] * BaryonField[Vel3Num][i];
-        BaryonField[TENum][i] -= enzo::min(
-            Coefficient * 3.0 * Pressure[i] / BaryonField[DensNum][i], 0.5 * BaryonField[GENum][i]);
-#endif /* ENERGY_METHOD2 */
-
-#ifdef ENERGY_METHOD3
-        BaryonField[TENum][i] *= (1.0 - Coefficient) / (1.0 + Coefficient);
-        // Extra term missing if gamma != 5/3
-#endif /* ENERGY_METHOD3 */
-
-      }  // end: loop over i
-
-    }  // end: if (HydroMethod)
-
-    /* If we're using the dual energy formalism, we must recompute the
-       pressure from the gas energy (for consistency). */
-
-    if (DualEnergyFormalism) {
-      this->ComputePressure(PressureTime, Pressure);
-
-      /* Replace pressure with the time-centered combination 3*p/d. */
-
-      for (i = 0; i < size; i++) {
-
-#ifdef ENERGY_METHOD1
-        BaryonField[GENum][i] -=
-            enzo::min(Coefficient * 6.0 * Pressure[i] /
-                          (BaryonField[DensNum][i] + OldBaryonField[DensNum][i]),
-                      0.5 * BaryonField[GENum][i]);
-#endif /* ENERGY_METHOD1 */
-
-#ifdef ENERGY_METHOD2
-        BaryonField[GENum][i] -= enzo::min(
-            Coefficient * 3.0 * Pressure[i] / BaryonField[DensNum][i], 0.5 * BaryonField[GENum][i]);
-#endif /* ENERGY_METHOD2 */
-
-#ifdef ENERGY_METHOD3
-        BaryonField[GENum][i] *= (1.0 - Coefficient) / (1.0 + Coefficient);
-        // Extra term missing if gamma != 5/3
-#endif /* ENERGY_METHOD3 */
-      }
-
-    }  // end: if (DualEnergyFormalism)
-
-    /* (B) velocity terms. */
-
-#define VELOCITY_METHOD3
-
-#ifdef VELOCITY_METHOD1
-
-    /*    i) partial time-centering: */
-
-    for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] -=
-          Coefficient * 0.5 * (BaryonField[Vel1Num][i] + OldBaryonField[Vel1Num][i]);
-      if (Vel2Num != 0)
-        BaryonField[Vel2Num][i] -=
-            Coefficient * 0.5 * (BaryonField[Vel2Num][i] + OldBaryonField[Vel2Num][i]);
-      if (Vel3Num != 0)
-        BaryonField[Vel3Num][i] -=
-            Coefficient * 0.5 * (BaryonField[Vel3Num][i] + OldBaryonField[Vel3Num][i]);
+    for (Eint i_cell = 0; i_cell < size; ++i_cell) {
+      const std::size_t idx = static_cast<std::size_t>(i_cell);
+      const Real d_now = d_arr[idx];
+      const Real d_old = (d_old_arr != nullptr) ? d_old_arr[idx] : d_now;
+      apply_comoving_expansion_update(e_arr, ge_arr, cr_arr, u_arr, v_arr, w_arr, idx, d_now, d_old,
+                                      Pressure[idx], coef, efac, vfac, crfac, gterm, need_p,
+                                      idual_l, imethod_l, icr_l);
     }
-
-#endif /* VELOCITY_METHOD1 */
-
-#ifdef VELOCITY_METHOD2
-
-    /*    ii) time-forward: */
-
-    for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] -= Coefficient * BaryonField[Vel1Num][i];
-      if (Vel2Num != 0)
-        BaryonField[Vel2Num][i] -= Coefficient * BaryonField[Vel2Num][i];
-      if (Vel3Num != 0)
-        BaryonField[Vel3Num][i] -= Coefficient * BaryonField[Vel3Num][i];
-    }
-
-#endif /* VELOCITY_METHOD2 */
-
-#ifdef VELOCITY_METHOD3
-
-    /*    iii) semi-implicit way: */
-
-    for (i = 0; i < size; i++) {
-      BaryonField[Vel1Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
-      if (Vel2Num != 0)
-        BaryonField[Vel2Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
-      if (Vel3Num != 0)
-        BaryonField[Vel3Num][i] *= (1.0 - 0.5 * Coefficient) / (1.0 + 0.5 * Coefficient);
-    }
-
-#endif /* VELOCITY_METHOD3 */
-
-    //     if (HydroMethod == MHD_RK) {  THIS PART IS NOW DONE IN GRID_MHDSourceTerms
-
-    //       /*************** NOT TESTED ******************************/
-    //     /*    iii) semi-implicit way: */
-
-    //       float Bcoeff = 0.25*Coefficient;
-    //       for (i = 0; i < size; i++) {
-    // 	BaryonField[B1Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-    // 	if (B2Num != 0)
-    // 	  BaryonField[B2Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-    // 	if (B3Num != 0)
-    // 	  BaryonField[B3Num][i] *= (1.0 - Bcoeff)/(1.0 + Bcoeff);
-    //       }
-    //     }
-
-    //     // ADD PHI field expansion terms here!
 
 #endif /* USE_FORTRAN */
   }
@@ -482,20 +375,6 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice([[maybe_unused]] HierarchyE
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
     return false;
   }
-
-  struct ComovingGridDesc {
-    Real *d_b;
-    const Real *d_ob;
-    std::size_t fs;
-    std::size_t ofs;
-    Real coef;
-    Real efac;
-    Real vfac;
-    Real crfac;
-    Eint rank;
-    Eint dens, te, ge, v1, v2, v3, cr;
-    Eint de, hi, hii, hei, heii, heiii, h2i, h2ii;
-  };
 
   std::vector<ComovingGridDesc> h_descs;
   std::vector<std::size_t> h_offs;
@@ -603,27 +482,7 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice([[maybe_unused]] HierarchyE
     return true;
   }
 
-  enzo::eos::EOSParams ep{};
-  ep.rank = max_rank;
-  ep.max_vel_index = (max_rank > 1) ? max_rank : 1;
-  if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
-    ep.max_vel_index = 3;
-  }
-  ep.hydro_method = static_cast<Eint>(HydroMethod);
-  ep.equation_of_state = EquationOfState;
-  ep.eos_type = EOSType;
-  ep.dual_energy = DualEnergyFormalism;
-  ep.use_mhd = UseMHD;
-  ep.use_mhd_ct = UseMHDCT;
-  ep.pressure_free = PressureFree;
-  ep.multi_species = MultiSpecies;
-  ep.cr_model = CRModel;
-  ep.include_crs = CRModel;
-  ep.gamma = Gamma;
-  ep.cr_gamma = CRgamma;
-  ep.iso_cs = IsothermalSoundSpeed;
-  ep.temp_units = temp_units;
-  ep.tiny_val = tiny_number;
+  const enzo::eos::EOSParams ep = enzo::eos::make_cell_eos_params(max_rank, temp_units);
 
   const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
   const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
@@ -644,137 +503,7 @@ bool EnzoGpuBatch::ComovingExpansionTermsLevelDevice([[maybe_unused]] HierarchyE
   const auto *d_offs = pack.device_ptr(s_offs);
 
   enzo::batch::for_each_segmented(d_offs, ng, total_cells, [=](std::size_t seg, std::size_t idx) {
-    const ComovingGridDesc &gd = d_descs[seg];
-    Real *d_b = gd.d_b;
-    const Real *d_ob = gd.d_ob;
-    const std::size_t fs = gd.fs;
-    const std::size_t ofs = gd.ofs;
-
-    Real *d_arr = d_b + static_cast<std::size_t>(gd.dens) * fs;
-    Real *e_arr = d_b + static_cast<std::size_t>(gd.te) * fs;
-    Real *u_arr = d_b + static_cast<std::size_t>(gd.v1) * fs;
-    Real *v_arr = (gd.rank > 1) ? (d_b + static_cast<std::size_t>(gd.v2) * fs) : nullptr;
-    Real *w_arr = (gd.rank > 2) ? (d_b + static_cast<std::size_t>(gd.v3) * fs) : nullptr;
-    Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(gd.ge) * fs) : nullptr;
-    Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(gd.cr) * fs) : nullptr;
-
-    const Real d_now = d_arr[idx];
-    const Real d_old =
-        (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : d_now;
-    Real p_mid = Real(0.0);
-    if (need_p) {
-      const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
-      const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
-      const Real rho_m = c_new * d_now + c_old * d_old;
-      const Real te_m =
-          c_new * e_arr[idx] + ((d_ob != nullptr)
-                                    ? c_old * d_ob[static_cast<std::size_t>(gd.te) * ofs + idx]
-                                    : Real(0.0));
-      const Real ge_m =
-          (idual_l == 1)
-              ? (c_new * ge_arr[idx] +
-                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.ge) * ofs + idx]
-                                    : Real(0.0)))
-              : Real(0.0);
-      const Real vx_m =
-          c_new * u_arr[idx] + ((d_ob != nullptr)
-                                    ? c_old * d_ob[static_cast<std::size_t>(gd.v1) * ofs + idx]
-                                    : Real(0.0));
-      const Real vy_m =
-          (v_arr != nullptr)
-              ? (c_new * v_arr[idx] +
-                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v2) * ofs + idx]
-                                    : Real(0.0)))
-              : Real(0.0);
-      const Real vz_m =
-          (w_arr != nullptr)
-              ? (c_new * w_arr[idx] +
-                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.v3) * ofs + idx]
-                                    : Real(0.0)))
-              : Real(0.0);
-      const Real cr_m =
-          (cr_arr != nullptr)
-              ? (c_new * cr_arr[idx] +
-                 ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.cr) * ofs + idx]
-                                    : Real(0.0)))
-              : Real(0.0);
-      Real nd = Real(0.0);
-      Real nh2 = Real(0.0);
-      if (ep.multi_species > 1 && gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 &&
-          gd.heii >= 0 && gd.heiii >= 0 && gd.h2i >= 0 && gd.h2ii >= 0) {
-        const Real hei =
-            c_new * d_b[static_cast<std::size_t>(gd.hei) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hei) * ofs + idx]
-                               : Real(0.0));
-        const Real heii =
-            c_new * d_b[static_cast<std::size_t>(gd.heii) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.heii) * ofs + idx]
-                               : Real(0.0));
-        const Real heiii =
-            c_new * d_b[static_cast<std::size_t>(gd.heiii) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.heiii) * ofs + idx]
-                               : Real(0.0));
-        const Real hi =
-            c_new * d_b[static_cast<std::size_t>(gd.hi) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hi) * ofs + idx]
-                               : Real(0.0));
-        const Real hii =
-            c_new * d_b[static_cast<std::size_t>(gd.hii) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.hii) * ofs + idx]
-                               : Real(0.0));
-        const Real de =
-            c_new * d_b[static_cast<std::size_t>(gd.de) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.de) * ofs + idx]
-                               : Real(0.0));
-        const Real h2i =
-            c_new * d_b[static_cast<std::size_t>(gd.h2i) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.h2i) * ofs + idx]
-                               : Real(0.0));
-        const Real h2ii =
-            c_new * d_b[static_cast<std::size_t>(gd.h2ii) * fs + idx] +
-            ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.h2ii) * ofs + idx]
-                               : Real(0.0));
-        nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
-        nh2 = Real(0.5) * (h2i + h2ii);
-      }
-      enzo::eos::EOSParams ep_g = ep;
-      ep_g.rank = gd.rank;
-      if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<Eint>(MHD_RK) &&
-          ep_g.use_mhd_ct == 0) {
-        ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
-      }
-      p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
-                                               Real(0.0), Real(0.0), cr_m, nd, nh2, ep_g);
-    }
-
-    if (idual_l == 1) {
-      ge_arr[idx] *= gd.efac;
-    }
-    if (icr_l > 0) {
-      cr_arr[idx] *= gd.crfac;
-    }
-    if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
-      if (icr_l > 0) {
-        e_arr[idx] *= gd.efac;
-      } else {
-        const Real e_cur = e_arr[idx];
-        e_arr[idx] =
-            enzo::max(e_cur - gd.coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
-      }
-    } else {
-      Real e_cur = e_arr[idx] * gd.efac;
-      if (need_p) {
-        e_cur = enzo::max(e_cur - gd.coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
-      }
-      e_arr[idx] = e_cur;
-    }
-    u_arr[idx] *= gd.vfac;
-    if (v_arr != nullptr) {
-      v_arr[idx] *= gd.vfac;
-    }
-    if (w_arr != nullptr) {
-      w_arr[idx] *= gd.vfac;
-    }
+    apply_comoving_expansion_cell(d_descs[seg], idx, ep, gterm, need_p, idual_l, imethod_l, icr_l);
   });
   return true;
 #else

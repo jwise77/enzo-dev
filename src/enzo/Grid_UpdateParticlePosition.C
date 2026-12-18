@@ -43,6 +43,81 @@
 
 /* function prototypes */
 
+namespace {
+
+struct UppGridDesc {
+  FLOAT *px;
+  FLOAT *py;
+  FLOAT *pz;
+  Real *vx;
+  Real *vy;
+  Real *vz;
+  const Real *ax;
+  const Real *ay;
+  const Real *az;
+  Eint npart;
+  Eint rank;
+  Eint has_accel;
+  Eint comoving;
+  Real half_dt;
+  Real pos_coef;
+  FLOAT coef1;
+  FLOAT coef2;
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline void drift_particle_axis(FLOAT *pos, const Real *vel, Eint pidx, Real pos_coef) noexcept {
+  pos[pidx] += pos_coef * vel[pidx];
+}
+
+inline void drift_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, const Real *vx, const Real *vy,
+                                const Real *vz, Eint pidx, Eint rank, Real pos_coef) noexcept {
+  drift_particle_axis(px, vx, pidx, pos_coef);
+  if (rank > 1 && py != nullptr && vy != nullptr) {
+    drift_particle_axis(py, vy, pidx, pos_coef);
+  }
+  if (rank > 2 && pz != nullptr && vz != nullptr) {
+    drift_particle_axis(pz, vz, pidx, pos_coef);
+  }
+}
+
+inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, Eint pidx, bool has_accel,
+                                  bool comoving, Real half_dt, Real pos_coef, FLOAT coef1,
+                                  FLOAT coef2) noexcept {
+  if (!has_accel) {
+    drift_particle_axis(pos, vel, pidx, pos_coef);
+    return;
+  }
+  const Real a_dt = acc[pidx] * half_dt;
+  if (comoving) {
+    const Real v_half = static_cast<Real>((coef1 * vel[pidx] + a_dt) * coef2);
+    pos[pidx] += pos_coef * v_half;
+    vel[pidx] = static_cast<Real>((coef1 * v_half + a_dt) * coef2);
+  } else {
+    const Real v_half = vel[pidx] + a_dt;
+    pos[pidx] += pos_coef * v_half;
+    vel[pidx] = v_half + a_dt;
+  }
+}
+
+inline void advance_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, Real *vx, Real *vy, Real *vz,
+                                  const Real *ax, const Real *ay, const Real *az, Eint pidx,
+                                  Eint rank, bool has_accel, bool comoving, Real half_dt,
+                                  Real pos_coef, FLOAT coef1, FLOAT coef2) noexcept {
+  advance_particle_axis(px, vx, ax, pidx, has_accel, comoving, half_dt, pos_coef, coef1, coef2);
+  if (rank > 1 && py != nullptr && vy != nullptr && (!has_accel || ay != nullptr)) {
+    advance_particle_axis(py, vy, ay, pidx, has_accel, comoving, half_dt, pos_coef, coef1, coef2);
+  }
+  if (rank > 2 && pz != nullptr && vz != nullptr && (!has_accel || az != nullptr)) {
+    advance_particle_axis(pz, vz, az, pidx, has_accel, comoving, half_dt, pos_coef, coef1, coef2);
+  }
+}
+
+ENZO_END_DECLARE_TARGET
+
+}  // namespace
+
 Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   /* Return if this doesn't concern us. */
   /* OffProcessorUpdate defaults to FALSE */
@@ -90,11 +165,7 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
       enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
-        px[pidx] += Coefficient * vx[pidx];
-        if (rank > 1 && py != nullptr && vy != nullptr)
-          py[pidx] += Coefficient * vy[pidx];
-        if (rank > 2 && pz != nullptr && vz != nullptr)
-          pz[pidx] += Coefficient * vz[pidx];
+        drift_particle_axes(px, py, pz, vx, vy, vz, pidx, rank, Coefficient);
       });
     } else {
       [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
@@ -108,7 +179,7 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
 #pragma omp for schedule(static) nowait
 #endif
         for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
-          pos[pidx] += Coefficient * vel[pidx];
+          drift_particle_axis(pos, vel, pidx, Coefficient);
       }
     }
   }
@@ -171,11 +242,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 
     if (ParticleAcceleration[0] == NULL) {
       enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
-        px[pidx] += pos_coef * vx[pidx];
-        if (rank > 1 && py != nullptr && vy != nullptr)
-          py[pidx] += pos_coef * vy[pidx];
-        if (rank > 2 && pz != nullptr && vz != nullptr)
-          pz[pidx] += pos_coef * vz[pidx];
+        drift_particle_axes(px, py, pz, vx, vy, vz, pidx, rank, pos_coef);
       });
       return SUCCESS;
     }
@@ -190,52 +257,18 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
     const Real *ay = (GridRank > 1) ? this->GetDeviceParticleAcceleration(1) : nullptr;
     const Real *az = (GridRank > 2) ? this->GetDeviceParticleAcceleration(2) : nullptr;
 
-    if (ComovingCoordinates) {
-      const FLOAT coef = 0.5 * dadt / a * half_dt;
-      const FLOAT coef1 = 1.0 - coef;
-      const FLOAT coef2 = 1.0 / (1.0 + coef);
-      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
-        {
-          const Real a_dt = ax[pidx] * half_dt;
-          const Real v_half = (coef1 * vx[pidx] + a_dt) * coef2;
-          px[pidx] += pos_coef * v_half;
-          vx[pidx] = (coef1 * v_half + a_dt) * coef2;
-        }
-        if (rank > 1 && py != nullptr && vy != nullptr && ay != nullptr) {
-          const Real a_dt = ay[pidx] * half_dt;
-          const Real v_half = (coef1 * vy[pidx] + a_dt) * coef2;
-          py[pidx] += pos_coef * v_half;
-          vy[pidx] = (coef1 * v_half + a_dt) * coef2;
-        }
-        if (rank > 2 && pz != nullptr && vz != nullptr && az != nullptr) {
-          const Real a_dt = az[pidx] * half_dt;
-          const Real v_half = (coef1 * vz[pidx] + a_dt) * coef2;
-          pz[pidx] += pos_coef * v_half;
-          vz[pidx] = (coef1 * v_half + a_dt) * coef2;
-        }
-      });
-    } else {
-      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
-        {
-          const Real a_dt = ax[pidx] * half_dt;
-          const Real v_half = vx[pidx] + a_dt;
-          px[pidx] += pos_coef * v_half;
-          vx[pidx] = v_half + a_dt;
-        }
-        if (rank > 1 && py != nullptr && vy != nullptr && ay != nullptr) {
-          const Real a_dt = ay[pidx] * half_dt;
-          const Real v_half = vy[pidx] + a_dt;
-          py[pidx] += pos_coef * v_half;
-          vy[pidx] = v_half + a_dt;
-        }
-        if (rank > 2 && pz != nullptr && vz != nullptr && az != nullptr) {
-          const Real a_dt = az[pidx] * half_dt;
-          const Real v_half = vz[pidx] + a_dt;
-          pz[pidx] += pos_coef * v_half;
-          vz[pidx] = v_half + a_dt;
-        }
-      });
+    const bool comoving = (ComovingCoordinates != 0);
+    FLOAT coef1 = FLOAT(1.0);
+    FLOAT coef2 = FLOAT(1.0);
+    if (comoving) {
+      const FLOAT coef = FLOAT(0.5) * dadt / a * half_dt;
+      coef1 = FLOAT(1.0) - coef;
+      coef2 = FLOAT(1.0) / (FLOAT(1.0) + coef);
     }
+    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+      advance_particle_axes(px, py, pz, vx, vy, vz, ax, ay, az, pidx, rank, true, comoving, half_dt,
+                            pos_coef, coef1, coef2);
+    });
     return SUCCESS;
   }
 
@@ -254,7 +287,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp for schedule(static) nowait
 #endif
       for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
-        pos[pidx] += pos_coef * vel[pidx];
+        drift_particle_axis(pos, vel, pidx, pos_coef);
     }
     return SUCCESS;
   }
@@ -280,10 +313,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp for schedule(static) nowait
 #endif
       for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
-        const Real a_dt = acc[pidx] * half_dt;
-        const Real v_half = (coef1 * vel[pidx] + a_dt) * coef2;
-        pos[pidx] += pos_coef * v_half;
-        vel[pidx] = (coef1 * v_half + a_dt) * coef2;
+        advance_particle_axis(pos, vel, acc, pidx, true, true, half_dt, pos_coef, coef1, coef2);
       }
     }
   } else {
@@ -298,40 +328,14 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp for schedule(static) nowait
 #endif
       for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
-        const Real a_dt = acc[pidx] * half_dt;
-        const Real v_half = vel[pidx] + a_dt;
-        pos[pidx] += pos_coef * v_half;
-        vel[pidx] = v_half + a_dt;
+        advance_particle_axis(pos, vel, acc, pidx, true, false, half_dt, pos_coef, FLOAT(1.0),
+                              FLOAT(1.0));
       }
     }
   }
 
   return SUCCESS;
 }
-
-namespace {
-
-struct UppGridDesc {
-  FLOAT *px;
-  FLOAT *py;
-  FLOAT *pz;
-  Real *vx;
-  Real *vy;
-  Real *vz;
-  const Real *ax;
-  const Real *ay;
-  const Real *az;
-  Eint npart;
-  Eint rank;
-  Eint has_accel;
-  Eint comoving;
-  Real half_dt;
-  Real pos_coef;
-  FLOAT coef1;
-  FLOAT coef2;
-};
-
-}  // namespace
 
 bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], Eint NumberOfGrids) {
   if (!enzo::target::gpu_active() || TracerParticleOn || ProblemType == 23 || ProblemType == 29) {
@@ -434,55 +438,10 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
       d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
         const UppGridDesc gd = d_descs[desc_idx];
         const Eint pidx = static_cast<Eint>(pidx_i32);
-        if (pidx >= gd.npart) {
-          return;
-        }
-        if (gd.has_accel == 0) {
-          gd.px[pidx] += gd.pos_coef * gd.vx[pidx];
-          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr) {
-            gd.py[pidx] += gd.pos_coef * gd.vy[pidx];
-          }
-          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr) {
-            gd.pz[pidx] += gd.pos_coef * gd.vz[pidx];
-          }
-        } else if (gd.comoving != 0) {
-          {
-            const Real a_dt = gd.ax[pidx] * gd.half_dt;
-            const Real v_half = static_cast<Real>((gd.coef1 * gd.vx[pidx] + a_dt) * gd.coef2);
-            gd.px[pidx] += gd.pos_coef * v_half;
-            gd.vx[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-          }
-          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
-            const Real a_dt = gd.ay[pidx] * gd.half_dt;
-            const Real v_half = static_cast<Real>((gd.coef1 * gd.vy[pidx] + a_dt) * gd.coef2);
-            gd.py[pidx] += gd.pos_coef * v_half;
-            gd.vy[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-          }
-          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
-            const Real a_dt = gd.az[pidx] * gd.half_dt;
-            const Real v_half = static_cast<Real>((gd.coef1 * gd.vz[pidx] + a_dt) * gd.coef2);
-            gd.pz[pidx] += gd.pos_coef * v_half;
-            gd.vz[pidx] = static_cast<Real>((gd.coef1 * v_half + a_dt) * gd.coef2);
-          }
-        } else {
-          {
-            const Real a_dt = gd.ax[pidx] * gd.half_dt;
-            const Real v_half = gd.vx[pidx] + a_dt;
-            gd.px[pidx] += gd.pos_coef * v_half;
-            gd.vx[pidx] = v_half + a_dt;
-          }
-          if (gd.rank > 1 && gd.py != nullptr && gd.vy != nullptr && gd.ay != nullptr) {
-            const Real a_dt = gd.ay[pidx] * gd.half_dt;
-            const Real v_half = gd.vy[pidx] + a_dt;
-            gd.py[pidx] += gd.pos_coef * v_half;
-            gd.vy[pidx] = v_half + a_dt;
-          }
-          if (gd.rank > 2 && gd.pz != nullptr && gd.vz != nullptr && gd.az != nullptr) {
-            const Real a_dt = gd.az[pidx] * gd.half_dt;
-            const Real v_half = gd.vz[pidx] + a_dt;
-            gd.pz[pidx] += gd.pos_coef * v_half;
-            gd.vz[pidx] = v_half + a_dt;
-          }
+        if (pidx < gd.npart) {
+          advance_particle_axes(gd.px, gd.py, gd.pz, gd.vx, gd.vy, gd.vz, gd.ax, gd.ay, gd.az, pidx,
+                                gd.rank, gd.has_accel != 0, gd.comoving != 0, gd.half_dt,
+                                gd.pos_coef, gd.coef1, gd.coef2);
         }
       });
 

@@ -32,6 +32,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -134,22 +135,13 @@ Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
       enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
         const Eint fl = idx / box;
         const Eint rem = idx - fl * box;
-        const Eint k = rem / plane;
-        const Eint rem2 = rem - k * plane;
-        const Eint j = rem2 / d0;
-        const Eint i = rem2 - j * d0;
+        Eint i = 0, j = 0, k = 0;
+        enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
         const Eint f = f_begin + fl;
         const std::size_t si = static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
-                               (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
-                                static_cast<std::size_t>(j + s1)) *
-                                   static_cast<std::size_t>(sdim0) +
-                               static_cast<std::size_t>(i + s0);
-        const std::size_t di =
-            static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
-            (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
-             static_cast<std::size_t>(j + ds1)) *
-                static_cast<std::size_t>(ddim0) +
-            static_cast<std::size_t>(i + ds0);
+                               enzo::geo::grid_offset_3d(i + s0, j + s1, k + s2, sdim0, sdim1);
+        const std::size_t di = static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
+                               enzo::geo::grid_offset_3d(i + ds0, j + ds1, k + ds2, ddim0, ddim1);
         dst_slab[di] = src_slab[si];
       });
     }
@@ -324,20 +316,12 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
         const Eint cell_idx = static_cast<Eint>(cell_idx_i32);
         if (cell_idx >= bd.box)
           return;
-        const Eint k = cell_idx / bd.plane;
-        const Eint rem2 = cell_idx - k * bd.plane;
-        const Eint j = rem2 / bd.d0;
-        const Eint i = rem2 - j * bd.d0;
+        Eint i = 0, j = 0, k = 0;
+        enzo::geo::unflatten_3d_plane(cell_idx, bd.d0, bd.plane, i, j, k);
         const std::size_t si0 =
-            (static_cast<std::size_t>(k + bd.s2) * static_cast<std::size_t>(bd.sdim1) +
-             static_cast<std::size_t>(j + bd.s1)) *
-                static_cast<std::size_t>(bd.sdim0) +
-            static_cast<std::size_t>(i + bd.s0);
+            enzo::geo::grid_offset_3d(i + bd.s0, j + bd.s1, k + bd.s2, bd.sdim0, bd.sdim1);
         const std::size_t di0 =
-            (static_cast<std::size_t>(k + bd.ds2) * static_cast<std::size_t>(bd.ddim1) +
-             static_cast<std::size_t>(j + bd.ds1)) *
-                static_cast<std::size_t>(bd.ddim0) +
-            static_cast<std::size_t>(i + bd.ds0);
+            enzo::geo::grid_offset_3d(i + bd.ds0, j + bd.ds1, k + bd.ds2, bd.ddim0, bd.ddim1);
         for (Eint f = 0; f < bd.nbf; ++f) {
           bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
               bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
@@ -621,22 +605,14 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
             const Eint f = idx / box;
             const Eint rem = idx - f * box;
-            const Eint k = rem / plane;
-            const Eint rem2 = rem - k * plane;
-            const Eint j = rem2 / d0;
-            const Eint i = rem2 - j * d0;
+            Eint i = 0, j = 0, k = 0;
+            enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
             const std::size_t si =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
-                (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
-                 static_cast<std::size_t>(j + s1)) *
-                    static_cast<std::size_t>(sdim0) +
-                static_cast<std::size_t>(i + s0);
+                enzo::geo::grid_offset_3d(i + s0, j + s1, k + s2, sdim0, sdim1);
             const std::size_t di =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
-                (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
-                 static_cast<std::size_t>(j + ds1)) *
-                    static_cast<std::size_t>(ddim0) +
-                static_cast<std::size_t>(i + ds0);
+                enzo::geo::grid_offset_3d(i + ds0, j + ds1, k + ds2, ddim0, ddim1);
             dst_slab[di] = src_slab[si];
           });
         }
@@ -658,22 +634,14 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
             const Eint f = idx / box;
             const Eint rem = idx - f * box;
-            const Eint k = rem / plane;
-            const Eint rem2 = rem - k * plane;
-            const Eint j = rem2 / d0;
-            const Eint i = rem2 - j * d0;
+            Eint i = 0, j = 0, k = 0;
+            enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
             const std::size_t si =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(RegionSize) +
-                (static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(sdim1) +
-                 static_cast<std::size_t>(j + s1)) *
-                    static_cast<std::size_t>(sdim0) +
-                static_cast<std::size_t>(i + s0);
+                enzo::geo::grid_offset_3d(i + s0, j + s1, k + s2, sdim0, sdim1);
             const std::size_t di =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
-                (static_cast<std::size_t>(k + ds2) * static_cast<std::size_t>(ddim1) +
-                 static_cast<std::size_t>(j + ds1)) *
-                    static_cast<std::size_t>(ddim0) +
-                static_cast<std::size_t>(i + ds0);
+                enzo::geo::grid_offset_3d(i + ds0, j + ds1, k + ds2, ddim0, ddim1);
             dst_slab[di] = src_buf[si];
           });
           if (!enzo::target::unified_memory_compiled()) {

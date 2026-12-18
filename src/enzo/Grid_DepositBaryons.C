@@ -25,10 +25,12 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
+#include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -675,40 +677,6 @@ struct PotProlongDesc {
   Real fact0, fact1, fact2;
 };
 
-template <typename Fn>
-void pdf_for_each_periodic_offset(const grid *cur, const grid *sib, const FLOAT cle_lo[3],
-                                  const FLOAT cle_hi[3], const boundary_type LeftBC[],
-                                  const boundary_type RightBC[], bool do_self, Fn &&fn) {
-  FLOAT EdgeOffset[MAX_DIMENSION] = {0.0, 0.0, 0.0};
-  if (cur != sib || do_self) {
-    fn(EdgeOffset);
-  }
-  bool BoundaryCheck[6];
-  FLOAT DomainWidth[3];
-  for (Eint d = 0; d < 3; ++d) {
-    BoundaryCheck[2 * d] = (LeftBC[d] == periodic && cle_lo[d] < DomainLeftEdge[d]);
-    BoundaryCheck[2 * d + 1] = (RightBC[d] == periodic && cle_hi[d] > DomainRightEdge[d]);
-    DomainWidth[d] = DomainRightEdge[d] - DomainLeftEdge[d];
-  }
-  for (Eint k = -1; k <= 1; ++k) {
-    EdgeOffset[2] = static_cast<FLOAT>(k) * DomainWidth[2];
-    const bool zcheck = (k != 1 || BoundaryCheck[4]) && (k != -1 || BoundaryCheck[5]);
-    if (!zcheck) continue;
-    for (Eint j = -1; j <= 1; ++j) {
-      EdgeOffset[1] = static_cast<FLOAT>(j) * DomainWidth[1];
-      const bool ycheck = (j != 1 || BoundaryCheck[2]) && (j != -1 || BoundaryCheck[3]);
-      if (!ycheck) continue;
-      for (Eint i = -1; i <= 1; ++i) {
-        if (i == 0 && j == 0 && k == 0) continue;
-        if ((i != 1 || BoundaryCheck[0]) && (i != -1 || BoundaryCheck[1])) {
-          EdgeOffset[0] = static_cast<FLOAT>(i) * DomainWidth[0];
-          fn(EdgeOffset);
-        }
-      }
-    }
-  }
-}
-
 }  // namespace
 
 bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid) {
@@ -761,9 +729,9 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
         SubGridExtra[dim] =
             enzo::nint((g->GridLeftEdge[dim] - g->GravitatingMassFieldLeftEdge[dim]) /
                        g->GravitatingMassFieldCellSize);
-        ParentOffset[dim] = enzo::nint((g->GravitatingMassFieldLeftEdge[dim] -
-                                        parent->GravitatingMassFieldLeftEdge[dim]) /
-                                       g->GravitatingMassFieldCellSize);
+        ParentOffset[dim] = enzo::nint(
+            (g->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
+            g->GravitatingMassFieldCellSize);
         const Eint pstart = ParentOffset[dim] / Refinement[dim] - 1;
         const Eint ptdim =
             (ParentOffset[dim] + g->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
@@ -826,10 +794,8 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
           d.d_dst[idx] = Real(0.0);
           return;
         }
-        const Eint k = idx / d.gplane;
-        const Eint rem = idx - k * d.gplane;
-        const Eint j = rem / d.gdim0;
-        const Eint i = rem - j * d.gdim0;
+        Eint i = 0, j = 0, k = 0;
+        enzo::geo::unflatten_3d_plane(idx, d.gdim0, d.gplane, i, j, k);
         if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi && i >= d.ex0 &&
             i < d.ex0_hi) {
           d.d_dst[idx] = Real(0.0);
@@ -837,9 +803,7 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
           const Eint kp = (k + d.po2) / d.r2;
           const Eint jp = (j + d.po1) / d.r1;
           const Eint ip = (i + d.po0) / d.r0;
-          const std::size_t pidx =
-              (static_cast<std::size_t>(kp) * d.pdim1 + static_cast<std::size_t>(jp)) * d.pdim0 +
-              static_cast<std::size_t>(ip);
+          const std::size_t pidx = enzo::geo::grid_offset_3d(ip, jp, kp, d.pdim0, d.pdim1);
           d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
         }
       });
@@ -898,11 +862,10 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
                      target->GravitatingMassFieldCellSize) -
           1;
       if (is_self) {
-        GridOffset[dim] =
-            enzo::max(GridOffset[dim],
-                      enzo::nint((target->GridLeftEdge[dim] -
-                                  target->GravitatingMassFieldLeftEdge[dim]) /
-                                 target->GravitatingMassFieldCellSize));
+        GridOffset[dim] = enzo::max(
+            GridOffset[dim],
+            enzo::nint((target->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                       target->GravitatingMassFieldCellSize));
       }
       GridStart[dim] = (src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
                            target->GravitatingMassFieldCellSize -
@@ -911,12 +874,11 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
           enzo::nint((src->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
                      target->GravitatingMassFieldCellSize);
       if (is_self) {
-        GridOffsetEnd[dim] =
-            enzo::min(GridOffsetEnd[dim],
-                      enzo::nint((target->GridRightEdge[dim] -
-                                  target->GravitatingMassFieldLeftEdge[dim]) /
-                                 target->GravitatingMassFieldCellSize) -
-                          1);
+        GridOffsetEnd[dim] = enzo::min(
+            GridOffsetEnd[dim],
+            enzo::nint((target->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                       target->GravitatingMassFieldCellSize) -
+                1);
       }
       RegionDim[dim] = GridOffsetEnd[dim] - GridOffset[dim] + 1;
       if ((!is_self && GridOffset[dim] < 0) || RegionDim[dim] < 2) {
@@ -1071,10 +1033,10 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
       const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
                                cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
                                cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
-      pdf_for_each_periodic_offset(
-          cur, sib, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
-          MetaData->RightFaceBoundaryCondition,
-          /*do_self=*/true, [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+      enzo::geo::enumerate_periodic_images_3d(
+          3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+          MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+          /*include_zero_shift=*/true, [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
             FLOAT Left[3], Right[3];
             for (Eint d = 0; d < 3; ++d) {
               Left[d] = enzo::max(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d],
@@ -1099,20 +1061,19 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
             od.od1 = sib->GravitatingMassFieldParticlesDimension[1];
             Eint Start[3], Dim[3], StartOther[3];
             for (Eint d = 0; d < 3; ++d) {
-              Start[d] = enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] +
-                                                EdgeOffset[d])) /
-                                    cur->GravitatingMassFieldCellSize);
-              const Eint End = enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] +
-                                                       EdgeOffset[d])) /
-                                          cur->GravitatingMassFieldCellSize) -
-                               1;
+              Start[d] =
+                  enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                             cur->GravitatingMassFieldCellSize);
+              const Eint End =
+                  enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                             cur->GravitatingMassFieldCellSize) -
+                  1;
               Dim[d] = End - Start[d] + 1;
               if (Dim[d] <= 0) {
                 return;
               }
-              StartOther[d] =
-                  enzo::nint((Left[d] - sib->GravitatingMassFieldParticlesLeftEdge[d]) /
-                             sib->GravitatingMassFieldParticlesCellSize);
+              StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldParticlesLeftEdge[d]) /
+                                         sib->GravitatingMassFieldParticlesCellSize);
             }
             od.s0 = Start[0];
             od.s1 = Start[1];
@@ -1182,10 +1143,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
           if (aidx >= bd.nact)
             return;
 
-          const Eint kk = aidx / bd.aplane;
-          const Eint rem = aidx - kk * bd.aplane;
-          const Eint jj = rem / bd.nx;
-          const Eint ii = rem - jj * bd.nx;
+          Eint ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(aidx, bd.nx, bd.aplane, ii, jj, kk);
           const Eint ci = bd.ss0 + ii;
           const Eint cj = bd.ss1 + jj;
           const Eint ck = bd.ss2 + kk;
@@ -1202,16 +1161,12 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
           if (covered)
             return;
 
-          const std::size_t sidx =
-              (static_cast<std::size_t>(ck) * bd.sdim1 + static_cast<std::size_t>(cj)) * bd.sdim0 +
-              static_cast<std::size_t>(ci);
+          const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, bd.sdim0, bd.sdim1);
           const Real rho_v = bd.d_rho[sidx];
 
           if (bd.is_self_simple) {
-            const std::size_t gidx = (static_cast<std::size_t>(bd.go2 + kk) * bd.gdim1 +
-                                      static_cast<std::size_t>(bd.go1 + jj)) *
-                                         bd.gdim0 +
-                                     static_cast<std::size_t>(bd.go0 + ii);
+            const std::size_t gidx = enzo::geo::grid_offset_3d(bd.go0 + ii, bd.go1 + jj,
+                                                               bd.go2 + kk, bd.gdim0, bd.gdim1);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -1232,10 +1187,8 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
                                             bd.fact3),
                           0),
                 bd.rdim2 - 1);
-            const std::size_t gidx = (static_cast<std::size_t>(bd.go2 + k1) * bd.gdim1 +
-                                      static_cast<std::size_t>(bd.go1 + j1)) *
-                                         bd.gdim0 +
-                                     static_cast<std::size_t>(bd.go0 + i1);
+            const std::size_t gidx = enzo::geo::grid_offset_3d(bd.go0 + i1, bd.go1 + j1,
+                                                               bd.go2 + k1, bd.gdim0, bd.gdim1);
             const Real add_val = bd.weight * rho_v;
 #ifdef _OPENMP
 #pragma omp atomic update
@@ -1253,18 +1206,12 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
           const Eint idx = static_cast<Eint>(idx_i32);
           if (idx >= od.total)
             return;
-          const Eint kk = idx / od.plane;
-          const Eint rem = idx - kk * od.plane;
-          const Eint jj = rem / od.d0;
-          const Eint ii = rem - jj * od.d0;
-          const std::size_t tidx = (static_cast<std::size_t>(kk + od.s2) * od.td1 +
-                                    static_cast<std::size_t>(jj + od.s1)) *
-                                       od.td0 +
-                                   static_cast<std::size_t>(ii + od.s0);
-          const std::size_t oidx = (static_cast<std::size_t>(kk + od.so2) * od.od1 +
-                                    static_cast<std::size_t>(jj + od.so1)) *
-                                       od.od0 +
-                                   static_cast<std::size_t>(ii + od.so0);
+          Eint ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(idx, od.d0, od.plane, ii, jj, kk);
+          const std::size_t tidx =
+              enzo::geo::grid_offset_3d(ii + od.s0, jj + od.s1, kk + od.s2, od.td0, od.td1);
+          const std::size_t oidx =
+              enzo::geo::grid_offset_3d(ii + od.so0, jj + od.so1, kk + od.so2, od.od0, od.od1);
           const Real val = od.d_src[oidx];
           if (val != Real(0.0)) {
 #ifdef _OPENMP
@@ -1334,9 +1281,9 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     parent->ComputeRefinementFactors(child, Refinement);
     Eint ParentOffset[3];
     for (Eint dim = 0; dim < 3; ++dim) {
-      ParentOffset[dim] = enzo::nint((child->GravitatingMassFieldLeftEdge[dim] -
-                                      parent->GravitatingMassFieldLeftEdge[dim]) /
-                                     child->GravitatingMassFieldCellSize);
+      ParentOffset[dim] = enzo::nint(
+          (child->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
+          child->GravitatingMassFieldCellSize);
       const Eint pstart = ParentOffset[dim] / Refinement[dim] - 1;
       const Eint ptdim =
           (ParentOffset[dim] + child->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
@@ -1385,58 +1332,19 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_tiles = pack.device_ptr(s_tiles);
-  const Real half = Real(0.5001);
 
   enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(),
-      [d_descs, half](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+      d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
         const PotProlongDesc pd = d_descs[desc_idx];
         const Eint idx = static_cast<Eint>(idx_i32);
         if (idx >= pd.size)
           return;
 
-        const Eint k0 = idx / pd.dplane;
-        const Eint rem = idx - k0 * pd.dplane;
-        const Eint j0 = rem / pd.ddim0;
-        const Eint i0 = rem - j0 * pd.ddim0;
-        const Eint k = k0 + 1, j = j0 + 1, i = i0 + 1;
-
-        const Real edge0 = static_cast<Real>(pd.sdim0) - half;
-        const Real edge1 = static_cast<Real>(pd.sdim1) - half;
-        const Real edge2 = static_cast<Real>(pd.sdim2) - half;
-
-        const Real z = enzo::min(
-            enzo::max((static_cast<Real>(k + pd.start2) - Real(0.5)) * pd.fact2, half), edge2);
-        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
-        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
-        const Real om_dz = Real(1.0) - dz;
-
-        const Real y = enzo::min(
-            enzo::max((static_cast<Real>(j + pd.start1) - Real(0.5)) * pd.fact1, half), edge1);
-        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
-        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
-        const Real om_dy = Real(1.0) - dy;
-
-        const Real x = enzo::min(
-            enzo::max((static_cast<Real>(i + pd.start0) - Real(0.5)) * pd.fact0, half), edge0);
-        const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
-        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
-        const Real om_dx = Real(1.0) - dx;
-
-        const Real w00 = dy * dz;
-        const Real w01 = om_dy * dz;
-        const Real w10 = dy * om_dz;
-        const Real w11 = om_dy * om_dz;
-        const std::size_t s00 = static_cast<std::size_t>(k1) * pd.sstride +
-                                static_cast<std::size_t>(j1) * pd.sdim0 +
-                                static_cast<std::size_t>(i1);
-        const std::size_t s01 = s00 + static_cast<std::size_t>(pd.sdim0);
-        const std::size_t s10 = s00 + static_cast<std::size_t>(pd.sstride);
-        const std::size_t s11 = s10 + static_cast<std::size_t>(pd.sdim0);
-        pd.d_dst[idx] = (pd.d_src[s00] * dx + pd.d_src[s00 + 1] * om_dx) * w00 +
-                        (pd.d_src[s01] * dx + pd.d_src[s01 + 1] * om_dx) * w01 +
-                        (pd.d_src[s10] * dx + pd.d_src[s10 + 1] * om_dx) * w10 +
-                        (pd.d_src[s11] * dx + pd.d_src[s11 + 1] * om_dx) * w11;
+        Eint i0 = 0, j0 = 0, k0 = 0;
+        enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.dplane, i0, j0, k0);
+        pd.d_dst[idx] = enzo::prolong::prolong_potential_cell_3d(
+            pd.d_src, pd.sdim0, pd.sdim1, pd.sdim2, static_cast<std::size_t>(pd.sstride), pd.start0,
+            pd.start1, pd.start2, pd.fact0, pd.fact1, pd.fact2, i0 + 1, j0 + 1, k0 + 1);
       });
 
   return true;
@@ -1482,31 +1390,31 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
       const FLOAT cle_hi[3] = {cur->CellLeftEdge[0][cur->GridDimension[0] - 1],
                                cur->CellLeftEdge[1][cur->GridDimension[1] - 1],
                                cur->CellLeftEdge[2][cur->GridDimension[2] - 1]};
-      pdf_for_each_periodic_offset(
-          cur, sib, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
-          MetaData->RightFaceBoundaryCondition,
-          /*do_self=*/false, [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+      enzo::geo::enumerate_periodic_images_3d(
+          3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+          MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+          /*include_zero_shift=*/(cur != sib), [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
             FLOAT Left[3], Right[3];
             for (Eint d = 0; d < 3; ++d) {
               Left[d] = enzo::max(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d],
                                   sib->GridLeftEdge[d]);
-              Right[d] = enzo::min(cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d] +
-                                       cur->GravitatingMassFieldCellSize *
-                                           cur->GravitatingMassFieldDimension[d],
-                                   sib->GridRightEdge[d]);
+              Right[d] = enzo::min(
+                  cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d] +
+                      cur->GravitatingMassFieldCellSize * cur->GravitatingMassFieldDimension[d],
+                  sib->GridRightEdge[d]);
               if (Left[d] >= Right[d]) {
                 return;
               }
             }
             Eint Start[3], Dim[3], StartOther[3];
             for (Eint d = 0; d < 3; ++d) {
-              Start[d] = enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] +
-                                                EdgeOffset[d])) /
-                                    cur->GravitatingMassFieldCellSize);
-              const Eint End = enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] +
-                                                       EdgeOffset[d])) /
-                                          cur->GravitatingMassFieldCellSize) -
-                               1;
+              Start[d] =
+                  enzo::nint((Left[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                             cur->GravitatingMassFieldCellSize);
+              const Eint End =
+                  enzo::nint((Right[d] - (cur->GravitatingMassFieldLeftEdge[d] + EdgeOffset[d])) /
+                             cur->GravitatingMassFieldCellSize) -
+                  1;
               if (End - Start[d] < 0) {
                 return;
               }
@@ -1561,18 +1469,12 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
         const Eint idx = static_cast<Eint>(idx_i32);
         if (idx >= bd.total)
           return;
-        const Eint kk = idx / bd.plane;
-        const Eint rem = idx - kk * bd.plane;
-        const Eint jj = rem / bd.d0;
-        const Eint ii = rem - jj * bd.d0;
+        Eint ii = 0, jj = 0, kk = 0;
+        enzo::geo::unflatten_3d_plane(idx, bd.d0, bd.plane, ii, jj, kk);
         const std::size_t tidx =
-            (static_cast<std::size_t>(kk + bd.s2) * bd.td1 + static_cast<std::size_t>(jj + bd.s1)) *
-                bd.td0 +
-            static_cast<std::size_t>(ii + bd.s0);
-        const std::size_t oidx = (static_cast<std::size_t>(kk + bd.so2) * bd.od1 +
-                                  static_cast<std::size_t>(jj + bd.so1)) *
-                                     bd.od0 +
-                                 static_cast<std::size_t>(ii + bd.so0);
+            enzo::geo::grid_offset_3d(ii + bd.s0, jj + bd.s1, kk + bd.s2, bd.td0, bd.td1);
+        const std::size_t oidx =
+            enzo::geo::grid_offset_3d(ii + bd.so0, jj + bd.so1, kk + bd.so2, bd.od0, bd.od1);
         bd.d_dst[tidx] = bd.d_src[oidx];
       });
 

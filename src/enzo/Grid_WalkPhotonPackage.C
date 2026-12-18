@@ -74,8 +74,6 @@ Eint CommunicationTransferPhotonsSoA(HierarchyEntry **Grids[], const Eint *nGrid
 namespace {
 
 constexpr std::size_t kRTNoSlot = static_cast<std::size_t>(-1);
-constexpr Real kThresholdDensityDB36 = Real(1.0e14);
-constexpr Real kThresholdDensityDB37 = Real(5.0e14);
 
 struct RTGridCtx {
   grid *g = nullptr;
@@ -258,26 +256,6 @@ struct RayPhysicsCache {
   Real flux_floor = Real(0.0);
 };
 
-inline FLOAT ComputeH2IICrossSection(Real energy_eV, Real length_units) {
-  const Real a = Real(3.35485518), b = Real(0.93891875), c = Real(-0.01176537);
-  const Real X = std::log(energy_eV / Real(8.0));
-  return a * enzo::pow(Real(10.0), -b * X * X) * std::exp(-c * X) * Real(1e-18) * length_units;
-}
-
-inline Real EvalH2ShieldDB36(Real col) {
-  return (col < kThresholdDensityDB36) ? Real(1.0)
-                                       : std::pow(col / kThresholdDensityDB36, Real(-0.75));
-}
-
-inline Real EvalH2ShieldWG11(Real col, Real b5) {
-  if (col < kThresholdDensityDB37)
-    return Real(1.0);
-  const Real x = col / kThresholdDensityDB37;
-  const Real sq = std::sqrt(Real(1.0) + x);
-  return Real(0.965) / std::pow(Real(1.0) + x / b5, Real(1.1)) +
-         (Real(0.035) / sq) * std::exp(Real(-8.5e-4) * sq);
-}
-
 inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Real LengthUnits,
                                      Real &nSecondaryHII, Real &nSecondaryHeII) {
   const Real A = Real(3.486e-16);
@@ -293,7 +271,7 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
     }
   } else if (ray.Type == LW) {
     sigma[LW] = enzo_rt::kSigmaLW_cm2 * LengthUnits;
-    sigma[H2II] = ComputeH2IICrossSection(ray.Energy, LengthUnits);
+    sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
   } else if (ray.Type == XRAYS) {
     for (Eint i = 0; i < 3; i++)
       sigma[i] = FindCrossSection(i, ray.Energy) * LengthUnits;
@@ -303,7 +281,7 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
     const Real X1 = ray.Energy / Real(0.74);
     sigma[IR] =
         (A * enzo::pow(X1 - Real(1.0), Real(1.5)) / enzo::pow(X1, Real(3.11))) * LengthUnits;
-    sigma[H2II] = ComputeH2IICrossSection(ray.Energy, LengthUnits);
+    sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
   }
 }
 
@@ -343,10 +321,7 @@ inline void AddScalarField(Real *dst, Eint index, Real val, bool no_atomic) {
   if (no_atomic) {
     dst[index] += val;
   } else {
-#ifdef _OPENMP
-#pragma omp atomic
-#endif
-    dst[index] += val;
+    enzo_rt::DeviceAtomicAdd(&dst[index], val);
   }
 }
 
@@ -1176,51 +1151,92 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
           d_cur_q.upload_from_host(g_queue_a, 0, n_active);
         }
 
+        auto prepare_gpu_step_queues = [&](std::size_t next_cap, std::size_t aux_cap,
+                                           std::int32_t &rem_cap, std::int32_t &fin_cap,
+                                           std::int32_t &pau_cap) {
+          d_nxt_q.ensure_capacity(next_cap);
+          d_nxt_q.rebind_full_capacity();
+          rem_cap = 0;
+          fin_cap = 0;
+          pau_cap = 0;
+          if (NumberOfProcessors > 1) {
+            d_remote_q.ensure_capacity(aux_cap);
+            d_remote_q.rebind_full_capacity();
+            rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+          }
+          if (!RadiativeTransferAdaptiveTimestep) {
+            d_finished_q.ensure_capacity(aux_cap);
+            d_finished_q.rebind_full_capacity();
+            fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
+          }
+          if (RadiativeTransferSourceClustering) {
+            d_paused_q.ensure_capacity(aux_cap);
+            d_paused_q.rebind_full_capacity();
+            pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
+          }
+          ctrl_pack.zero_in(sl_cnt);
+          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
+
+        auto drain_gpu_step_outputs = [&](const std::int32_t *h_cnt) {
+          if (h_cnt[enzo_rt::kCntRemote] > 0) {
+            d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
+                                        h_tmp_q);
+            for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+              PhotonRaySlot slot = h_tmp_q.load_slot(k);
+              char pf = FALSE;
+              Eint dfid = slot.GridFlatID;
+              if (dfid < 0) {
+                pf = TRUE;
+                dfid = -1 - dfid;
+              }
+              if (dfid >= 0 && dfid < total_grids) {
+                RemotePhotonPacket rp;
+                rp.ToProcessor = grid_ctx[dfid].proc;
+                rp.pkt.PausedPhoton = pf;
+                rp.pkt.ToLevel = grid_ctx[dfid].level;
+                rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                rp.pkt.buffer.pack_from(slot);
+                outgoing_remote.push_back(rp);
+              }
+            }
+          }
+          if (h_cnt[enzo_rt::kCntFinished] > 0) {
+            d_finished_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]),
+                                          h_tmp_q);
+            for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+              PhotonRaySlot slot = h_tmp_q.load_slot(k);
+              const Eint dfid = slot.GridFlatID;
+              slot.GridFlatID = -1;
+              if (dfid >= 0 && dfid < total_grids)
+                grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
+            }
+          }
+          if (h_cnt[enzo_rt::kCntPaused] > 0) {
+            d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
+                                        h_tmp_q);
+            for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
+              PhotonRaySlot slot = h_tmp_q.load_slot(k);
+              const Eint dfid = slot.GridFlatID;
+              slot.GridFlatID = -1;
+              if (dfid >= 0 && dfid < total_grids) {
+                grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
+                if (paused_grid_seen[dfid] == 0) {
+                  paused_grid_seen[dfid] = 1;
+                  grids_with_paused.push_back(dfid);
+                }
+              }
+            }
+          }
+        };
+
         while (n_active > 0) {
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
-            d_nxt_q.ensure_capacity(next_cap);
-            d_nxt_q.rebind_full_capacity();
-
             std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
-            if (NumberOfProcessors > 1) {
-              d_remote_q.ensure_capacity(n_active);
-              d_remote_q.rebind_full_capacity();
-              rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
-            }
-            if (!RadiativeTransferAdaptiveTimestep) {
-              d_finished_q.ensure_capacity(n_active);
-              d_finished_q.rebind_full_capacity();
-              fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
-            }
-            if (RadiativeTransferSourceClustering) {
-              d_paused_q.ensure_capacity(n_active);
-              d_paused_q.rebind_full_capacity();
-              pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
-            }
+            prepare_gpu_step_queues(next_cap, n_active, rem_cap, fin_cap, pau_cap);
 
-            ctrl_pack.zero_in(sl_cnt);
-            ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
-
-            PhotonSoAConstView cur_cv;
-            cur_cv.Photons = d_cur_q.d_view.Photons;
-            cur_cv.Radius = d_cur_q.d_view.Radius;
-            cur_cv.SourcePositionX = d_cur_q.d_view.SourcePositionX;
-            cur_cv.SourcePositionY = d_cur_q.d_view.SourcePositionY;
-            cur_cv.SourcePositionZ = d_cur_q.d_view.SourcePositionZ;
-            cur_cv.ipix = d_cur_q.d_view.ipix;
-            cur_cv.level = d_cur_q.d_view.level;
-            cur_cv.Type = d_cur_q.d_view.Type;
-            cur_cv.Energy = d_cur_q.d_view.Energy;
-            cur_cv.CrossSection = d_cur_q.d_view.CrossSection;
-            cur_cv.ColumnDensity = d_cur_q.d_view.ColumnDensity;
-            cur_cv.SourcePositionDiff = d_cur_q.d_view.SourcePositionDiff;
-            cur_cv.EmissionTimeInterval = d_cur_q.d_view.EmissionTimeInterval;
-            cur_cv.EmissionTime = d_cur_q.d_view.EmissionTime;
-            cur_cv.CurrentTime = d_cur_q.d_view.CurrentTime;
-            cur_cv.SuperSourceID = d_cur_q.d_view.SuperSourceID;
-            cur_cv.GridFlatID = d_cur_q.d_view.GridFlatID;
-
+            const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
             enzo_rt::RunMorayWavefrontStepDevice(
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
                 static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
@@ -1234,55 +1250,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
               any_err = h_cnt[enzo_rt::kCntErr];
               break;
             }
-            if (h_cnt[enzo_rt::kCntRemote] > 0) {
-              d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
-                                          h_tmp_q);
-              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                char pf = FALSE;
-                Eint dfid = slot.GridFlatID;
-                if (dfid < 0) {
-                  pf = TRUE;
-                  dfid = -1 - dfid;
-                }
-                if (dfid >= 0 && dfid < total_grids) {
-                  RemotePhotonPacket rp;
-                  rp.ToProcessor = grid_ctx[dfid].proc;
-                  rp.pkt.PausedPhoton = pf;
-                  rp.pkt.ToLevel = grid_ctx[dfid].level;
-                  rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
-                  rp.pkt.buffer.pack_from(slot);
-                  outgoing_remote.push_back(rp);
-                }
-              }
-            }
-            if (h_cnt[enzo_rt::kCntFinished] > 0) {
-              d_finished_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]),
-                                            h_tmp_q);
-              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                const Eint dfid = slot.GridFlatID;
-                slot.GridFlatID = -1;
-                if (dfid >= 0 && dfid < total_grids)
-                  grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
-              }
-            }
-            if (h_cnt[enzo_rt::kCntPaused] > 0) {
-              d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
-                                          h_tmp_q);
-              for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                const Eint dfid = slot.GridFlatID;
-                slot.GridFlatID = -1;
-                if (dfid >= 0 && dfid < total_grids) {
-                  grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
-                  if (paused_grid_seen[dfid] == 0) {
-                    paused_grid_seen[dfid] = 1;
-                    grids_with_paused.push_back(dfid);
-                  }
-                }
-              }
-            }
+            drain_gpu_step_outputs(h_cnt);
 
             d_cur_q.swap_with(d_nxt_q);
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
@@ -1296,46 +1264,10 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
             for (std::size_t off = 0; off < n_active; off += kMaxRaysPerLaunch) {
               const std::size_t chunk = std::min(kMaxRaysPerLaunch, n_active - off);
               d_cur_q.upload_from_host(g_queue_a, off, chunk);
-              d_nxt_q.ensure_capacity(4 * chunk);
-              d_nxt_q.rebind_full_capacity();
               std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
-              if (NumberOfProcessors > 1) {
-                d_remote_q.ensure_capacity(chunk);
-                d_remote_q.rebind_full_capacity();
-                rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
-              }
-              if (!RadiativeTransferAdaptiveTimestep) {
-                d_finished_q.ensure_capacity(chunk);
-                d_finished_q.rebind_full_capacity();
-                fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
-              }
-              if (RadiativeTransferSourceClustering) {
-                d_paused_q.ensure_capacity(chunk);
-                d_paused_q.rebind_full_capacity();
-                pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
-              }
-              ctrl_pack.zero_in(sl_cnt);
-              ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+              prepare_gpu_step_queues(4 * chunk, chunk, rem_cap, fin_cap, pau_cap);
 
-              PhotonSoAConstView cur_cv;
-              cur_cv.Photons = d_cur_q.d_view.Photons;
-              cur_cv.Radius = d_cur_q.d_view.Radius;
-              cur_cv.SourcePositionX = d_cur_q.d_view.SourcePositionX;
-              cur_cv.SourcePositionY = d_cur_q.d_view.SourcePositionY;
-              cur_cv.SourcePositionZ = d_cur_q.d_view.SourcePositionZ;
-              cur_cv.ipix = d_cur_q.d_view.ipix;
-              cur_cv.level = d_cur_q.d_view.level;
-              cur_cv.Type = d_cur_q.d_view.Type;
-              cur_cv.Energy = d_cur_q.d_view.Energy;
-              cur_cv.CrossSection = d_cur_q.d_view.CrossSection;
-              cur_cv.ColumnDensity = d_cur_q.d_view.ColumnDensity;
-              cur_cv.SourcePositionDiff = d_cur_q.d_view.SourcePositionDiff;
-              cur_cv.EmissionTimeInterval = d_cur_q.d_view.EmissionTimeInterval;
-              cur_cv.EmissionTime = d_cur_q.d_view.EmissionTime;
-              cur_cv.CurrentTime = d_cur_q.d_view.CurrentTime;
-              cur_cv.SuperSourceID = d_cur_q.d_view.SuperSourceID;
-              cur_cv.GridFlatID = d_cur_q.d_view.GridFlatID;
-
+              const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
               enzo_rt::RunMorayWavefrontStepDevice(
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
@@ -1353,55 +1285,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                                          h_tmp_q);
                 g_queue_b.append_all(h_tmp_q);
               }
-              if (h_cnt[enzo_rt::kCntRemote] > 0) {
-                d_remote_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntRemote]),
-                                            h_tmp_q);
-                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                  char pf = FALSE;
-                  Eint dfid = slot.GridFlatID;
-                  if (dfid < 0) {
-                    pf = TRUE;
-                    dfid = -1 - dfid;
-                  }
-                  if (dfid >= 0 && dfid < total_grids) {
-                    RemotePhotonPacket rp;
-                    rp.ToProcessor = grid_ctx[dfid].proc;
-                    rp.pkt.PausedPhoton = pf;
-                    rp.pkt.ToLevel = grid_ctx[dfid].level;
-                    rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
-                    rp.pkt.buffer.pack_from(slot);
-                    outgoing_remote.push_back(rp);
-                  }
-                }
-              }
-              if (h_cnt[enzo_rt::kCntFinished] > 0) {
-                d_finished_q.download_to_host(
-                    static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]), h_tmp_q);
-                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                  const Eint dfid = slot.GridFlatID;
-                  slot.GridFlatID = -1;
-                  if (dfid >= 0 && dfid < total_grids)
-                    grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
-                }
-              }
-              if (h_cnt[enzo_rt::kCntPaused] > 0) {
-                d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
-                                            h_tmp_q);
-                for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-                  PhotonRaySlot slot = h_tmp_q.load_slot(k);
-                  const Eint dfid = slot.GridFlatID;
-                  slot.GridFlatID = -1;
-                  if (dfid >= 0 && dfid < total_grids) {
-                    grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
-                    if (paused_grid_seen[dfid] == 0) {
-                      paused_grid_seen[dfid] = 1;
-                      grids_with_paused.push_back(dfid);
-                    }
-                  }
-                }
-              }
+              drain_gpu_step_outputs(h_cnt);
             }
             if (any_err)
               break;
@@ -1950,22 +1834,10 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                       }
 
 #ifdef GEO_CORRECTION
-                      const FLOAT midpoint = oldr + FLOAT(0.5) * ddr;
-                      const Real m0 = static_cast<Real>(
-                          std::fabs(s0[0] + midpoint * rd.u[0] - dda.cell_center[0]));
-                      const Real m1 = static_cast<Real>(
-                          std::fabs(s0[1] + midpoint * rd.u[1] - dda.cell_center[1]));
-                      const Real m2 = static_cast<Real>(
-                          std::fabs(s0[2] + midpoint * rd.u[2] - dda.cell_center[2]));
-                      const Real nearest_edge = enzo::max(m0, enzo::max(m1, m2));
-                      const Real edge_margin = ctx.dxhalf0 - nearest_edge;
-                      const Real half_cone =
-                          half_dtheta * static_cast<Real>(enzo::max(s_face, enzo::coord_epsilon));
-                      Real slice_factor2 = Real(1.0);
-                      if (edge_margin < half_cone) {
-                        const Real slice_factor = Real(0.5) + Real(0.5) * (edge_margin / half_cone);
-                        slice_factor2 = slice_factor * slice_factor;
-                      }
+                      const Real slice_factor2 = enzo_rt::DeviceEvalGeoCorrection(
+                          oldr, ddr, s_face, s0[0], s0[1], s0[2], rd.u[0], rd.u[1], rd.u[2],
+                          dda.cell_center[0], dda.cell_center[1], dda.cell_center[2], ctx.dxhalf0,
+                          half_dtheta, enzo::coord_epsilon);
 #else
                       const Real slice_factor2 = Real(1.0);
 #endif
@@ -1978,7 +1850,8 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                           thisDensity = PopulationFractions[sp] * fields[sp][index] *
                                         ConvertToProperNumberDensity;
                           const Real taua = static_cast<Real>(thisDensity * ddr * sigma[sp]);
-                          const FLOAT dPi_sp = cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(taua);
+                          const FLOAT dPi_sp =
+                              enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, taua);
                           const FLOAT dP1_loc = dPi_sp * slice_factor2;
                           const Real dkph = static_cast<Real>(dP1_loc * factor1);
                           AddScalarField(acc_kph[sp], index, dkph, no_atomic);
@@ -2000,21 +1873,21 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                             Real shield1 = Real(1.0), shield2 = Real(1.0);
                             bool h2_thin = false;
                             if (RadiativeTransferH2ShieldType == 0) {
-                              shield1 = EvalH2ShieldDB36(cur_ray.ColumnDensity);
+                              shield1 = enzo_rt::DeviceEvalH2ShieldDB36(cur_ray.ColumnDensity);
                               cur_ray.ColumnDensity +=
                                   static_cast<Real>(thisDensity * ddr * LengthUnits);
-                              shield2 = EvalH2ShieldDB36(cur_ray.ColumnDensity);
-                              h2_thin = (cur_ray.ColumnDensity < kThresholdDensityDB36);
+                              shield2 = enzo_rt::DeviceEvalH2ShieldDB36(cur_ray.ColumnDensity);
+                              h2_thin = (cur_ray.ColumnDensity < enzo_rt::kDevThresholdDB36);
                             } else if (RadiativeTransferH2ShieldType == 1 &&
                                        ctx.temp_h2_shield != NULL) {
                               const Real b5 =
                                   std::sqrt(2.0 * kboltz * ctx.temp_h2_shield[index] / (2.0 * mh)) /
                                   Real(1.0e5);
-                              shield1 = EvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
+                              shield1 = enzo_rt::DeviceEvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
                               cur_ray.ColumnDensity +=
                                   static_cast<Real>(thisDensity * ddr * LengthUnits);
-                              shield2 = EvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
-                              h2_thin = (cur_ray.ColumnDensity < kThresholdDensityDB37);
+                              shield2 = enzo_rt::DeviceEvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
+                              h2_thin = (cur_ray.ColumnDensity < enzo_rt::kDevThresholdDB37);
                             }
                             dP = h2_thin ? FLOAT(0.0)
                                          : (cur_ray.Photons * (Real(1.0) - shield2 / shield1));
@@ -2025,7 +1898,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                           } else {
                             const double dN = static_cast<double>(thisDensity * ddr);
                             const Real tau_lw = static_cast<Real>(dN * sigma[LW]);
-                            dP = cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_lw) *
+                            dP = enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, tau_lw) *
                                  slice_factor2;
                             const Real dkdiss = static_cast<Real>(dP * factor1);
                             AddScalarField(acc_kdiss, index, dkdiss, no_atomic);
@@ -2043,8 +1916,8 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                                                     fields[HMField][index] *
                                                     ConvertToProperNumberDensity;
                           const Real tau_ir = static_cast<Real>(thisDensity * ddr * sigma[IR]);
-                          dP =
-                              cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_ir) * slice_factor2;
+                          dP = enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, tau_ir) *
+                               slice_factor2;
                           const Real dkph_hm = static_cast<Real>(dP * factor1);
                           const Real dgamma_ir = static_cast<Real>(dP * ExcessEnergyfactor[IR]);
                           AddScalarField(ctx.kphHM, index, dkph_hm, (nthr == 1));
@@ -2083,9 +1956,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                           last_dN = static_cast<double>(thisDensity * ddr);
                           const Real tau_x = static_cast<Real>(last_dN * sigma[sp]);
                           const FLOAT dPX_sp =
-                              (tau_x > enzo_rt::kTauThickLimit)
-                                  ? ((Real(1.0) + enzo::real_epsilon) * cur_ray.Photons)
-                                  : (cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_x));
+                              enzo_rt::DeviceAttenuatePhotonsXRay(cur_ray.Photons, tau_x);
                           const Real dP1_loc = static_cast<Real>(dPX_sp * slice_factor2);
                           const Real dkph = static_cast<Real>(dP1_loc * factor1 * ion2_factor[sp]);
                           AddScalarField(acc_kph[sp], index, dkph, no_atomic);
@@ -2110,9 +1981,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                           const FLOAT ratioE = FLOAT(4.0) * kboltz * temp_c * xE / cur_ray.Energy;
                           const Real tau_c = static_cast<Real>(dN_e * xray_sigma);
                           const FLOAT dP_c =
-                              (tau_c > enzo_rt::kTauThickLimit)
-                                  ? ((Real(1.0) + enzo::real_epsilon) * cur_ray.Photons)
-                                  : (cur_ray.Photons * enzo_rt::FastOneMinusExpNeg(tau_c));
+                              enzo_rt::DeviceAttenuatePhotonsXRay(cur_ray.Photons, tau_c);
                           const FLOAT dP1_c = dP_c * slice_factor2;
                           const Real dcompton = static_cast<Real>(dP1_c * excess_heating);
                           AddScalarField(acc_gamma, index, dcompton, no_atomic);

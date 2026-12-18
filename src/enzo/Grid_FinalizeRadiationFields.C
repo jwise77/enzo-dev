@@ -21,6 +21,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -46,6 +47,35 @@ inline Real safe_rt_div(Real num, double denom) noexcept {
   else if (q < -kMaxVal)
     q = -kMaxVal;
   return static_cast<Real>(q);
+}
+
+inline Real finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
+                             bool do_kdiss, const Real *hi, Real *kphHI, Real *gamma,
+                             const Real *hei, Real *kphHeI, const Real *heii, Real *kphHeII,
+                             const Real *h2i, Real *kdissH2I, const Real *hm, Real *kphHM,
+                             const Real *h2ii, Real *kdissH2II) noexcept {
+  const Real hi_val = hi[index];
+  const double denom_hi = d_factor * static_cast<double>(hi_val);
+  kphHI[index] = safe_rt_div(kphHI[index], denom_hi);
+  gamma[index] = safe_rt_div(gamma[index], denom_hi);
+
+  if (do_he) {
+    const Real hei_val = hei[index];
+    const Real heii_val = heii[index];
+    kphHeI[index] = safe_rt_div(kphHeI[index], 0.25 * d_factor * static_cast<double>(hei_val));
+    kphHeII[index] = safe_rt_div(kphHeII[index], 0.25 * d_factor * static_cast<double>(heii_val));
+  }
+  if (do_ms2) {
+    if (do_kdiss) {
+      const Real h2i_val = h2i[index];
+      kdissH2I[index] = safe_rt_div(kdissH2I[index], d_factor * static_cast<double>(h2i_val));
+    }
+    const Real hm_val = hm[index];
+    const Real h2ii_val = h2ii[index];
+    kphHM[index] = safe_rt_div(kphHM[index], d_factor * static_cast<double>(hm_val));
+    kdissH2II[index] = safe_rt_div(kdissH2II[index], d_factor * static_cast<double>(h2ii_val));
+  }
+  return hi_val;
 }
 ENZO_END_DECLARE_TARGET
 
@@ -190,49 +220,32 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
         const std::int32_t nact = nxy * d.nz;
         if (rem >= nact)
           return;
-        const std::int32_t kk = rem / nxy;
-        const std::int32_t r2 = rem - kk * nxy;
-        const std::int32_t jj = r2 / d.nx;
-        const std::int32_t ii = r2 - jj * d.nx;
-        const std::int32_t index = ((kk + d.gs2) * d.dim1 + (jj + d.gs1)) * d.dim0 + (ii + d.gs0);
+        std::int32_t ii = 0, jj = 0, kk = 0;
+        enzo::geo::unflatten_3d_plane(rem, d.nx, nxy, ii, jj, kk);
+        const std::size_t index =
+            enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
 
         Real *const slab = d.d_slab;
         const std::int64_t fs = d.field_stride;
-        const double d_factor = static_cast<double>(d.factor);
-        const Real hi_val = slab[static_cast<std::int64_t>(d.f_hi) * fs + index];
-        const double denom_hi = d_factor * static_cast<double>(hi_val);
-        slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index] =
-            safe_rt_div(slab[static_cast<std::int64_t>(d.f_kphHI) * fs + index], denom_hi);
-        slab[static_cast<std::int64_t>(d.f_gamma) * fs + index] =
-            safe_rt_div(slab[static_cast<std::int64_t>(d.f_gamma) * fs + index], denom_hi);
-
-        if (d.do_he) {
-          const Real hei_val = slab[static_cast<std::int64_t>(d.f_hei) * fs + index];
-          const Real heii_val = slab[static_cast<std::int64_t>(d.f_heii) * fs + index];
-          slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index] = safe_rt_div(
-              slab[static_cast<std::int64_t>(d.f_kphHeI) * fs + index],
-              0.25 * d_factor * static_cast<double>(hei_val));
-          slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index] = safe_rt_div(
-              slab[static_cast<std::int64_t>(d.f_kphHeII) * fs + index],
-              0.25 * d_factor * static_cast<double>(heii_val));
-        }
-        if (d.do_ms2) {
-          if (d.do_kdiss) {
-            const Real h2i_val = slab[static_cast<std::int64_t>(d.f_h2i) * fs + index];
-            slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index] = safe_rt_div(
-                slab[static_cast<std::int64_t>(d.f_kdissH2I) * fs + index],
-                d_factor * static_cast<double>(h2i_val));
-          }
-          const Real hm_val = slab[static_cast<std::int64_t>(d.f_hm) * fs + index];
-          const Real h2ii_val = slab[static_cast<std::int64_t>(d.f_h2ii) * fs + index];
-          slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index] = safe_rt_div(
-              slab[static_cast<std::int64_t>(d.f_kphHM) * fs + index],
-              d_factor * static_cast<double>(hm_val));
-          slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index] = safe_rt_div(
-              slab[static_cast<std::int64_t>(d.f_kdissH2II) * fs + index],
-              d_factor * static_cast<double>(h2ii_val));
-        }
-        if (index == d.max_kph_idx) {
+        const bool do_he = (d.do_he != 0);
+        const bool do_ms2 = (d.do_ms2 != 0);
+        const bool do_kdiss = (d.do_kdiss != 0);
+        const Real hi_val = finalize_rt_cell(
+            index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss,
+            slab + static_cast<std::int64_t>(d.f_hi) * fs,
+            slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
+            slab + static_cast<std::int64_t>(d.f_gamma) * fs,
+            do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
+            do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
+            do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
+            do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
+            do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
+            do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
+            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+        if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
           d_hi_max[lo] = hi_val;
         }
       });
@@ -249,9 +262,9 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
     const auto *h_hi_max = pack.host_ptr(s_hi_max);
     for (std::size_t i = 0; i < ng; i++) {
       if (descs[i].max_kph_idx >= 0) {
-        active_grids[i]->MaximumkphIfront = safe_rt_div(
-            active_grids[i]->MaximumkphIfront,
-            static_cast<double>(descs[i].factor) * static_cast<double>(h_hi_max[i]));
+        active_grids[i]->MaximumkphIfront =
+            safe_rt_div(active_grids[i]->MaximumkphIfront,
+                        static_cast<double>(descs[i].factor) * static_cast<double>(h_hi_max[i]));
       }
     }
   }
@@ -269,7 +282,7 @@ Eint grid::FinalizeRadiationFields(void) {
     return grid::FinalizeRadiationFieldsBatch(&self, 1);
   }
 
-  Eint i, j, k, index, dim;
+  Eint i, j, k, dim;
   Real CellVolume = 1;
 
   for (dim = 0; dim < GridRank; dim++)
@@ -302,54 +315,39 @@ Eint grid::FinalizeRadiationFields(void) {
   Real factor = DensityConversion * CellVolume;
 
   const double d_factor = static_cast<double>(factor);
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+  const bool do_he = (RadiativeTransferHydrogenOnly == FALSE);
+  const bool do_ms2 = (MultiSpecies > 1 && !RadiativeTransferFLD);
+  const bool do_kdiss = (do_ms2 && !RadiativeTransferUseH2Shielding);
+  const Real *hi_p = BaryonField[HINum];
+  Real *kphHI_p = BaryonField[kphHINum];
+  Real *gamma_p = BaryonField[gammaNum];
+  const Real *hei_p = do_he ? BaryonField[HeINum] : nullptr;
+  Real *kphHeI_p = do_he ? BaryonField[kphHeINum] : nullptr;
+  const Real *heii_p = do_he ? BaryonField[HeIINum] : nullptr;
+  Real *kphHeII_p = do_he ? BaryonField[kphHeIINum] : nullptr;
+  const Real *h2i_p = do_kdiss ? BaryonField[H2INum] : nullptr;
+  Real *kdissH2I_p = do_kdiss ? BaryonField[kdissH2INum] : nullptr;
+  const Real *hm_p = do_ms2 ? BaryonField[HMNum] : nullptr;
+  Real *kphHM_p = do_ms2 ? BaryonField[kphHMNum] : nullptr;
+  const Real *h2ii_p = do_ms2 ? BaryonField[H2IINum] : nullptr;
+  Real *kdissH2II_p = do_ms2 ? BaryonField[kdissH2IINum] : nullptr;
+
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+      std::size_t index =
+          enzo::geo::grid_offset_3d(GridStartIndex[0], j, k, GridDimension[0], GridDimension[1]);
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        const double denom_hi = d_factor * static_cast<double>(BaryonField[HINum][index]);
-        BaryonField[kphHINum][index] = safe_rt_div(BaryonField[kphHINum][index], denom_hi);
-        BaryonField[gammaNum][index] =
-            safe_rt_div(BaryonField[gammaNum][index], denom_hi);  // divide by N_HI = n_HI*(dx)^3
+        finalize_rt_cell(index, d_factor, do_he, do_ms2, do_kdiss, hi_p, kphHI_p, gamma_p, hei_p,
+                         kphHeI_p, heii_p, kphHeII_p, h2i_p, kdissH2I_p, hm_p, kphHM_p, h2ii_p,
+                         kdissH2II_p);
       }  // ENDFOR i
     }  // ENDFOR j
-
-  if (RadiativeTransferHydrogenOnly == FALSE)
-    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-          BaryonField[kphHeINum][index] = safe_rt_div(
-              BaryonField[kphHeINum][index],
-              0.25 * d_factor * static_cast<double>(BaryonField[HeINum][index]));
-          BaryonField[kphHeIINum][index] = safe_rt_div(
-              BaryonField[kphHeIINum][index],
-              0.25 * d_factor * static_cast<double>(BaryonField[HeIINum][index]));
-        }  // ENDFOR i
-      }  // ENDFOR j
-
-  if (MultiSpecies > 1 && !RadiativeTransferFLD)
-    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-          if (!RadiativeTransferUseH2Shielding) {
-            BaryonField[kdissH2INum][index] = safe_rt_div(
-                BaryonField[kdissH2INum][index],
-                d_factor * static_cast<double>(BaryonField[H2INum][index]));
-          }
-          BaryonField[kphHMNum][index] = safe_rt_div(
-              BaryonField[kphHMNum][index],
-              d_factor * static_cast<double>(BaryonField[HMNum][index]));
-          BaryonField[kdissH2IINum][index] = safe_rt_div(
-              BaryonField[kdissH2IINum][index],
-              d_factor * static_cast<double>(BaryonField[H2IINum][index]));
-        }  // ENDFOR i
-      }  // ENDFOR j
+  }  // ENDFOR k
 
   if (this->IndexOfMaximumkph >= 0)
-    this->MaximumkphIfront = safe_rt_div(
-        this->MaximumkphIfront,
-        d_factor * static_cast<double>(BaryonField[HINum][IndexOfMaximumkph]));
+    this->MaximumkphIfront =
+        safe_rt_div(this->MaximumkphIfront,
+                    d_factor * static_cast<double>(BaryonField[HINum][IndexOfMaximumkph]));
 
 #endif /* TRANSFER */
 

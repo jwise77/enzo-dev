@@ -26,10 +26,11 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDeviceStaging.h"
-#include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
+#include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -231,8 +232,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                                   parent->CellLeftEdge[dim][0]) /
                                  child->CellWidth[dim][0]) -
                       1;
-      Offset[dim] =
-          StartIndex[dim] - Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+      Offset[dim] = StartIndex[dim] - Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
       StartIndex[dim] = Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
       EndIndex[dim] = (Eint(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
       ParentStartIndex[dim] = StartIndex[dim] / Refinement[dim];
@@ -398,10 +398,8 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
           const Eint f = local / sd.ncoarse;
           const IfvFieldMeta fm = d_metas[sd.meta_off + f];
           const Eint idx = local - f * sd.ncoarse;
-          const Eint k = idx / sd.cplane;
-          const Eint rem = idx - k * sd.cplane;
-          const Eint j = rem / sd.cdim0;
-          const Eint i = rem - j * sd.cdim0;
+          Eint i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(idx, sd.cdim0, sd.cplane, i, j, k);
 
           const Eint ci_lo = i * sd.r0 - sd.off0;
           const Eint cj_lo = j * sd.r1 - sd.off1;
@@ -457,113 +455,9 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
           const Eint pk = sd.ps2 + 1 + k;
 
           if (fm.method == kIfvSecondOrderA) {
-            /* Load 3x3x3 parent neighborhood once (coalesced in L1) and compute exact 8 corners. */
-            const Real p000 = load_p(pi - 1, pj - 1, pk - 1);
-            const Real p100 = load_p(pi, pj - 1, pk - 1);
-            const Real p200 = load_p(pi + 1, pj - 1, pk - 1);
-            const Real p010 = load_p(pi - 1, pj, pk - 1);
-            const Real p110 = load_p(pi, pj, pk - 1);
-            const Real p210 = load_p(pi + 1, pj, pk - 1);
-            const Real p020 = load_p(pi - 1, pj + 1, pk - 1);
-            const Real p120 = load_p(pi, pj + 1, pk - 1);
-            const Real p220 = load_p(pi + 1, pj + 1, pk - 1);
-
-            const Real p001 = load_p(pi - 1, pj - 1, pk);
-            const Real p101 = load_p(pi, pj - 1, pk);
-            const Real p201 = load_p(pi + 1, pj - 1, pk);
-            const Real p011 = load_p(pi - 1, pj, pk);
-            const Real fbar = load_p(pi, pj, pk);
-            const Real p211 = load_p(pi + 1, pj, pk);
-            const Real p021 = load_p(pi - 1, pj + 1, pk);
-            const Real p121 = load_p(pi, pj + 1, pk);
-            const Real p221 = load_p(pi + 1, pj + 1, pk);
-
-            const Real p002 = load_p(pi - 1, pj - 1, pk + 1);
-            const Real p102 = load_p(pi, pj - 1, pk + 1);
-            const Real p202 = load_p(pi + 1, pj - 1, pk + 1);
-            const Real p012 = load_p(pi - 1, pj, pk + 1);
-            const Real p112 = load_p(pi, pj, pk + 1);
-            const Real p212 = load_p(pi + 1, pj, pk + 1);
-            const Real p022 = load_p(pi - 1, pj + 1, pk + 1);
-            const Real p122 = load_p(pi, pj + 1, pk + 1);
-            const Real p222 = load_p(pi + 1, pj + 1, pk + 1);
-
-            if (fbar != fbar) {
-              enzo::exec::latch_device_error(d_err, 1);
-            }
-
-            const Real w000 = Real(0.125) * (p000 + p001 + p010 + p011 + p100 + p101 + p110 + fbar);
-            const Real w100 = Real(0.125) * (p100 + p101 + p110 + fbar + p200 + p201 + p210 + p211);
-            const Real w010 = Real(0.125) * (p010 + p011 + p020 + p021 + p110 + fbar + p120 + p121);
-            const Real w110 = Real(0.125) * (p110 + fbar + p120 + p121 + p210 + p211 + p220 + p221);
-            const Real w001 = Real(0.125) * (p001 + p002 + p011 + p012 + p101 + p102 + fbar + p112);
-            const Real w101 = Real(0.125) * (p101 + p102 + fbar + p112 + p201 + p202 + p211 + p212);
-            const Real w011 = Real(0.125) * (p011 + p012 + p021 + p022 + fbar + p112 + p121 + p122);
-            const Real w111 = Real(0.125) * (fbar + p112 + p121 + p122 + p211 + p212 + p221 + p222);
-
-            Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
-                         ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-            if ((w111 - fbar) * (fbar - w000) <= Real(0.0))
-              delf0 = Real(0.0);
-
-            Real delf1 = enzo::min(enzo::abs(fbar - w100), enzo::abs(fbar - w011)) *
-                         ((fbar - w100 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-            if ((w011 - fbar) * (fbar - w100) <= Real(0.0))
-              delf1 = Real(0.0);
-
-            Real delf2 = enzo::min(enzo::abs(fbar - w010), enzo::abs(fbar - w101)) *
-                         ((fbar - w010 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-            if ((w101 - fbar) * (fbar - w010) <= Real(0.0))
-              delf2 = Real(0.0);
-
-            Real delf3 = enzo::min(enzo::abs(fbar - w001), enzo::abs(fbar - w110)) *
-                         ((fbar - w001 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
-            if ((w110 - fbar) * (fbar - w001) <= Real(0.0))
-              delf3 = Real(0.0);
-
-            Real sprime = Real(1.0);
-            if (delf0 == Real(0.0)) {
-              const Real dsum = delf1 + delf2 + delf3;
-              delf0 = Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val);
-              sprime = Real(1.0);
-            } else {
-              const Real sr = (delf1 + delf2 + delf3) / delf0;
-              sprime = enzo::min(enzo::max(sr, Real(0.0)), Real(1.0));
-            }
-
-            Real chi1 = (delf1 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-            Real chi2 = (delf2 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-            Real chi3 = (delf3 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-
-            chi1 = (Real(1.0) - sprime) * chi1 + sprime * (Real(1.0) - chi1);
-            chi2 = (Real(1.0) - sprime) * chi2 + sprime * (Real(1.0) - chi2);
-            chi3 = (Real(1.0) - sprime) * chi3 + sprime * (Real(1.0) - chi3);
-
-            if (sprime != Real(0.0) && sprime != Real(1.0)) {
-              chi1 = Real(0.0);
-              chi2 = Real(0.0);
-              chi3 = Real(0.0);
-            }
-
-            Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 +
-                          (Real(1.0) - chi2) * delf2 + (Real(1.0) - chi3) * delf3) /
-                        (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
-            frac = enzo::min(frac, Real(1.0));
-            if (chi1 + chi2 + chi3 == Real(0.0))
-              frac = Real(0.0);
-            frac = enzo::max(frac, Real(0.0));
-
-            const Real delf1new = frac * chi1 * delf1 + (Real(1.0) - chi1) * delf1;
-            const Real delf2new = frac * chi2 * delf2 + (Real(1.0) - chi2) * delf2;
-            const Real delf3new = frac * chi3 * delf3 + (Real(1.0) - chi3) * delf3;
-            const Real sum_d = delf1new + delf2new + delf3new;
-            if (sum_d != sum_d) {
-              enzo::exec::latch_device_error(d_err, 2);
-            }
-
-            const Real fx = delf2new + delf3new;
-            const Real fy = delf1new + delf3new;
-            const Real fz = delf1new + delf2new;
+            Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+            enzo::prolong::compute_second_order_a_slopes_3d(load_p, pi, pj, pk, tiny_val, eps_denom,
+                                                            d_err, fbar, fx, fy, fz);
             const Real inv_r0 = Real(1.0) / static_cast<Real>(sd.r0);
             const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
             const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
@@ -610,7 +504,6 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
               const Eint kp1 = static_cast<Eint>(zpos - (Real(1.0) - zshift));
               const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
               const Eint kp = sd.ps2 + kp1 - 1;
-              const Real omz = Real(1.0) - dz;
               for (Eint j1 = 0; j1 < sd.r1; ++j1) {
                 const Eint cj = cj_lo + j1;
                 if (cj < 0 || cj >= sd.gd1)
@@ -622,7 +515,6 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                 const Eint jp1 = static_cast<Eint>(ypos - (Real(1.0) - yshift));
                 const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
                 const Eint jp = sd.ps1 + jp1 - 1;
-                const Real omy = Real(1.0) - dy;
                 const std::size_t row =
                     static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
                 for (Eint i1 = 0; i1 < sd.r0; ++i1) {
@@ -636,15 +528,8 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                   const Eint ip1 = static_cast<Eint>(xpos - (Real(1.0) - xshift));
                   const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
                   const Eint ip = sd.ps0 + ip1 - 1;
-                  const Real omx = Real(1.0) - dx;
                   dst_f[row + static_cast<std::size_t>(ci)] =
-                      dx * dy * dz * load_p(ip, jp, kp) + omx * dy * dz * load_p(ip + 1, jp, kp) +
-                      dx * omy * dz * load_p(ip, jp + 1, kp) +
-                      omx * omy * dz * load_p(ip + 1, jp + 1, kp) +
-                      dx * dy * omz * load_p(ip, jp, kp + 1) +
-                      omx * dy * omz * load_p(ip + 1, jp, kp + 1) +
-                      dx * omy * omz * load_p(ip, jp + 1, kp + 1) +
-                      omx * omy * omz * load_p(ip + 1, jp + 1, kp + 1);
+                      enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
                 }
               }
             }
@@ -693,20 +578,9 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
             }
           }
           if (sd.dual_energy) {
-            const bool use_mhd_rk = (sd.use_mhd_rk != 0);
-            const Real rho = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cs + cu];
-            const Real ge = sd.d_child[static_cast<std::size_t>(sd.ge_f) * cs + cu];
-            const Real vx = sd.d_child[static_cast<std::size_t>(sd.v1_f) * cs + cu];
-            const Real vy = sd.d_child[static_cast<std::size_t>(sd.v2_f) * cs + cu];
-            const Real vz = sd.d_child[static_cast<std::size_t>(sd.v3_f) * cs + cu];
-            const Real bx =
-                use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b1_f) * cs + cu] : Real(0.0);
-            const Real by =
-                use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b2_f) * cs + cu] : Real(0.0);
-            const Real bz =
-                use_mhd_rk ? sd.d_child[static_cast<std::size_t>(sd.b3_f) * cs + cu] : Real(0.0);
-            sd.d_child[static_cast<std::size_t>(sd.te_f) * cs + cu] =
-                enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
+            enzo::prolong::restore_def_total_energy_cell(
+                sd.d_child, cs, cu, sd.dens_f, sd.ge_f, sd.te_f, sd.v1_f, sd.v2_f, sd.v3_f, sd.b1_f,
+                sd.b2_f, sd.b3_f, sd.use_mhd_rk != 0);
           }
         });
   }
