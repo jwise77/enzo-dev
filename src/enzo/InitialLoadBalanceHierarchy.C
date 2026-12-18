@@ -40,8 +40,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute,
-                        FILE *log_fptr);
+Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);
 Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FILE *log_fptr);
 Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
 
@@ -96,8 +95,8 @@ double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   if (g.npart > 0) {
     const std::size_t n_attr =
         static_cast<std::size_t>(std::max<Eint>(0, NumberOfParticleAttributes));
-    const std::size_t per_part = 3u * sizeof(FLOAT) + (4u + n_attr) * sizeof(Real) +
-                                 sizeof(PINT) + sizeof(Eint);
+    const std::size_t per_part =
+        3u * sizeof(FLOAT) + (4u + n_attr) * sizeof(Real) + sizeof(PINT) + sizeof(Eint);
     bytes += static_cast<double>(g.npart) * static_cast<double>(per_part);
   }
   return std::max(bytes, 1024.0);
@@ -178,8 +177,8 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
       cur.rank = std::max<Eint>(1, std::min<Eint>(val, MAX_DIMENSION));
     } else if (std::strncmp(p, "GridDimension", 13) == 0) {
       Eint dtmp[MAX_DIMENSION] = {1, 1, 1};
-      const int nread = enzo::read_param_array(p, "GridDimension", dtmp,
-                                               static_cast<std::size_t>(cur.rank));
+      const int nread =
+          enzo::read_param_array(p, "GridDimension", dtmp, static_cast<std::size_t>(cur.rank));
       for (int d = 0; d < nread && d < MAX_DIMENSION; ++d) {
         cur.dims[d] = dtmp[d];
       }
@@ -361,8 +360,7 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
       const double cur_imb = cur_max_mem / target;
       const bool proc_count_changed = (max_raw_task + 1 != P);
       const bool should_redistribute = (mode == 2) || (ResetLoadBalancing == TRUE) ||
-                                       (cur_imb > 1.05) ||
-                                       (proc_count_changed && cur_imb > 1.02);
+                                       (cur_imb > 1.05) || (proc_count_changed && cur_imb > 1.02);
 
       if (should_redistribute && num_present > 1) {
         const double cap = 1.03 * target;
@@ -411,7 +409,8 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
         auto place_node = [&](auto &&self, Eint u, Eint pref_p) -> void {
           const std::size_t ui = static_cast<std::size_t>(u);
           const Eint p_min = pick_min_rank();
-          const bool has_children = (grids[ui].first_child >= 1 && grids[ui].first_child <= max_gid);
+          const bool has_children =
+              (grids[ui].first_child >= 1 && grids[ui].first_child <= max_gid);
 
           if (pref_p >= 0 && rank_mem[static_cast<std::size_t>(pref_p)] + sub_mem[ui] <= cap) {
             assign_subtree(u, pref_p);
@@ -423,9 +422,9 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
           }
 
           // Split u: place u itself on pref_p if within cap, else on lightest rank p_min.
-          const Eint pu = (pref_p >= 0 && rank_mem[static_cast<std::size_t>(pref_p)] + mem[ui] <= cap)
-                              ? pref_p
-                              : p_min;
+          const Eint pu =
+              (pref_p >= 0 && rank_mem[static_cast<std::size_t>(pref_p)] + mem[ui] <= cap) ? pref_p
+                                                                                           : p_min;
           proc[ui] = pu;
           rank_mem[static_cast<std::size_t>(pu)] += mem[ui];
           if (level[ui] == 0) {
@@ -477,9 +476,8 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
             if (!root_uncut[ri] || proc[ri] != p_max) {
               continue;
             }
-            const double new_hi =
-                std::max(rank_mem[static_cast<std::size_t>(p_max)] - sub_mem[ri],
-                         rank_mem[static_cast<std::size_t>(p_min)] + sub_mem[ri]);
+            const double new_hi = std::max(rank_mem[static_cast<std::size_t>(p_max)] - sub_mem[ri],
+                                           rank_mem[static_cast<std::size_t>(p_min)] + sub_mem[ri]);
             if (new_hi < best_hi) {
               best_hi = new_hi;
               best_r = r;
@@ -517,8 +515,9 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
         }
         const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
         const double cut_pct =
-            (child_edges > 0) ? (100.0 * static_cast<double>(cuts) / static_cast<double>(child_edges))
-                              : 0.0;
+            (child_edges > 0)
+                ? (100.0 * static_cast<double>(cuts) / static_cast<double>(child_edges))
+                : 0.0;
         enzo::print(
             "InitialLoadBalanceHierarchy: redistributed {} grids across {} ranks "
             "(est mem {:.2f} GiB; imbalance {:.3f} -> {:.3f}, per-rank {:.2f}..{:.2f} GiB, "

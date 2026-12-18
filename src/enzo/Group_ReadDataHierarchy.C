@@ -292,8 +292,8 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
     Grid->NextGridThisLevel = new HierarchyEntry;
     if (Group_ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridThisLevel, MetaData,
                                 NextGridThisLevelID, ParentGrid, file_id, NumberOfRootGrids,
-                                RootGridProcessors, ReadParticlesOnly, log_fptr,
-                                InitialLBNumGrids, InitialLBProcessors) == FAIL)
+                                RootGridProcessors, ReadParticlesOnly, log_fptr, InitialLBNumGrids,
+                                InitialLBProcessors) == FAIL)
       ENZO_FAIL("Error in Group_ReadDataHierarchy(1).");
   }
 
@@ -314,8 +314,8 @@ Eint Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid,
     Grid->NextGridNextLevel = new HierarchyEntry;
     if (Group_ReadDataHierarchy(fptr, Hfile_id, Grid->NextGridNextLevel, MetaData,
                                 NextGridNextLevelID, Grid, file_id, NumberOfRootGrids,
-                                RootGridProcessors, ReadParticlesOnly, log_fptr,
-                                InitialLBNumGrids, InitialLBProcessors) == FAIL)
+                                RootGridProcessors, ReadParticlesOnly, log_fptr, InitialLBNumGrids,
+                                InitialLBProcessors) == FAIL)
       ENZO_FAIL("Error in Group_ReadDataHierarchy(2).");
   }
 

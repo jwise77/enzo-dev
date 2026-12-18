@@ -542,8 +542,7 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
       it->second.pin_attempted = true;
       return;
     }
-    const std::uint64_t cur_pin =
-        atomic_stats().host_pinned_bytes.load(std::memory_order_relaxed);
+    const std::uint64_t cur_pin = atomic_stats().host_pinned_bytes.load(std::memory_order_relaxed);
     if (cur_pin + static_cast<std::uint64_t>(reg_bytes) > static_cast<std::uint64_t>(pin_cap)) {
       return;
     }
@@ -827,8 +826,7 @@ void *alloc_host_slab(std::size_t bytes) {
   HostPoolState &pool = host_pool();
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
-    auto try_pop = [&](std::map<std::size_t, std::vector<void *>> &bins,
-                       bool is_pinned) -> void * {
+    auto try_pop = [&](std::map<std::size_t, std::vector<void *>> &bins, bool is_pinned) -> void * {
       for (auto it = bins.lower_bound(bin); it != bins.end() && it->first <= max_reuse; ++it) {
         if (!it->second.empty()) {
           void *ptr = it->second.back();
@@ -959,10 +957,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           pool.live_bins[ptr] = DevSlabRec{bin, true};
           AtomicPoolStats &st = atomic_stats();
           st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
-          const std::uint64_t live =
-              st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
-                                          std::memory_order_relaxed) +
-              static_cast<std::uint64_t>(bin);
+          const std::uint64_t live = st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                                                 std::memory_order_relaxed) +
+                                     static_cast<std::uint64_t>(bin);
           update_peak(st.dev_peak_bytes, live);
           return ptr;
         }
@@ -1229,8 +1226,8 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
     const std::size_t b = bytes[i];
     const bool aligned8 = ((reinterpret_cast<std::uintptr_t>(d_ptrs[i]) & 7u) == 0);
     const std::size_t nw = aligned8 ? (b / sizeof(std::uint64_t)) : 0;
-    const std::size_t items = aligned8 ? ((b + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t))
-                                       : b;
+    const std::size_t items =
+        aligned8 ? ((b + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t)) : b;
     h_descs.push_back(ZeroSlabDesc{d_ptrs[i], b, total_items, nw});
     total_items += items;
     h_offs.push_back(total_items);
@@ -1258,8 +1255,8 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
   const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs) device(dev) firstprivate(n_slabs, total_items)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
+    device(dev) firstprivate(n_slabs, total_items)
   for (std::size_t w = 0; w < total_items; ++w) {
     std::size_t lo = 0;
     std::size_t hi = n_slabs;

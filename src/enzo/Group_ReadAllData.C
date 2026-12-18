@@ -360,8 +360,8 @@ Eint Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaDat
 
   GridID = 1;
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
-                              NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly,
-                              log_fptr, InitialLBNumGrids, InitialLBProcessors) == FAIL) {
+                              NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
+                              InitialLBNumGrids, InitialLBProcessors) == FAIL) {
     delete[] InitialLBProcessors;
     delete[] RootGridProcessors;
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);

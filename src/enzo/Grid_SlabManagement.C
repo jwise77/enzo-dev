@@ -1484,8 +1484,8 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
   if ((group_mask & enzo::target::kOldAccel) != 0) {
     const std::size_t active_bytes =
         (OldAccelSlab_ != NULL && GridRank > 0 && OldAccelFieldStride_ > 0)
-            ? (static_cast<std::size_t>(GridRank) *
-               static_cast<std::size_t>(OldAccelFieldStride_) * sizeof(Real))
+            ? (static_cast<std::size_t>(GridRank) * static_cast<std::size_t>(OldAccelFieldStride_) *
+               sizeof(Real))
             : 0u;
     freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldAccel, OldAccelSlab_,
                                         active_bytes, GridLevel, discard_device);
