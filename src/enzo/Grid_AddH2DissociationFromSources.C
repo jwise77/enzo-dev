@@ -21,7 +21,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -506,10 +506,6 @@ struct LWTileDesc {
   Eint cell_start;
 };
 
-inline std::size_t lw_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
-
 }  // namespace
 
 Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllStars,
@@ -644,27 +640,24 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
 
   const Eint nstars = static_cast<Eint>(h_stars.size());
   const std::size_t ntiles = h_tiles.size();
-  const std::size_t grids_bytes = h_grids.size() * sizeof(LWGridDesc);
-  const std::size_t tiles_bytes = ntiles * sizeof(LWTileDesc);
-  const std::size_t stars_bytes =
-      (nstars > 0) ? (h_stars.size() * sizeof(LWStarDesc)) : sizeof(LWStarDesc);
 
-  const std::size_t off_grids = 0;
-  const std::size_t off_tiles = lw_align128(grids_bytes);
-  const std::size_t off_stars = lw_align128(off_tiles + tiles_bytes);
-  const std::size_t total_bytes = lw_align128(off_stars + stars_bytes);
-
-  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
-  std::memcpy(stage.host() + off_grids, h_grids.data(), grids_bytes);
-  std::memcpy(stage.host() + off_tiles, h_tiles.data(), tiles_bytes);
+  enzo::staging::StagingPack pack;
+  const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
+  const auto s_tiles = pack.reserve<LWTileDesc>(h_tiles);
+  const auto s_stars = pack.reserve<LWStarDesc>(nstars > 0 ? h_stars.size() : std::size_t(1));
+  pack.allocate();
+  pack.copy_in(s_grids, h_grids);
+  pack.copy_in(s_tiles, h_tiles);
   if (nstars > 0) {
-    std::memcpy(stage.host() + off_stars, h_stars.data(), stars_bytes);
+    pack.copy_in(s_stars, h_stars);
+  } else {
+    pack.zero_in(s_stars);
   }
-  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const LWGridDesc *d_grids = reinterpret_cast<const LWGridDesc *>(stage.device() + off_grids);
-  const LWTileDesc *d_tiles = reinterpret_cast<const LWTileDesc *>(stage.device() + off_tiles);
-  const LWStarDesc *d_stars = reinterpret_cast<const LWStarDesc *>(stage.device() + off_stars);
+  const LWGridDesc *d_grids = pack.device_ptr(s_grids);
+  const LWTileDesc *d_tiles = pack.device_ptr(s_tiles);
+  const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
   const std::uint32_t total_threads =
       static_cast<std::uint32_t>(ntiles) * static_cast<std::uint32_t>(kTile);

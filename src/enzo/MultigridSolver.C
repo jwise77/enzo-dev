@@ -24,6 +24,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -956,63 +957,34 @@ Eint MultigridSolverPersistentDevice(
       enzo::target::align_up_bytes(static_cast<std::size_t>(2 * num_patches) * sizeof(Real));
 
   /* Metadata + active flags + compact tiles uploaded in ONE contiguous pinned H2D. */
-  const std::size_t ctrl_bytes = enzo::target::align_up_bytes(sizeof(MGPersistentCtrl));
-  const std::size_t desc_bytes = enzo::target::align_up_bytes(
-      static_cast<std::size_t>(num_patches) * sizeof(MGDevicePatchDesc));
-  const std::size_t light_idx_bytes =
-      (num_light > 0)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_light) * sizeof(int))
-          : 0;
-  const std::size_t heavy_idx_bytes =
-      (num_heavy > 0)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_heavy) * sizeof(int))
-          : 0;
-  const std::size_t active_bytes =
-      (num_heavy > 0)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_patches) * sizeof(int))
-          : 0;
-  const std::size_t rhs_sc_bytes =
-      (h_rhs_scales != nullptr)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_patches) *
-                                         sizeof(MGRhsScaleDesc))
-          : 0;
-  const std::size_t pdest_bytes =
-      (num_pot_dests > 0 && h_pot_dests != nullptr)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_pot_dests) *
-                                         sizeof(PotDestDesc))
-          : 0;
-  const std::size_t pov_bytes =
+  enzo::staging::StagingPack meta_pack;
+  const auto sl_ctrl = meta_pack.reserve<MGPersistentCtrl>(1);
+  const auto sl_descs = meta_pack.reserve<MGDevicePatchDesc>(static_cast<std::size_t>(num_patches));
+  const auto sl_light = meta_pack.reserve(h_light_patches);
+  const auto sl_heavy = meta_pack.reserve(h_heavy_patches);
+  const auto sl_active =
+      meta_pack.reserve<int>((num_heavy > 0) ? static_cast<std::size_t>(num_patches) : 0);
+  const auto sl_rhs_sc = meta_pack.reserve<MGRhsScaleDesc>(
+      (h_rhs_scales != nullptr) ? static_cast<std::size_t>(num_patches) : 0);
+  const auto sl_pdest = meta_pack.reserve<PotDestDesc>(
+      (num_pot_dests > 0 && h_pot_dests != nullptr) ? static_cast<std::size_t>(num_pot_dests) : 0);
+  const auto sl_pov = meta_pack.reserve<PotOverlapDesc>(
       (num_pot_overlaps > 0 && h_pot_overlaps != nullptr)
-          ? enzo::target::align_up_bytes(static_cast<std::size_t>(num_pot_overlaps) *
-                                         sizeof(PotOverlapDesc))
-          : 0;
-  const std::size_t psht_bytes =
-      !h_shell_tiles.empty()
-          ? enzo::target::align_up_bytes(h_shell_tiles.size() * sizeof(PotShellTile))
-          : 0;
-  const std::size_t hrhs_tiles_bytes =
-      !h_heavy_rhs_tiles.empty()
-          ? enzo::target::align_up_bytes(h_heavy_rhs_tiles.size() * sizeof(MGWorkTile))
-          : 0;
-  std::size_t work_tiles_bytes = 0;
+          ? static_cast<std::size_t>(num_pot_overlaps)
+          : 0);
+  const auto sl_psht = meta_pack.reserve(h_shell_tiles);
+  const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
+  std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
+      static_cast<std::size_t>(max_heavy_fine_bottom));
+  std::vector<enzo::staging::Slice<MGWorkTile>> sl_cell_tiles(
+      static_cast<std::size_t>(max_heavy_fine_bottom));
+  std::vector<enzo::staging::Slice<MGWorkTile>> sl_restrict_tiles(
+      static_cast<std::size_t>(max_heavy_fine_bottom));
   for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
-    if (!h_relax_tiles[dep].empty()) {
-      work_tiles_bytes +=
-          enzo::target::align_up_bytes(h_relax_tiles[dep].size() * sizeof(MGWorkTile));
-    }
-    if (!h_cell_tiles[dep].empty()) {
-      work_tiles_bytes +=
-          enzo::target::align_up_bytes(h_cell_tiles[dep].size() * sizeof(MGWorkTile));
-    }
-    if (!h_restrict_tiles[dep].empty()) {
-      work_tiles_bytes +=
-          enzo::target::align_up_bytes(h_restrict_tiles[dep].size() * sizeof(MGWorkTile));
-    }
+    sl_relax_tiles[dep] = meta_pack.reserve(h_relax_tiles[dep]);
+    sl_cell_tiles[dep] = meta_pack.reserve(h_cell_tiles[dep]);
+    sl_restrict_tiles[dep] = meta_pack.reserve(h_restrict_tiles[dep]);
   }
-  const std::size_t meta_total_bytes = ctrl_bytes + desc_bytes + light_idx_bytes +
-                                       heavy_idx_bytes + active_bytes + rhs_sc_bytes +
-                                       pdest_bytes + pov_bytes + psht_bytes + hrhs_tiles_bytes +
-                                       work_tiles_bytes;
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
 
   auto *d_slab =
@@ -1028,9 +1000,7 @@ Eint MultigridSolverPersistentDevice(
                         : nullptr;
   Real *d_nm = reinterpret_cast<Real *>(d_slab + pyramid_bytes + team_scr_bytes + nm_part_bytes);
 
-  enzo::device_pool::ScopedStagingBuffer meta_stage(meta_total_bytes);
-  std::uint8_t *h_meta_base = meta_stage.host();
-  std::uint8_t *d_meta_base = meta_stage.device();
+  meta_pack.allocate();
 
   std::size_t off = 0;
   for (Eint p = 0; p < num_patches; ++p) {
@@ -1051,95 +1021,41 @@ Eint MultigridSolverPersistentDevice(
   }
 
   /* Stage contiguous pinned host metadata buffer (with embedded device pointers) and upload in 1 H2D. */
-  auto *d_ctrl = reinterpret_cast<MGPersistentCtrl *>(d_meta_base);
-  auto *d_descs = reinterpret_cast<MGDevicePatchDesc *>(d_meta_base + ctrl_bytes);
-  std::size_t moff = ctrl_bytes + desc_bytes;
-  int *d_light_patches = nullptr;
-  if (light_idx_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_light_patches.data(),
-                static_cast<std::size_t>(num_light) * sizeof(int));
-    d_light_patches = reinterpret_cast<int *>(d_meta_base + moff);
-    moff += light_idx_bytes;
-  }
-  int *d_heavy_patches = nullptr;
-  if (heavy_idx_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_heavy_patches.data(),
-                static_cast<std::size_t>(num_heavy) * sizeof(int));
-    d_heavy_patches = reinterpret_cast<int *>(d_meta_base + moff);
-    moff += heavy_idx_bytes;
-  }
-  int *d_active = nullptr;
-  if (active_bytes > 0) {
-    auto *h_act_init = reinterpret_cast<int *>(h_meta_base + moff);
+  auto *d_ctrl = meta_pack.device_ptr(sl_ctrl);
+  auto *d_descs = meta_pack.device_ptr(sl_descs);
+  int *d_light_patches = meta_pack.device_ptr(sl_light);
+  int *d_heavy_patches = meta_pack.device_ptr(sl_heavy);
+  int *d_active = meta_pack.device_ptr(sl_active);
+  MGRhsScaleDesc *d_rhs_scales = meta_pack.device_ptr(sl_rhs_sc);
+  PotDestDesc *d_pot_dests = meta_pack.device_ptr(sl_pdest);
+  PotOverlapDesc *d_pot_overlaps = meta_pack.device_ptr(sl_pov);
+  PotShellTile *d_shell_tiles = meta_pack.device_ptr(sl_psht);
+  MGWorkTile *d_heavy_rhs_tiles = meta_pack.device_ptr(sl_hrhs_tiles);
+
+  meta_pack.copy_in(sl_light, h_light_patches);
+  meta_pack.copy_in(sl_heavy, h_heavy_patches);
+  if (!sl_active.empty()) {
+    int *h_act_init = meta_pack.host_ptr(sl_active);
     for (Eint p = 0; p < num_patches; ++p) {
       h_act_init[p] = 1;
     }
-    d_active = reinterpret_cast<int *>(d_meta_base + moff);
-    moff += active_bytes;
   }
-  MGRhsScaleDesc *d_rhs_scales = nullptr;
-  if (rhs_sc_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_rhs_scales,
-                static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc));
-    d_rhs_scales = reinterpret_cast<MGRhsScaleDesc *>(d_meta_base + moff);
-    moff += rhs_sc_bytes;
-  }
-  PotDestDesc *d_pot_dests = nullptr;
-  if (pdest_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_pot_dests,
-                static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc));
-    d_pot_dests = reinterpret_cast<PotDestDesc *>(d_meta_base + moff);
-    moff += pdest_bytes;
-  }
-  PotOverlapDesc *d_pot_overlaps = nullptr;
-  if (pov_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_pot_overlaps,
-                static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc));
-    d_pot_overlaps = reinterpret_cast<PotOverlapDesc *>(d_meta_base + moff);
-    moff += pov_bytes;
-  }
-  PotShellTile *d_shell_tiles = nullptr;
-  if (psht_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_shell_tiles.data(),
-                h_shell_tiles.size() * sizeof(PotShellTile));
-    d_shell_tiles = reinterpret_cast<PotShellTile *>(d_meta_base + moff);
-    moff += psht_bytes;
-  }
-  MGWorkTile *d_heavy_rhs_tiles = nullptr;
-  if (hrhs_tiles_bytes > 0) {
-    std::memcpy(h_meta_base + moff, h_heavy_rhs_tiles.data(),
-                h_heavy_rhs_tiles.size() * sizeof(MGWorkTile));
-    d_heavy_rhs_tiles = reinterpret_cast<MGWorkTile *>(d_meta_base + moff);
-    moff += hrhs_tiles_bytes;
-  }
+  meta_pack.copy_in(sl_rhs_sc, h_rhs_scales, sl_rhs_sc.count);
+  meta_pack.copy_in(sl_pdest, h_pot_dests, sl_pdest.count);
+  meta_pack.copy_in(sl_pov, h_pot_overlaps, sl_pov.count);
+  meta_pack.copy_in(sl_psht, h_shell_tiles);
+  meta_pack.copy_in(sl_hrhs_tiles, h_heavy_rhs_tiles);
+
   MGWorkTile *d_relax_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_cell_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_restrict_tiles[kMaxGpuMGDepth] = {};
   for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
-    if (!h_relax_tiles[dep].empty()) {
-      const std::size_t nb =
-          enzo::target::align_up_bytes(h_relax_tiles[dep].size() * sizeof(MGWorkTile));
-      std::memcpy(h_meta_base + moff, h_relax_tiles[dep].data(),
-                  h_relax_tiles[dep].size() * sizeof(MGWorkTile));
-      d_relax_tiles[dep] = reinterpret_cast<MGWorkTile *>(d_meta_base + moff);
-      moff += nb;
-    }
-    if (!h_cell_tiles[dep].empty()) {
-      const std::size_t nb =
-          enzo::target::align_up_bytes(h_cell_tiles[dep].size() * sizeof(MGWorkTile));
-      std::memcpy(h_meta_base + moff, h_cell_tiles[dep].data(),
-                  h_cell_tiles[dep].size() * sizeof(MGWorkTile));
-      d_cell_tiles[dep] = reinterpret_cast<MGWorkTile *>(d_meta_base + moff);
-      moff += nb;
-    }
-    if (!h_restrict_tiles[dep].empty()) {
-      const std::size_t nb =
-          enzo::target::align_up_bytes(h_restrict_tiles[dep].size() * sizeof(MGWorkTile));
-      std::memcpy(h_meta_base + moff, h_restrict_tiles[dep].data(),
-                  h_restrict_tiles[dep].size() * sizeof(MGWorkTile));
-      d_restrict_tiles[dep] = reinterpret_cast<MGWorkTile *>(d_meta_base + moff);
-      moff += nb;
-    }
+    meta_pack.copy_in(sl_relax_tiles[dep], h_relax_tiles[dep]);
+    d_relax_tiles[dep] = meta_pack.device_ptr(sl_relax_tiles[dep]);
+    meta_pack.copy_in(sl_cell_tiles[dep], h_cell_tiles[dep]);
+    d_cell_tiles[dep] = meta_pack.device_ptr(sl_cell_tiles[dep]);
+    meta_pack.copy_in(sl_restrict_tiles[dep], h_restrict_tiles[dep]);
+    d_restrict_tiles[dep] = meta_pack.device_ptr(sl_restrict_tiles[dep]);
   }
 
   h_ctrl.descs = d_descs;
@@ -1152,11 +1068,10 @@ Eint MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
-  std::memcpy(h_meta_base, &h_ctrl, sizeof(MGPersistentCtrl));
-  std::memcpy(h_meta_base + ctrl_bytes, h_descs.data(),
-              static_cast<std::size_t>(num_patches) * sizeof(MGDevicePatchDesc));
+  meta_pack.copy_in_scalar(sl_ctrl, h_ctrl);
+  meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
-  meta_stage.upload(meta_total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+  meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   int light_dep_tok = 0;
   int heavy_dep_tok = 0;
@@ -1682,9 +1597,9 @@ Eint MultigridSolverPersistentDevice(
     if (enzo::target::unified_memory_compiled()) {
       h_any_active = d_ctrl->any_active;
     } else {
-      const std::size_t any_off = offsetof(MGPersistentCtrl, any_active);
-      meta_stage.download_slice(any_off, sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
-      std::memcpy(&h_any_active, h_meta_base + any_off, sizeof(int));
+      const enzo::staging::Slice<int> sl_any{
+          sl_ctrl.offset + offsetof(MGPersistentCtrl, any_active), sizeof(int), 1};
+      h_any_active = meta_pack.download_scalar(sl_any, 0, enzo::target::FieldGroupIndex::kCount);
     }
     return (h_any_active != 0);
   };
@@ -1763,9 +1678,9 @@ Eint MultigridSolverPersistentDevice(
     if (enzo::target::unified_memory_compiled()) {
       light_unconv = d_ctrl->unconverged;
     } else {
-      const std::size_t unconv_off = offsetof(MGPersistentCtrl, unconverged);
-      meta_stage.download_slice(unconv_off, sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
-      std::memcpy(&light_unconv, h_meta_base + unconv_off, sizeof(int));
+      const enzo::staging::Slice<int> sl_unconv{
+          sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged), sizeof(int), 1};
+      light_unconv = meta_pack.download_scalar(sl_unconv, 0, enzo::target::FieldGroupIndex::kCount);
     }
     if (light_unconv != 0) {
       h_unconverged = 1;

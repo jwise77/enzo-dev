@@ -25,7 +25,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
@@ -118,10 +118,6 @@ struct IfvBatchTile {
   Eint sub_idx;
   Eint start_idx;
 };
-
-inline std::size_t ifv_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
 
 bool ifv_subgrid_gpu_eligible(Eint rank, Eint nbf, Eint child_proc, Eint parent_proc,
                               Eint child_accel, Eint parent_accel, const Eint field_types[],
@@ -365,43 +361,33 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     return SUCCESS;
   }
 
-  const std::size_t b_subs = h_subs.size() * sizeof(IfvSubDesc);
-  const std::size_t b_metas = h_metas.size() * sizeof(IfvFieldMeta);
-  const std::size_t b_t1 =
-      h_tiles1.empty() ? sizeof(IfvBatchTile) : (h_tiles1.size() * sizeof(IfvBatchTile));
-  const std::size_t b_t2 =
-      h_tiles2.empty() ? sizeof(IfvBatchTile) : (h_tiles2.size() * sizeof(IfvBatchTile));
-  const std::size_t b_err = sizeof(std::int32_t);
-
-  const std::size_t o_subs = 0;
-  const std::size_t o_metas = ifv_align128(b_subs);
-  const std::size_t o_t1 = ifv_align128(o_metas + b_metas);
-  const std::size_t o_t2 = ifv_align128(o_t1 + b_t1);
-  const std::size_t o_err = ifv_align128(o_t2 + b_t2);
-  const std::size_t total_bytes = ifv_align128(o_err + b_err);
-
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data() + o_subs, h_subs.data(), b_subs);
-  std::memcpy(h_pack.data() + o_metas, h_metas.data(), b_metas);
-  if (!h_tiles1.empty())
-    std::memcpy(h_pack.data() + o_t1, h_tiles1.data(), b_t1);
-  if (!h_tiles2.empty())
-    std::memcpy(h_pack.data() + o_t2, h_tiles2.data(), b_t2);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
+  enzo::staging::StagingPack pack;
+  const auto s_subs = pack.reserve<IfvSubDesc>(h_subs);
+  const auto s_metas = pack.reserve<IfvFieldMeta>(h_metas);
+  const auto s_t1 = pack.reserve<IfvBatchTile>(h_tiles1.empty() ? std::size_t(1) : h_tiles1.size());
+  const auto s_t2 = pack.reserve<IfvBatchTile>(h_tiles2.empty() ? std::size_t(1) : h_tiles2.size());
+  const auto s_err = pack.reserve<std::int32_t>(1);
+  pack.allocate();
+  pack.copy_in(s_subs, h_subs);
+  pack.copy_in(s_metas, h_metas);
+  if (!h_tiles1.empty()) {
+    pack.copy_in(s_t1, h_tiles1);
   } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
+    pack.zero_in(s_t1);
   }
+  if (!h_tiles2.empty()) {
+    pack.copy_in(s_t2, h_tiles2);
+  } else {
+    pack.zero_in(s_t2);
+  }
+  pack.zero_in(s_err);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const auto *d_subs = reinterpret_cast<const IfvSubDesc *>(d_pack + o_subs);
-  const auto *d_metas = reinterpret_cast<const IfvFieldMeta *>(d_pack + o_metas);
-  const auto *d_t1 = reinterpret_cast<const IfvBatchTile *>(d_pack + o_t1);
-  const auto *d_t2 = reinterpret_cast<const IfvBatchTile *>(d_pack + o_t2);
-  auto *d_err = reinterpret_cast<std::int32_t *>(d_pack + o_err);
+  const auto *d_subs = pack.device_ptr(s_subs);
+  const auto *d_metas = pack.device_ptr(s_metas);
+  const auto *d_t1 = pack.device_ptr(s_t1);
+  const auto *d_t2 = pack.device_ptr(s_t2);
+  auto *d_err = pack.device_ptr(s_err);
 
   /* Kernel 1: fused zero-temp prolongation directly from Parent d_baryon -> Child d_baryon. */
   if (!h_tiles1.empty()) {
@@ -742,14 +728,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     }
   }
 
-  std::int32_t h_err = 0;
-  if (enzo::target::unified_memory_compiled()) {
-    h_err = *d_err;
-  } else {
-    enzo::device_pool::memcpy_d2h(&h_err, d_err, sizeof(std::int32_t), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
+  const std::int32_t h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
 
   if (h_err != 0) {
     ENZO_VFAIL("P{}: Device error ({}) interpolating field values for Grid ID {}.\n",

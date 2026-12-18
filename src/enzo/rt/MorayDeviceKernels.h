@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
@@ -39,10 +40,6 @@
 #endif
 
 namespace enzo_rt {
-
-inline constexpr std::size_t AlignUp128(std::size_t bytes) noexcept {
-  return (bytes + 127u) & ~std::size_t(127u);
-}
 
 ENZO_BEGIN_DECLARE_TARGET
 
@@ -523,7 +520,7 @@ struct DevicePhotonQueue {
     std::size_t cur = 0;
     auto add = [&](std::size_t elem_sz) {
       const std::size_t o = cur;
-      cur = AlignUp128(cur + cap * elem_sz);
+      cur = enzo::staging::align128(cur + cap * elem_sz);
       return o;
     };
     l.off_Photons = add(sizeof(enzo::Real));
@@ -771,45 +768,35 @@ class HealpixRayTableDeviceCache {
   HealpixRayTableDeviceView EnsureOnDevice(const HealpixRayTable &host_tbl,
                                            enzo::Real rays_per_cell) {
     const int dev = enzo::target::target_device();
-    if (d_slab_ == nullptr || dev_id_ != dev) {
+    if (slab_.empty() || dev_id_ != dev) {
       Release();
-      const std::size_t off_entries = 0;
-      const std::size_t off_lo = AlignUp128(host_tbl.entries_.size() * sizeof(CachedRayDir));
-      const std::size_t off_om =
-          AlignUp128(off_lo + (kMaxCachedHealpixLevel + 1) * sizeof(std::size_t));
-      const std::size_t off_dt = AlignUp128(off_om + (kMaxHealpixLevel + 1) * sizeof(double));
-      const std::size_t off_sf = AlignUp128(off_dt + (kMaxHealpixLevel + 1) * sizeof(double));
-      const std::size_t total = AlignUp128(off_sf + (kMaxHealpixLevel + 1) * sizeof(enzo::Coord));
+      enzo::staging::StagingPack pack;
+      const auto sl_entries = pack.reserve(host_tbl.entries_);
+      const auto sl_lo = pack.reserve<std::size_t>(kMaxCachedHealpixLevel + 1);
+      const auto sl_om = pack.reserve<double>(kMaxHealpixLevel + 1);
+      const auto sl_dt = pack.reserve<double>(kMaxHealpixLevel + 1);
+      const auto sl_sf = pack.reserve<enzo::Coord>(kMaxHealpixLevel + 1);
+      pack.allocate();
+      pack.copy_in(sl_entries, host_tbl.entries_);
+      pack.copy_in(sl_lo, host_tbl.level_offset, kMaxCachedHealpixLevel + 1);
+      pack.copy_in(sl_om, host_tbl.omega, kMaxHealpixLevel + 1);
+      pack.copy_in(sl_dt, host_tbl.dtheta, kMaxHealpixLevel + 1);
+      pack.copy_in(sl_sf, host_tbl.split_unit_factor, kMaxHealpixLevel + 1);
 
-      d_slab_ = enzo::device_pool::alloc_device_slab(total);
-      slab_bytes_ = total;
+      slab_.upload(pack.host_base(), pack.total_bytes(), 0,
+                   enzo::target::FieldGroupIndex::kRtFields);
       dev_id_ = dev;
 
-      char *base = static_cast<char *>(d_slab_);
-      view_.entries = reinterpret_cast<const CachedRayDir *>(base + off_entries);
-      view_.level_offset = reinterpret_cast<const std::size_t *>(base + off_lo);
-      view_.omega = reinterpret_cast<const double *>(base + off_om);
-      view_.dtheta = reinterpret_cast<const double *>(base + off_dt);
-      view_.split_unit_factor = reinterpret_cast<const enzo::Coord *>(base + off_sf);
-      off_sf_ = off_sf;
-
-      void *h_stage = enzo::device_pool::alloc_host_slab(total);
-      char *hb = static_cast<char *>(h_stage);
-      std::memcpy(hb + off_entries, host_tbl.entries_.data(),
-                  host_tbl.entries_.size() * sizeof(CachedRayDir));
-      std::memcpy(hb + off_lo, host_tbl.level_offset,
-                  (kMaxCachedHealpixLevel + 1) * sizeof(std::size_t));
-      std::memcpy(hb + off_om, host_tbl.omega, (kMaxHealpixLevel + 1) * sizeof(double));
-      std::memcpy(hb + off_dt, host_tbl.dtheta, (kMaxHealpixLevel + 1) * sizeof(double));
-      std::memcpy(hb + off_sf, host_tbl.split_unit_factor,
-                  (kMaxHealpixLevel + 1) * sizeof(enzo::Coord));
-      enzo::device_pool::memcpy_h2d(d_slab_, h_stage, total, 0,
-                                    enzo::target::FieldGroupIndex::kRtFields);
-      enzo::device_pool::free_host_slab(h_stage, total);
+      char *base = slab_.as<char>();
+      view_.entries = reinterpret_cast<const CachedRayDir *>(base + sl_entries.offset);
+      view_.level_offset = reinterpret_cast<const std::size_t *>(base + sl_lo.offset);
+      view_.omega = reinterpret_cast<const double *>(base + sl_om.offset);
+      view_.dtheta = reinterpret_cast<const double *>(base + sl_dt.offset);
+      view_.split_unit_factor = reinterpret_cast<const enzo::Coord *>(base + sl_sf.offset);
+      off_sf_ = sl_sf.offset;
       cached_rpc_ = rays_per_cell;
     } else if (rays_per_cell != cached_rpc_) {
-      enzo::device_pool::memcpy_h2d(static_cast<char *>(d_slab_) + off_sf_,
-                                    host_tbl.split_unit_factor,
+      enzo::device_pool::memcpy_h2d(slab_.as<char>() + off_sf_, host_tbl.split_unit_factor,
                                     (kMaxHealpixLevel + 1) * sizeof(enzo::Coord), 0,
                                     enzo::target::FieldGroupIndex::kRtFields);
       cached_rpc_ = rays_per_cell;
@@ -818,10 +805,9 @@ class HealpixRayTableDeviceCache {
   }
 
   void Release() noexcept {
-    if (d_slab_ != nullptr) {
-      enzo::device_pool::free_device_slab(d_slab_, slab_bytes_);
-      d_slab_ = nullptr;
-      slab_bytes_ = 0;
+    if (!slab_.empty()) {
+      slab_.release();
+      off_sf_ = 0;
       dev_id_ = -1;
       cached_rpc_ = enzo::Real(-1.0);
       view_ = HealpixRayTableDeviceView{};
@@ -831,8 +817,7 @@ class HealpixRayTableDeviceCache {
   ~HealpixRayTableDeviceCache() = default;
 
  private:
-  void *d_slab_ = nullptr;
-  std::size_t slab_bytes_ = 0;
+  enzo::staging::PersistentDeviceBuffer slab_;
   std::size_t off_sf_ = 0;
   int dev_id_ = -1;
   enzo::Real cached_rpc_ = enzo::Real(-1.0);
@@ -2226,9 +2211,10 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
 
   constexpr std::int32_t kLanesPerGrid = 256;
   const std::int32_t total_lanes = nslots * kLanesPerGrid;
-  const std::size_t res_bytes = static_cast<std::size_t>(total_lanes) * sizeof(IfrontLaneRes);
-  enzo::device_pool::ScopedStagingBuffer res_stage(res_bytes);
-  auto *d_res = reinterpret_cast<IfrontLaneRes *>(res_stage.device());
+  enzo::staging::StagingPack res_pack;
+  const auto sl_res = res_pack.reserve<IfrontLaneRes>(static_cast<std::size_t>(total_lanes));
+  res_pack.allocate();
+  IfrontLaneRes *d_res = res_pack.device_ptr(sl_res);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_slots, d_res)
@@ -2254,8 +2240,8 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
     d_res[w].idx = best_i;
   }
 
-  res_stage.download(res_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-  const auto *h_res = reinterpret_cast<const IfrontLaneRes *>(res_stage.host());
+  res_pack.download_slice(sl_res, 0, enzo::target::FieldGroupIndex::kCount);
+  const IfrontLaneRes *h_res = res_pack.host_ptr(sl_res);
 
   for (std::int32_t s = 0; s < nslots; s++) {
     enzo::Real bv = enzo::Real(0.0);

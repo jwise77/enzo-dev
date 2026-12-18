@@ -22,6 +22,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoOpenMP.h"
@@ -201,10 +202,6 @@ struct FlagBatchTile {
   Eint grid_idx;
   Eint start_idx;
 };
-
-inline std::size_t flag_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
 
 }  // namespace
 
@@ -566,57 +563,35 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
     return true;
   }
 
-  const std::size_t b_grids = h_grids.size() * sizeof(FlagGridDesc);
-  const std::size_t b_bits =
-      h_pmff_bits.empty() ? sizeof(std::uint32_t) : (h_pmff_bits.size() * sizeof(std::uint32_t));
-  const std::size_t b_t1 =
-      h_tiles1.empty() ? sizeof(FlagBatchTile) : (h_tiles1.size() * sizeof(FlagBatchTile));
-  const std::size_t b_t2 = h_tiles2.size() * sizeof(FlagBatchTile);
-  const std::size_t b_counts = static_cast<std::size_t>(nloc) * sizeof(Eint);
+  enzo::staging::StagingPack h2d_pack;
+  const auto s_grids = h2d_pack.reserve(h_grids);
+  const auto s_bits =
+      h2d_pack.reserve<std::uint32_t>(h_pmff_bits.empty() ? 1 : h_pmff_bits.size());
+  const auto s_t1 = h2d_pack.reserve<FlagBatchTile>(h_tiles1.empty() ? 1 : h_tiles1.size());
+  const auto s_t2 = h2d_pack.reserve(h_tiles2);
+  const auto s_counts = h2d_pack.reserve<Eint>(static_cast<std::size_t>(nloc));
+  h2d_pack.allocate();
+  h2d_pack.copy_in(s_grids, h_grids);
+  h2d_pack.copy_in(s_bits, h_pmff_bits);
+  h2d_pack.copy_in(s_t1, h_tiles1);
+  h2d_pack.copy_in(s_t2, h_tiles2);
+  h2d_pack.zero_in(s_counts);
+  h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const std::size_t o_grids = 0;
-  const std::size_t o_bits = flag_align128(b_grids);
-  const std::size_t o_t1 = flag_align128(o_bits + b_bits);
-  const std::size_t o_t2 = flag_align128(o_t1 + b_t1);
-  const std::size_t o_counts = flag_align128(o_t2 + b_t2);
-  const std::size_t h2d_bytes = flag_align128(o_counts + b_counts);
+  enzo::staging::StagingPack scratch_pack;
+  const auto s_raw = scratch_pack.reserve_bytes(std::max<std::size_t>(total_raw_bytes, 16));
+  const auto s_act = scratch_pack.reserve_bytes(std::max<std::size_t>(total_act_bytes, 16));
+  scratch_pack.allocate();
 
-  const std::size_t o_raw = h2d_bytes;
-  const std::size_t o_act = flag_align128(o_raw + std::max<std::size_t>(total_raw_bytes, 16));
-  const std::size_t total_dev_bytes =
-      flag_align128(o_act + std::max<std::size_t>(total_act_bytes, 16));
-
-  std::vector<std::uint8_t> h_pack(h2d_bytes, 0);
-  std::memcpy(h_pack.data() + o_grids, h_grids.data(), b_grids);
-  if (!h_pmff_bits.empty()) {
-    std::memcpy(h_pack.data() + o_bits, h_pmff_bits.data(), b_bits);
-  }
-  if (!h_tiles1.empty()) {
-    std::memcpy(h_pack.data() + o_t1, h_tiles1.data(), b_t1);
-  }
-  std::memcpy(h_pack.data() + o_t2, h_tiles2.data(), b_t2);
-
-  std::uint8_t *d_buf = nullptr;
-  std::vector<std::uint8_t> um_buf;
-  if (enzo::target::unified_memory_compiled()) {
-    um_buf.resize(total_dev_bytes, 0);
-    std::memcpy(um_buf.data(), h_pack.data(), h2d_bytes);
-    d_buf = um_buf.data();
-  } else {
-    d_buf = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_dev_bytes));
-    enzo::device_pool::memcpy_h2d(d_buf, h_pack.data(), h2d_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
-
-  const auto *d_grids = reinterpret_cast<const FlagGridDesc *>(d_buf + o_grids);
+  const auto *d_grids = h2d_pack.device_ptr(s_grids);
   const auto *d_bits = (use_dev_pmff && d_pmff_bits_ext != nullptr)
                            ? d_pmff_bits_ext
-                           : reinterpret_cast<const std::uint32_t *>(d_buf + o_bits);
-  const auto *d_t1 = reinterpret_cast<const FlagBatchTile *>(d_buf + o_t1);
-  const auto *d_t2 = reinterpret_cast<const FlagBatchTile *>(d_buf + o_t2);
-  auto *d_counts = reinterpret_cast<Eint *>(d_buf + o_counts);
-  auto *d_raw = reinterpret_cast<std::uint8_t *>(d_buf + o_raw);
-  auto *d_act = reinterpret_cast<std::uint8_t *>(d_buf + o_act);
+                           : h2d_pack.device_ptr(s_bits);
+  const auto *d_t1 = h2d_pack.device_ptr(s_t1);
+  const auto *d_t2 = h2d_pack.device_ptr(s_t2);
+  auto *d_counts = h2d_pack.device_ptr(s_counts);
+  auto *d_raw = scratch_pack.device_ptr(s_raw);
+  auto *d_act = scratch_pack.device_ptr(s_act);
 
   /* Kernel 1: Evaluate Methods 2, 4, 6, 8 into compact 1-byte d_raw (0 B Baryons D2H!). */
   if (!h_tiles1.empty()) {
@@ -828,12 +803,8 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
 
   /* Download tiny per-grid flagged counts (4 * nloc bytes). */
   std::vector<Eint> h_counts(static_cast<std::size_t>(nloc), 0);
-  if (enzo::target::unified_memory_compiled()) {
-    std::memcpy(h_counts.data(), d_counts, b_counts);
-  } else {
-    enzo::device_pool::memcpy_d2h(h_counts.data(), d_counts, b_counts, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
+                         enzo::target::FieldGroupIndex::kCount);
 
   /* Download compact 1-byte active masks ONLY for grids with flagged_count > 0! */
   std::vector<Eint> flagged_idx;
@@ -868,10 +839,6 @@ bool EnzoGpuBatch::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, 
       }
       cur += sz;
     }
-  }
-
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_buf, total_dev_bytes);
   }
 
   /* Run ProtoSubgrid signature partitioning & child HierarchyEntry creation in parallel across flagged grids. */

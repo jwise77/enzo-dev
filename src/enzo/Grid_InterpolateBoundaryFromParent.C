@@ -30,6 +30,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
@@ -488,34 +489,22 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
     }
 
     if (!h_tiles.empty()) {
-      const std::size_t err_bytes = enzo::target::align_up_bytes(sizeof(std::int32_t));
-      const std::size_t sub_bytes =
-          enzo::target::align_up_bytes(h_subs.size() * sizeof(InterpSubDesc));
-      const std::size_t meta_bytes =
-          enzo::target::align_up_bytes(h_metas.size() * sizeof(InterpFieldMeta));
-      const std::size_t tile_bytes =
-          enzo::target::align_up_bytes(h_tiles.size() * sizeof(InterpCoarseTile));
-      const std::size_t pack_bytes = err_bytes + sub_bytes + meta_bytes + tile_bytes;
+      enzo::staging::StagingPack pack;
+      const auto s_err = pack.reserve<std::int32_t>(1);
+      const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
+      const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
+      const auto s_tiles = pack.reserve<InterpCoarseTile>(h_tiles);
+      pack.allocate();
+      pack.zero_in(s_err);
+      pack.copy_in(s_subs, h_subs);
+      pack.copy_in(s_metas, h_metas);
+      pack.copy_in(s_tiles, h_tiles);
+      pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-      enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
-      std::uint8_t *h_pack = stage.host();
-      const std::int32_t zero_i32 = 0;
-      std::memcpy(h_pack, &zero_i32, sizeof(std::int32_t));
-      std::memcpy(h_pack + err_bytes, h_subs.data(), h_subs.size() * sizeof(InterpSubDesc));
-      std::memcpy(h_pack + err_bytes + sub_bytes, h_metas.data(),
-                  h_metas.size() * sizeof(InterpFieldMeta));
-      std::memcpy(h_pack + err_bytes + sub_bytes + meta_bytes, h_tiles.data(),
-                  h_tiles.size() * sizeof(InterpCoarseTile));
-
-      std::uint8_t *d_pack = stage.device();
-      stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-      auto *d_err = reinterpret_cast<std::int32_t *>(d_pack);
-      const auto *d_subs = reinterpret_cast<const InterpSubDesc *>(d_pack + err_bytes);
-      const auto *d_metas =
-          reinterpret_cast<const InterpFieldMeta *>(d_pack + err_bytes + sub_bytes);
-      const auto *d_tiles =
-          reinterpret_cast<const InterpCoarseTile *>(d_pack + err_bytes + sub_bytes + meta_bytes);
+      auto *d_err = pack.device_ptr(s_err);
+      const auto *d_subs = pack.device_ptr(s_subs);
+      const auto *d_metas = pack.device_ptr(s_metas);
+      const auto *d_tiles = pack.device_ptr(s_tiles);
       const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
@@ -873,24 +862,20 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
         }
       }
 
-      stage.download_slice(0, sizeof(std::int32_t), 0, enzo::target::FieldGroupIndex::kCount);
-      std::memcpy(&h_err, h_pack, sizeof(std::int32_t));
+      h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
     }
   } else {
-  const std::size_t ptemp_bytes = enzo::target::align_up_bytes(total_ptemp_elems * sizeof(Real));
-  const std::size_t work_bytes = enzo::target::align_up_bytes(total_work_elems * sizeof(Real));
-  const std::size_t err_bytes = enzo::target::align_up_bytes(sizeof(std::int32_t));
-  const std::size_t sub_bytes = enzo::target::align_up_bytes(h_subs.size() * sizeof(InterpSubDesc));
-  const std::size_t meta_bytes =
-      enzo::target::align_up_bytes(h_metas.size() * sizeof(InterpFieldMeta));
-  const std::size_t scratch_bytes = ptemp_bytes + work_bytes + err_bytes + sub_bytes + meta_bytes;
+  const std::size_t ptemp_bytes = enzo::staging::align128(total_ptemp_elems * sizeof(Real));
+  const std::size_t work_bytes = enzo::staging::align128(total_work_elems * sizeof(Real));
+  const std::size_t scratch_bytes = ptemp_bytes + work_bytes;
 
   std::uint8_t *d_scratch =
-      static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(scratch_bytes));
-  Real *d_ptemp_base = reinterpret_cast<Real *>(d_scratch);
-  Real *d_work_base = reinterpret_cast<Real *>(d_scratch + ptemp_bytes);
-  std::int32_t *d_err = reinterpret_cast<std::int32_t *>(d_scratch + ptemp_bytes + work_bytes);
-  enzo::device_pool::zero_device_slab(d_err, sizeof(std::int32_t));
+      (scratch_bytes > 0)
+          ? static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(scratch_bytes))
+          : nullptr;
+  Real *d_ptemp_base = (ptemp_bytes > 0) ? reinterpret_cast<Real *>(d_scratch) : nullptr;
+  Real *d_work_base =
+      (work_bytes > 0) ? reinterpret_cast<Real *>(d_scratch + ptemp_bytes) : nullptr;
 
   for (Eint s = 0; s < nb; ++s) {
     h_subs[static_cast<std::size_t>(s)].d_ptemp =
@@ -899,22 +884,19 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
         d_work_base + work_offs[static_cast<std::size_t>(s)];
   }
 
-  const InterpSubDesc *d_subs = nullptr;
-  const InterpFieldMeta *d_metas = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_subs = h_subs.data();
-    d_metas = h_metas.data();
-  } else {
-    auto *d_s = reinterpret_cast<InterpSubDesc *>(d_scratch + ptemp_bytes + work_bytes + err_bytes);
-    auto *d_m = reinterpret_cast<InterpFieldMeta *>(d_scratch + ptemp_bytes + work_bytes +
-                                                    err_bytes + sub_bytes);
-    enzo::device_pool::memcpy_h2d(d_s, h_subs.data(), h_subs.size() * sizeof(InterpSubDesc), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    enzo::device_pool::memcpy_h2d(d_m, h_metas.data(), h_metas.size() * sizeof(InterpFieldMeta), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    d_subs = d_s;
-    d_metas = d_m;
-  }
+  enzo::staging::StagingPack pack;
+  const auto s_err = pack.reserve<std::int32_t>(1);
+  const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
+  const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
+  pack.allocate();
+  pack.zero_in(s_err);
+  pack.copy_in(s_subs, h_subs);
+  pack.copy_in(s_metas, h_metas);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+  std::int32_t *d_err = pack.device_ptr(s_err);
+  const InterpSubDesc *d_subs = pack.device_ptr(s_subs);
+  const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
 
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
@@ -1391,14 +1373,11 @@ Eint run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, Eint nsub) {
     });
   }
 
-  if (enzo::target::unified_memory_compiled()) {
-    h_err = *d_err;
-  } else {
-    enzo::device_pool::memcpy_d2h(&h_err, d_err, sizeof(std::int32_t), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::device_pool::free_device_slab(d_scratch, scratch_bytes);
+  if (d_scratch != nullptr) {
+    enzo::device_pool::free_device_slab(d_scratch, scratch_bytes);
+  }
   }
   for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
     enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);

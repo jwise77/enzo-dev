@@ -25,6 +25,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "BrickBatch.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
@@ -1359,17 +1360,12 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
         max_np = gpu_part_slots[static_cast<std::size_t>(s)].npart;
     }
     if (max_np > 0) {
-      const std::size_t slot_bytes = gpu_part_slots.size() * sizeof(PartCflSlot);
-      enzo::device_pool::ScopedStagingBuffer slot_stage(
-          enzo::target::unified_memory_compiled() ? 0 : slot_bytes);
-      PartCflSlot *d_slots = nullptr;
-      if (enzo::target::unified_memory_compiled()) {
-        d_slots = gpu_part_slots.data();
-      } else {
-        std::memcpy(slot_stage.host(), gpu_part_slots.data(), slot_bytes);
-        slot_stage.upload(slot_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-        d_slots = reinterpret_cast<PartCflSlot *>(slot_stage.device());
-      }
+      enzo::staging::StagingPack slot_pack;
+      const auto s_slots = slot_pack.reserve<PartCflSlot>(gpu_part_slots);
+      slot_pack.allocate();
+      slot_pack.copy_in(s_slots, gpu_part_slots);
+      slot_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      const PartCflSlot *d_slots = slot_pack.device_ptr(s_slots);
       Real dtp_gpu = enzo::exec::parallel_reduce_min<Real>(
           nslots_i * max_np, huge_v, pol, [=](Eint idx) -> Real {
             const Eint s = idx / max_np;

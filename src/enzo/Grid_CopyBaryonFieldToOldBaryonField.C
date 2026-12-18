@@ -26,6 +26,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -266,17 +267,16 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
     return SUCCESS;
   }
 
-  const std::size_t desc_bytes = enzo::target::align_up_bytes(h_descs.size() * sizeof(D2DCopyDesc));
-  const std::size_t tile_bytes = enzo::target::align_up_bytes(h_tiles.size() * sizeof(D2DCopyTile));
-  const std::size_t total_meta = desc_bytes + tile_bytes;
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve<D2DCopyDesc>(h_descs);
+  const auto s_tiles = pack.reserve<D2DCopyTile>(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::device_pool::ScopedStagingBuffer stage(total_meta);
-  std::memcpy(stage.host(), h_descs.data(), h_descs.size() * sizeof(D2DCopyDesc));
-  std::memcpy(stage.host() + desc_bytes, h_tiles.data(), h_tiles.size() * sizeof(D2DCopyTile));
-  stage.upload(total_meta, 0, enzo::target::FieldGroupIndex::kCount);
-
-  auto *d_descs = reinterpret_cast<const D2DCopyDesc *>(stage.device());
-  auto *d_tiles = reinterpret_cast<const D2DCopyTile *>(stage.device() + desc_bytes);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const int dev = enzo::target::target_device();
   const int ntiles = static_cast<int>(h_tiles.size());
   const std::size_t total_threads = static_cast<std::size_t>(ntiles) * 256u;

@@ -20,7 +20,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -178,21 +178,19 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
     }
   }
 
-  const std::size_t desc_bytes = ng * sizeof(RTFinalizeGridDesc);
-  const std::size_t tiles_off = (desc_bytes + 127u) & ~std::size_t(127u);
-  const std::size_t tiles_bytes = h_tiles.size() * sizeof(RTFinalizeTile);
-  const std::size_t hi_off = (tiles_off + tiles_bytes + 127u) & ~std::size_t(127u);
-  const std::size_t hi_bytes = ng * sizeof(Real);
-  const std::size_t pack_bytes = (hi_off + hi_bytes + 127u) & ~std::size_t(127u);
+  enzo::staging::StagingPack pack;
+  auto s_descs = pack.reserve(descs);
+  auto s_tiles = pack.reserve(h_tiles);
+  auto s_hi_max = pack.reserve<Real>(ng);
+  pack.allocate();
+  pack.copy_in(s_descs, descs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.zero_in(s_hi_max);
+  pack.upload();
 
-  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
-  std::memcpy(stage.host(), descs.data(), desc_bytes);
-  std::memcpy(stage.host() + tiles_off, h_tiles.data(), tiles_bytes);
-  stage.upload(tiles_off + tiles_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_descs = reinterpret_cast<const RTFinalizeGridDesc *>(stage.device());
-  const auto *d_tiles = reinterpret_cast<const RTFinalizeTile *>(stage.device() + tiles_off);
-  auto *d_hi_max = reinterpret_cast<Real *>(stage.device() + hi_off);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
+  auto *d_hi_max = pack.device_ptr(s_hi_max);
   const std::uint32_t total_threads =
       static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 
@@ -268,8 +266,8 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
     }
   }
   if (any_max) {
-    stage.download_slice(hi_off, hi_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-    const auto *h_hi_max = reinterpret_cast<const Real *>(stage.host() + hi_off);
+    pack.download_slice(s_hi_max);
+    const auto *h_hi_max = pack.host_ptr(s_hi_max);
     for (std::size_t i = 0; i < ng; i++) {
       if (descs[i].max_kph_idx >= 0) {
         active_grids[i]->MaximumkphIfront = safe_rt_div(

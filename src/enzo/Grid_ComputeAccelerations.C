@@ -18,6 +18,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -222,10 +223,6 @@ struct GravBatchTile {
   Eint grid_idx;
   Eint start_idx;
 };
-
-inline std::size_t grav_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
 
 }  // namespace
 
@@ -433,56 +430,32 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 #endif
   }
 
-  /* Pack all 3 descriptor+tile tables into ONE device buffer (1 H2D for entire level!). */
-  const std::size_t b_pg =
-      h_pot_grids.empty() ? sizeof(GravPotAccelGridDesc) : (h_pot_grids.size() * sizeof(GravPotAccelGridDesc));
-  const std::size_t b_pt =
-      h_pot_tiles.empty() ? sizeof(GravBatchTile) : (h_pot_tiles.size() * sizeof(GravBatchTile));
-  const std::size_t b_kg = h_part_grids.empty()
-                               ? sizeof(GravPartGatherGridDesc)
-                               : (h_part_grids.size() * sizeof(GravPartGatherGridDesc));
-  const std::size_t b_kt =
-      h_part_tiles.empty() ? sizeof(GravBatchTile) : (h_part_tiles.size() * sizeof(GravBatchTile));
-  const std::size_t b_rg =
-      h_rp_grids.empty() ? sizeof(GravRadPresGridDesc) : (h_rp_grids.size() * sizeof(GravRadPresGridDesc));
-  const std::size_t b_rt =
-      h_rp_tiles.empty() ? sizeof(GravBatchTile) : (h_rp_tiles.size() * sizeof(GravBatchTile));
-
-  const std::size_t o_pg = 0;
-  const std::size_t o_pt = grav_align128(b_pg);
-  const std::size_t o_kg = grav_align128(o_pt + b_pt);
-  const std::size_t o_kt = grav_align128(o_kg + b_kg);
-  const std::size_t o_rg = grav_align128(o_kt + b_kt);
-  const std::size_t o_rt = grav_align128(o_rg + b_rg);
-  const std::size_t total_bytes = grav_align128(o_rt + b_rt);
-
   if (h_pot_tiles.empty() && h_part_tiles.empty() && h_rp_tiles.empty())
     return true;
 
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  if (!h_pot_grids.empty())
-    std::memcpy(h_pack.data() + o_pg, h_pot_grids.data(), b_pg);
-  if (!h_pot_tiles.empty())
-    std::memcpy(h_pack.data() + o_pt, h_pot_tiles.data(), b_pt);
-  if (!h_part_grids.empty())
-    std::memcpy(h_pack.data() + o_kg, h_part_grids.data(), b_kg);
-  if (!h_part_tiles.empty())
-    std::memcpy(h_pack.data() + o_kt, h_part_tiles.data(), b_kt);
-  if (!h_rp_grids.empty())
-    std::memcpy(h_pack.data() + o_rg, h_rp_grids.data(), b_rg);
-  if (!h_rp_tiles.empty())
-    std::memcpy(h_pack.data() + o_rt, h_rp_tiles.data(), b_rt);
+  /* Pack all 3 descriptor+tile tables into ONE staging buffer (1 H2D for entire level!). */
+  enzo::staging::StagingPack pack;
+  const auto s_pg = pack.reserve(h_pot_grids);
+  const auto s_pt = pack.reserve(h_pot_tiles);
+  const auto s_kg = pack.reserve(h_part_grids);
+  const auto s_kt = pack.reserve(h_part_tiles);
+  const auto s_rg = pack.reserve(h_rp_grids);
+  const auto s_rt = pack.reserve(h_rp_tiles);
+  pack.allocate();
+  pack.copy_in(s_pg, h_pot_grids);
+  pack.copy_in(s_pt, h_pot_tiles);
+  pack.copy_in(s_kg, h_part_grids);
+  pack.copy_in(s_kt, h_part_tiles);
+  pack.copy_in(s_rg, h_rp_grids);
+  pack.copy_in(s_rt, h_rp_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_pg = reinterpret_cast<const GravPotAccelGridDesc *>(d_pack + o_pg);
-  const auto *d_pt = reinterpret_cast<const GravBatchTile *>(d_pack + o_pt);
-  const auto *d_kg = reinterpret_cast<const GravPartGatherGridDesc *>(d_pack + o_kg);
-  const auto *d_kt = reinterpret_cast<const GravBatchTile *>(d_pack + o_kt);
-  const auto *d_rg = reinterpret_cast<const GravRadPresGridDesc *>(d_pack + o_rg);
-  const auto *d_rt = reinterpret_cast<const GravBatchTile *>(d_pack + o_rt);
+  const auto *d_pg = pack.device_ptr(s_pg);
+  const auto *d_pt = pack.device_ptr(s_pt);
+  const auto *d_kg = pack.device_ptr(s_kg);
+  const auto *d_kt = pack.device_ptr(s_kt);
+  const auto *d_rg = pack.device_ptr(s_rg);
+  const auto *d_rt = pack.device_ptr(s_rt);
 
   /* Kernel 1: Batched ComputeAccelerationField (Potential -> AccelerationField) */
   if (!h_pot_tiles.empty()) {
@@ -599,6 +572,5 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
     }
   }
 
-  enzo::device_pool::free_device_slab(d_pack, total_bytes);
   return true;
 }

@@ -18,6 +18,7 @@
 
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
@@ -428,17 +429,13 @@ void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
-    const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
-    enzo::device_pool::ScopedStagingBuffer blk_stage(
-        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
-    HaloCopyBlock *d_blocks = nullptr;
-    if (enzo::target::unified_memory_compiled()) {
-      d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
-    } else {
-      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
-      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
-    }
+    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
+    enzo::staging::StagingPack blk_pack;
+    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
+    blk_pack.allocate();
+    blk_pack.copy_in(s_blocks, h_blocks, nblk);
+    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute thread_limit(256) device(dev) \
     is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
@@ -507,17 +504,13 @@ void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
-    const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
-    enzo::device_pool::ScopedStagingBuffer blk_stage(
-        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
-    HaloCopyBlock *d_blocks = nullptr;
-    if (enzo::target::unified_memory_compiled()) {
-      d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
-    } else {
-      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
-      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
-    }
+    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
+    enzo::staging::StagingPack blk_pack;
+    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
+    blk_pack.allocate();
+    blk_pack.copy_in(s_blocks, h_blocks, nblk);
+    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute thread_limit(256) device(dev) \
     is_device_ptr(d_blocks, super_buf_ptr) firstprivate(num_blocks)
@@ -585,17 +578,13 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
-    const std::size_t blk_bytes = static_cast<std::size_t>(num_blocks) * sizeof(HaloCopyBlock);
-    enzo::device_pool::ScopedStagingBuffer blk_stage(
-        enzo::target::unified_memory_compiled() ? 0 : blk_bytes);
-    HaloCopyBlock *d_blocks = nullptr;
-    if (enzo::target::unified_memory_compiled()) {
-      d_blocks = const_cast<HaloCopyBlock *>(h_blocks);
-    } else {
-      std::memcpy(blk_stage.host(), h_blocks, blk_bytes);
-      blk_stage.upload(blk_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-      d_blocks = reinterpret_cast<HaloCopyBlock *>(blk_stage.device());
-    }
+    const std::size_t nblk = static_cast<std::size_t>(num_blocks);
+    enzo::staging::StagingPack blk_pack;
+    const auto s_blocks = blk_pack.reserve<HaloCopyBlock>(nblk);
+    blk_pack.allocate();
+    blk_pack.copy_in(s_blocks, h_blocks, nblk);
+    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute thread_limit(256) device(dev) is_device_ptr(d_blocks) \
     firstprivate(num_blocks)

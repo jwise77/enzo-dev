@@ -21,7 +21,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
@@ -163,17 +163,16 @@ bool EnzoGpuBatch::AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
     return true;
   }
 
-  const std::size_t descs_bytes = ng * sizeof(FluxAddDesc);
-  const std::size_t offs_off = (descs_bytes + 15u) & ~std::size_t(15u);
-  const std::size_t offs_bytes = (ng + 1) * sizeof(std::size_t);
-  const std::size_t pack_bytes = offs_off + offs_bytes;
-  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
-  std::memcpy(stage.host(), h_descs.data(), descs_bytes);
-  std::memcpy(stage.host() + offs_off, h_offs.data(), offs_bytes);
-  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve<FluxAddDesc>(h_descs);
+  const auto s_offs = pack.reserve<std::size_t>(h_offs);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_offs, h_offs);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const auto *d_descs = reinterpret_cast<const FluxAddDesc *>(stage.device());
-  const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_offs = pack.device_ptr(s_offs);
   const int dev = enzo::target::target_device();
 
 #pragma omp target teams distribute parallel for thread_limit(256) \

@@ -30,6 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
@@ -1447,79 +1448,53 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
   }
 
   /* Acquire single packed pooled device metadata buffer (1 alloc + 1 H2D instead of up to 12) */
-  auto align16 = [](std::size_t n) noexcept -> std::size_t { return (n + 15u) & ~std::size_t(15u); };
-  const std::size_t descs_bytes = h_descs.size() * sizeof(PpmGridDesc);
-  const std::size_t offs_bytes = h_cell_offsets.size() * sizeof(std::size_t);
-  const std::size_t cw_bytes = h_cw_all.size() * sizeof(Real);
-  const std::size_t col_bytes = enzo::max<std::size_t>(h_colnum_all.size(), 1) * sizeof(Eint);
-  const std::size_t flags_bytes = 2 * sizeof(std::int32_t); /* [0] = fatal err, [1] = HLL fallback */
-  const std::size_t sp_bytes = sizeof(PpmSweepParams);
-
-  std::size_t pack_off = 0;
-  const std::size_t off_descs = pack_off;
-  pack_off = align16(pack_off + descs_bytes);
-  const std::size_t off_offs = pack_off;
-  pack_off = align16(pack_off + offs_bytes);
-  const std::size_t off_cw = pack_off;
-  pack_off = align16(pack_off + cw_bytes);
-  const std::size_t off_col = pack_off;
-  pack_off = align16(pack_off + col_bytes);
-  const std::size_t off_flags = pack_off;
-  pack_off = align16(pack_off + flags_bytes);
-  const std::size_t off_sp = pack_off;
-  pack_off = align16(pack_off + sp_bytes);
-
-  std::size_t sf_bytes[MAX_DIMENSION] = {0, 0, 0};
-  std::size_t sfo_bytes[MAX_DIMENSION] = {0, 0, 0};
-  std::size_t off_sf[MAX_DIMENSION] = {0, 0, 0};
-  std::size_t off_sfo[MAX_DIMENSION] = {0, 0, 0};
+  enzo::staging::StagingPack meta_pack;
+  const auto sl_descs = meta_pack.reserve(h_descs);
+  const auto sl_offs = meta_pack.reserve(h_cell_offsets);
+  const auto sl_cw = meta_pack.reserve(h_cw_all);
+  const auto sl_col = meta_pack.reserve<Eint>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
+  /* sl_flags: [0] = fatal err, [1] = HLL fallback */
+  const auto sl_flags = meta_pack.reserve<std::int32_t>(2);
+  const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
+  enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+  enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
   for (Eint d = 0; d < MAX_DIMENSION; ++d) {
     if (!h_subfaces[d].empty()) {
-      sf_bytes[d] = h_subfaces[d].size() * sizeof(PpmSubgridFaceDesc);
-      sfo_bytes[d] = h_subface_elem_offsets[d].size() * sizeof(std::size_t);
-      off_sf[d] = pack_off;
-      pack_off = align16(pack_off + sf_bytes[d]);
-      off_sfo[d] = pack_off;
-      pack_off = align16(pack_off + sfo_bytes[d]);
+      sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
+      sl_sfo[d] = meta_pack.reserve(h_subface_elem_offsets[d]);
     }
   }
-  const std::size_t meta_pack_bytes = pack_off;
-  enzo::device_pool::ScopedStagingBuffer meta_stage(meta_pack_bytes);
-  std::uint8_t *h_meta_base = meta_stage.host();
-  std::memcpy(h_meta_base + off_descs, h_descs.data(), descs_bytes);
-  std::memcpy(h_meta_base + off_offs, h_cell_offsets.data(), offs_bytes);
-  std::memcpy(h_meta_base + off_cw, h_cw_all.data(), cw_bytes);
+  meta_pack.allocate();
+  meta_pack.copy_in(sl_descs, h_descs);
+  meta_pack.copy_in(sl_offs, h_cell_offsets);
+  meta_pack.copy_in(sl_cw, h_cw_all);
   if (!h_colnum_all.empty()) {
-    std::memcpy(h_meta_base + off_col, h_colnum_all.data(), h_colnum_all.size() * sizeof(Eint));
+    meta_pack.copy_in(sl_col, h_colnum_all);
   } else {
-    const Eint zero_col = 0;
-    std::memcpy(h_meta_base + off_col, &zero_col, sizeof(Eint));
+    meta_pack.zero_in(sl_col);
   }
-  const std::int32_t zero_flags[2] = {0, 0};
-  std::memcpy(h_meta_base + off_flags, zero_flags, flags_bytes);
-  std::memcpy(h_meta_base + off_sp, &base_sp, sp_bytes);
+  meta_pack.zero_in(sl_flags);
+  meta_pack.copy_in_scalar(sl_sp, base_sp);
   for (Eint d = 0; d < MAX_DIMENSION; ++d) {
-    if (sf_bytes[d] > 0) {
-      std::memcpy(h_meta_base + off_sf[d], h_subfaces[d].data(), sf_bytes[d]);
-      std::memcpy(h_meta_base + off_sfo[d], h_subface_elem_offsets[d].data(), sfo_bytes[d]);
+    if (!sl_sf[d].empty()) {
+      meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
+      meta_pack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
     }
   }
+  meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  std::uint8_t *d_meta_pack = meta_stage.device();
-  meta_stage.upload(meta_pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  PpmGridDesc *d_descs = reinterpret_cast<PpmGridDesc *>(d_meta_pack + off_descs);
-  std::size_t *d_offs = reinterpret_cast<std::size_t *>(d_meta_pack + off_offs);
-  Real *d_cw = reinterpret_cast<Real *>(d_meta_pack + off_cw);
-  Eint *d_colnum = reinterpret_cast<Eint *>(d_meta_pack + off_col);
-  std::int32_t *d_err_flag = reinterpret_cast<std::int32_t *>(d_meta_pack + off_flags);
-  PpmSweepParams *d_base_sp = reinterpret_cast<PpmSweepParams *>(d_meta_pack + off_sp);
+  PpmGridDesc *d_descs = meta_pack.device_ptr(sl_descs);
+  std::size_t *d_offs = meta_pack.device_ptr(sl_offs);
+  Real *d_cw = meta_pack.device_ptr(sl_cw);
+  Eint *d_colnum = meta_pack.device_ptr(sl_col);
+  std::int32_t *d_err_flag = meta_pack.device_ptr(sl_flags);
+  PpmSweepParams *d_base_sp = meta_pack.device_ptr(sl_sp);
   PpmSubgridFaceDesc *d_subfaces[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   std::size_t *d_subface_offs[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   for (Eint d = 0; d < MAX_DIMENSION; ++d) {
-    if (sf_bytes[d] > 0) {
-      d_subfaces[d] = reinterpret_cast<PpmSubgridFaceDesc *>(d_meta_pack + off_sf[d]);
-      d_subface_offs[d] = reinterpret_cast<std::size_t *>(d_meta_pack + off_sfo[d]);
+    if (!sl_sf[d].empty()) {
+      d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
+      d_subface_offs[d] = meta_pack.device_ptr(sl_sfo[d]);
     }
   }
 
@@ -2737,10 +2712,8 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
   }
 
   /* Check error flag once per batch (4 B D2H, tagged kCount) */
-  std::int32_t gpu_err = 0;
-  meta_stage.download_slice(off_flags, sizeof(std::int32_t), 0,
-                            enzo::target::FieldGroupIndex::kCount);
-  std::memcpy(&gpu_err, h_meta_base + off_flags, sizeof(std::int32_t));
+  const std::int32_t gpu_err =
+      meta_pack.download_scalar(sl_flags, 0, enzo::target::FieldGroupIndex::kCount);
 
   /* Release pooled device buffers */
   if (d_col_ws != nullptr) {

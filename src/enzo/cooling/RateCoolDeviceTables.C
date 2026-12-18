@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "ErrorExceptions.h"
@@ -1609,10 +1610,6 @@ struct StiffBatchWorkItem {
   StiffCellWorkItem st;
 };
 
-inline std::size_t rc_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
-
 }  // namespace
 
 Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items,
@@ -1685,31 +1682,22 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
     }
 
     const std::size_t ntiles = h_tiles.size();
-    const std::size_t tv_bytes = sizeof(RateCoolTableView);
-    const std::size_t items_bytes = chunk_n * sizeof(RateCoolBatchItem);
-    const std::size_t tiles_bytes = ntiles * sizeof(RateCoolTileDesc);
-    const std::size_t cnt_bytes = sizeof(std::int32_t);
+    enzo::staging::StagingPack meta_pack;
+    const auto sl_tv = meta_pack.reserve<RateCoolTableView>(1);
+    const auto sl_items = meta_pack.reserve<RateCoolBatchItem>(chunk_n);
+    const auto sl_tiles = meta_pack.reserve(h_tiles);
+    const auto sl_cnt = meta_pack.reserve<std::int32_t>(1);
+    meta_pack.allocate();
+    meta_pack.copy_in_scalar(sl_tv, tv);
+    meta_pack.copy_in(sl_items, items + start_item, chunk_n);
+    meta_pack.copy_in(sl_tiles, h_tiles);
+    meta_pack.zero_in(sl_cnt);
+    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-    const std::size_t off_tv = 0;
-    const std::size_t off_items = rc_align128(tv_bytes);
-    const std::size_t off_tiles = rc_align128(off_items + items_bytes);
-    const std::size_t off_cnt = rc_align128(off_tiles + tiles_bytes);
-    const std::size_t meta_bytes = rc_align128(off_cnt + cnt_bytes);
-
-    enzo::device_pool::ScopedStagingBuffer meta_stage(meta_bytes);
-    std::memset(meta_stage.host() + off_cnt, 0, cnt_bytes);
-    std::memcpy(meta_stage.host() + off_tv, &tv, tv_bytes);
-    std::memcpy(meta_stage.host() + off_items, items + start_item, items_bytes);
-    std::memcpy(meta_stage.host() + off_tiles, h_tiles.data(), tiles_bytes);
-    meta_stage.upload(meta_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-    std::uint8_t *d_meta = meta_stage.device();
-    const RateCoolTableView *d_tv = reinterpret_cast<const RateCoolTableView *>(d_meta + off_tv);
-    const RateCoolBatchItem *d_items =
-        reinterpret_cast<const RateCoolBatchItem *>(d_meta + off_items);
-    const RateCoolTileDesc *d_tiles =
-        reinterpret_cast<const RateCoolTileDesc *>(d_meta + off_tiles);
-    std::int32_t *d_stiff_cnt = reinterpret_cast<std::int32_t *>(d_meta + off_cnt);
+    const RateCoolTableView *d_tv = meta_pack.device_ptr(sl_tv);
+    const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
+    const RateCoolTileDesc *d_tiles = meta_pack.device_ptr(sl_tiles);
+    std::int32_t *d_stiff_cnt = meta_pack.device_ptr(sl_cnt);
 
     const std::size_t q_bytes = chunk_active * sizeof(StiffBatchWorkItem);
     StiffBatchWorkItem *d_queue =
@@ -1819,9 +1807,8 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
       }
     }
 
-    meta_stage.download_slice(off_cnt, cnt_bytes, 0, enzo::target::FieldGroupIndex::kCount);
     const std::int32_t n_stiff =
-        *reinterpret_cast<const std::int32_t *>(meta_stage.host() + off_cnt);
+        meta_pack.download_scalar(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
 
     /* Regime 2: compacted pure-SPMD over ONLY stiff cells across all batched grids */
     if (n_stiff > 0) {

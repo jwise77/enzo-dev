@@ -26,7 +26,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoOpenMP.h"
@@ -425,30 +425,16 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
     return true;
   }
 
-  auto align16 = [](std::size_t n) noexcept -> std::size_t { return (n + 15u) & ~std::size_t(15u); };
-  const std::size_t desc_bytes = h_descs.size() * sizeof(UppGridDesc);
-  const std::size_t tile_bytes = h_tiles.size() * sizeof(UppTile);
-  const std::size_t off_tiles = align16(desc_bytes);
-  const std::size_t total_bytes = align16(off_tiles + tile_bytes);
+  enzo::staging::StagingPack pack;
+  auto s_descs = pack.reserve(h_descs);
+  auto s_tiles = pack.reserve(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload();
 
-  thread_local std::vector<std::uint8_t> h_pack;
-  if (h_pack.size() < total_bytes) {
-    h_pack.resize(total_bytes);
-  }
-  std::memcpy(h_pack.data(), h_descs.data(), desc_bytes);
-  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tile_bytes);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
-
-  const auto *d_descs = reinterpret_cast<const UppGridDesc *>(d_pack);
-  const auto *d_tiles = reinterpret_cast<const UppTile *>(d_pack + off_tiles);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -512,8 +498,5 @@ bool EnzoGpuBatch::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], E
     }
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return true;
 }

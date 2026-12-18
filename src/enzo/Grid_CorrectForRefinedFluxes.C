@@ -40,6 +40,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
@@ -1821,50 +1822,25 @@ bool EnzoGpuBatch::UpdateFromFinerGridsFluxLevelDevice(
   }
 
   /* Pack FluxCorrectMeta + bf tasks/offs + cell tasks/offs into 1 device slab + 1 H2D */
-  auto align16 = [](std::size_t n) noexcept -> std::size_t { return (n + 15u) & ~std::size_t(15u); };
-  const std::size_t meta_bytes = sizeof(FluxCorrectMeta);
-  const std::size_t bft_bytes = h_bf_tasks.size() * sizeof(UfgBfTask);
-  const std::size_t bfo_bytes = h_bf_offs.size() * sizeof(std::size_t);
-  const std::size_t ct_bytes = h_cell_tasks.size() * sizeof(UfgCellTask);
-  const std::size_t co_bytes = h_cell_offs.size() * sizeof(std::size_t);
+  enzo::staging::StagingPack pack;
+  const auto s_meta = pack.reserve<FluxCorrectMeta>(1);
+  const auto s_bft = pack.reserve<UfgBfTask>(h_bf_tasks);
+  const auto s_bfo = pack.reserve<std::size_t>(h_bf_offs);
+  const auto s_ct = pack.reserve<UfgCellTask>(h_cell_tasks);
+  const auto s_co = pack.reserve<std::size_t>(h_cell_offs);
+  pack.allocate();
+  pack.copy_in_scalar(s_meta, h_meta);
+  pack.copy_in(s_bft, h_bf_tasks);
+  pack.copy_in(s_bfo, h_bf_offs);
+  pack.copy_in(s_ct, h_cell_tasks);
+  pack.copy_in(s_co, h_cell_offs);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  std::size_t pack_off = 0;
-  const std::size_t off_meta = pack_off;
-  pack_off = align16(pack_off + meta_bytes);
-  const std::size_t off_bft = pack_off;
-  pack_off = align16(pack_off + bft_bytes);
-  const std::size_t off_bfo = pack_off;
-  pack_off = align16(pack_off + bfo_bytes);
-  const std::size_t off_ct = pack_off;
-  pack_off = align16(pack_off + ct_bytes);
-  const std::size_t off_co = pack_off;
-  pack_off = align16(pack_off + co_bytes);
-  const std::size_t pack_bytes = pack_off;
-
-  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
-  std::uint8_t *h_pack = stage.host();
-  std::memcpy(h_pack + off_meta, &h_meta, meta_bytes);
-  if (bft_bytes > 0) {
-    std::memcpy(h_pack + off_bft, h_bf_tasks.data(), bft_bytes);
-  }
-  if (bfo_bytes > 0) {
-    std::memcpy(h_pack + off_bfo, h_bf_offs.data(), bfo_bytes);
-  }
-  if (ct_bytes > 0) {
-    std::memcpy(h_pack + off_ct, h_cell_tasks.data(), ct_bytes);
-  }
-  if (co_bytes > 0) {
-    std::memcpy(h_pack + off_co, h_cell_offs.data(), co_bytes);
-  }
-
-  std::uint8_t *d_pack = stage.device();
-  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const FluxCorrectMeta *d_meta = reinterpret_cast<const FluxCorrectMeta *>(d_pack + off_meta);
-  const UfgBfTask *d_bft = reinterpret_cast<const UfgBfTask *>(d_pack + off_bft);
-  const std::size_t *d_bfo = reinterpret_cast<const std::size_t *>(d_pack + off_bfo);
-  const UfgCellTask *d_ct = reinterpret_cast<const UfgCellTask *>(d_pack + off_ct);
-  const std::size_t *d_co = reinterpret_cast<const std::size_t *>(d_pack + off_co);
+  const FluxCorrectMeta *d_meta = pack.device_ptr(s_meta);
+  const UfgBfTask *d_bft = pack.device_ptr(s_bft);
+  const std::size_t *d_bfo = pack.device_ptr(s_bfo);
+  const UfgCellTask *d_ct = pack.device_ptr(s_ct);
+  const std::size_t *d_co = pack.device_ptr(s_co);
 
   /* Pass 0: Batched BoundaryFluxesThisTimeStep update */
   if (total_bf_faces > 0) {

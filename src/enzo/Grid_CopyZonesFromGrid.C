@@ -32,6 +32,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -189,10 +190,6 @@ struct CopyZoneTile {
   Eint start_idx;
 };
 
-inline std::size_t cz_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
-
 }  // namespace
 
 Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint count) {
@@ -316,29 +313,16 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     return SUCCESS;
   }
 
-  const std::size_t b_boxes = h_boxes.size() * sizeof(CopyZoneBoxDesc);
-  const std::size_t b_tiles = h_tiles.size() * sizeof(CopyZoneTile);
-  const std::size_t o_tiles = cz_align128(b_boxes);
-  const std::size_t total_bytes = cz_align128(o_tiles + b_tiles);
+  enzo::staging::StagingPack pack;
+  const auto s_boxes = pack.reserve<CopyZoneBoxDesc>(h_boxes);
+  const auto s_tiles = pack.reserve<CopyZoneTile>(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_boxes, h_boxes);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  thread_local std::vector<std::uint8_t> h_pack;
-  if (h_pack.size() < total_bytes) {
-    h_pack.resize(total_bytes);
-  }
-  std::memcpy(h_pack.data(), h_boxes.data(), b_boxes);
-  std::memcpy(h_pack.data() + o_tiles, h_tiles.data(), b_tiles);
-
-  std::uint8_t *d_pack = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pack = h_pack.data();
-  } else {
-    d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-    enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
-
-  const auto *d_boxes = reinterpret_cast<const CopyZoneBoxDesc *>(d_pack);
-  const auto *d_tiles = reinterpret_cast<const CopyZoneTile *>(d_pack + o_tiles);
+  const auto *d_boxes = pack.device_ptr(s_boxes);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -372,9 +356,6 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     }
   }
 
-  if (!enzo::target::unified_memory_compiled()) {
-    enzo::device_pool::free_device_slab(d_pack, total_bytes);
-  }
   return SUCCESS;
 }
 

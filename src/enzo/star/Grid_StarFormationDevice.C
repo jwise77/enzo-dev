@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
@@ -1187,10 +1188,6 @@ struct StarBatchTile {
   std::int32_t cell_start;
 };
 
-inline std::size_t star_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
-
 }  // namespace
 
 void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &grids,
@@ -1221,35 +1218,26 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
     return;
 
   const std::size_t ntiles = h_tiles.size();
-  const std::size_t grids_bytes = ng * sizeof(StarCandidateBatchGrid);
-  const std::size_t tiles_bytes = ntiles * sizeof(StarBatchTile);
-  const std::size_t subs_bytes = all_subgrids.empty()
-                                     ? sizeof(SubgridBox)
-                                     : (all_subgrids.size() * sizeof(SubgridBox));
-  const std::size_t flags_bytes = ng * sizeof(std::uint8_t);
-
-  const std::size_t off_grids = 0;
-  const std::size_t off_tiles = star_align128(grids_bytes);
-  const std::size_t off_subs = star_align128(off_tiles + tiles_bytes);
-  const std::size_t off_flags = star_align128(off_subs + subs_bytes);
-  const std::size_t total_bytes = star_align128(off_flags + flags_bytes);
-
-  std::vector<std::uint8_t> h_pack(total_bytes, 0);
-  std::memcpy(h_pack.data() + off_grids, grids.data(), grids_bytes);
-  std::memcpy(h_pack.data() + off_tiles, h_tiles.data(), tiles_bytes);
+  enzo::staging::StagingPack pack;
+  const auto sl_grids = pack.reserve(grids);
+  const auto sl_tiles = pack.reserve(h_tiles);
+  const auto sl_subs = pack.reserve<SubgridBox>(all_subgrids.empty() ? 1 : all_subgrids.size());
+  const auto sl_flags = pack.reserve<std::uint8_t>(ng);
+  pack.allocate();
+  pack.copy_in(sl_grids, grids);
+  pack.copy_in(sl_tiles, h_tiles);
   if (!all_subgrids.empty()) {
-    std::memcpy(h_pack.data() + off_subs, all_subgrids.data(), subs_bytes);
+    pack.copy_in(sl_subs, all_subgrids);
+  } else {
+    pack.zero_in(sl_subs);
   }
+  pack.zero_in(sl_flags);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  auto *d_pack = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_bytes));
-  enzo::device_pool::memcpy_h2d(d_pack, h_pack.data(), total_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-
-  const StarCandidateBatchGrid *d_grids =
-      reinterpret_cast<const StarCandidateBatchGrid *>(d_pack + off_grids);
-  const StarBatchTile *d_tiles = reinterpret_cast<const StarBatchTile *>(d_pack + off_tiles);
-  const SubgridBox *d_subs = reinterpret_cast<const SubgridBox *>(d_pack + off_subs);
-  std::uint8_t *d_flags = d_pack + off_flags;
+  const StarCandidateBatchGrid *d_grids = pack.device_ptr(sl_grids);
+  const StarBatchTile *d_tiles = pack.device_ptr(sl_tiles);
+  const SubgridBox *d_subs = pack.device_ptr(sl_subs);
+  std::uint8_t *d_flags = pack.device_ptr(sl_flags);
 
   const std::size_t total_threads = ntiles * static_cast<std::size_t>(kTile);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1315,9 +1303,8 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
     }
   }
 
-  enzo::device_pool::memcpy_d2h(has_candidate_out.data(), d_flags, flags_bytes, 0,
-                                enzo::target::FieldGroupIndex::kCount);
-  enzo::device_pool::free_device_slab(d_pack, total_bytes);
+  pack.download_into(sl_flags, has_candidate_out.data(), ng, 0,
+                     enzo::target::FieldGroupIndex::kCount);
 }
 
 }  // namespace enzo::star

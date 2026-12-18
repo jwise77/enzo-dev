@@ -20,7 +20,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -57,18 +57,16 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (h_tiles.empty())
     return;
 
-  const std::size_t job_bytes = nj * sizeof(RTZeroFieldJob);
-  const std::size_t tiles_off = (job_bytes + 127u) & ~std::size_t(127u);
-  const std::size_t tiles_bytes = h_tiles.size() * sizeof(RTZeroTile);
-  const std::size_t pack_bytes = tiles_off + tiles_bytes;
+  enzo::staging::StagingPack pack;
+  auto s_jobs = pack.reserve(jobs);
+  auto s_tiles = pack.reserve(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_jobs, jobs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload();
 
-  enzo::device_pool::ScopedStagingBuffer stage(pack_bytes);
-  std::memcpy(stage.host(), jobs.data(), job_bytes);
-  std::memcpy(stage.host() + tiles_off, h_tiles.data(), tiles_bytes);
-  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_jobs = reinterpret_cast<const RTZeroFieldJob *>(stage.device());
-  const auto *d_tiles = reinterpret_cast<const RTZeroTile *>(stage.device() + tiles_off);
+  const auto *d_jobs = pack.device_ptr(s_jobs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::uint32_t total_threads =
       static_cast<std::uint32_t>(h_tiles.size()) * static_cast<std::uint32_t>(kTile);
 

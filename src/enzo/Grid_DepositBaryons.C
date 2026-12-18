@@ -25,6 +25,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGpuBatch.h"
 #include "EnzoTarget.h"
@@ -614,10 +615,6 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
 namespace {
 
-inline std::size_t pdf_align128(std::size_t n) noexcept {
-  return (n + std::size_t(127)) & ~std::size_t(127);
-}
-
 struct PdfTile {
   Eint desc_idx;
   Eint start_idx;
@@ -814,20 +811,16 @@ bool EnzoGpuBatch::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], Eint StartGri
     return true;
   }
 
-  const std::size_t b_d = h_descs.size() * sizeof(Pgm1Desc);
-  const std::size_t b_t = h_tiles.size() * sizeof(PdfTile);
-  const std::size_t o_t = pdf_align128(b_d);
-  const std::size_t total_bytes = pdf_align128(o_t + b_t);
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve(h_descs);
+  const auto s_tiles = pack.reserve(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
-  std::uint8_t *h_pack = stage.host();
-  std::memcpy(h_pack, h_descs.data(), b_d);
-  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
-  std::uint8_t *d_pack = stage.device();
-  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_descs = reinterpret_cast<const Pgm1Desc *>(d_pack);
-  const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1168,43 +1161,31 @@ bool EnzoGpuBatch::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     return true;
   }
 
-  const std::size_t b_bd = h_bdeps.empty() ? sizeof(BaryDepDesc) : (h_bdeps.size() * sizeof(BaryDepDesc));
-  const std::size_t b_bt = h_btiles.empty() ? sizeof(PdfTile) : (h_btiles.size() * sizeof(PdfTile));
-  const std::size_t b_bx = h_boxes.empty() ? sizeof(SubCoverBox) : (h_boxes.size() * sizeof(SubCoverBox));
-  const std::size_t b_ov = h_ovl.empty() ? sizeof(GravOverlapBoxDesc) : (h_ovl.size() * sizeof(GravOverlapBoxDesc));
-  const std::size_t b_ot = h_otiles.empty() ? sizeof(PdfTile) : (h_otiles.size() * sizeof(PdfTile));
-  const std::size_t b_cm = h_comov.empty() ? sizeof(ComovSubDesc) : (h_comov.size() * sizeof(ComovSubDesc));
-  const std::size_t b_ct = h_ctiles.empty() ? sizeof(PdfTile) : (h_ctiles.size() * sizeof(PdfTile));
+  enzo::staging::StagingPack pack;
+  const auto s_bd = pack.reserve<BaryDepDesc>(h_bdeps.empty() ? 1 : h_bdeps.size());
+  const auto s_bt = pack.reserve<PdfTile>(h_btiles.empty() ? 1 : h_btiles.size());
+  const auto s_bx = pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size());
+  const auto s_ov = pack.reserve<GravOverlapBoxDesc>(h_ovl.empty() ? 1 : h_ovl.size());
+  const auto s_ot = pack.reserve<PdfTile>(h_otiles.empty() ? 1 : h_otiles.size());
+  const auto s_cm = pack.reserve<ComovSubDesc>(h_comov.empty() ? 1 : h_comov.size());
+  const auto s_ct = pack.reserve<PdfTile>(h_ctiles.empty() ? 1 : h_ctiles.size());
+  pack.allocate();
+  pack.copy_in(s_bd, h_bdeps);
+  pack.copy_in(s_bt, h_btiles);
+  pack.copy_in(s_bx, h_boxes);
+  pack.copy_in(s_ov, h_ovl);
+  pack.copy_in(s_ot, h_otiles);
+  pack.copy_in(s_cm, h_comov);
+  pack.copy_in(s_ct, h_ctiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const std::size_t o_bd = 0;
-  const std::size_t o_bt = pdf_align128(b_bd);
-  const std::size_t o_bx = pdf_align128(o_bt + b_bt);
-  const std::size_t o_ov = pdf_align128(o_bx + b_bx);
-  const std::size_t o_ot = pdf_align128(o_ov + b_ov);
-  const std::size_t o_cm = pdf_align128(o_ot + b_ot);
-  const std::size_t o_ct = pdf_align128(o_cm + b_cm);
-  const std::size_t total_bytes = pdf_align128(o_ct + b_ct);
-
-  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
-  std::uint8_t *h_pack = stage.host();
-  if (!h_bdeps.empty()) std::memcpy(h_pack + o_bd, h_bdeps.data(), b_bd);
-  if (!h_btiles.empty()) std::memcpy(h_pack + o_bt, h_btiles.data(), b_bt);
-  if (!h_boxes.empty()) std::memcpy(h_pack + o_bx, h_boxes.data(), b_bx);
-  if (!h_ovl.empty()) std::memcpy(h_pack + o_ov, h_ovl.data(), b_ov);
-  if (!h_otiles.empty()) std::memcpy(h_pack + o_ot, h_otiles.data(), b_ot);
-  if (!h_comov.empty()) std::memcpy(h_pack + o_cm, h_comov.data(), b_cm);
-  if (!h_ctiles.empty()) std::memcpy(h_pack + o_ct, h_ctiles.data(), b_ct);
-
-  std::uint8_t *d_pack = stage.device();
-  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_bd = reinterpret_cast<const BaryDepDesc *>(d_pack + o_bd);
-  const auto *d_bt = reinterpret_cast<const PdfTile *>(d_pack + o_bt);
-  const auto *d_bx = reinterpret_cast<const SubCoverBox *>(d_pack + o_bx);
-  const auto *d_ov = reinterpret_cast<const GravOverlapBoxDesc *>(d_pack + o_ov);
-  const auto *d_ot = reinterpret_cast<const PdfTile *>(d_pack + o_ot);
-  const auto *d_cm = reinterpret_cast<const ComovSubDesc *>(d_pack + o_cm);
-  const auto *d_ct = reinterpret_cast<const PdfTile *>(d_pack + o_ct);
+  const auto *d_bd = pack.device_ptr(s_bd);
+  const auto *d_bt = pack.device_ptr(s_bt);
+  const auto *d_bx = pack.device_ptr(s_bx);
+  const auto *d_ov = pack.device_ptr(s_ov);
+  const auto *d_ot = pack.device_ptr(s_ot);
+  const auto *d_cm = pack.device_ptr(s_cm);
+  const auto *d_ct = pack.device_ptr(s_ct);
 
   /* Kernel 1: Batched self + descendant baryon deposit into GravitatingMassField. */
   if (!h_btiles.empty()) {
@@ -1426,20 +1407,16 @@ bool EnzoGpuBatch::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], Eint StartGr
     return true;
   }
 
-  const std::size_t b_d = h_descs.size() * sizeof(PotProlongDesc);
-  const std::size_t b_t = h_tiles.size() * sizeof(PdfTile);
-  const std::size_t o_t = pdf_align128(b_d);
-  const std::size_t total_bytes = pdf_align128(o_t + b_t);
+  enzo::staging::StagingPack pack;
+  const auto s_descs = pack.reserve(h_descs);
+  const auto s_tiles = pack.reserve(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_descs, h_descs);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
-  std::uint8_t *h_pack = stage.host();
-  std::memcpy(h_pack, h_descs.data(), b_d);
-  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
-  std::uint8_t *d_pack = stage.device();
-  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_descs = reinterpret_cast<const PotProlongDesc *>(d_pack);
-  const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
+  const auto *d_descs = pack.device_ptr(s_descs);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
   const Real half = Real(0.5001);
 
@@ -1607,20 +1584,16 @@ bool EnzoGpuBatch::CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], 
     return true;
   }
 
-  const std::size_t b_b = h_boxes.size() * sizeof(GravOverlapBoxDesc);
-  const std::size_t b_t = h_tiles.size() * sizeof(PdfTile);
-  const std::size_t o_t = pdf_align128(b_b);
-  const std::size_t total_bytes = pdf_align128(o_t + b_t);
+  enzo::staging::StagingPack pack;
+  const auto s_boxes = pack.reserve(h_boxes);
+  const auto s_tiles = pack.reserve(h_tiles);
+  pack.allocate();
+  pack.copy_in(s_boxes, h_boxes);
+  pack.copy_in(s_tiles, h_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::device_pool::ScopedStagingBuffer stage(total_bytes);
-  std::uint8_t *h_pack = stage.host();
-  std::memcpy(h_pack, h_boxes.data(), b_b);
-  std::memcpy(h_pack + o_t, h_tiles.data(), b_t);
-  std::uint8_t *d_pack = stage.device();
-  stage.upload(total_bytes, 0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_boxes = reinterpret_cast<const GravOverlapBoxDesc *>(d_pack);
-  const auto *d_tiles = reinterpret_cast<const PdfTile *>(d_pack + o_t);
+  const auto *d_boxes = pack.device_ptr(s_boxes);
+  const auto *d_tiles = pack.device_ptr(s_tiles);
   const std::size_t nthr = h_tiles.size() * static_cast<std::size_t>(kTile);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
