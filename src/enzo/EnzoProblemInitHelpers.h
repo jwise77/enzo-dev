@@ -383,6 +383,30 @@ inline Real ComputeDefaultMinMassForRefinement(Real overdensity, Eint rank, cons
   return mass;
 }
 
+struct GridHydroMHDFieldIndices {
+  Eint DensNum = -1;
+  Eint GENum = -1;
+  Eint TENum = -1;
+  Eint Vel1Num = -1;
+  Eint Vel2Num = -1;
+  Eint Vel3Num = -1;
+  Eint B1Num = -1;
+  Eint B2Num = -1;
+  Eint B3Num = -1;
+  Eint PhiNum = -1;
+  bool has_mhd = false;
+};
+
+// IdentifyPhysicalQuantities/IdentifyMHDQuantities initialize absent field
+// indices to 0 (not -1), which collides with Density (BaryonField[0]).
+// Validate every optional slot against its actual FieldType entry.
+inline void NormalizeOptionalFieldIndex(Eint &slot, const Eint field_types[], Eint nfields,
+                                        Eint expected_type) {
+  if (slot < 0 || slot >= nfields || field_types[slot] != expected_type) {
+    slot = -1;
+  }
+}
+
 #ifndef ENZO_PROBLEM_INIT_PURE_ONLY
 
 struct RefineAtStartOptions {
@@ -452,20 +476,6 @@ Eint RefineHierarchyAtStart(
     const std::function<Eint(grid *, Eint)> &init_subgrid_fn,
     const RefineAtStartOptions &opts = RefineAtStartOptions{},
     const std::function<Eint(LevelHierarchyEntry *[])> &pre_project_fn = {});
-
-struct GridHydroMHDFieldIndices {
-  Eint DensNum = -1;
-  Eint GENum = -1;
-  Eint TENum = -1;
-  Eint Vel1Num = -1;
-  Eint Vel2Num = -1;
-  Eint Vel3Num = -1;
-  Eint B1Num = -1;
-  Eint B2Num = -1;
-  Eint B3Num = -1;
-  Eint PhiNum = -1;
-  bool has_mhd = false;
-};
 
 Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out);
 void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx, Real rho,

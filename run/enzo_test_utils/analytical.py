@@ -124,9 +124,15 @@ def free_expansion_distance(ds, start, end):
     """Return distance along ray [start, end] where velocity_magnitude reaches 0."""
     ray = ds.ray(start, end)
     ray_length = np.sqrt(((ray.end_point - ray.start_point) ** 2).sum())
-    ipos = np.argwhere(ray[("gas", "velocity_magnitude")] == 0.0)
-    idx = ipos.min() if len(ipos) > 0 else -1
-    return ray_length * ray["t"][idx]
+    vel = ray[("gas", "velocity_magnitude")]
+    vmax = float(vel.max()) if len(vel) > 0 else 0.0
+    thresh = 1.0e-12 * vmax if vmax > 0.0 else 0.0
+    ipos = np.argwhere(vel <= thresh)
+    if len(ipos) > 0:
+        t_pos = ray["t"][ipos.ravel()].min()
+    else:
+        t_pos = ray["t"].max()
+    return ray_length * t_pos
 
 
 # ---------------------------------------------------------------------------

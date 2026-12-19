@@ -23,7 +23,8 @@ Eint MakeFieldConservative(field_type field) {
   //
   field_type types_to_skip[] = {Bfield1,       Bfield2,       Bfield3,       PhiField,
                                 DrivingField1, DrivingField2, DrivingField3, GravPotential,
-                                DebugField,    FieldUndefined};
+                                Acceleration0, Acceleration1, Acceleration2, DebugField,
+                                FieldUndefined};
 
   if (FieldTypeIsDensity(field))
     MultiplyField = FALSE;

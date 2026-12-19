@@ -608,3 +608,16 @@ def make_cosmology_sim_suite(
         suite["test_phase"] = _bind_to_module(_test_phase, module_name, "test_phase")
 
     return suite
+
+
+# Prevent nose from discovering imported factory helpers as test callables.
+for _factory_fn in (
+    make_field_values_test,
+    make_almost_standard_tests,
+    make_shock_tube_test,
+    make_slice_frb_image_test,
+    make_noh_tests,
+    make_free_expansion_test,
+    make_cosmology_sim_suite,
+):
+    _factory_fn.__test__ = False

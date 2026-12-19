@@ -38,12 +38,7 @@ Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Rea
     return SUCCESS;
   }
 
-  Eint dim;
-  for (dim = 0; dim < GridRank; dim++)
-
-    for (dim = 0; dim < GridRank; dim++)
-
-      this->AllocateGrids();
+  this->AllocateGrids();
 
   /* transform pressure to total energy */
   Real etotl, etotr, v2, B2 = 0;

@@ -98,28 +98,24 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox, Real FreeExpan
             density = FreeExpansionDensity;
           density = enzo::max(density, FreeExpansionDensity);
 
-          const Real inv_r = (radius > Real(0)) ? (Real(1) / radius) : Real(0);
-          Real e_int = Real(0);
-          if (hf.GENum >= 0) {
-            e_int = BaryonField[hf.GENum][index];
-          } else if (hf.TENum >= 0) {
-            const Real vx0 = (hf.Vel1Num >= 0) ? BaryonField[hf.Vel1Num][index] : Real(0);
-            const Real vy0 = (hf.Vel2Num >= 0) ? BaryonField[hf.Vel2Num][index] : Real(0);
-            const Real vz0 = (hf.Vel3Num >= 0) ? BaryonField[hf.Vel3Num][index] : Real(0);
-            Real e_mag = Real(0);
-            if (UseMHD && hf.B1Num >= 0 && hf.B2Num >= 0 && hf.B3Num >= 0 &&
-                BaryonField[hf.DensNum][index] > tiny_number) {
-              const Real bx = BaryonField[hf.B1Num][index];
-              const Real by = BaryonField[hf.B2Num][index];
-              const Real bz = BaryonField[hf.B3Num][index];
-              e_mag = Real(0.5) * (bx * bx + by * by + bz * bz) / BaryonField[hf.DensNum][index];
-            }
-            e_int = enzo::max(BaryonField[hf.TENum][index] -
-                                  Real(0.5) * (vx0 * vx0 + vy0 * vy0 + vz0 * vz0) - e_mag,
-                              static_cast<Real>(tiny_number));
+          BaryonField[hf.DensNum][index] = density;
+          if (radius > Real(0)) {
+            if (hf.Vel1Num >= 0)
+              BaryonField[hf.Vel1Num][index] = speed * delx / radius;
+            if (GridRank > 1 && hf.Vel2Num >= 0)
+              BaryonField[hf.Vel2Num][index] = speed * dely / radius;
+            if (GridRank > 2 && hf.Vel3Num >= 0)
+              BaryonField[hf.Vel3Num][index] = speed * delz / radius;
+          } else {
+            if (hf.Vel1Num >= 0)
+              BaryonField[hf.Vel1Num][index] = Real(0);
+            if (GridRank > 1 && hf.Vel2Num >= 0)
+              BaryonField[hf.Vel2Num][index] = Real(0);
+            if (GridRank > 2 && hf.Vel3Num >= 0)
+              BaryonField[hf.Vel3Num][index] = Real(0);
           }
-          enzo::init::WriteCellHydroMHDState(*this, hf, index, density, e_int, speed * delx * inv_r,
-                                             speed * dely * inv_r, speed * delz * inv_r);
+          if (hf.TENum >= 0)
+            BaryonField[hf.TENum][index] = Real(0.5) * speed * speed;
 
         }  // ENDIF r2 < router2
       }  // ENDFOR i

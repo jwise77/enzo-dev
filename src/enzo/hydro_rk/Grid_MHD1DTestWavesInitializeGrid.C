@@ -36,11 +36,7 @@ Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl,
     return SUCCESS;
   }
 
-  Eint dim;
-
-  for (dim = 0; dim < GridRank; dim++)
-
-    this->AllocateGrids();
+  this->AllocateGrids();
 
   FLOAT x, rhobg, bxbg, bybg, bzbg, etotbg, B2 = 0., ampl = 1.e-6;
   Eint i;

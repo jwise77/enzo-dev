@@ -117,10 +117,10 @@ enum field_type {Density, TotalEnergy, InternalEnergy, Pressure,
     ((A) >= RadiationFreq0 && (A) <= RadiationFreq9))                            \
        ? TRUE                                                                    \
        : FALSE)
-#define FieldTypeNoInterpolate(A)                                              \
-  (((((A) >= Mach) && ((A) <= PreShockDensity)) || ((A) == GravPotential) ||   \
-    (((A) >= Acceleration0) && ((A) <= RadPressure2)) || ((A) == RaySegments)) \
-       ? TRUE                                                                  \
+#define FieldTypeNoInterpolate(A)                                             \
+  (((((A) >= Mach) && ((A) <= PreShockDensity)) || ((A) == GravPotential) ||  \
+    (((A) >= RadPressure0) && ((A) <= RadPressure2)) || ((A) == RaySegments)) \
+       ? TRUE                                                                 \
        : FALSE)
 
 /* Different stochastic forcing types */

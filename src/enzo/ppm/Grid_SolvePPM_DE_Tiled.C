@@ -791,7 +791,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
   }
 
   /* 4b. RiemannSolverFallback to HLL if any active cell yields dnu <= 0 */
-  if (sp.riemann_fallback != 0 && sp.riemann_solver != HLL) {
+  if (sp.riemann_fallback != 0 && sp.riemann_solver != kPpmRiemannHLL) {
     for (Eint i = is; i <= ie; ++i) {
       if (sc.d[i] + sc.df[i] - sc.df[i + 1] <= Real(0.0) || sc.e[i] < Real(0.0)) {
         for (Eint fi = i; fi <= i + 1; ++fi) {

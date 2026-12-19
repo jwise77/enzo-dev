@@ -312,6 +312,83 @@ void TestCosmologyGridFileNameResolution() {
   CheckTrue(f_multi.ParticleMassName == NULL, "struct multi ParticleMass NULL");
 }
 
+void TestOptionalFieldNormalization() {
+  using enzo::init::FieldSchema;
+  using enzo::init::GridHydroMHDFieldIndices;
+  using enzo::init::HydroFieldOrder;
+  using enzo::init::NormalizeOptionalFieldIndex;
+
+  // Defaults for all optional slots must be -1 (never 0, which aliases Density).
+  GridHydroMHDFieldIndices f;
+  CheckEqInt(f.DensNum, -1, "default DensNum");
+  CheckEqInt(f.GENum, -1, "default GENum");
+  CheckEqInt(f.TENum, -1, "default TENum");
+  CheckEqInt(f.Vel1Num, -1, "default Vel1Num");
+  CheckEqInt(f.Vel2Num, -1, "default Vel2Num");
+  CheckEqInt(f.Vel3Num, -1, "default Vel3Num");
+  CheckEqInt(f.B1Num, -1, "default B1Num");
+  CheckEqInt(f.B2Num, -1, "default B2Num");
+  CheckEqInt(f.B3Num, -1, "default B3Num");
+  CheckEqInt(f.PhiNum, -1, "default PhiNum");
+  CheckTrue(!f.has_mhd, "default has_mhd false");
+
+  // Simulate 1D hydro without dual energy or MHD: Density=0, TotalEnergy=1, Vel1=2.
+  FieldSchema s;
+  s.add_hydro(HydroFieldOrder::TotalEnergyFirst, 1, false, false);
+  Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  Eint nfields = 0;
+  s.apply_to_fields(field_types, nfields);
+  CheckEqInt(nfields, 3, "1D normalization nfields");
+
+  // Legacy IdentifyPhysicalQuantities/IdentifyMHDQuantities leave absent slots at 0.
+  f.DensNum = 0;
+  f.TENum = 1;
+  f.Vel1Num = 2;
+  f.GENum = 0;
+  f.Vel2Num = 0;
+  f.Vel3Num = 0;
+  f.B1Num = 0;
+  f.B2Num = 0;
+  f.B3Num = 0;
+  f.PhiNum = 0;
+
+  NormalizeOptionalFieldIndex(f.GENum, field_types, nfields, InternalEnergy);
+  NormalizeOptionalFieldIndex(f.TENum, field_types, nfields, TotalEnergy);
+  NormalizeOptionalFieldIndex(f.Vel2Num, field_types, nfields, Velocity2);
+  NormalizeOptionalFieldIndex(f.Vel3Num, field_types, nfields, Velocity3);
+  NormalizeOptionalFieldIndex(f.B1Num, field_types, nfields, Bfield1);
+  NormalizeOptionalFieldIndex(f.B2Num, field_types, nfields, Bfield2);
+  NormalizeOptionalFieldIndex(f.B3Num, field_types, nfields, Bfield3);
+  NormalizeOptionalFieldIndex(f.PhiNum, field_types, nfields, PhiField);
+
+  CheckEqInt(f.DensNum, 0, "DensNum remains 0");
+  CheckEqInt(f.TENum, 1, "present TENum remains 1");
+  CheckEqInt(f.Vel1Num, 2, "Vel1Num remains 2");
+  CheckEqInt(f.GENum, -1, "absent GENum normalized to -1");
+  CheckEqInt(f.Vel2Num, -1, "absent Vel2Num normalized to -1");
+  CheckEqInt(f.Vel3Num, -1, "absent Vel3Num normalized to -1");
+  CheckEqInt(f.B1Num, -1, "absent B1Num normalized to -1");
+  CheckEqInt(f.B2Num, -1, "absent B2Num normalized to -1");
+  CheckEqInt(f.B3Num, -1, "absent B3Num normalized to -1");
+  CheckEqInt(f.PhiNum, -1, "absent PhiNum normalized to -1");
+
+  // Out-of-bounds indices must also normalize to -1.
+  Eint oob_neg = -5;
+  Eint oob_hi = 99;
+  NormalizeOptionalFieldIndex(oob_neg, field_types, nfields, TotalEnergy);
+  NormalizeOptionalFieldIndex(oob_hi, field_types, nfields, TotalEnergy);
+  CheckEqInt(oob_neg, -1, "negative index normalized to -1");
+  CheckEqInt(oob_hi, -1, "out-of-range index normalized to -1");
+
+  // Acceleration0..2 must remain 2nd-order interpolatable (not FieldTypeNoInterpolate)
+  // while still excluded from density advection (FieldTypeIsDensity == FALSE).
+  CheckEqInt(FieldTypeNoInterpolate(Acceleration0), FALSE, "Acceleration0 interpolatable");
+  CheckEqInt(FieldTypeNoInterpolate(Acceleration2), FALSE, "Acceleration2 interpolatable");
+  CheckEqInt(FieldTypeNoInterpolate(RadPressure0), TRUE, "RadPressure0 no-interpolate");
+  CheckEqInt(FieldTypeIsDensity(Acceleration0), FALSE, "Acceleration0 not density");
+  CheckEqInt(FieldTypeIsDensity(RadPressure0), FALSE, "RadPressure0 not density");
+}
+
 }  // namespace
 
 int main() {
@@ -320,6 +397,7 @@ int main() {
   TestGloverAndTransferSchemas();
   TestComputeDefaultMinMassForRefinement();
   TestCosmologyGridFileNameResolution();
+  TestOptionalFieldNormalization();
   if (g_failures == 0) {
     std::printf("PASS: test_problem_init_helpers\n");
     return 0;

@@ -48,12 +48,7 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (SetBaryonFields == 0)
     return SUCCESS;
 
-  Eint dim;
-  for (dim = 0; dim < GridRank; dim++)
-
-    for (dim = 0; dim < GridRank; dim++)
-
-      AllocateGrids();
+  AllocateGrids();
 
   /* transform pressure to total energy */
   Real etotl, etotu, v2, B2;

@@ -539,6 +539,19 @@ Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
       return FAIL;
     }
   }
+  Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  const Eint nfields = g.ReturnNumberOfBaryonFields();
+  g.ReturnFieldType(field_types);
+  NormalizeOptionalFieldIndex(out.GENum, field_types, nfields, InternalEnergy);
+  NormalizeOptionalFieldIndex(out.TENum, field_types, nfields, TotalEnergy);
+  NormalizeOptionalFieldIndex(out.Vel2Num, field_types, nfields, Velocity2);
+  NormalizeOptionalFieldIndex(out.Vel3Num, field_types, nfields, Velocity3);
+  if (out.has_mhd) {
+    NormalizeOptionalFieldIndex(out.B1Num, field_types, nfields, Bfield1);
+    NormalizeOptionalFieldIndex(out.B2Num, field_types, nfields, Bfield2);
+    NormalizeOptionalFieldIndex(out.B3Num, field_types, nfields, Bfield3);
+    NormalizeOptionalFieldIndex(out.PhiNum, field_types, nfields, PhiField);
+  }
   return SUCCESS;
 }
 

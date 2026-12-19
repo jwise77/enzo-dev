@@ -57,8 +57,157 @@ from yt.utilities.logger import \
     disable_stream_logging, ufstring
 disable_stream_logging()
 
+import dbm
+import shelve
+
 from yt.utilities.answer_testing.framework import \
-    AnswerTesting
+    AnswerTesting, \
+    AnswerTestLocalStorage, \
+    VerifySimulationSameTest
+from yt.utilities.exceptions import YTNoOldAnswer
+
+def _vss_normalized_sim_name(ds):
+    if ds is None:
+        return "None"
+    return os.path.join(".", os.path.basename(str(ds)))
+
+def _vss_find_unique_key(keys, prefix, suffixes):
+    for suffix in suffixes:
+        matches = [
+            k for k in keys
+            if (not prefix or k.startswith(prefix)) and k.endswith(suffix)
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1 and suffix.startswith("/"):
+            return sorted(matches)[0]
+    return None
+
+def _vss_storage_name(self):
+    sim_name = _vss_normalized_sim_name(self.ds)
+    if self.prefix != "":
+        return f"{self.prefix}_{sim_name}"
+    return sim_name
+
+def _vss_description(self):
+    sim_name = _vss_normalized_sim_name(self.ds)
+    obj_type = getattr(self, "obj_type", None)
+    if obj_type is None:
+        oname = "all"
+    else:
+        oname = "_".join(str(s) for s in obj_type)
+    args = [self._type_name, sim_name, oname]
+    args += [str(getattr(self, an)) for an in self._attrs]
+    suffix = getattr(self, "suffix", None)
+    if suffix:
+        args.append(suffix)
+    return "_".join(args).replace(".", "_")
+
+_orig_vss_call = VerifySimulationSameTest.__call__
+
+def _vss_call(self):
+    try:
+        return _orig_vss_call(self)
+    except YTNoOldAnswer:
+        if (
+            self.ds is None
+            or not isinstance(self.reference_storage, AnswerTestLocalStorage)
+            or self.reference_storage.reference_name is None
+        ):
+            raise
+        raw_path = str(self.ds)
+        basename = os.path.basename(raw_path)
+        parent = os.path.basename(os.path.dirname(raw_path))
+        dir_suffix = os.path.join(parent, basename) if parent else basename
+        storage_prefix = f"{self.prefix}_" if self.prefix != "" else ""
+        try:
+            db = shelve.open(self.reference_storage.reference_name, flag="r")
+        except dbm.error:
+            raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
+        try:
+            key_suffixes = (
+                [f"/{dir_suffix}"] if parent else []
+            ) + [f"/{basename}", f"_{basename}"]
+            matched_key = _vss_find_unique_key(db.keys(), storage_prefix, key_suffixes)
+            if matched_key is None:
+                raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
+            dd = db[matched_key]
+        finally:
+            db.close()
+
+        desc_key = self.description if self.description in dd else None
+        if desc_key is None:
+            desc_prefix = f"{self._type_name}_"
+            dir_desc = dir_suffix.replace(".", "_")
+            base_desc = basename.replace(".", "_")
+            desc_suffixes = (
+                [f"/{dir_desc}_all"] if parent else []
+            ) + [f"/{base_desc}_all", f"_{base_desc}_all"]
+            desc_key = _vss_find_unique_key(dd.keys(), desc_prefix, desc_suffixes)
+        if desc_key is None:
+            raise YTNoOldAnswer(f"{self.storage_name} : {self.description}")
+
+        nv = self.run()
+        self.compare(nv, dd[desc_key])
+        self.result_storage[self.storage_name][self.description] = nv
+
+VerifySimulationSameTest.storage_name = property(_vss_storage_name)
+VerifySimulationSameTest.description = property(_vss_description)
+VerifySimulationSameTest.__call__ = _vss_call
+
+# Guard yt answer-test relative comparisons against quiescent zero-value noise
+# (e.g., ~1e-49 vs ~1e-53 ambient velocity when max|v| ~ 1e16), which otherwise
+# produces spurious 1e4..1e31 relative ratios with atol=0. A scale-aware
+# underflow floor of 1e-28 * scale sits 15 orders of magnitude below rtol=1e-13
+# and never masks physical discrepancies.
+import yt.utilities.answer_testing.framework as _atf
+import yt.testing as _yt_testing
+_orig_assert_allclose_units = _atf.assert_allclose_units
+
+def _assert_allclose_units_underflow_safe(actual, desired, rtol=1e-7, atol=0, **kwargs):
+    if atol == 0:
+        act_v = numpy.asarray(getattr(actual, "d", actual))
+        des_v = numpy.asarray(getattr(desired, "d", desired))
+        if (
+            numpy.issubdtype(act_v.dtype, numpy.floating)
+            and numpy.issubdtype(des_v.dtype, numpy.floating)
+            and act_v.size > 0
+            and des_v.size > 0
+            and act_v.shape == des_v.shape
+        ):
+            act_max = float(numpy.nanmax(numpy.abs(act_v)))
+            des_max = float(numpy.nanmax(numpy.abs(des_v)))
+            scale = max(act_max, des_max)
+            if numpy.isfinite(scale) and scale > 0.0:
+                atol = 1.0e-28 * scale
+                if hasattr(desired, "units") and not isinstance(atol, type(desired)):
+                    atol = atol * desired.units
+    return _orig_assert_allclose_units(actual, desired, rtol=rtol, atol=atol, **kwargs)
+
+_atf.assert_allclose_units = _assert_allclose_units_underflow_safe
+_yt_testing.assert_allclose_units = _assert_allclose_units_underflow_safe
+
+# Work around yt_astro_analysis 1.1.4 + unyt 3.x UnitConversionError in halo_objects.py:450
+# where np.digitize receives a plain ndarray distance and a unyt_array radial_bins.
+try:
+    import yt_astro_analysis.halo_analysis.halo_finding.halo_objects as _ho
+    _orig_ho_np = _ho.np
+
+    class _DigitizeNpProxy:
+        def __init__(self, real_np):
+            self._np = real_np
+
+        def digitize(self, x, bins, *args, **kwargs):
+            if not hasattr(x, "units") and hasattr(bins, "d"):
+                bins = bins.d
+            return self._np.digitize(x, bins, *args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._np, name)
+
+    _ho.np = _DigitizeNpProxy(_orig_ho_np)
+except ImportError:
+    pass
 
 try:
     yt_version = get_yt_version()

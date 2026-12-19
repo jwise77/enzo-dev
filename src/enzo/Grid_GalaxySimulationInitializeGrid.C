@@ -279,11 +279,8 @@ Eint grid::GalaxySimulationInitializeGrid(
   // for (int i=0; i<CGM_data.nbins; ++i)
   //   printf("%g %g %g %g\n", CGM_data.rad[i], CGM_data.n_rad[i], CGM_data.T_rad[i], CGM_data.press[i]);
 
-  /* compute size of fields */
-  for (dim = 0; dim < GridRank; dim++)
-
-    /* allocate fields */
-    this->AllocateGrids();
+  /* allocate fields */
+  this->AllocateGrids();
 
   /* I'm commenting this out because the metal field should
      be set during grid initialization rather than just setting
