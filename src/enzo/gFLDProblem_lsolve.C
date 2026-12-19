@@ -151,10 +151,16 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta
         // solve dense local systems
         //   without chemistry, this is a pair of scalar problems
         if (Nchem == 0) {
+          if (enzo::abs(M[0]) <= tiny_number) {
+            ENZO_FAIL("lsolve: singular 1x1 local block.");
+          }
           xvec[0] = bvec[0] / M[0];
           xvec[1] = bvec[1] / M[0];
         } else if (Nchem == 1) {
           D = M[0] * M[3] - M[1] * M[2];
+          if (enzo::abs(D) <= tiny_number) {
+            ENZO_FAIL("lsolve: singular 2x2 local block.");
+          }
           xvec[0] = (M[3] * bvec[0] - M[2] * bvec[1]) / D;
           xvec[1] = (M[0] * bvec[1] - M[1] * bvec[0]) / D;
           xvec[2] = (M[3] * bvec[2] - M[2] * bvec[3]) / D;
@@ -267,7 +273,8 @@ Eint gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta
   // i.e. solve for s_E:  P*s_E = b_E
 
   //       re-scale delta to relative residual and not actual
-  delta /= b->rmsnorm();
+  const double bnorm = b->rmsnorm();
+  delta = (bnorm > 0.0) ? (delta / bnorm) : 1.0e-6;
   delta = enzo::min(delta, 1.0e-6);
 
   //       insert rhs, sol vectors into HYPRE vectors x and b

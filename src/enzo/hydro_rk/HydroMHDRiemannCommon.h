@@ -197,8 +197,10 @@ inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[]
   s.pt = s.p + 0.5 * s.B2 + (CRModel ? s.Pcr : static_cast<Real>(0.0));
   const Real gp_gas = (EOSType > 0) ? (s.rho * s.cs * s.cs) : (Gamma * s.p);
   const Real gp = gp_gas + (CRModel ? CRgamma * s.Pcr : static_cast<Real>(0.0));
-  s.cf = std::sqrt((gp + s.B2 + std::sqrt((gp + s.B2) * (gp + s.B2) - 4.0 * gp * s.Bx * s.Bx)) /
-                   (2.0 * s.rho));
+  const Real disc =
+      enzo::max(static_cast<Real>(0.0),
+                (gp + s.B2) * (gp + s.B2) - static_cast<Real>(4.0) * gp * s.Bx * s.Bx);
+  s.cf = std::sqrt((gp + s.B2 + std::sqrt(disc)) / (2.0 * s.rho));
 
   U[iD] = s.rho;
   U[iS1] = s.rho * s.vx;

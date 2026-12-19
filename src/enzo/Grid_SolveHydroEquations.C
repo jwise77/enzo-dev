@@ -361,9 +361,13 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     Real *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
     if (UseMHDCT) {
       MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
+      if (ElectricField[0] == NULL || ElectricField[1] == NULL || ElectricField[2] == NULL) {
+        this->EnsureMHDSlabAdopted();
+        if (MHDFieldSlab_ == NULL) {
+          this->AllocateMHDSlab(true);
+        }
+      }
       for (field = 0; field < 3; field++) {
-        if (ElectricField[field] == NULL)
-          ElectricField[field] = new Real[ElectricSize[field]];
         for (i = 0; i < ElectricSize[field]; i++)
           ElectricField[field][i] = 0.0;
       }

@@ -95,9 +95,12 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 
-    BaryonField[NumberOfBaryonFields++] = new Real[size];
-    BaryonField[NumberOfBaryonFields++] = new Real[size];
-    BaryonField[NumberOfBaryonFields++] = new Real[size];
+    if (NumberOfBaryonFields + 3 > MAX_NUMBER_OF_BARYON_FIELDS) {
+      ENZO_FAIL("TestGravitySphereCheckResults exceeds MAX_NUMBER_OF_BARYON_FIELDS.");
+    }
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    this->EnsureBaryonSlabCapacity(NumberOfBaryonFields + 3, size, NumberOfBaryonFields);
+    NumberOfBaryonFields += 3;
 
     DataLabel[NumberOfBaryonFields - 3] = TGSTangName;
     DataLabel[NumberOfBaryonFields - 2] = TGSRadialName;

@@ -198,6 +198,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Ein
       emit_double_star(sr, rs, S_r, S_rs, etot_rss, Ur, Fr);
       continue;
     }
+    return FAIL;
   }
   return SUCCESS;
 }

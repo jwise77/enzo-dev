@@ -452,8 +452,8 @@ Eint ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
     READ_BT(bt_buffer, field, dim, face, slabsize, BoundaryDimension, BoundaryRank, NumberOfBaryonFields);
     READ_BV(bv_buffer, field, dim, face, slabsize, BoundaryDimension, BoundaryRank, NumberOfBaryonFields);
 
-    buffer[j] = float32(bt_buffer[j]);
-    buffer[j] = float32(bv_buffer[j]);
+    buffer[j] = static_cast<float>(bt_buffer[j]);
+    buffer[j] = static_cast<float>(bv_buffer[j]);
 */
 
         buffer = new float[size];

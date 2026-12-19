@@ -51,6 +51,14 @@ Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteDat
   if (!InlineHaloFinder)
     return SUCCESS;
 
+  if ((NumberOfProcessors & 1) && NumberOfProcessors > 1) {
+    enzo::print(stdout,
+                "FOF: Number of processors (in parallel) must be EVEN to run inline halo finder. "
+                "Turning OFF.\n");
+    InlineHaloFinder = FALSE;
+    return SUCCESS;
+  }
+
   // Always run if we've just outputted and HaloFinderRunAfterOutput is on.
   if (!(WroteData && HaloFinderRunAfterOutput)) {
     if (HaloFinderCycleSkip == 0 && HaloFinderTimestep < 0)
@@ -63,14 +71,6 @@ Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteDat
     if (HaloFinderTimestep > 0 && MetaData->Time - HaloFinderLastTime < HaloFinderTimestep)
       return SUCCESS;
 
-    if (NumberOfProcessors & 1 && NumberOfProcessors > 1) {
-      enzo::print(stdout,
-                  "FOF: Number of processors (in parallel) must be EVEN to run inline halo finder. "
-                  " Turning OFF.\n");
-      InlineHaloFinder = FALSE;
-      return SUCCESS;
-    }
-
   }  // ENDIF force run
 
   LCAPERF_START("InlineHaloFinder");
@@ -78,7 +78,7 @@ Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteDat
   if (!ComovingCoordinates)
     enzo::print(stdout, "FOF: Warning -- you're running the halo finder on anon-cosmology run!\n");
 
-  FOFData AllVars;
+  FOFData AllVars{};
 
   // in terms of mean interparticle seperation
   AllVars.LinkLength = HaloFinderLinkingLength;
@@ -198,71 +198,93 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime) {
   enzo::format_to_buf(catalogue_fname, "{}/groups_{:05d}.dat", FOF_dirname, CycleNumber);
   enzo::format_to_buf(particle_fname, "{}/particles_{:05d}.h5", FOF_dirname, CycleNumber);
 
+  int open_ok = 1;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (debug)
       enzo::print(stdout, "FOF: Saving halo list to {}\n", catalogue_fname);
 
-    if ((fd = fopen(catalogue_fname, "w")) == NULL)
-      ENZO_FAIL("Unable to open FOF group file.");
+    if ((fd = fopen(catalogue_fname, "w")) == NULL) {
+      open_ok = 0;
+    } else {
+      // Write header
 
-    // Write header
+      redshift = 1.0 / AllVars.Time - 1.0;
+      enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
+      enzo::print(fd, "# Redshift = {:f}\n", redshift);
+      enzo::print(fd, "# Number of halos = {}\n", AllVars.NgroupsAll);
+      enzo::print(fd, "#\n");
+      enzo::print(fd, "# Column 1.  Center of mass (x)\n");
+      enzo::print(fd, "# Column 2.  Center of mass (y)\n");
+      enzo::print(fd, "# Column 3.  Center of mass (z)\n");
+      enzo::print(fd, "# Column 4.  Halo number\n");
+      enzo::print(fd, "# Column 5.  Number of particles\n");
+      enzo::print(fd, "# Column 6.  Halo mass [solar masses]\n");
+      enzo::print(fd, "# Column 7.  Virial mass [solar masses]\n");
+      enzo::print(fd, "# Column 8.  Stellar mass [solar masses]\n");
+      enzo::print(fd, "# Column 9.  Virial radius (r200) [kpc]\n");
+      enzo::print(fd, "# Column 10. Mean x-velocity [km/s]\n");
+      enzo::print(fd, "# Column 11. Mean y-velocity [km/s]\n");
+      enzo::print(fd, "# Column 12. Mean z-velocity [km/s]\n");
+      enzo::print(fd, "# Column 13. Velocity dispersion [km/s]\n");
+      enzo::print(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
+      enzo::print(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
+      enzo::print(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
+      enzo::print(fd, "# Column 17. Spin parameter\n");
+      enzo::print(fd, "#\n");
+      enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
+      enzo::print(fd, "#\n");
+      enzo::print(fd, "datavar 0 halo_number\n");
+      enzo::print(fd, "datavar 1 number_of_particles\n");
+      enzo::print(fd, "datavar 2 halo_mass\n");
+      enzo::print(fd, "datavar 3 virial_mass\n");
+      enzo::print(fd, "datavar 4 stellar_mass\n");
+      enzo::print(fd, "datavar 5 virial_radius\n");
+      enzo::print(fd, "datavar 6 x_velocity\n");
+      enzo::print(fd, "datavar 7 y_velocity\n");
+      enzo::print(fd, "datavar 8 z_velocity\n");
+      enzo::print(fd, "datavar 9 velocity_dispersion\n");
+      enzo::print(fd, "datavar 10 x_angular_momentum\n");
+      enzo::print(fd, "datavar 11 y_angular_momentum\n");
+      enzo::print(fd, "datavar 12 z_angular_momentum\n");
+      enzo::print(fd, "datavar 13 spin\n");
+      enzo::print(fd, "\n");
 
-    redshift = 1.0 / AllVars.Time - 1.0;
-    enzo::print(fd, "# Time     = {:f}\n", EnzoTime);
-    enzo::print(fd, "# Redshift = {:f}\n", redshift);
-    enzo::print(fd, "# Number of halos = {}\n", AllVars.NgroupsAll);
-    enzo::print(fd, "#\n");
-    enzo::print(fd, "# Column 1.  Center of mass (x)\n");
-    enzo::print(fd, "# Column 2.  Center of mass (y)\n");
-    enzo::print(fd, "# Column 3.  Center of mass (z)\n");
-    enzo::print(fd, "# Column 4.  Halo number\n");
-    enzo::print(fd, "# Column 5.  Number of particles\n");
-    enzo::print(fd, "# Column 6.  Halo mass [solar masses]\n");
-    enzo::print(fd, "# Column 7.  Virial mass [solar masses]\n");
-    enzo::print(fd, "# Column 8.  Stellar mass [solar masses]\n");
-    enzo::print(fd, "# Column 9.  Virial radius (r200) [kpc]\n");
-    enzo::print(fd, "# Column 10. Mean x-velocity [km/s]\n");
-    enzo::print(fd, "# Column 11. Mean y-velocity [km/s]\n");
-    enzo::print(fd, "# Column 12. Mean z-velocity [km/s]\n");
-    enzo::print(fd, "# Column 13. Velocity dispersion [km/s]\n");
-    enzo::print(fd, "# Column 14. Mean x-angular momentum [Mpc * km/s]\n");
-    enzo::print(fd, "# Column 15. Mean y-angular momentum [Mpc * km/s]\n");
-    enzo::print(fd, "# Column 16. Mean z-angular momentum [Mpc * km/s]\n");
-    enzo::print(fd, "# Column 17. Spin parameter\n");
-    enzo::print(fd, "#\n");
-    enzo::print(fd, "# datavar lines are for partiview.  Ignore them if you're not partiview.\n");
-    enzo::print(fd, "#\n");
-    enzo::print(fd, "datavar 0 halo_number\n");
-    enzo::print(fd, "datavar 1 number_of_particles\n");
-    enzo::print(fd, "datavar 2 halo_mass\n");
-    enzo::print(fd, "datavar 3 virial_mass\n");
-    enzo::print(fd, "datavar 4 stellar_mass\n");
-    enzo::print(fd, "datavar 5 virial_radius\n");
-    enzo::print(fd, "datavar 6 x_velocity\n");
-    enzo::print(fd, "datavar 7 y_velocity\n");
-    enzo::print(fd, "datavar 8 z_velocity\n");
-    enzo::print(fd, "datavar 9 velocity_dispersion\n");
-    enzo::print(fd, "datavar 10 x_angular_momentum\n");
-    enzo::print(fd, "datavar 11 y_angular_momentum\n");
-    enzo::print(fd, "datavar 12 z_angular_momentum\n");
-    enzo::print(fd, "datavar 13 spin\n");
-    enzo::print(fd, "\n");
+      if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
+        if (debug)
+          enzo::print(stdout, "FOF: Saving halo particle list to {}\n", particle_fname);
 
-    if (HaloFinderOutputParticleList && !HaloFinderSubfind) {
-      if (debug)
-        enzo::print(stdout, "FOF: Saving halo particle list to {}\n", particle_fname);
-
-      file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-      group_id = H5Gcreate(file_id, "/Parameters", 0);
-      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
-      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
-      writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups",
-                           &AllVars.NgroupsAll);
-      H5Gclose(group_id);
-
-    }  // ENDIF output particle list
+        file_id = H5Fcreate(particle_fname, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+        if (file_id < 0) {
+          open_ok = 0;
+          fclose(fd);
+          fd = NULL;
+        } else {
+          group_id = H5Gcreate(file_id, "/Parameters", 0);
+          if (group_id < 0) {
+            open_ok = 0;
+            H5Fclose(file_id);
+            file_id = -1;
+            fclose(fd);
+            fd = NULL;
+          } else {
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups",
+                                 &AllVars.NgroupsAll);
+            H5Gclose(group_id);
+          }
+        }
+      }  // ENDIF output particle list
+    }
 
   }  // ENDIF ROOT_PROCESSOR
+
+#ifdef USE_MPI
+  MPI_Bcast(&open_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+#endif
+  if (!open_ok) {
+    ENZO_FAIL("Unable to open FOF output file(s).");
+  }
 
   for (gr = AllVars.NgroupsAll - 1; gr >= 0; gr--) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -429,6 +451,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
   }  // ENDELSE IF Ncontrib
 
 #ifdef USE_MPI
+  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
   if (MyProcessorNumber == dest) {
     for (i = 0; i < nlocal; i++)
       buf[i] = localbuf[i];
@@ -436,7 +459,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
       if (i != MyProcessorNumber) {
         MPI_Recv(&nrecv, 1, enzo::mpi_type<Eint>(), i, i, MPI_COMM_WORLD, &status);
         if (nrecv) {
-          MPI_Recv(&buf[nlocal], nrecv * sizeof(FOF_particle_data), MPI_BYTE, i, i, MPI_COMM_WORLD,
+          MPI_Recv(&buf[nlocal], enzo::mpi_count(nrecv), mpi_fof_part.type, i, i, MPI_COMM_WORLD,
                    &status);
           nlocal += nrecv;
         }  // ENDIF nrecv
@@ -445,7 +468,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
   } else {
     MPI_Ssend(&nlocal, 1, enzo::mpi_type<Eint>(), dest, MyProcessorNumber, MPI_COMM_WORLD);
     if (nlocal)
-      MPI_Ssend(localbuf, nlocal * sizeof(FOF_particle_data), MPI_BYTE, dest, MyProcessorNumber,
+      MPI_Ssend(localbuf, enzo::mpi_count(nlocal), mpi_fof_part.type, dest, MyProcessorNumber,
                 MPI_COMM_WORLD);
   }  // ENDELSE
 #endif /* USE_MPI */
@@ -498,32 +521,33 @@ Eint link_across(FOFData &AllVars) {
     leftTask = NumberOfProcessors - 1;
 
 #ifdef USE_MPI
+  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
              rightTask, rightTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
   }  // ENDIF odd processors
   else {
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
              leftTask, leftTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoRight[leftTask];
   }  // ENDELSE
 
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
              leftTask, leftTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
   }  // ENDIF odd processors
   else {
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
              rightTask, rightTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoLeft[rightTask];
   }  // ENDELSE
@@ -633,6 +657,9 @@ void compile_group_catalogue(FOFData &AllVars) {
 #endif /* USE_MPI */
 
   AllVars.GroupDatAll = new gr_data[AllVars.NgroupsAll];
+#ifdef USE_MPI
+  FOFScopedMpiType mpi_gr_data(static_cast<int>(sizeof(gr_data)));
+#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     for (i = 0; i < AllVars.Ngroups; i++)
@@ -641,26 +668,28 @@ void compile_group_catalogue(FOFData &AllVars) {
 #ifdef USE_MPI
     Eint count = AllVars.Ngroups;
     for (i = 1; i < NumberOfProcessors; i++) {
-      MPI_Recv(&AllVars.GroupDatAll[count], AllVars.NgroupsList[i] * sizeof(gr_data), MPI_BYTE, i,
-               0, MPI_COMM_WORLD, &status);
+      MPI_Recv(&AllVars.GroupDatAll[count], enzo::mpi_count(AllVars.NgroupsList[i]),
+               mpi_gr_data.type, i, 0, MPI_COMM_WORLD, &status);
       count += AllVars.NgroupsList[i];
     }
 #endif /* USE_MPI */
   }  // ENDIF root
 #ifdef USE_MPI
   else
-    MPI_Ssend(&AllVars.GroupDat[0], AllVars.Ngroups * sizeof(gr_data), MPI_BYTE, 0, 0,
+    MPI_Ssend(&AllVars.GroupDat[0], enzo::mpi_count(AllVars.Ngroups), mpi_gr_data.type, 0, 0,
               MPI_COMM_WORLD);
 #endif /* USE_MPI */
 
-  if (debug) {
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
     qsort(AllVars.GroupDatAll, AllVars.NgroupsAll, sizeof(gr_data), comp_func_gr);
-    if (AllVars.NgroupsAll > 0)
+    if (debug && AllVars.NgroupsAll > 0) {
       enzo::print(stderr, "FOF: Found {} groups, {} bound particles\n", AllVars.NgroupsAll, Nbound);
-  }  // ENDIF debug
+    }
+  }
 
 #ifdef USE_MPI
-  MPI_Bcast(AllVars.GroupDatAll, AllVars.NgroupsAll * sizeof(gr_data), MPI_BYTE, 0, MPI_COMM_WORLD);
+  MPI_Bcast(AllVars.GroupDatAll, enzo::mpi_count(AllVars.NgroupsAll), mpi_gr_data.type, 0,
+            MPI_COMM_WORLD);
 #endif
 }
 
@@ -733,31 +762,32 @@ void stitch_together(FOFData &AllVars) {
     leftTask = NumberOfProcessors - 1;
 
 #ifdef USE_MPI
+  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
              rightTask, rightTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
   } else {
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
              leftTask, leftTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoRight[leftTask];
   }  // ENDELSE
 
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
              leftTask, leftTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
   }  // ENDIF odd processor
   else {
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
              rightTask, rightTask, MPI_COMM_WORLD, &status);
     nbuf += AllVars.NtoLeft[rightTask];
   }
@@ -811,7 +841,7 @@ void exchange_shadow(FOFData &AllVars, Eint TopGridResolution, bool SmoothData) 
   Eint leftTask, rightTask;
   bool inside;
   double sr;
-  Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1];
+  Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1] = {};
 
   //  if (debug)
   //    fprintf(stdout, "FOF: exchanging shadows ...\n");
@@ -854,7 +884,7 @@ void exchange_shadow(FOFData &AllVars, Eint TopGridResolution, bool SmoothData) 
         }  // ENDFOR dim
 
         if (inside) {
-          sr = AllVars.LinkLength * StaticRegionCellWidth[region];
+          sr = AllVars.LinkLength * StaticRegionCellWidth[region + 1];
           break;
         }
 
@@ -891,31 +921,32 @@ void exchange_shadow(FOFData &AllVars, Eint TopGridResolution, bool SmoothData) 
     leftTask = NumberOfProcessors - 1;
 
 #ifdef USE_MPI
+  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data),
-             MPI_BYTE, rightTask, rightTask, MPI_COMM_WORLD, &status);
+    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoLeft[rightTask]),
+             mpi_fof_part.type, rightTask, rightTask, MPI_COMM_WORLD, &status);
     AllVars.Nlocal += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
   } else {
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data),
-             MPI_BYTE, leftTask, leftTask, MPI_COMM_WORLD, &status);
+    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoRight[leftTask]),
+             mpi_fof_part.type, leftTask, leftTask, MPI_COMM_WORLD, &status);
     AllVars.Nlocal += AllVars.NtoRight[leftTask];
   }  // ENDELSE
 
   if (MyProcessorNumber & 1) {
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], AllVars.NtoRight[leftTask] * sizeof(FOF_particle_data),
-             MPI_BYTE, leftTask, leftTask, MPI_COMM_WORLD, &status);
+    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoRight[leftTask]),
+             mpi_fof_part.type, leftTask, leftTask, MPI_COMM_WORLD, &status);
     AllVars.Nlocal += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, AllVars.NtoLeft[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
               leftTask, MyProcessorNumber, MPI_COMM_WORLD);
   } else {
-    MPI_Ssend(buftoright, AllVars.NtoRight[MyProcessorNumber] * sizeof(FOF_particle_data), MPI_BYTE,
+    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
               rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], AllVars.NtoLeft[rightTask] * sizeof(FOF_particle_data),
-             MPI_BYTE, rightTask, rightTask, MPI_COMM_WORLD, &status);
+    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoLeft[rightTask]),
+             mpi_fof_part.type, rightTask, rightTask, MPI_COMM_WORLD, &status);
     AllVars.Nlocal += AllVars.NtoLeft[rightTask];
   }  // ENDELSE
 #endif /* USE_MPI */
@@ -956,10 +987,16 @@ void link_local_slab(FOFData &AllVars) {
 void init_coarse_grid(FOFData &AllVars) {
   Eint i;
 
+  if (AllVars.SearchRadius <= 0.0) {
+    ENZO_FAIL("FOF: SearchRadius must be positive in init_coarse_grid.");
+  }
   AllVars.GridExtension = AllVars.Grid * AllVars.SearchRadius;
 
   if (AllVars.GridExtension > AllVars.BoxSize) {
     AllVars.Grid = AllVars.BoxSize / AllVars.SearchRadius;
+    if (AllVars.Grid < 3) {
+      AllVars.Grid = 3;
+    }
     AllVars.GridExtension = AllVars.Grid * AllVars.SearchRadius;
   }
 
@@ -1092,9 +1129,15 @@ Eint coarse_binning(FOFData &AllVars) {
           if (pos[1] < (AllVars.GridCorner[1] + AllVars.GridExtension))
             if (pos[2] >= AllVars.GridCorner[2])
               if (pos[2] < (AllVars.GridCorner[2] + AllVars.GridExtension)) {
-                i = (pos[0] - AllVars.GridCorner[0]) * fac;
-                j = (pos[1] - AllVars.GridCorner[1]) * fac;
-                k = (pos[2] - AllVars.GridCorner[2]) * fac;
+                i = enzo::min(
+                    enzo::max(static_cast<Eint>((pos[0] - AllVars.GridCorner[0]) * fac), Eint(0)),
+                    AllVars.Grid - 1);
+                j = enzo::min(
+                    enzo::max(static_cast<Eint>((pos[1] - AllVars.GridCorner[1]) * fac), Eint(0)),
+                    AllVars.Grid - 1);
+                k = enzo::min(
+                    enzo::max(static_cast<Eint>((pos[2] - AllVars.GridCorner[2]) * fac), Eint(0)),
+                    AllVars.Grid - 1);
                 if (AllVars.GridFirst[i][j][k]) {
                   AllVars.GridNext[AllVars.GridLast[i][j][k]] = n;
                   AllVars.GridLast[i][j][k] = n;

@@ -287,14 +287,16 @@ Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
     double M = 0.0;
     if (ExternalGravity == 4)
       M = 2.0 * ExternalGravityDensity * Msun;
-    if (ExternalGravity == 5)
+    else if (ExternalGravity == 5)
       M = ExternalGravityDensity * Msun;
+    else
+      ENZO_FAIL("UseViscosity == 2 requires ExternalGravity == 4 or 5.");
 
     Real Omega = 0.0, rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
     FLOAT x, y, R;
     for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+        y = (GridRank > 1) ? (CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) : FLOAT(0.5);
         for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
@@ -312,11 +314,11 @@ Eint grid::ComputeViscosity(Real *viscosity, Eint DensNum) {
           const Real ge_val = (dual_energy && GENum >= 0) ? BaryonField[GENum][igrid] : Real(0.0);
           eint = enzo::eos::extract_internal_energy(BaryonField[TENum][igrid], ge_val, rho, vx, vy,
                                                     vz, bx, by, bz, dual_energy, is_mhd);
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
 
           Omega = sqrt(GravConst * M / pow(R * LengthUnits, 3)) * TimeUnits;
 
-          viscosity[n] = alpha * cs * cs / Omega;
+          viscosity[n] = (Omega > Real(0.0)) ? (alpha * cs * cs / Omega) : Real(0.0);
         }
       }
     }

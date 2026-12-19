@@ -93,7 +93,7 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
                 dtdz * (BaryonField[Vel3Num][kp1] - BaryonField[Vel3Num][km1]) / (xc * sin(yc));
             rho = BaryonField[DensNum][igrid];
             eint = BaryonField[GENum][igrid];
-            EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+            EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
             dU[iEint][n] -= p * divVdt;
           }
         }
@@ -122,7 +122,7 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
               vz, static_cast<Real>(0.0), static_cast<Real>(0.0), static_cast<Real>(0.0),
               DualEnergyFormalism != 0, false);
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
 
           coty = 1.0 / tan(y);  // if GridRank = 1, assume theta = pi/2
 

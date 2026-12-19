@@ -674,9 +674,11 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     sptr = fopen("OutputLogA", "a");
-    enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18.16e}\n", name, MetaData.CycleNumber,
-                (double)MetaData.Time);
-    fclose(sptr);
+    if (sptr != NULL) {
+      enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18.16e}\n", name, MetaData.CycleNumber,
+                  (double)MetaData.Time);
+      fclose(sptr);
+    }
   }
 
   return SUCCESS;

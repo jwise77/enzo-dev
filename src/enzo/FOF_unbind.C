@@ -181,7 +181,14 @@ Eint unbind(FOFData &D, Eint head, Eint len) {
     }  // ENDFOR
   }  // ENDELSE
 
+  if (num <= 0) {
+    return 0;
+  }
+
   do {
+    if (num <= 0) {
+      break;
+    }
     for (i = 0, p = first, s[0] = s[1] = s[2] = v[0] = v[1] = v[2] = 0; i < num;
          i++, p = D.Index[p]) {
       for (j = 0; j < 3; j++)

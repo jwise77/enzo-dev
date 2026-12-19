@@ -142,26 +142,36 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     if (!light_idx.empty() && star_err == 0) {
       const Eint nlight = static_cast<Eint>(light_idx.size());
       enzo_omp::ScopedNestedGuard sf_lguard((nlight < sf_max_t) ? nlight : sf_max_t, 1);
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlight > 1) schedule(dynamic, 1)
 #endif
       for (Eint li = 0; li < nlight; li++) {
-        const Eint idx = light_idx[li];
-        const Eint lv = all_local_grids[idx].first;
-        grid *g = all_local_grids[idx].second;
-        if (g->UpdateStarParticles(lv) == FAIL) {
+        if (exc_guard.failed()) {
+          continue;
+        }
+        exc_guard.run([&]() -> Eint {
+          const Eint idx = light_idx[li];
+          const Eint lv = all_local_grids[idx].first;
+          grid *g = all_local_grids[idx].second;
+          if (g->UpdateStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          star_err = 1;
-        }
-        if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
-            g->FindNewStarParticles(lv) == FAIL) {
+            star_err = 1;
+          }
+          if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
+              g->FindNewStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-          star_err = 2;
-        }
+            star_err = 2;
+          }
+          return SUCCESS;
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL && star_err == 0) {
+        star_err = 1;
       }
     }
     if (star_err == 1) {
@@ -201,7 +211,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     std::int32_t *nCount = new std::int32_t[NumberOfProcessors];
     std::int32_t *displace = new std::int32_t[NumberOfProcessors];
 
-    MPI_Allgather(&LocalNumberOfStars, 1, MPI_INT, nCount, 1, MPI_INT, MPI_COMM_WORLD);
+    const std::int32_t local_stars_i32 = static_cast<std::int32_t>(LocalNumberOfStars);
+    MPI_Allgather(&local_stars_i32, 1, MPI_INT, nCount, 1, MPI_INT, MPI_COMM_WORLD);
 
     /* Generate displacement list. */
 

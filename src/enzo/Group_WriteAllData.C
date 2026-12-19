@@ -980,9 +980,12 @@ Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     sptr = fopen("OutputLog", "a");
-    enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18} {:18.8f} {:18.8f}\n", name,
-                MetaData.CycleNumber, enzo::full_prec(MetaData.Time), twrite0, (twrite1 - twrite0));
-    fclose(sptr);
+    if (sptr != NULL) {
+      enzo::print(sptr, "DATASET WRITTEN {} {:8d} {:18} {:18.8f} {:18.8f}\n", name,
+                  MetaData.CycleNumber, enzo::full_prec(MetaData.Time), twrite0,
+                  (twrite1 - twrite0));
+      fclose(sptr);
+    }
   }
 
   TIMER_STOP("Group_WriteAllData");

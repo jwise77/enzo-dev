@@ -247,7 +247,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   HYPRE_StructVectorSetBoxValues(rhsvec, ilower, iupper, rhsentries);
 
   //       set the linear solver tolerance (rescale to relative residual and not actual)
-  double delta = enzo::min(sol_tolerance / rhsnorm, 1.0e-8);
+  double delta = (rhsnorm > 0.0) ? enzo::min(sol_tolerance / rhsnorm, 1.0e-8) : 1.0e-8;
 
   //       insert zero initial guess into HYPRE vector solvec
   Eint ix, iy, iz, size;
@@ -410,7 +410,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     if (Nglobal == LocDims[0] * LocDims[1] * LocDims[2])
       glob_est = loc_est;
     else {
-      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = enzo::mpi_type<Real>();
       if (dtnorm > 0.0)
         MPI_Allreduce(&loc_est, &glob_est, 1, DataType, MPI_SUM, MPI_COMM_WORLD);
       else

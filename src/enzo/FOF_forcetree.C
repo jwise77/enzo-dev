@@ -314,8 +314,14 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
         *pot -= no->mass / r;
       } else {
         ii = (Eint)(u * KERNEL_TABLE);
-        ff = (u - _TopData.knlrad[ii]) * KERNEL_TABLE;
-        wp = _TopData.knlpot[ii] + (_TopData.knlpot[ii + 1] - _TopData.knlpot[ii]) * ff;
+        if (ii < 0) {
+          wp = _TopData.knlpot[0];
+        } else if (ii >= KERNEL_TABLE) {
+          wp = _TopData.knlpot[KERNEL_TABLE];
+        } else {
+          ff = (u - _TopData.knlrad[ii]) * KERNEL_TABLE;
+          wp = _TopData.knlpot[ii] + (_TopData.knlpot[ii + 1] - _TopData.knlpot[ii]) * ff;
+        }
 
         *pot += no->mass * h_inv * wp;
       }
@@ -335,8 +341,14 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
 
         } else { /* softened monopole moment */
           ii = (Eint)(u * KERNEL_TABLE);
-          ff = (u - _TopData.knlrad[ii]) * KERNEL_TABLE;
-          wp = _TopData.knlpot[ii] + ff * (_TopData.knlpot[ii + 1] - _TopData.knlpot[ii]);
+          if (ii < 0) {
+            wp = _TopData.knlpot[0];
+          } else if (ii >= KERNEL_TABLE) {
+            wp = _TopData.knlpot[KERNEL_TABLE];
+          } else {
+            ff = (u - _TopData.knlrad[ii]) * KERNEL_TABLE;
+            wp = _TopData.knlpot[ii] + ff * (_TopData.knlpot[ii + 1] - _TopData.knlpot[ii]);
+          }
 
           *pot += no->mass * h_inv * wp;
         }  // ENDELSE softened monopole

@@ -127,6 +127,10 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
           GridStartIndex, GridEndIndex, GridDimension, CellLeftEdge, CellWidth,
           BaryonField[DensNum], nullptr, sink_pos, AccretionRadius, KernelRadius, CellVolume);
   const Real SumOfWeights = static_cast<Real>(sphere_stats.weight_sum);
+  if (SumOfWeights <= Real(0.0)) {
+    *AccretionRate = Real(0.0);
+    return SUCCESS;
+  }
   AverageDensity = sphere_stats.weighted_density_sum / SumOfWeights;
 
   // Eqns 11-12

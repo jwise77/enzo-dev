@@ -38,7 +38,7 @@ Eint grid::ComputeCRStreaming() {
 
   // Some locals
   Eint idx, i, j, k;
-  Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho, stability_factor;
+  Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho;
   Real dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
 
   Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
@@ -55,6 +55,9 @@ Eint grid::ComputeCRStreaming() {
   const Eint size = ctx.size;
   const Eint DensNum = ctx.hydro.Dens;
   const Eint CRNum = ctx.hydro.CR;
+  if (ctx.mhd.B1 < 0 || ctx.mhd.B2 < 0 || ctx.mhd.B3 < 0) {
+    ENZO_FAIL("ComputeCRStreaming requires MHD magnetic fields.");
+  }
 
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
@@ -66,7 +69,9 @@ Eint grid::ComputeCRStreaming() {
   Bx = BaryonField[ctx.mhd.B1];
   By = BaryonField[ctx.mhd.B2];
   Bz = BaryonField[ctx.mhd.B3];
-  stability_factor = CRStreamStabilityFactor * dx[0];
+  const Real stab_x = CRStreamStabilityFactor * dx[0];
+  const Real stab_y = CRStreamStabilityFactor * dx[1];
+  const Real stab_z = CRStreamStabilityFactor * dx[2];
 
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
@@ -87,24 +92,25 @@ Eint grid::ComputeCRStreaming() {
         dCRdz = (GridRank > 2) ? ((cr[idx] - cr[ELT(i, j, k - 1)]) / dx[2]) : Real(0.0);
 
         // CRs stream with a velocity proportional to the Alfven velocity
-        inv_sqrt_rho = 1.0 / sqrt(rho);
+        inv_sqrt_rho = (rho > tiny_number) ? (Real(1.0) / sqrt(rho)) : Real(0.0);
         va_x = Bx[idx] * inv_sqrt_rho;
         va_y = By[idx] * inv_sqrt_rho;
         va_z = Bz[idx] * inv_sqrt_rho;
 
         ecr = (cr[idx] == 0) ? 1.0 : cr[idx];
         // Calculate CR flux
-        Fcx[idx] = CRgamma * cr[idx] * fabs(va_x) * tanh(stability_factor * dCRdx / ecr);
+        Fcx[idx] = CRgamma * cr[idx] * fabs(va_x) * tanh(stab_x * dCRdx / ecr);
         if (GridRank > 1)
-          Fcy[idx] = CRgamma * cr[idx] * fabs(va_y) * tanh(stability_factor * dCRdy / ecr);
+          Fcy[idx] = CRgamma * cr[idx] * fabs(va_y) * tanh(stab_y * dCRdy / ecr);
         if (GridRank > 2)
-          Fcz[idx] = CRgamma * cr[idx] * fabs(va_z) * tanh(stability_factor * dCRdz / ecr);
+          Fcz[idx] = CRgamma * cr[idx] * fabs(va_z) * tanh(stab_z * dCRdz / ecr);
       }  // end triple for
 
-  /* Trim GridEnd so that we don't apply fluxes to cells that don't have
-     them computed on both faces. */
+  /* Trim GridStart and GridEnd so that central differences only read
+     faces computed on both sides and only update active cells. */
 
   for (Eint dim = 0; dim < GridRank; dim++) {
+    GridStart[dim]++;
     GridEnd[dim]--;
   }
 

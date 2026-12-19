@@ -116,7 +116,7 @@ c
         R_PREC   tempx, tempy, tempz
         character*15 fname
         R_PREC   usn, tstar, pstar, sqrtepssn, timeconstant
-        R_PREC   RandomSeed, beta, x, y
+        R_PREC   RandomSeed, beta, x, y, denom
         R_PREC   starfraction, bmass, densthresh
         parameter (beta=0.1_RKIND, sqrtepssn=2.0e24_RKIND,
      &             RandomSeed=-123456)
@@ -168,9 +168,12 @@ c              Calculate star formation timescale
 c     note: minus sign is because 'coolrate' is actual backwards: when
 c     coolrate is negative, gas is cooling (which is the opposite of how
 c     it's defined in springel & Hernquist 2003, MNRAS, 339, 289, eqn. 16
-              y = -1._RKIND*tstar*coolrate(i,j,k)/(d(i,j,k)*dble(d1))/
-     &             (beta*usn-(1._RKIND-beta)*1.5_RKIND*kboltz*
-     &             temp(i,j,k)/ 0.6_RKIND/mass_h) !Eq(16)
+              denom = beta*usn-(1._RKIND-beta)*1.5_RKIND*kboltz*
+     &             temp(i,j,k)/ 0.6_RKIND/mass_h
+              if (denom .le. 0._RKIND .or. d(i,j,k) .le. 0._RKIND)
+     &             goto 10
+              y = -1._RKIND*tstar*coolrate(i,j,k)/
+     &             (d(i,j,k)*dble(d1))/denom !Eq(16)
 
 c              Calculate the fraction of mass in cold clouds
               if (y .le. 0._RKIND) then
@@ -206,6 +209,7 @@ c ----------If a random number < pstar, create a star!----------------
               if(dummy1 .gt. pstar) goto 10
               starfraction = min(smthresh/bmass, 0.5_RKIND)
 
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
               mp(ii)  = starfraction * d(i,j,k)
               tcp(ii) = t
@@ -235,10 +239,6 @@ c              Set metal Fraction
 
 c              Remove mass from grid
               d(i,j,k) = (1._RKIND - starfraction)*d(i,j,k)
-c
-c              Do not generate more star particles than available
-c
-              if (ii .eq. nmax) goto 20
 
    10         continue
             enddo

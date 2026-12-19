@@ -310,8 +310,11 @@ Eint ActiveParticleType_AccretingParticle::Accrete(
       Real AccretionRate = 0;
 
       if (FeedbackZone->AccreteOntoAccretingParticle(ParticleList[i], AccretionRadius * dx,
-                                                     &AccretionRate) == FAIL)
+                                                     &AccretionRate) == FAIL) {
+        delete FeedbackZone;
+        delete[] Grids;
         return FAIL;
+      }
 
       // No need to communicate the accretion rate to the other CPUs since this particle is already local.
       static_cast<ActiveParticleType_AccretingParticle *>(ParticleList[i])->AccretionRate =
@@ -323,8 +326,10 @@ Eint ActiveParticleType_AccretingParticle::Accrete(
     delete FeedbackZone;
   }
 
-  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
+  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL) {
+    delete[] Grids;
     return FAIL;
+  }
 
   delete[] Grids;
   return SUCCESS;

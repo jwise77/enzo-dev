@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <cstring>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -35,19 +36,36 @@ Eint grid::DeleteEmissivity(void) {
     FieldNum = FindField(field, FieldType, NumberOfBaryonFields);
     if (FieldNum < 0)
       continue;
+    const Eint old_nbf = NumberOfBaryonFields;
+    bool slab_owned = false;
     if (MyProcessorNumber == ProcessorNumber) {
-      this->FreeBaryonFieldSlot(FieldNum);
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      slab_owned = (BaryonSlab_ != NULL && BaryonFieldStride_ > 0 &&
+                    BaryonField[FieldNum] != NULL && IsSlabOwnedBaryonPtr(BaryonField[FieldNum]));
     }
 
-    for (Eint i = FieldNum; i < NumberOfBaryonFields - 1; i++) {
+    for (Eint i = FieldNum; i < old_nbf - 1; i++) {
       FieldType[i] = FieldType[i + 1];
-      if (MyProcessorNumber == ProcessorNumber) {
-        BaryonField[i] = BaryonField[i + 1];
-      }
     }
-    FieldType[NumberOfBaryonFields - 1] = FieldUndefined;
+    FieldType[old_nbf - 1] = FieldUndefined;
     if (MyProcessorNumber == ProcessorNumber) {
-      BaryonField[NumberOfBaryonFields - 1] = NULL;
+      if (slab_owned) {
+        const std::size_t bytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
+        for (Eint i = FieldNum; i < old_nbf - 1; i++) {
+          if (BaryonField[i + 1] != NULL) {
+            std::memmove(BaryonField[i], BaryonField[i + 1], bytes);
+          } else {
+            std::memset(BaryonField[i], 0, bytes);
+          }
+        }
+        this->FreeBaryonFieldSlot(old_nbf - 1);
+      } else {
+        this->FreeBaryonFieldSlot(FieldNum);
+        for (Eint i = FieldNum; i < old_nbf - 1; i++) {
+          BaryonField[i] = BaryonField[i + 1];
+        }
+      }
+      BaryonField[old_nbf - 1] = NULL;
     }
     NumberOfBaryonFields--;
   }  // ENDFOR field

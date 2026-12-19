@@ -47,12 +47,13 @@ Eint FSProb::Dump(EnzoVector *ucur) {
   if (debug) {
     enzo::print(stderr, "Dumping FS module parameters to file FSdump.params\n");
     FILE *fptr = fopen("FSdump.params", "w");
-    this->WriteParameters(fptr);
-    fclose(fptr);
+    if (fptr != NULL) {
+      this->WriteParameters(fptr);
+      fclose(fptr);
+    }
   }
 
-  char *ofile = new char[12];
-  enzo::copy_str(ofile, 12, "Ef.vec");
+  const char ofile[] = "Ef.vec";
   if (debug)
     enzo::print(stderr, "  writing FS radiation to {}\n", ofile);
   sol->writeall(ofile, 0);

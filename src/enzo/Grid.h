@@ -2458,7 +2458,9 @@ iveParticles;
                                 Eint active_fields_to_preserve = -1);
   void RepackBaryonSlab(Eint active_fields, Eint grid_size);
   void AllocateMHDSlab(bool zero_init = true);
+  void EnsureMHDSlabAdopted();
   void EnsureOldMHDSlab();
+  void EnsureOldMHDSlabAdopted();
 
   bool IsSlabOwnedBaryonPtr(const Real *ptr) const noexcept {
     return ptr != NULL && BaryonSlab_ != NULL && ptr >= BaryonSlab_ && ptr < BaryonSlabEnd_;
@@ -3019,6 +3021,7 @@ iveParticles;
   Star *ReturnStarPointer(void) { return Stars; };
   Eint ReturnNumberOfStars(void) { return NumberOfStars; };
   void SetNumberOfStars(Eint value) { NumberOfStars = value; };
+  void SetStarPointer(Star *value) { Stars = value; };
 
   // For once-per-rootgrid-timestep star formation.
   void SetMakeStars(void) { MakeStars = 1; };

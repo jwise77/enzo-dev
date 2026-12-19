@@ -55,8 +55,10 @@ Eint gFLDSplit::Dump(EnzoVector *ucur) {
   if (debug) {
     enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
-    this->WriteParameters(fptr);
-    fclose(fptr);
+    if (fptr != NULL) {
+      this->WriteParameters(fptr);
+      fclose(fptr);
+    }
   }
 
   Real rmstmp, inftmp;
@@ -72,17 +74,17 @@ Eint gFLDSplit::Dump(EnzoVector *ucur) {
       enzo::print(stderr, "  u({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
   }
 
-  char *ofile = new char[64];
-  char *tmp_str = new char[64];
+  char ofile[64];
+  char tmp_str[64];
   for (Eint ns = 0; ns <= Nchem + 1; ns++) {
-    enzo::format_to_buf(tmp_str, 64, "{}", ns);
+    enzo::format_to_buf(tmp_str, "{}", ns);
 
-    enzo::format_to_buf(ofile, 64, "u0_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "u0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile, ns);
 
-    enzo::format_to_buf(ofile, 64, "u_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "u_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile, ns);

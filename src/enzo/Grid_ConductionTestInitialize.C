@@ -134,13 +134,13 @@ Eint grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, Eint Pul
               BaryonField[DensNum][ELT(i, j, k)] * TestProblemData.MetallicityField_Fraction;
 
         if (FieldGeometry == 1) {
-          if (celldist > tiny_number) {
-            BaryonField[iBx][ELT(i, j, k)] =
-                -1.0 * BField * (y - .5) /
-                enzo::pow((enzo::pow(x - .5, 2.0) + enzo::pow(y - .5, 2.0)), 0.5);
-            BaryonField[iBy][ELT(i, j, k)] =
-                BField * (x - .5) /
-                enzo::pow((enzo::pow(x - .5, 2.0) + enzo::pow(y - .5, 2.0)), 0.5);
+          if (!UseMHD || iBx < 0 || iBy < 0 || iBz < 0) {
+            ENZO_FAIL("FieldGeometry == 1 requires UseMHD and AnisotropicConduction.");
+          }
+          const FLOAT rcyl = std::sqrt(enzo::pow(x - 0.5, 2.0) + enzo::pow(y - 0.5, 2.0));
+          if (rcyl > tiny_number) {
+            BaryonField[iBx][ELT(i, j, k)] = -1.0 * BField * (y - 0.5) / rcyl;
+            BaryonField[iBy][ELT(i, j, k)] = BField * (x - 0.5) / rcyl;
             BaryonField[iBz][ELT(i, j, k)] = 0.0;
           } else {
             BaryonField[iBx][ELT(i, j, k)] = BaryonField[iBy][ELT(i, j, k)] =

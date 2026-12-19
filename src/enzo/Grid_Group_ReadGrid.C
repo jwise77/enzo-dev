@@ -509,6 +509,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
         //
         // Read Magnetic Field.
         //
+        this->AllocateMHDSlab(true);
         for (field = 0; field < 3; field++) {
           for (Eint dim = 0; dim < 3; dim++)
             MHDActive[dim] = MHDEndIndex[field][dim] - MHDStartIndex[field][dim] + 1;
@@ -538,7 +539,6 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
           if (io_log)
             enzo::print(log_fptr, "H5Dclose: {}\n", h5_status);
 
-          MagneticField[field] = new Real[MagneticSize[field]];
           if (MagneticField[field] == NULL)
             ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
           for (i = 0; i < MagneticSize[field]; i++)
@@ -557,8 +557,6 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
         if (this->CenterMagneticField() == FAIL)
           ENZO_FAIL("error with CenterMagneticField , second call");
-        for (field = 0; field < 3; field++)
-          ElectricField[field] = new Real[ElectricSize[field]];
 
       }  //processor
     }

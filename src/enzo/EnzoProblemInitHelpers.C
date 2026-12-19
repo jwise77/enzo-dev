@@ -571,7 +571,9 @@ void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx
                                          g.AccessBaryonField(f.B3Num)[idx], true);
     }
   }
-  g.AccessBaryonField(f.TENum)[idx] = te;
+  if (f.TENum >= 0) {
+    g.AccessBaryonField(f.TENum)[idx] = te;
+  }
 }
 
 }  // namespace init

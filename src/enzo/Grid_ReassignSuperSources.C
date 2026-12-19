@@ -41,10 +41,23 @@ Eint grid::ReassignSuperSources(void) {
     bool outside = false;
     bool found_new = new_tbl.Valid(old_id);
     if (found_new && old_tbl.Valid(old_id)) {
-      const Real dx0 = static_cast<Real>(new_tbl.PosX[old_id] - old_tbl.PosX[old_id]);
-      const Real dx1 = static_cast<Real>(new_tbl.PosY[old_id] - old_tbl.PosY[old_id]);
-      const Real dx2 = static_cast<Real>(new_tbl.PosZ[old_id] - old_tbl.PosZ[old_id]);
-      const Real r2 = dx0 * dx0 + dx1 * dx1 + dx2 * dx2;
+      FLOAT dx0 = new_tbl.PosX[old_id] - old_tbl.PosX[old_id];
+      FLOAT dx1 = new_tbl.PosY[old_id] - old_tbl.PosY[old_id];
+      FLOAT dx2 = new_tbl.PosZ[old_id] - old_tbl.PosZ[old_id];
+      if (RadiativeTransferPeriodicBoundary) {
+        auto wrap = [](FLOAT d, Eint dim) -> FLOAT {
+          const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
+          if (d > FLOAT(0.5) * width)
+            return d - width;
+          if (d < FLOAT(-0.5) * width)
+            return d + width;
+          return d;
+        };
+        dx0 = wrap(dx0, 0);
+        dx1 = wrap(dx1, 1);
+        dx2 = wrap(dx2, 2);
+      }
+      const Real r2 = static_cast<Real>(dx0 * dx0 + dx1 * dx1 + dx2 * dx2);
       const Real cr = new_tbl.ClusteringRadius[old_id];
       outside = (r2 > cr * cr);
     }

@@ -74,17 +74,17 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG
 
   while (1) {
     if (temp == NULL) {
-      ENZO_VFAIL(
-          "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen. LeafID "
-          "= {}\n",
-          temp->LeafID)
+      ENZO_FAIL(
+          "FindSuperSourceByPosition: NULL leaf in clustering tree. This shouldn't happen.\n");
     }
 
     //dim_search = loop_count % MAX_DIMENSION;
     if (temp->LeafID >= 0)
       dim_search = temp->LeafID % MAX_DIMENSION;
-    else
+    else if (temp->ParentSource != NULL)
       dim_search = temp->ParentSource->LeafID % MAX_DIMENSION;
+    else
+      dim_search = 0;
 
     if (DEBUG)
       enzo::print("leaf {}: dim = {}, pos = {:f} {:f} {:f}, leafpos = {:f} {:f} {:f}\n",
@@ -101,6 +101,13 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG
       SearchRadius = 0.0;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
         dx = pos[dim] - temp->ChildSource[0]->Position[dim];
+        if (RadiativeTransferPeriodicBoundary) {
+          const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
+          if (dx > FLOAT(0.5) * width)
+            dx -= width;
+          else if (dx < FLOAT(-0.5) * width)
+            dx += width;
+        }
         SearchRadius += dx * dx;
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);
@@ -123,6 +130,13 @@ Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG
       SearchRadius = 0.0;
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
         dx = pos[dim] - temp->ChildSource[1]->Position[dim];
+        if (RadiativeTransferPeriodicBoundary) {
+          const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
+          if (dx > FLOAT(0.5) * width)
+            dx -= width;
+          else if (dx < FLOAT(-0.5) * width)
+            dx += width;
+        }
         SearchRadius += dx * dx;
       }
       SearchRadius = merge_inv * sqrt(SearchRadius);

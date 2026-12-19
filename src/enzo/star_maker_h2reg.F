@@ -223,6 +223,7 @@ c
 
 #ifdef STAR_LOG
         character*32 starlog_filename
+        integer starlog_unit
 
 #ifdef LARGE_TASK_COUNT
         character*8   post
@@ -247,17 +248,19 @@ c
 
         starlog_filename = 'starlog_' // post // '.txt'
 c      print *,'starlog_filename = ',starlog_filename
-        open(unit=4,file=starlog_filename,status='unknown',
-     $       position='append')
+        open(newunit=starlog_unit,file=starlog_filename,
+     $       status='unknown',position='append')
 #endif
 
 
         if (StochasticStarFormation .eq. 1) then
 c     Initialize random number generator once using the MPI rank
+!$omp critical(star_maker_h2reg_rng)
           if (ran1_init .eq. 0) then
             call init_random_seed(procnum)
             ran1_init = 1
           endif
+!$omp end critical(star_maker_h2reg_rng)
         endif
 c
 
@@ -460,8 +463,8 @@ c     starmass_in_Msun/StarFormationMinimumMass.
      $             StarFormationMinimumMass) then
 
 #ifdef STAR_LOG
-                write(4,*) 'Star particle does not meet minimum ',
-     $               'mass threshold: ', starmass_in_Msun
+                write(starlog_unit,*) 'Star particle does not meet ',
+     $               'minimum mass threshold: ', starmass_in_Msun
 c     $                 dt, timeconstant,
 c     $                 gasfrac, starmass, StarFormationMinimumMass
 #endif
@@ -477,8 +480,8 @@ c     $                 gasfrac, starmass, StarFormationMinimumMass
                   starmass_in_Msun = StarFormationMinimumMass
                   starmass = starmass_in_Msun / m1
 #ifdef STAR_LOG
-                  write(4,200) 'Star particle does not meet ',
-     $                 'minimum mass threshold: M =',
+                  write(starlog_unit,200) 'Star particle does not ',
+     $                 'meet minimum mass threshold: M =',
      $                 starmass_in_Msun,
      $                 ', but stochastic creation occurred.',
      $                 random, critval
@@ -491,8 +494,8 @@ c     $                 gasfrac, starmass, StarFormationMinimumMass
 
 
 #ifdef STAR_LOG
-              write(4,*) 'Star particle formed with M/Msun = ',
-     $             starmass_in_Msun, starmass
+              write(starlog_unit,*) 'Star particle formed with ',
+     $             'M/Msun = ', starmass_in_Msun, starmass
 #endif
 
               ii = ii + 1
@@ -628,7 +631,7 @@ c
         np = ii
 
 #ifdef STAR_LOG
-        close(4)
+        close(starlog_unit)
 #endif
 
         return

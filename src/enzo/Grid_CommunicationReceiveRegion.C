@@ -402,14 +402,20 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
     index = 0;
 
-    if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+    if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+      bool any_null_new = false;
+      for (field = 0; field < NumberOfBaryonFields; field++) {
+        if ((field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) &&
+            BaryonField[field] == NULL) {
+          any_null_new = true;
+          break;
+        }
+      }
+      if (any_null_new) {
+        this->EnsureBaryonSlabCapacity(NumberOfBaryonFields, GridSize, NumberOfBaryonFields);
+      }
       for (field = 0; field < NumberOfBaryonFields; field++)
         if (field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) {
-          if (BaryonField[field] == NULL) {
-            BaryonField[field] = new Real[GridSize];
-            for (i = 0; i < GridSize; i++)
-              BaryonField[field][i] = 0;
-          }
           const bool skip_no_interp_proj =
               (SendField == JUST_BARYONS || SendField == BARYONS_MAGNETIC ||
                SendField == BARYONS_ELECTRIC) &&
@@ -423,8 +429,28 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
           index += RegionSize;
         }
+    }
 
-    if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+    if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
+      bool any_null_old = false;
+      bool was_null_old[MAX_NUMBER_OF_BARYON_FIELDS] = {false};
+      for (field = 0; field < NumberOfBaryonFields; field++) {
+        if ((field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) &&
+            OldBaryonField[field] == NULL) {
+          was_null_old[field] = true;
+          any_null_old = true;
+        }
+      }
+      if (any_null_old) {
+        this->EnsureOldBaryonSlab(NumberOfBaryonFields, GridSize);
+        for (field = 0; field < NumberOfBaryonFields; field++) {
+          if (was_null_old[field] && OldBaryonField[field] != NULL) {
+            for (i = 0; i < GridSize; i++) {
+              OldBaryonField[field][i] = 0;
+            }
+          }
+        }
+      }
       for (field = 0; field < NumberOfBaryonFields; field++)
         if (field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) {
           if (OldBaryonField[field] == NULL) {
@@ -439,6 +465,7 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
           index += RegionSize;
         }
+    }
 
     if (SendField == INTERPOLATED_FIELDS)
       for (field = 0; field < NumberOfFields; field++) {
@@ -455,16 +482,52 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
       }
 
     if (UseMHDCT) {
+      /* Ensure slab ownership for any MHDCT arrays being unpacked */
+      bool need_mhd_slab = false;
+      bool need_old_mhd_slab = false;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+        for (field = 0; field < 3; field++) {
+          if (MHD_SendBFlag[field] == TRUE && MagneticField[field] == NULL) {
+            need_mhd_slab = true;
+          }
+        }
+      }
+      for (field = 0; field < 3; field++) {
+        if (MHD_SendEFlag[field] == TRUE && ElectricField[field] == NULL) {
+          need_mhd_slab = true;
+        }
+      }
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
+        for (field = 0; field < 3; field++) {
+          if (MHD_SendBFlag[field] == TRUE && OldMagneticField[field] == NULL) {
+            need_old_mhd_slab = true;
+          }
+        }
+      }
+      if (need_mhd_slab) {
+        this->EnsureMHDSlabAdopted();
+        if (MHDFieldSlab_ == NULL) {
+          this->AllocateMHDSlab(true);
+        }
+      }
+      if (need_old_mhd_slab) {
+        this->EnsureOldMHDSlabAdopted();
+        if (OldMHDFieldSlab_ == NULL) {
+          this->EnsureOldMHDSlab();
+          for (field = 0; field < 3; field++) {
+            if (OldMagneticField[field] != NULL) {
+              for (i = 0; i < MagneticSize[field]; i++) {
+                OldMagneticField[field][i] = 0.0;
+              }
+            }
+          }
+        }
+      }
+
       /* unpack face B */
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         for (field = 0; field < 3; field++)
           if (MHD_SendBFlag[field] == TRUE) {
-            if (MagneticField[field] == NULL) {
-              MagneticField[field] = new Real[MagneticSize[field]];
-              for (i = 0; i < MagneticSize[field]; i++)
-                MagneticField[field][i] = 0.0;
-            }  //allocate Bf
-
             FORTRAN_NAME(copy3d)(&buffer[index], MagneticField[field], MHDRegionDim[field],
                                  MHDRegionDim[field] + 1, MHDRegionDim[field] + 2,
                                  MagneticDims[field], MagneticDims[field] + 1,
@@ -476,12 +539,6 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
         for (field = 0; field < 3; field++)
           if (MHD_SendBFlag[field] == TRUE) {
-            if (OldMagneticField[field] == NULL) {
-              OldMagneticField[field] = new Real[MagneticSize[field]];
-              for (i = 0; i < MagneticSize[field]; i++)
-                OldMagneticField[field][i] = 0.0;
-            }  //allocate Bf
-
             FORTRAN_NAME(copy3d)(&buffer[index], OldMagneticField[field], MHDRegionDim[field],
                                  MHDRegionDim[field] + 1, MHDRegionDim[field] + 2,
                                  MagneticDims[field], MagneticDims[field] + 1,
@@ -492,12 +549,6 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
       for (field = 0; field < 3; field++)
         if (MHD_SendEFlag[field] == TRUE) {
-          if (ElectricField[field] == NULL) {
-            ElectricField[field] = new Real[ElectricSize[field]];
-            for (i = 0; i < ElectricSize[field]; i++)
-              ElectricField[field][i] = 0.0;
-          }
-
           FORTRAN_NAME(copy3d)(&buffer[index], ElectricField[field], MHDeRegionDim[field],
                                MHDeRegionDim[field] + 1, MHDeRegionDim[field] + 2,
                                ElectricDims[field], ElectricDims[field] + 1,

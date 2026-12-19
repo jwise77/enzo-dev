@@ -239,7 +239,7 @@ Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum) {
         const Real ge_val = (dual_energy && GENum >= 0) ? BaryonField[GENum][igrid] : Real(0.0);
         eint = enzo::eos::extract_internal_energy(BaryonField[TENum][igrid], ge_val, rho, vx, vy,
                                                   vz, bx, by, bz, dual_energy, is_mhd);
-        EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+        EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
         T = p * Mu / rho * TemperatureUnits;
 
         resistivity[n] = 740.0 / (5.7e-4) * nH2 * sqrt(T / 10.0) * (1.0 - tanh(nH2 / 1e15));

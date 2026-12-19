@@ -19,6 +19,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <math.h>
+#include <cstdint>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -63,8 +65,9 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  Eint TopGridDims3 =
-      MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * MetaData->TopGridDims[2];
+  const std::int64_t TopGridDims3 = static_cast<std::int64_t>(MetaData->TopGridDims[0]) *
+                                    static_cast<std::int64_t>(MetaData->TopGridDims[1]) *
+                                    static_cast<std::int64_t>(MetaData->TopGridDims[2]);
 
   MassUnits = (double)DensityUnits * pow(LengthUnits, 3.0) / TopGridDims3;
 
@@ -89,11 +92,11 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
      RebuildHierarchy. */
 
     Eint level, n, ngrids = 0;
-    grid *GridPointer[MAX_NUMBER_OF_TASKS];
 
     for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
       ngrids++;
 
+    std::vector<grid *> GridPointer(static_cast<std::size_t>(ngrids));
     for (n = 0, Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel) {
       GridPointer[n] = Temp->GridData;
       n++;
@@ -108,7 +111,7 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
     CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, SyncNumberOfParticles,
                                   MoveStars, SIBLINGS_ONLY);
 
-    CommunicationTransferParticles(GridPointer, ngrids, MetaData->TopGridDims);
+    CommunicationTransferParticles(GridPointer.data(), ngrids, MetaData->TopGridDims);
 
     ParticlesAreLocal = false;
     SyncNumberOfParticles = true;

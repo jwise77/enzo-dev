@@ -1,6 +1,21 @@
 #ifndef __FOF_PROTO_H
 #define __FOF_PROTO_H
 
+#ifdef USE_MPI
+#include <mpi.h>
+
+struct FOFScopedMpiType {
+  MPI_Datatype type;
+  explicit FOFScopedMpiType(int byte_count) {
+    MPI_Type_contiguous(byte_count, MPI_BYTE, &type);
+    MPI_Type_commit(&type);
+  }
+  ~FOFScopedMpiType() { MPI_Type_free(&type); }
+  FOFScopedMpiType(const FOFScopedMpiType &) = delete;
+  FOFScopedMpiType &operator=(const FOFScopedMpiType &) = delete;
+};
+#endif
+
 void allocate_memory(FOFData &AllVars);
 void check_cell(FOFData &AllVars, Eint p, Eint i, Eint j, Eint k);
 void compile_group_catalogue(FOFData &AllVars);

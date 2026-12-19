@@ -74,11 +74,16 @@ Eint gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) {
       for (i = 0; i < size; i++)
         TempArr[i] = ecUnits * ec[i] + VelUnits * VelUnits * eh[i];
     } else {
-      // compute internal energy by subtracting off kinetic component
+      // compute internal energy by subtracting off kinetic (and magnetic) components
+      const bool subtract_b = (UseMHD && Bx != NULL && By != NULL && Bz != NULL);
       for (i = 0; i < size; i++) {
-        TempArr[i] =
-            ecUnits * ec[i] +
-            VelUnits * VelUnits * (eh[i] - 0.5 * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]));
+        Real e_mag = Real(0.0);
+        if (subtract_b && rho != NULL && rho[i] > tiny_number) {
+          e_mag = Real(0.5) * (Bx[i] * Bx[i] + By[i] * By[i] + Bz[i] * Bz[i]) / rho[i];
+        }
+        TempArr[i] = ecUnits * ec[i] +
+                     VelUnits * VelUnits *
+                         (eh[i] - 0.5 * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]) - e_mag);
         // correct for near-zero temperature
         TempArr[i] = enzo::max(TempArr[i], tiny_number);
       }

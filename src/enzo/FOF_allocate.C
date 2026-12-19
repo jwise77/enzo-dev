@@ -36,6 +36,8 @@ void deallocate_all_memory(FOFData &D) {
   delete[] D.NtoRight;
   delete[] D.GroupDat;
   delete[] D.GroupDatAll;
+  delete[] D.NgroupsList;
+  D.NgroupsList = NULL;
 
   free_ivector(D.ContribID, 0, D.Ncontrib - 1);
   free_ivector(D.ContribHead, 0, D.Ncontrib - 1);

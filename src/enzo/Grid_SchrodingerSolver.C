@@ -54,6 +54,7 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "fortran.def"
+#include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
 Eint rk3tvd(Real *repsi, Real *impsi, Real *repsi0, Real *impsi0, Real alpha, Real beta, Eint in,
@@ -148,8 +149,14 @@ Eint grid::SchrodingerSolver(Eint nhy) {
   }
 
   // calculate hbar/m
+  if (FDMMass <= 0.0) {
+    ENZO_FAIL("Grid_SchrodingerSolver: FDMMass must be positive.");
+  }
+  const double hbar_over_m22 = (enzo::phys::h_planck / (2.0 * enzo::phys::pi)) *
+                               (enzo::phys::clight * enzo::phys::clight) /
+                               (1.0e-22 * enzo::phys::erg_eV);
   double afloat = double(a);
-  double hmcoef = 5.9157166856e27 * TimeUnits / enzo::pow(LengthUnits / afloat, 2) / FDMMass;
+  double hmcoef = hbar_over_m22 * TimeUnits / enzo::pow(LengthUnits / afloat, 2) / FDMMass;
 
   //printf("hmcoef %f \n", hmcoef);
 
@@ -157,6 +164,9 @@ Eint grid::SchrodingerSolver(Eint nhy) {
   RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
+  if (RePsiNum < 0 || ImPsiNum < 0 || FDMDensNum < 0) {
+    ENZO_FAIL("Grid_SchrodingerSolver: missing FDM fields.");
+  }
 
   Real *repsi, *impsi, *d;
   repsi = BaryonField[RePsiNum];
@@ -198,10 +208,16 @@ Eint grid::SchrodingerSolver(Eint nhy) {
                 (PointSourceGravityPosition[2] - 0.5) * (PointSourceGravityPosition[2] - 0.5);
     r0 = sqrt(r0squared);
 
-    worb2 = PointSourceGravityConstant / enzo::pow(r0, 3);
-
-    xh = r0 * cos(sqrt(worb2) * Time);
-    yh = r0 * sin(sqrt(worb2) * Time);
+    if (r0 <= tiny_number) {
+      worb2 = FLOAT(0.0);
+      xh = FLOAT(0.0);
+      yh = FLOAT(0.0);
+    } else {
+      worb2 = PointSourceGravityConstant / enzo::pow(r0, 3);
+      xh = r0 * cos(sqrt(worb2) * Time);
+      yh = r0 * sin(sqrt(worb2) * Time);
+    }
+    const FLOAT r_host = sqrt(xh * xh + yh * yh);
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "orbital freq w, host position x,y ={}, {},{}\n", enzo::full_prec(worb2),
                   enzo::full_prec(xh), enzo::full_prec(yh));
@@ -225,7 +241,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
           rsquared = xpos * xpos + ypos * ypos + zpos * zpos;
           radius = sqrt(rsquared);
-          rproj = (xpos * xh + ypos * yh) / sqrt(xh * xh + yh * yh);
+          rproj = (r_host > tiny_number) ? ((xpos * xh + ypos * yh) / r_host) : FLOAT(0.0);
 
           /* Compute potential from point source */
 

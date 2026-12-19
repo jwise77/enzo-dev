@@ -111,7 +111,7 @@ c
         R_PREC    up(nmax), vp(nmax), wp(nmax)
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
         R_PREC    odthresh, masseff, smthresh, mintdyn
-        P_PREC xpold(nmax), ypold(nmax), zpold(nmax)
+        P_PREC xpold(npart), ypold(npart), zpold(npart)
         INTG_PREC typeold(npart)
 c
         R_PREC   sformsum

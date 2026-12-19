@@ -2046,14 +2046,21 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                             cur_grid->MaximumkphIfront = acc_kph[0][index];
                             cur_grid->IndexOfMaximumkph = index;
                           }
-                        } else if (acc_kph[0][index] > cur_grid->MaximumkphIfront) {
+                        } else {
+                          Real cur_max_kph = Real(0.0);
+#ifdef _OPENMP
+#pragma omp atomic read
+#endif
+                          cur_max_kph = cur_grid->MaximumkphIfront;
+                          if (acc_kph[0][index] > cur_max_kph) {
 #ifdef _OPENMP
 #pragma omp critical(moray_max_kph)
 #endif
-                          {
-                            if (acc_kph[0][index] > cur_grid->MaximumkphIfront) {
-                              cur_grid->MaximumkphIfront = acc_kph[0][index];
-                              cur_grid->IndexOfMaximumkph = index;
+                            {
+                              if (acc_kph[0][index] > cur_grid->MaximumkphIfront) {
+                                cur_grid->MaximumkphIfront = acc_kph[0][index];
+                                cur_grid->IndexOfMaximumkph = index;
+                              }
                             }
                           }
                         }

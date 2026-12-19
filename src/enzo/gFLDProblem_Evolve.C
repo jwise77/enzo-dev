@@ -380,7 +380,7 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   if (Nchem > 0) {
     Real *sol_HI = sol->GetData(2);
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
-      sol_HI[i] = enzo::min(enzo::max(sol_HI[i], epsilon2), rho[i] * HFrac);
+      sol_HI[i] = enzo::min(enzo::max(sol_HI[i], epsilon2), (rho[i] * HFrac) / NiScale);
   }
   if (Nchem > 1) {
     Real *sol_HeI = sol->GetData(3);

@@ -239,15 +239,15 @@ void grid::SGS_AddEMF_scale_similarity(Real **EMF) {
       for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        EMF[SGSX][igrid] += SGScoeffSSemf * FltUB[SGSX][igrid] -
-                            (FilteredFields[2][igrid] * FilteredFields[6][igrid] -
-                             FilteredFields[3][igrid] * FilteredFields[5][igrid]);
-        EMF[SGSY][igrid] += SGScoeffSSemf * FltUB[SGSY][igrid] -
-                            (FilteredFields[3][igrid] * FilteredFields[4][igrid] -
-                             FilteredFields[1][igrid] * FilteredFields[6][igrid]);
-        EMF[SGSZ][igrid] += SGScoeffSSemf * FltUB[SGSZ][igrid] -
-                            (FilteredFields[1][igrid] * FilteredFields[5][igrid] -
-                             FilteredFields[2][igrid] * FilteredFields[4][igrid]);
+        EMF[SGSX][igrid] += SGScoeffSSemf * (FltUB[SGSX][igrid] -
+                                             (FilteredFields[2][igrid] * FilteredFields[6][igrid] -
+                                              FilteredFields[3][igrid] * FilteredFields[5][igrid]));
+        EMF[SGSY][igrid] += SGScoeffSSemf * (FltUB[SGSY][igrid] -
+                                             (FilteredFields[3][igrid] * FilteredFields[4][igrid] -
+                                              FilteredFields[1][igrid] * FilteredFields[6][igrid]));
+        EMF[SGSZ][igrid] += SGScoeffSSemf * (FltUB[SGSZ][igrid] -
+                                             (FilteredFields[1][igrid] * FilteredFields[5][igrid] -
+                                              FilteredFields[2][igrid] * FilteredFields[4][igrid]));
       }
 }
 

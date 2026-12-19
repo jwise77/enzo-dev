@@ -348,20 +348,27 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         }
         exc_guard.run([&]() -> Eint {
           const Eint gj = light_parents[idx];
-          GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
-              SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
-              KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-          GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
-              SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
-              KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+          if (GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
+                  SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero,
+                  StarSendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE) == FAIL) {
+            return FAIL;
+          }
+          if (GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
+                  SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero,
+                  APSendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE) == FAIL) {
+            return FAIL;
+          }
           if (!gpu_dist_particles) {
             g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
             g_tsp_reuse_cache = true;
-            GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+            const Eint tsp_rc = GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
                 SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero,
                 SendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
             g_tsp_subgrid_cache = NULL;
             g_tsp_reuse_cache = false;
+            if (tsp_rc == FAIL) {
+              return FAIL;
+            }
           } else {
             GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
                 GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());

@@ -1451,7 +1451,25 @@ void ScopedBatchZero::flush() {
 }
 
 ScopedBatchZero::~ScopedBatchZero() {
-  flush();
+  try {
+    flush();
+  } catch (...) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (active_) {
+      tls_batch_zero = prev_;
+      active_ = false;
+    }
+    for (const auto &item : items_) {
+      try {
+        zero_device_slab(item.first, item.second);
+      } catch (...) {
+      }
+    }
+#else
+    active_ = false;
+#endif
+    items_.clear();
+  }
 }
 
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level,
@@ -1558,18 +1576,28 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
     bool h_pinned = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+    const std::uint64_t max_pin = pinned_host_pool_max_bytes();
     if (cur_dev >= 0 && enzo::target::gpu_active() &&
-        enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest &&
-        pinned_host_pool_max_bytes() > 0) {
-      if (cuda_pin_runtime().register_host(h_new, new_cap)) {
-        h_pinned = true;
-        AtomicPoolStats &st = atomic_stats();
-        const std::uint64_t cur =
-            st.host_pinned_bytes.fetch_add(static_cast<std::uint64_t>(new_cap),
-                                           std::memory_order_relaxed) +
-            static_cast<std::uint64_t>(new_cap);
-        update_peak(st.host_pinned_peak_bytes, cur);
-        st.host_pin_registrations.fetch_add(1, std::memory_order_relaxed);
+        enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest && max_pin > 0) {
+      AtomicPoolStats &st = atomic_stats();
+      bool reserved = false;
+      std::uint64_t cur = st.host_pinned_bytes.load(std::memory_order_relaxed);
+      while (cur + static_cast<std::uint64_t>(new_cap) <= max_pin) {
+        if (st.host_pinned_bytes.compare_exchange_weak(
+                cur, cur + static_cast<std::uint64_t>(new_cap), std::memory_order_relaxed)) {
+          reserved = true;
+          break;
+        }
+      }
+      if (reserved) {
+        if (cuda_pin_runtime().register_host(h_new, new_cap)) {
+          h_pinned = true;
+          update_peak(st.host_pinned_peak_bytes, cur + static_cast<std::uint64_t>(new_cap));
+          st.host_pin_registrations.fetch_add(1, std::memory_order_relaxed);
+        } else {
+          st.host_pinned_bytes.fetch_sub(static_cast<std::uint64_t>(new_cap),
+                                         std::memory_order_relaxed);
+        }
       }
     }
 #endif

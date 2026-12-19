@@ -185,6 +185,7 @@ c
 c
 c              5) Create a star particle
 c
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
               mp(ii)  = starfraction*d(i,j,k)
               tcp(ii) = t
@@ -222,11 +223,6 @@ c
 c              Remove mass from grid
 c
               d(i,j,k) = (1.0_RKIND - starfraction)*d(i,j,k)
-
-c
-c              Do not generate more star particles than available
-c
-              if (ii .eq. nmax) goto 20
 
    10         continue
 

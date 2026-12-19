@@ -114,7 +114,7 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Ei
 #endif /* USE_MPI */
 
     if (LastPhotonCount > 0)
-      if (Real(PhotonCount - LastPhotonCount) / Real(LastPhotonCount) < CONVERGE) {
+      if (enzo::abs(Real(PhotonCount - LastPhotonCount)) / Real(LastPhotonCount) < CONVERGE) {
         PhotonTime = SavedPhotonTime + enzo::coord_epsilon;
         break;
       }

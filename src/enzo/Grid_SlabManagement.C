@@ -582,6 +582,105 @@ void grid::AllocateMHDSlab(bool zero_init) {
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kMhdCt, MHDFieldSlab_, bytes);
 }
 
+void grid::EnsureMHDSlabAdopted() {
+  bool any_nonnull = false;
+  bool needs_adopt = (MHDFieldSlab_ == NULL);
+  auto check_slot = [&](const Real *p) noexcept {
+    if (p != NULL) {
+      any_nonnull = true;
+      if (!IsSlabOwnedMHDPtr(p)) {
+        needs_adopt = true;
+      }
+    }
+  };
+  for (Eint f = 0; f < 3; ++f) {
+    check_slot(MagneticField[f]);
+    check_slot(ElectricField[f]);
+    check_slot(AvgElectricField[f]);
+  }
+  if (!any_nonnull || !needs_adopt) {
+    return;
+  }
+
+  for (Eint f = 0; f < 3; ++f) {
+    if (MagneticField[f] != NULL && MagneticSize[f] <= 0) {
+      Eint sz = 1;
+      for (Eint d = 0; d < 3; ++d) {
+        sz *= MagneticDims[f][d];
+      }
+      MagneticSize[f] = sz;
+    }
+    if ((ElectricField[f] != NULL || AvgElectricField[f] != NULL) && ElectricSize[f] <= 0) {
+      Eint sz = 1;
+      for (Eint d = 0; d < 3; ++d) {
+        sz *= ElectricDims[f][d];
+      }
+      ElectricSize[f] = sz;
+    }
+  }
+
+  if (MHDFieldSlab_ != NULL && MHDFieldSlabBytes_ > 0) {
+    DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kMhdCt,
+                                 enzo::target::AccessMode::kReadWrite, MHDFieldSlab_,
+                                 MHDFieldSlabBytes_, GridLevel);
+  }
+
+  Real *saved_b[3] = {NULL, NULL, NULL};
+  Real *saved_e[3] = {NULL, NULL, NULL};
+  Real *saved_ae[3] = {NULL, NULL, NULL};
+  bool leg_b[3] = {false, false, false};
+  bool leg_e[3] = {false, false, false};
+  bool leg_ae[3] = {false, false, false};
+  for (Eint f = 0; f < 3; ++f) {
+    saved_b[f] = MagneticField[f];
+    saved_e[f] = ElectricField[f];
+    saved_ae[f] = AvgElectricField[f];
+    leg_b[f] = (saved_b[f] != NULL && !IsSlabOwnedMHDPtr(saved_b[f]));
+    leg_e[f] = (saved_e[f] != NULL && !IsSlabOwnedMHDPtr(saved_e[f]));
+    leg_ae[f] = (saved_ae[f] != NULL && !IsSlabOwnedMHDPtr(saved_ae[f]));
+    MagneticField[f] = NULL;
+    ElectricField[f] = NULL;
+    AvgElectricField[f] = NULL;
+  }
+  Real *old_slab = MHDFieldSlab_;
+  const std::size_t old_bytes = MHDFieldSlabBytes_;
+  MHDFieldSlab_ = NULL;
+  MHDFieldSlabEnd_ = NULL;
+  MHDFieldSlabBytes_ = 0;
+  for (Eint i = 0; i < 9; ++i) {
+    MHDFieldOffsets_[i] = 0;
+  }
+  DeviceState_.release_group(enzo::target::FieldGroupIndex::kMhdCt);
+
+  this->AllocateMHDSlab(true);
+  for (Eint f = 0; f < 3; ++f) {
+    if (saved_b[f] != NULL && MagneticField[f] != NULL && MagneticSize[f] > 0) {
+      std::memcpy(MagneticField[f], saved_b[f],
+                  static_cast<std::size_t>(MagneticSize[f]) * sizeof(Real));
+    }
+    if (saved_e[f] != NULL && ElectricField[f] != NULL && ElectricSize[f] > 0) {
+      std::memcpy(ElectricField[f], saved_e[f],
+                  static_cast<std::size_t>(ElectricSize[f]) * sizeof(Real));
+    }
+    if (saved_ae[f] != NULL && AvgElectricField[f] != NULL && ElectricSize[f] > 0) {
+      std::memcpy(AvgElectricField[f], saved_ae[f],
+                  static_cast<std::size_t>(ElectricSize[f]) * sizeof(Real));
+    }
+    if (leg_b[f]) {
+      delete[] saved_b[f];
+    }
+    if (leg_e[f]) {
+      delete[] saved_e[f];
+    }
+    if (leg_ae[f]) {
+      delete[] saved_ae[f];
+    }
+  }
+  if (old_slab != NULL) {
+    enzo::device_pool::free_host_slab(old_slab, old_bytes);
+  }
+}
+
 void grid::EnsureOldMHDSlab() {
   std::size_t total_elems = 0;
   std::size_t offsets[3] = {0, 0, 0};
@@ -622,6 +721,72 @@ void grid::EnsureOldMHDSlab() {
   }
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kOldMhdCt, OldMHDFieldSlab_,
                                    bytes);
+}
+
+void grid::EnsureOldMHDSlabAdopted() {
+  bool any_nonnull = false;
+  bool needs_adopt = (OldMHDFieldSlab_ == NULL);
+  for (Eint f = 0; f < 3; ++f) {
+    if (OldMagneticField[f] != NULL) {
+      any_nonnull = true;
+      if (!IsSlabOwnedOldMHDPtr(OldMagneticField[f])) {
+        needs_adopt = true;
+      }
+    }
+  }
+  if (!any_nonnull || !needs_adopt) {
+    return;
+  }
+
+  for (Eint f = 0; f < 3; ++f) {
+    if (OldMagneticField[f] != NULL && MagneticSize[f] <= 0) {
+      Eint sz = 1;
+      for (Eint d = 0; d < 3; ++d) {
+        sz *= MagneticDims[f][d];
+      }
+      MagneticSize[f] = sz;
+    }
+  }
+
+  if (OldMHDFieldSlab_ != NULL && OldMHDFieldSlabBytes_ > 0) {
+    DeviceState_.require_on_host(enzo::target::FieldGroupIndex::kOldMhdCt,
+                                 enzo::target::AccessMode::kReadWrite, OldMHDFieldSlab_,
+                                 OldMHDFieldSlabBytes_, GridLevel);
+  }
+
+  Real *saved_ob[3] = {NULL, NULL, NULL};
+  bool leg_ob[3] = {false, false, false};
+  for (Eint f = 0; f < 3; ++f) {
+    saved_ob[f] = OldMagneticField[f];
+    leg_ob[f] = (saved_ob[f] != NULL && !IsSlabOwnedOldMHDPtr(saved_ob[f]));
+    OldMagneticField[f] = NULL;
+  }
+  Real *old_slab = OldMHDFieldSlab_;
+  const std::size_t old_bytes = OldMHDFieldSlabBytes_;
+  OldMHDFieldSlab_ = NULL;
+  OldMHDFieldSlabEnd_ = NULL;
+  OldMHDFieldSlabBytes_ = 0;
+  for (Eint f = 0; f < 3; ++f) {
+    OldMHDFieldOffsets_[f] = 0;
+  }
+  DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldMhdCt);
+
+  this->EnsureOldMHDSlab();
+  if (OldMHDFieldSlab_ != NULL) {
+    enzo::device_pool::zero_host_slab_numa(OldMHDFieldSlab_, OldMHDFieldSlabBytes_ / sizeof(Real));
+  }
+  for (Eint f = 0; f < 3; ++f) {
+    if (saved_ob[f] != NULL && OldMagneticField[f] != NULL && MagneticSize[f] > 0) {
+      std::memcpy(OldMagneticField[f], saved_ob[f],
+                  static_cast<std::size_t>(MagneticSize[f]) * sizeof(Real));
+    }
+    if (leg_ob[f]) {
+      delete[] saved_ob[f];
+    }
+  }
+  if (old_slab != NULL) {
+    enzo::device_pool::free_host_slab(old_slab, old_bytes);
+  }
 }
 
 void grid::FreeBaryonFieldSlot(Eint slot) noexcept {
@@ -1284,10 +1449,12 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     }
   }
   if ((group_mask & enzo::target::kMhdCt) != 0) {
+    this->EnsureMHDSlabAdopted();
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kMhdCt, mode,
                          MHDFieldSlab_, MHDFieldSlabBytes_, GridLevel);
   }
   if ((group_mask & enzo::target::kOldMhdCt) != 0) {
+    this->EnsureOldMHDSlabAdopted();
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kOldMhdCt, mode,
                          OldMHDFieldSlab_, OldMHDFieldSlabBytes_, GridLevel);
   }

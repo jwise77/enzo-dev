@@ -274,15 +274,6 @@ Eint grid::ConductionBubbleInitialize(FLOAT BubbleRadius, Eint PulseType, Real D
                                                 BaryonField[DensNum][ELT(i, j, k)];
         }  // if(HydroMethod != Zeus_Hydro)
 
-        // add magnetic field into total energy here - don't need to check for hydro method because we can't be
-        // using ZEUS if MHD is turned on.
-        if (UseMHD)
-          BaryonField[TENum][ELT(i, j, k)] += 0.5 *
-                                              (enzo::pow(BaryonField[iBx][ELT(i, j, k)], 2.0) +
-                                               enzo::pow(BaryonField[iBy][ELT(i, j, k)], 2.0) +
-                                               enzo::pow(BaryonField[iBz][ELT(i, j, k)], 2.0)) /
-                                              BaryonField[DensNum][ELT(i, j, k)];
-
         // metallicity
         if (TestProblemData.UseMetallicityField > 0 && MetalNum != FALSE) {
           if (celldist <= BubbleRadius) {

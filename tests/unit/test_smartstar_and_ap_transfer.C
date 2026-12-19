@@ -892,6 +892,105 @@ void TestWriteDataCubesMultiRank() {
 }
 #endif
 
+void TestMoveSubgridStarsMultiRank() {
+  const Eint src_proc = 0;
+  const Eint dst_proc = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+
+  grid parent, child;
+  parent.SetProcessorNumber(src_proc);
+  child.SetProcessorNumber(dst_proc);
+  parent.SetGridID(10);
+  child.SetGridID(20);
+
+  Eint pdims[3] = {10, 10, 10};
+  Eint cdims[3] = {10, 10, 10};
+  FLOAT pleft[3] = {0.0, 0.0, 0.0};
+  FLOAT pright[3] = {1.0, 1.0, 1.0};
+  FLOAT cleft[3] = {0.5, 0.0, 0.0};
+  FLOAT cright[3] = {1.0, 1.0, 1.0};
+  parent.PrepareGrid(3, pdims, pleft, pright, 0);
+  child.PrepareGrid(3, cdims, cleft, cright, 0);
+
+  Eint ftypes[1] = {Density};
+  REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
+
+  if (MyProcessorNumber == src_proc) {
+    StarBuffer sb_stay{};
+    sb_stay.pos[0] = FLOAT(0.25);
+    sb_stay.pos[1] = FLOAT(0.5);
+    sb_stay.pos[2] = FLOAT(0.5);
+    sb_stay.Identifier = 5001;
+    sb_stay.Mass = 10.0;
+    sb_stay.level = 0;
+    sb_stay.GridID = 10;
+    sb_stay.type = NormalStar;
+
+    StarBuffer sb_move{};
+    sb_move.pos[0] = FLOAT(0.75);
+    sb_move.pos[1] = FLOAT(0.5);
+    sb_move.pos[2] = FLOAT(0.5);
+    sb_move.Identifier = 5002;
+    sb_move.Mass = 20.0;
+    sb_move.level = 0;
+    sb_move.GridID = 10;
+    sb_move.type = NormalStar;
+
+    Star *s_stay = new Star(sb_stay);
+    Star *s_move = new Star(sb_move);
+    s_stay->AssignCurrentGrid(&parent);
+    s_move->AssignCurrentGrid(&parent);
+    s_stay->NextStar = s_move;
+    s_move->PrevStar = s_stay;
+    parent.SetStarPointer(s_stay);
+  }
+  parent.SetNumberOfStars(2);
+  child.SetNumberOfStars(0);
+
+  REQUIRE(parent.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
+  REQUIRE(parent.ZeroSolutionUnderSubgrid(&child, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
+
+  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+  grid *to_grids[1] = {&child};
+  REQUIRE(parent.MoveSubgridStars(1, to_grids, FALSE) == SUCCESS);
+
+  if (MyProcessorNumber == src_proc) {
+    REQUIRE(parent.ReturnNumberOfStars() == 1);
+    REQUIRE(parent.ReturnStarPointer() != nullptr);
+    REQUIRE(parent.ReturnStarPointer()->ReturnID() == 5001);
+    REQUIRE(parent.ReturnStarPointer()->NextStar == nullptr);
+  }
+  if (MyProcessorNumber == dst_proc) {
+    REQUIRE(child.ReturnNumberOfStars() == 1);
+    REQUIRE(child.ReturnStarPointer() != nullptr);
+    REQUIRE(child.ReturnStarPointer()->ReturnID() == 5002);
+    REQUIRE(child.ReturnStarPointer()->NextStar == nullptr);
+  }
+
+  if (MyProcessorNumber == src_proc) {
+    Star *s = parent.ReturnStarPointer();
+    while (s != nullptr) {
+      Star *next = s->NextStar;
+      delete s;
+      s = next;
+    }
+    parent.SetStarPointer(nullptr);
+  }
+  if (MyProcessorNumber == dst_proc) {
+    Star *s = child.ReturnStarPointer();
+    while (s != nullptr) {
+      Star *next = s->NextStar;
+      delete s;
+      s = next;
+    }
+    child.SetStarPointer(nullptr);
+  }
+  parent.SetNumberOfStars(0);
+  child.SetNumberOfStars(0);
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -922,6 +1021,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestStarAccreteCompactionAndSolarMass();
   TestUnalignedParticleAttributeHandler();
   TestMoveSubgridActiveParticles();
+  TestMoveSubgridStarsMultiRank();
 #ifndef ENZO_NO_HDF5
   TestWriteDataCubesMultiRank();
 #endif

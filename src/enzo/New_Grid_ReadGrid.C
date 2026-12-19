@@ -93,15 +93,16 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
   if (ReadText && HierarchyFileInputFormat == 1) {
     /* Read general grid class data */
 
+    if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
+      ENZO_FAIL("Error reading GridRank.");
+    }
+
     /* make sure quantities defined at least for 3d */
 
     for (Eint dim = GridRank; dim < 3; dim++) {
       GridDimension[dim] = 1;
       GridStartIndex[dim] = 0;
       GridEndIndex[dim] = 0;
-    }
-    if (enzo::fscan_param_line(fptr, "GridRank", GridRank) != 1) {
-      ENZO_FAIL("Error reading GridRank.");
     }
 
     if (fscanf(fptr, "GridDimension = ") != 0) {

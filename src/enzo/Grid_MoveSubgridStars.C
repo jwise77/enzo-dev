@@ -16,6 +16,7 @@
 #endif
 #include <stdlib.h>
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -41,13 +42,12 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
     return SUCCESS;
 
   Star *cstar, *MoveStar;
-  Eint i, index, subgrid;
+  Eint index, subgrid;
 
   /* Initialize. */
 
-  Eint *StarsToMove = new Eint[NumberOfSubgrids];
-  for (i = 0; i < NumberOfSubgrids; i++)
-    StarsToMove[i] = 0;
+  std::vector<Eint> StarsToMove(static_cast<std::size_t>(NumberOfSubgrids), 0);
+  std::vector<Star *> remote_lists(static_cast<std::size_t>(NumberOfSubgrids), NULL);
 
   /* Error check. */
 
@@ -91,11 +91,15 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
         MoveStar->CurrentGrid = ToGrids[subgrid];
         MoveStar->IncreaseLevel();
         MoveStar->GridID = ToGrids[subgrid]->ID;
-        InsertStarAfter(ToGrids[subgrid]->Stars, MoveStar);
+        if (ToGrids[subgrid]->ProcessorNumber == MyProcessorNumber) {
+          InsertStarAfter(ToGrids[subgrid]->Stars, MoveStar);
+          ToGrids[subgrid]->NumberOfStars++;
+        } else {
+          InsertStarAfter(remote_lists[static_cast<std::size_t>(subgrid)], MoveStar);
+        }
 
         this->NumberOfStars--;
-        ToGrids[subgrid]->NumberOfStars++;
-        StarsToMove[subgrid]++;
+        StarsToMove[static_cast<std::size_t>(subgrid)]++;
 
       }  // end: if (subgrid >= 0)
       else
@@ -109,23 +113,35 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
 
   if (AllLocal == FALSE)
 #ifdef USE_MPI
-    CommunicationAllReduceValues(StarsToMove, NumberOfSubgrids, MPI_MAX);
+    CommunicationAllReduceValues(StarsToMove.data(), NumberOfSubgrids, MPI_MAX);
 #endif
 
   /* Transfer stars to other processors (and clean up). */
 
-  for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++)
-    if ((MyProcessorNumber == ProcessorNumber ||
-         MyProcessorNumber == ToGrids[subgrid]->ProcessorNumber) &&
-        ProcessorNumber != ToGrids[subgrid]->ProcessorNumber)
-      if (StarsToMove[subgrid] > 0) {
-        if (this->CommunicationSendStars(ToGrids[subgrid], ToGrids[subgrid]->ProcessorNumber) ==
+  for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
+    const Eint nmove = StarsToMove[static_cast<std::size_t>(subgrid)];
+    if (ProcessorNumber != ToGrids[subgrid]->ProcessorNumber && nmove > 0) {
+      if (MyProcessorNumber == ProcessorNumber ||
+          MyProcessorNumber == ToGrids[subgrid]->ProcessorNumber) {
+        grid send_grid;
+        send_grid.SetProcessorNumber(this->ProcessorNumber);
+        send_grid.Stars = (MyProcessorNumber == ProcessorNumber)
+                              ? remote_lists[static_cast<std::size_t>(subgrid)]
+                              : NULL;
+        send_grid.NumberOfStars = nmove;
+        if (send_grid.CommunicationSendStars(ToGrids[subgrid], ToGrids[subgrid]->ProcessorNumber) ==
             FAIL) {
           ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
         }
+        send_grid.Stars = NULL;
+        send_grid.NumberOfStars = 0;
       }
-
-  delete[] StarsToMove;
+      ToGrids[subgrid]->NumberOfStars += nmove;
+      if (AllLocal == FALSE && MyProcessorNumber != ProcessorNumber) {
+        this->NumberOfStars -= nmove;
+      }
+    }
+  }
 
   return SUCCESS;
 }

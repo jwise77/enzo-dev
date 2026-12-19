@@ -93,12 +93,13 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **Ne
     //Sometimes E isn't created by the time this code is run.Ensure it is.
 
     if (UseMHDCT == TRUE && MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
-      for (Eint field = 0; field < 3; field++)
-        if (OldGrid->ElectricField[field] == NULL) {
-          OldGrid->ElectricField[field] = new Real[OldGrid->ElectricSize[field]];
-          for (Eint i = 0; i < OldGrid->ElectricSize[field]; i++)
-            OldGrid->ElectricField[field][i] = 0.0;
+      if (OldGrid->ElectricField[0] == NULL || OldGrid->ElectricField[1] == NULL ||
+          OldGrid->ElectricField[2] == NULL) {
+        OldGrid->EnsureMHDSlabAdopted();
+        if (OldGrid->GetMHDSlabHost() == NULL) {
+          OldGrid->AllocateMHDSlab(true);
         }
+      }
     }
     /* Copy grid region. */
 

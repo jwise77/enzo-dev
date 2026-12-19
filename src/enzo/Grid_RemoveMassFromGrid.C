@@ -109,6 +109,9 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
   SSLinearMomentumBefore[1] = mparticle * vparticle[1];
   SSLinearMomentumBefore[2] = mparticle * vparticle[2];
 #endif
+  if (KernelRadius <= 0.0) {
+    return SUCCESS;
+  }
   bool reached_max_accretion = false;
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2] && !reached_max_accretion; k++) {
     for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1] && !reached_max_accretion; j++) {
@@ -116,7 +119,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         rhocell = BaryonField[DensNum][index];
         mcell = rhocell * CellVolume;
-        if (mcell < TINY_NUMBER || rhocell < TINY_NUMBER) {
+        if (mcell < TINY_NUMBER || rhocell <= SmallRhoFac * SmallRho) {
           continue;
         }
         radius2 = enzo::pow((CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xparticle[0], 2) +

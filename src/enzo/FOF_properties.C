@@ -84,10 +84,13 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Re
     ninside = len;
     if (!first) {
       rmax *= 0.95;
-      while (radius[pindex[ninside - 1]] > rmax)
+      while (ninside > 0 && radius[pindex[ninside - 1]] > rmax)
         ninside--;
     } else {
       rmax = radius[pindex[ninside - 1]];
+    }
+    if (ninside == 0) {
+      break;
     }
     // Re-calculate center of mass
     mtot = 0.0;
@@ -99,6 +102,9 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Re
             p[pindex[i]].Mass * FOF_periodic(p[pindex[i]].Pos[dim] - p[0].Pos[dim], D.BoxSize);
       }
       mtot += p[pindex[i]].Mass;
+    }
+    if (mtot <= 0.0) {
+      break;
     }
     for (dim = 0; dim < 3; dim++) {
       pcm[dim] /= mtot;

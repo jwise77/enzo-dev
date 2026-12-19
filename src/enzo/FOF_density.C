@@ -37,6 +37,9 @@ void density(FOFData &A) {
 
     h2 = ngb_treefind(A.P, A.P[i].Pos, A.DesDensityNgb, 0, &ngblist, &r2list);
 
+    if (h2 <= tiny_number) {
+      h2 = tiny_number;
+    }
     h = sqrt(h2);
 
     hinv3 = 1.0 / (h * h2);

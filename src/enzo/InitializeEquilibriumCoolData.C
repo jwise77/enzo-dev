@@ -62,6 +62,9 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
             CoolData.TemperatureStart = enzo::pow(10, temp);
           index++;
         }
+    if (index <= 0) {
+      ENZO_FAIL("InitializeEquilibriumCoolData: no valid rows found in cool_rates.in\n");
+    }
     CoolData.NumberOfTemperatureBins = index;
     CoolData.TemperatureEnd = enzo::pow(10, temp);
 

@@ -81,7 +81,7 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
     while (MovieDataField[nMovieFields] != INT_UNDEFINED && nMovieFields < MAX_MOVIE_FIELDS)
       nMovieFields++;
 
-    if (MovieSkipTimestep != INT_UNDEFINED) {
+    if (MovieSkipTimestep != INT_UNDEFINED && MyProcessorNumber == ROOT_PROCESSOR) {
       if ((header = fopen(headerName, "w")) == NULL)
         ENZO_FAIL("Error in opening movie header.\n");
       enzo::print(header, "MovieVersion = {}\n", movieVersion);
@@ -96,7 +96,7 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
     Eint field;
     Eint nFields = 0;
-    while (MovieDataField[nFields] != INT_UNDEFINED)
+    while (nFields < MAX_MOVIE_FIELDS && MovieDataField[nFields] != INT_UNDEFINED)
       nFields++;
     LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
 
@@ -110,7 +110,7 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
         enzo::copy_str(FieldNames[field], 64, "Temperature");
     }
 
-    char *AmiraFileName = new char[80];
+    char AmiraFileName[MAX_LINE_LENGTH];
     Eint *RefineByArray = new Eint[3];
     bool error = FALSE;
     hid_t DataType = enzo::hdf5_mem_type<Real>();
@@ -135,10 +135,10 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
     enzo::format_to_buf(pid, "_P{:03d}", MyProcessorNumber);
     enzo::format_to_buf(fileID, "{:04d}", NewMovieDumpNumber);
 
-    enzo::copy_str(AmiraFileName, 80, NewMovieName);
-    enzo::append_str(AmiraFileName, 80, fileID);
-    enzo::append_str(AmiraFileName, 80, pid);
-    enzo::append_str(AmiraFileName, 80, ".hdf5");
+    enzo::copy_str(AmiraFileName, NewMovieName);
+    enzo::append_str(AmiraFileName, fileID);
+    enzo::append_str(AmiraFileName, pid);
+    enzo::append_str(AmiraFileName, ".hdf5");
 
     if (Movie3DVolumes > 0) {
       MetaData->AmiraGrid.AMRHDF5Create(AmiraFileName, RefineByArray, DataType, stag, field_type,
@@ -151,12 +151,12 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
       if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL ||
           NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
-        char *AmiraParticleFileName = new char[80];
-        enzo::copy_str(AmiraParticleFileName, 80, NewMovieName);
-        enzo::append_str(AmiraParticleFileName, 80, "Particle");
-        enzo::append_str(AmiraParticleFileName, 80, fileID);
-        enzo::append_str(AmiraParticleFileName, 80, pid);
-        enzo::append_str(AmiraParticleFileName, 80, ".hdf5");
+        char AmiraParticleFileName[MAX_LINE_LENGTH];
+        enzo::copy_str(AmiraParticleFileName, NewMovieName);
+        enzo::append_str(AmiraParticleFileName, "Particle");
+        enzo::append_str(AmiraParticleFileName, fileID);
+        enzo::append_str(AmiraParticleFileName, pid);
+        enzo::append_str(AmiraParticleFileName, ".hdf5");
 
         MetaData->AmiraGrid.AMRHDF5CreateSeparateParticles(
             AmiraParticleFileName, (NewMovieParticleOn > 0), NumberOfParticleAttributes, error);
@@ -164,11 +164,9 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
           enzo::print(stderr, "Error in AMRHDF5Writer.\n");
           return FAIL;
         }
-        delete[] AmiraParticleFileName;
       }
     }
 
-    delete[] AmiraFileName;
     delete[] RefineByArray;
     for (field = 0; field < nFields; field++)
       delete[] FieldNames[field];

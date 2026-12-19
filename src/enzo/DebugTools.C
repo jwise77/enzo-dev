@@ -55,6 +55,10 @@ Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
   // Read until out of lines
 
   FILE *fptr = fopen(filename, "r");
+  if (fptr == NULL) {
+    enzo::print(stderr, "Error opening file {}.\n", filename);
+    return FAIL;
+  }
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     // Read tracer particle parameters
@@ -145,24 +149,7 @@ void WriteSingleCube(Real *array, Eint Dims[], char *string, Eint dNum, Eint gNu
   enzo::print(stderr, "GPFS WriteCube: {} {} [{},{},{}]\n", string, filename, Dims[0], Dims[1],
               Dims[2]);
 
-#define floatdcc double
-  Eint jj = sizeof(floatdcc);
-  switch (jj) {
-    case 0:
-      float_type_id = H5T_NATIVE_INT;
-      break;
-    case 4:
-      float_type_id = enzo::hdf5_mem_type<float>();
-      break;
-    case 8:
-      float_type_id = enzo::hdf5_mem_type<double>();
-      break;
-    case 16:
-      float_type_id = enzo::hdf5_mem_type<long double>();
-      break;
-    default:
-      enzo::print("INCORRECT FLOAT DEFINITION\n");
-  }
+  float_type_id = enzo::hdf5_mem_type<Real>();
 
   //file_id = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   file_id = H5Fcreate(filename, H5F_ACC_EXCL, H5P_DEFAULT, H5P_DEFAULT);

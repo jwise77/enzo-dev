@@ -76,6 +76,10 @@ Eint InitializeHM12Photorates() {
       }
   }
 
+  if (index <= 0) {
+    ENZO_FAIL("InitializeHM12Photorates: no valid redshift bins found in hm12_photorates.dat\n");
+  }
+  RateData.HM12NumberOfRedshiftBins = index;
   RateData.HM12RedshiftLo = RateData.HM12Redshifts[0];
   RateData.HM12RedshiftHi = RateData.HM12Redshifts[RateData.HM12NumberOfRedshiftBins - 1];
 

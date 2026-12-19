@@ -151,25 +151,25 @@ Eint grid::FlagCellsToBeRefinedByShear() {
             }
         LeftOffset *= GridDimension[dim];
         RightOffset *= GridDimension[dim];
-      }  // end loop over dimension
+      }  // end if (GridDimension[dim] > 1)
+    }  // end loop over dimension
 
-      /* Combine all finite differences to determine if criterion is met */
-      for (index = 0; index < size; index++) {
-        // If ideal gas, then calculate local sound speed
-        if (EOSType == 0)
-          c_sound2 = Gamma * pressure[index] / BaryonField[DensNum][index];
+    /* Combine all finite differences to determine if criterion is met */
+    for (index = 0; index < size; index++) {
+      // If ideal gas, then calculate local sound speed
+      if (EOSType == 0)
+        c_sound2 = Gamma * pressure[index] / BaryonField[DensNum][index];
 
-        // If nonideal gas, then assume sound speed is 1
-        else
-          c_sound2 = 1.0;
+      // If nonideal gas, then assume sound speed is 1
+      else
+        c_sound2 = 1.0;
 
-        Shear2 = (DelVel1[index] * DelVel1[index] + DelVel2[index] * DelVel2[index] +
-                  DelVel3[index] * DelVel3[index]) /
-                 (Denom * Denom * c_sound2);
+      Shear2 = (DelVel1[index] * DelVel1[index] + DelVel2[index] * DelVel2[index] +
+                DelVel3[index] * DelVel3[index]) /
+               (Denom * Denom * c_sound2);
 
-        FlaggingField[index] +=
-            (Shear2 > (MinimumShearForRefinement * MinimumShearForRefinement)) ? 1 : 0;
-      }
+      FlaggingField[index] +=
+          (Shear2 > (MinimumShearForRefinement * MinimumShearForRefinement)) ? 1 : 0;
     }
   } else { /* OldShearMethod -- the old method for calculating shear 
                                  (which includes vorticity)

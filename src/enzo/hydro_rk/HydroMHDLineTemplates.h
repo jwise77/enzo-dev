@@ -80,12 +80,16 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
           species[field][i] = (FluxLine[iD][i] >= 0) ? prim[field + neq_prim][iprim]
                                                      : prim[field + neq_prim][iprim + 1];
         }
-        Real sum = 0.0;
-        for (Eint field = 0; field < NSpecies; ++field) {
-          sum += species[field][i];
-        }
-        for (Eint field = 0; field < NSpecies; ++field) {
-          species[field][i] /= sum;
+        if (NoMultiSpeciesButColors != TRUE) {
+          Real sum = 0.0;
+          for (Eint field = 0; field < NSpecies; ++field) {
+            sum += species[field][i];
+          }
+          if (sum > static_cast<Real>(0.0)) {
+            for (Eint field = 0; field < NSpecies; ++field) {
+              species[field][i] /= sum;
+            }
+          }
         }
         for (Eint field = 0; field < NSpecies; ++field) {
           FluxLine[field + neq][i] = FluxLine[iD][i] * species[field][i];

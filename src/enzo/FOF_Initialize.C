@@ -87,8 +87,9 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
   // Sometimes MassUnits is infinite (in cgs) when using single
   // precision, so calculate it in double precision.
 
-  Eint TopGridDims3 =
-      MetaData->TopGridDims[0] * MetaData->TopGridDims[1] * MetaData->TopGridDims[2];
+  const std::int64_t TopGridDims3 = static_cast<std::int64_t>(MetaData->TopGridDims[0]) *
+                                    static_cast<std::int64_t>(MetaData->TopGridDims[1]) *
+                                    static_cast<std::int64_t>(MetaData->TopGridDims[2]);
 
   MassUnits = (double)DensityUnits * pow(LengthUnits, 3.0) / TopGridDims3;
 
@@ -203,7 +204,8 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
     }
 
     for (i = 0; i < NumberOfLocalParticles; i++) {
-      slab = Plocal[i].slab;
+      slab = enzo::min(enzo::max(Plocal[i].slab, Eint(0)), NumberOfProcessors - 1);
+      Plocal[i].slab = slab;
       Nslab_local[slab]++;
 
       /* If we're smoothing the data, have a varying search radius,
@@ -312,20 +314,20 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
     }
     D.Nlocal = TotalRecv;
 
-    // Because we're sending the structures as bytes, multiply
-    // everything by the size of the particle structure (careful about
-    // data types)
+#ifdef USE_MPI
     for (proc = 0; proc < NumberOfProcessors; proc++) {
-      MPI_Nslab_local[proc] = ptype_size * Nslab_local[proc];
-      MPI_Nslab_recv[proc] = ptype_size * Nslab_recv[proc];
-      MPI_disp_local[proc] = ptype_size * disp_local[proc];
-      MPI_disp_recv[proc] = ptype_size * disp_recv[proc];
+      MPI_Nslab_local[proc] = enzo::mpi_count(Nslab_local[proc]);
+      MPI_Nslab_recv[proc] = enzo::mpi_count(Nslab_recv[proc]);
+      MPI_disp_local[proc] = enzo::mpi_count(disp_local[proc]);
+      MPI_disp_recv[proc] = enzo::mpi_count(disp_recv[proc]);
     }
 
     // Now we can do the big collective call
-#ifdef USE_MPI
-    MPI_Alltoallv(Plocal, MPI_Nslab_local, MPI_disp_local, MPI_BYTE, D.P + 1, MPI_Nslab_recv,
-                  MPI_disp_recv, MPI_BYTE, MPI_COMM_WORLD);
+    {
+      FOFScopedMpiType mpi_fof_part(static_cast<int>(ptype_size));
+      MPI_Alltoallv(Plocal, MPI_Nslab_local, MPI_disp_local, mpi_fof_part.type, D.P + 1,
+                    MPI_Nslab_recv, MPI_disp_recv, mpi_fof_part.type, MPI_COMM_WORLD);
+    }
 #endif
 
     delete[] Plocal;

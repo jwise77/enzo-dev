@@ -298,6 +298,7 @@ subroutine sf_deposit_momentum_and_te(d_cell, u_cell, v_cell, w_cell, te_cell, g
   v_cell = v_cell/d_cell
   w_cell = w_cell/d_cell
 
+  ! Note: hydro-only (no B field in signature); if UseMHD != 0, preserve 0.5*B^2/rho separately.
   if (imethod .ne. 2_IKIND .and. idual .eq. 1_IKIND) then
     te_cell = 0.5_RKIND*(u_cell**2 + v_cell**2 + w_cell**2) + ge_cell
   end if

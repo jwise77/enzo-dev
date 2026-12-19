@@ -794,10 +794,18 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     TemporaryField = ifv_temp_field.data();
     TemporaryDensityField = ifv_temp_dens.data();
     Work = ifv_work.data();
+    bool any_null_baryon = false;
+    for (field = 0; field < NumberOfBaryonFields; field++) {
+      if (BaryonField[field] == NULL) {
+        any_null_baryon = true;
+        break;
+      }
+    }
+    if (any_null_baryon) {
+      this->EnsureBaryonSlabCapacity(NumberOfBaryonFields, GridSize, NumberOfBaryonFields);
+    }
     for (field = 0; field < NumberOfBaryonFields; field++) {
       ParentTemp[field] = ifv_parent_temp.data() + static_cast<std::size_t>(field) * u_ptemp;
-      if (BaryonField[field] == NULL)
-        BaryonField[field] = new Real[GridSize];
       if (BaryonField[field] == NULL) {
         ENZO_FAIL("malloc error (out of memory?)\n");
       }
@@ -961,7 +969,10 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
                                                                : FLOAT(1.0));
 
       if (MagneticField[0] == NULL || MagneticField[1] == NULL || MagneticField[2] == NULL) {
-        this->AllocateMHDSlab(false);
+        this->EnsureMHDSlabAdopted();
+        if (MHDFieldSlab_ == NULL) {
+          this->AllocateMHDSlab(false);
+        }
       }
 
       for (field = 0; field < 3; field++) {
@@ -984,8 +995,12 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
         MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
         MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
 
-        if (MagneticField[field] == NULL)
-          MagneticField[field] = new Real[MagneticSize[field]];
+        if (MagneticField[field] == NULL) {
+          this->EnsureMHDSlabAdopted();
+          if (MHDFieldSlab_ == NULL) {
+            this->AllocateMHDSlab(true);
+          }
+        }
 
         for (i = 0; i < MagneticSize[field]; i++)
           MagneticField[field][i] = 1.0;

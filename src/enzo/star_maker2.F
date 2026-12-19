@@ -728,6 +728,8 @@ c
                     w(ic,jc,kc) = (w(ic,jc,kc)*d0 +
      &                   delta(5,ic,jc,kc)) * dratio
                     d(ic,jc,kc) = dnew
+c                   Note: hydro-only (no B field in Fortran signature);
+c                   if UseMHD != 0, preserve 0.5*B^2/rho separately.
                     if (imethod .ne. 2 .and. idual .eq. 1) then
                       te(ic,jc,kc) = 0.5_RKIND*(u(ic,jc,kc)**2 +
      &                     v(ic,jc,kc)**2 + w(ic,jc,kc)**2) +

@@ -118,7 +118,7 @@ Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaD
         }
       }
 
-      if (OutputOnDensity == 1) {
+      if (OutputOnDensity == 1 && IncrementDensityOutput > 0.0) {
         if (log10(CurrentMaximumDensity * DensityUnits) > CurrentDensityOutput) {
           while (log10(CurrentMaximumDensity * DensityUnits) > CurrentDensityOutput) {
             CurrentDensityOutput += IncrementDensityOutput;
@@ -331,7 +331,9 @@ Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaD
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       enzo::print(stderr, "Stopping due to request on level {}\n", level);
       Exit_fptr = fopen("RunFinished", "w");
-      fclose(Exit_fptr);
+      if (Exit_fptr != NULL) {
+        fclose(Exit_fptr);
+      }
     }
     my_exit(EXIT_SUCCESS);
   }

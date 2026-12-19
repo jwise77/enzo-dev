@@ -179,6 +179,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   params->num_grids_local = num_local_grids;
   /* We do things by DataLabel */
 
+  params->num_fields = MAX_NUMBER_OF_BARYON_FIELDS;
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     if (!DataLabel[i]) {
       params->num_fields = i;
@@ -217,6 +218,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
 
   if (yt_set_Parameters(params) != YT_SUCCESS) {
     enzo::print(stderr, "Error in libyt API yt_set_Parameters\n");
+    delete[] par_type_list;
     return FAIL;
   }
 
@@ -324,6 +326,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   yt_get_FieldsPtr(&field_list);
 
   Eint libyt_field_i = 0;
+  params->num_fields = MAX_NUMBER_OF_BARYON_FIELDS;
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     /* This will be out of date when/if a new field is added to DataLables.
          *

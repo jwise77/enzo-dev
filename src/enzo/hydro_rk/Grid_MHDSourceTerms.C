@@ -149,7 +149,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
               DualEnergyFormalism ? BaryonField[GENum][igrid] : static_cast<Real>(0.0), rho, vx, vy,
               vz, Bx, By, Bz, DualEnergyFormalism != 0, true);
 
-          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2);
+          EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, 2, Time);
 
           dtxinv = dtFixed / x;
           dU[iS1][n] += dtxinv * (p + rho * vz * vz);
@@ -181,9 +181,6 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
           dU[iS2][n] += dtFixed * gy * rho;
           dU[iS3][n] += dtFixed * gz * rho;
           dU[iEtot][n] += dtFixed * rho * (gx * vx + gy * vy + gz * vz);
-
-          if (i == 3 && j == 3 && k == 4 && GridLeftEdge[0] == 0.0 && GridLeftEdge[1] == 1.0)
-            enzo::print("StermStart4 old {:g} \n", dU[iS2][n]);
         }
       }
     }
@@ -210,9 +207,6 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
           dU[iEtot][n] -= dtFixed * rho *
                           (GasDragCoefficient * vx * vx + GasDragCoefficient * vy * vy +
                            GasDragCoefficient * vz * vz);
-
-          if (i == 3 && j == 3 && k == 4 && GridLeftEdge[0] == 0.0 && GridLeftEdge[1] == 1.0)
-            enzo::print("StermStart4 old {:g} \n", dU[iS2][n]);
         }
       }
     }
@@ -302,16 +296,22 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
     // the number of additional cells that receive magnetic supernova feedback.
     // assuming the supernova is in the center of one cell
     num_sn_cells_x = (Eint)((sn_radius - 0.5 * CellWidth[0][0]) / CellWidth[0][0]);
-    num_sn_cells_y = (Eint)((sn_radius - 0.5 * CellWidth[1][0]) / CellWidth[1][0]);
-    num_sn_cells_z = (Eint)((sn_radius - 0.5 * CellWidth[2][0]) / CellWidth[2][0]);
+    num_sn_cells_y =
+        (GridRank > 1) ? (Eint)((sn_radius - 0.5 * CellWidth[1][0]) / CellWidth[1][0]) : 0;
+    num_sn_cells_z =
+        (GridRank > 2) ? (Eint)((sn_radius - 0.5 * CellWidth[2][0]) / CellWidth[2][0]) : 0;
 
     for (std::vector<SuperNova>::iterator current_sn = this->MagneticSupernovaList.begin();
          current_sn != this->MagneticSupernovaList.end(); current_sn++) {
       // find index of the cell nearest to the supernova center
       // assuming that supernova in the center of that cell
       center_i = (Eint)((current_sn->getPosition()[0] - GridLeftEdge[0]) / CellWidth[0][0]);
-      center_j = (Eint)((current_sn->getPosition()[1] - GridLeftEdge[1]) / CellWidth[1][0]);
-      center_k = (Eint)((current_sn->getPosition()[2] - GridLeftEdge[2]) / CellWidth[2][0]);
+      center_j = (GridRank > 1)
+                     ? (Eint)((current_sn->getPosition()[1] - GridLeftEdge[1]) / CellWidth[1][0])
+                     : GridStartIndex[1];
+      center_k = (GridRank > 2)
+                     ? (Eint)((current_sn->getPosition()[2] - GridLeftEdge[2]) / CellWidth[2][0])
+                     : GridStartIndex[2];
 
       for (Eint k = center_k - num_sn_cells_z; k <= center_k + num_sn_cells_z; k++) {
         for (Eint j = center_j - num_sn_cells_y; j <= center_j + num_sn_cells_y; j++) {
@@ -320,8 +320,8 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
             if ((k >= GridStartIndex[2]) && (k <= GridEndIndex[2]) && (j >= GridStartIndex[1]) &&
                 (j <= GridEndIndex[1]) && (i >= GridStartIndex[0]) && (i <= GridEndIndex[0])) {
               dx = CellWidth[0][0] * (Real)(i - center_i);
-              dy = CellWidth[1][0] * (Real)(j - center_j);
-              dz = CellWidth[2][0] * (Real)(k - center_k);
+              dy = (GridRank > 1) ? CellWidth[1][0] * (Real)(j - center_j) : Real(0.0);
+              dz = (GridRank > 2) ? CellWidth[2][0] * (Real)(k - center_k) : Real(0.0);
 
               S = current_sn->getSourceTerms(dx, dy, dz, Time);
 

@@ -176,7 +176,7 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
 
       for (i = 0; i < kNumOutputParticleCategories; i++) {
         ListOfParticles *TempList = ListOfParticlesHead[i];
-        ListOfParticlesHead[i] = new ListOfParticles;
+        ListOfParticlesHead[i] = new ListOfParticles{};
         ListOfParticlesHead[i]->NextList = TempList;
       }
 
@@ -228,10 +228,10 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
     enzo::print("Writing particle data to {}.\n", OutputFileName);
   }
 
-  char *logname = new char[9];
-  enzo::copy_str(logname, 9, "OAPD.log");
-  log_fptr = fopen(logname, "a");
-  delete[] logname;
+  log_fptr = fopen("OAPD.log", "a");
+  if (log_fptr == NULL) {
+    io_log = 0;
+  }
 
   for (i = 0; i < kNumOutputParticleCategories; i++) {
     char FileName[MAX_LINE_LENGTH];
@@ -781,6 +781,15 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
       }
 
       delete[] buffer;
+      for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+        delete[] FullList.ParticlePosition[dim];
+        delete[] FullList.ParticleVelocity[dim];
+      }
+      delete[] FullList.ParticleRadius;
+      for (j = 0; j < FullList.NumberOfValues; j++) {
+        delete[] FullList.ParticleValue[j];
+      }
+      delete[] FullList.ParticleIndex;
 
     }  // end: if (TotalNumberOfParticles[i] > 0)
 
@@ -793,7 +802,28 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
 
   }  // end: loop over dark matter/baryon particle lists
 
-  fclose(log_fptr);
+  for (i = 0; i < kNumOutputParticleCategories; i++) {
+    ListOfParticles *Temp = ListOfParticlesHead[i];
+    while (Temp != NULL) {
+      ListOfParticles *Next = Temp->NextList;
+      for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+        delete[] Temp->ParticlePosition[dim];
+        delete[] Temp->ParticleVelocity[dim];
+      }
+      delete[] Temp->ParticleRadius;
+      for (j = 0; j < Temp->NumberOfValues; j++) {
+        delete[] Temp->ParticleValue[j];
+      }
+      delete[] Temp->ParticleIndex;
+      delete Temp;
+      Temp = Next;
+    }
+    ListOfParticlesHead[i] = NULL;
+  }
+
+  if (log_fptr != NULL) {
+    fclose(log_fptr);
+  }
 
   return SUCCESS;
 }

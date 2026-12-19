@@ -660,11 +660,11 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 #ifdef MEM_TRACE
 
     /*
-  MPI_Datatype DataTypeInt = (sizeof(Eint64) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
-  MPI_Arg ThisTask;
-  MPI_Arg TaskCount;
-  MPI_Arg Count = 1;
-  MPI_Arg stat;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<std::int64_t>();
+  int ThisTask;
+  int TaskCount;
+  int Count = 1;
+  int stat;
 
   stat = MPI_Comm_size(MPI_COMM_WORLD, &TaskCount);
   stat = MPI_Comm_rank(MPI_COMM_WORLD, &ThisTask);
@@ -672,7 +672,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
 
   if (ThisTask == 0 ) {
     for ( i = 0; i < TaskCount; i++) {
-      fprintf(stderr, "TaskMemory : Task %" ISYM"  Memory %" ISYM"\n", i, TaskMemory[i]);
+      enzo::print(stderr, "TaskMemory : Task {}  Memory {}\n", i, TaskMemory[i]);
     }
   }
 */

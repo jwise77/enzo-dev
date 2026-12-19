@@ -98,6 +98,18 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   rho = ThisGrid->GridData->AccessDensity();
   if (rho == NULL)
     ENZO_FAIL("gFLDSplit Evolve: could not obtain density");
+  Bx = NULL;
+  By = NULL;
+  Bz = NULL;
+  if (UseMHD) {
+    Eint B1Num = -1, B2Num = -1, B3Num = -1;
+    if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
+        B2Num >= 0 && B3Num >= 0) {
+      Bx = ThisGrid->GridData->AccessBaryonField(B1Num);
+      By = ThisGrid->GridData->AccessBaryonField(B2Num);
+      Bz = ThisGrid->GridData->AccessBaryonField(B3Num);
+    }
+  }
   if (DualEnergyFormalism) {
     eh = ThisGrid->GridData->AccessGasEnergy();
     if (eh == NULL)
@@ -208,7 +220,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
   UMaxVals[1] = sqrt(UMaxVals[1]);
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int one = 1;
   Real dtmp;
   MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
@@ -557,7 +569,7 @@ Eint gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur) {
   Eint i;
   if (Nchem > 0)
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
-      sol_HI[i] = enzo::min(enzo::max(sol_HI[i], epsilon2), rho[i] * HFrac);
+      sol_HI[i] = enzo::min(enzo::max(sol_HI[i], epsilon2), (rho[i] * HFrac) / NiScale);
   if (Nchem > 1) {
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       sol_HeI[i] = enzo::max(sol_HeI[i], epsilon2);

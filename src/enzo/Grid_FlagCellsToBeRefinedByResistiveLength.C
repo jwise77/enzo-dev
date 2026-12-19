@@ -47,16 +47,16 @@ Eint grid::FlagCellsToBeRefinedByResistiveLength() {
   Real *By = BaryonField[ctx.mhd.B2];
   Real *Bz = BaryonField[ctx.mhd.B3];
 
-  for (Eint k = GridStartIndex[2]; k < GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {
-      for (Eint i = GridStartIndex[0]; i < GridEndIndex[0]; i++) {
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
         igrid = (j + k * GridDimension[1]) * GridDimension[0] + i;
         xpo = (j + k * GridDimension[1]) * GridDimension[0] + (i + 1);
         xmo = (j + k * GridDimension[1]) * GridDimension[0] + (i - 1);
-        ypo = (j + 1 + k * GridDimension[1]) * GridDimension[0] + i;
-        ymo = (j - 1 + k * GridDimension[1]) * GridDimension[0] + i;
-        zpo = (j + (k + 1) * GridDimension[1]) * GridDimension[0] + i;
-        zmo = (j + (k - 1) * GridDimension[1]) * GridDimension[0] + i;
+        ypo = (GridRank > 1) ? (j + 1 + k * GridDimension[1]) * GridDimension[0] + i : igrid;
+        ymo = (GridRank > 1) ? (j - 1 + k * GridDimension[1]) * GridDimension[0] + i : igrid;
+        zpo = (GridRank > 2) ? (j + (k + 1) * GridDimension[1]) * GridDimension[0] + i : igrid;
+        zmo = (GridRank > 2) ? (j + (k - 1) * GridDimension[1]) * GridDimension[0] + i : igrid;
 
         curlBx = ((Bz[ypo] - Bz[ymo]) - (By[zpo] - By[zmo])) / 2.;
         curlBy = ((Bx[zpo] - Bx[zmo]) - (Bz[xpo] - Bz[xmo])) / 2.;

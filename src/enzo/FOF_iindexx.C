@@ -27,7 +27,7 @@ void iindexx(Eint n, Eint arr[], Eint indx[]) {
       for (j = l + 1; j <= ir; j++) {
         indxt = indx[j];
         a = arr[indxt];
-        for (i = j - 1; i >= 1; i--) {
+        for (i = j - 1; i >= l; i--) {
           if (arr[indx[i]] <= a)
             break;
           indx[i + 1] = indx[i];

@@ -65,7 +65,8 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
 
     Index = Index0;
     for (i = 0; i < NumberOfParticles; i++, Index++) {
-      P[Index].slab = (Eint)(ParticlePosition[0][i] * NumberOfProcessors);
+      const Eint raw_slab = static_cast<Eint>(ParticlePosition[0][i] * NumberOfProcessors);
+      P[Index].slab = enzo::min(enzo::max(raw_slab, Eint(0)), NumberOfProcessors - 1);
 
       P[Index].Mass = ParticleMass[i] * MassConv;
 

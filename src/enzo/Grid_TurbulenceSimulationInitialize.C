@@ -293,10 +293,13 @@ Eint grid::TurbulenceSimulationInitializeGrid(
           }
         }
         if (UseMHDCT == TRUE && TurbulenceSimulationMagneticNames[0] == NULL) {
-          for (Eint field = 0; field < 3; field++) {
-            if (MagneticField[field] == NULL) {
-              MagneticField[field] = new Real[MagneticSize[field]];
+          if (MagneticField[0] == NULL || MagneticField[1] == NULL || MagneticField[2] == NULL) {
+            this->EnsureMHDSlabAdopted();
+            if (MHDFieldSlab_ == NULL) {
+              this->AllocateMHDSlab(true);
             }
+          }
+          for (Eint field = 0; field < 3; field++) {
             for (i = 0; i < MagneticSize[field]; i++)
               MagneticField[field][i] = TurbulenceSimulationInitialMagneticField[field];
           }  //field

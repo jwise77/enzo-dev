@@ -57,8 +57,10 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   if (debug) {
     enzo::print(stderr, "Dumping FLD module parameters to file RTdump.params\n");
     FILE *fptr = fopen("RTdump.params", "w");
-    this->WriteParameters(fptr);
-    fclose(fptr);
+    if (fptr != NULL) {
+      this->WriteParameters(fptr);
+      fclose(fptr);
+    }
   }
 
   Real rmstmp, inftmp;
@@ -91,38 +93,38 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
     }
   }
 
-  char *ofile = new char[160];
-  char *tmp_str = new char[64];
-  char *tmp_str2 = new char[64];
+  char ofile[160];
+  char tmp_str[64];
+  char tmp_str2[64];
   for (Eint ns = 0; ns <= Nchem + 1; ns++) {
-    enzo::format_to_buf(tmp_str, 64, "{}", ns);
+    enzo::format_to_buf(tmp_str, "{}", ns);
 
-    enzo::format_to_buf(ofile, 160, "u0_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "u0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing U0({}) to {}\n", ns, ofile);
     U0->writeall(ofile, ns);
 
-    enzo::format_to_buf(ofile, 160, "u_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "u_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing u({}) to {}\n", ns, ofile);
     ucur->writeall(ofile, ns);
 
-    enzo::format_to_buf(ofile, 160, "rhs0_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "rhs0_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing rhs0({}) to {}\n", ns, ofile);
     rhs0->writeall(ofile, ns);
 
-    enzo::format_to_buf(ofile, 160, "rhs_{}.vec", tmp_str);
+    enzo::format_to_buf(ofile, "rhs_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile, ns);
 
     for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
-      enzo::format_to_buf(tmp_str2, 64, "{}", ns2);
-      enzo::copy_str(ofile, 160, "Lblock_");
-      enzo::append_str(ofile, 160, tmp_str);
-      enzo::append_str(ofile, 160, tmp_str2);
-      enzo::append_str(ofile, 160, ".vec");
+      enzo::format_to_buf(tmp_str2, "{}", ns2);
+      enzo::copy_str(ofile, "Lblock_");
+      enzo::append_str(ofile, tmp_str);
+      enzo::append_str(ofile, tmp_str2);
+      enzo::append_str(ofile, ".vec");
       if (debug)
         enzo::print(stderr, "  writing Lblock({},{}) to {}\n", ns, ns2, ofile);
       (L[ns])->writeall(ofile, ns2);
@@ -146,13 +148,13 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "  Energy mean opacity: rms = {:g}, max = {:g}\n", rmstmp, inftmp);
 
-  enzo::copy_str(ofile, 160, "opacityP");
-  enzo::append_str(ofile, 160, ".vec");
+  enzo::copy_str(ofile, "opacityP");
+  enzo::append_str(ofile, ".vec");
   if (debug)
     enzo::print(stderr, "  writing Planck mean opacity to {}\n", ofile);
   Opacities.writeall(ofile, 0);
-  enzo::copy_str(ofile, 160, "opacityE");
-  enzo::append_str(ofile, 160, ".vec");
+  enzo::copy_str(ofile, "opacityE");
+  enzo::append_str(ofile, ".vec");
   if (debug)
     enzo::print(stderr, "  writing Energy mean opacity to {}\n", ofile);
   Opacities.writeall(ofile, 1);
@@ -164,15 +166,12 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
     inftmp = tmp3->infnorm_component(ns);
     if (debug)
       enzo::print(stderr, "  f({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
-    enzo::format_to_buf(tmp_str, 64, "{}", ns);
-    enzo::format_to_buf(ofile, 160, "fu_{}.vec", tmp_str);
+    enzo::format_to_buf(tmp_str, "{}", ns);
+    enzo::format_to_buf(ofile, "fu_{}.vec", tmp_str);
     if (debug)
       enzo::print(stderr, "  writing f({}) to {}\n", ns, ofile);
     tmp3->writeall(ofile, ns);
   }
-  delete[] ofile;
-  delete[] tmp_str;
-  delete[] tmp_str2;
 
   return SUCCESS;
 }

@@ -225,10 +225,15 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
   if (enzo::abs(gm1) <= static_cast<Real>(10.0) * enzo::real_epsilon) {
     return static_cast<Real>(1.0);
   }
+  if (num_dens <= static_cast<Real>(0.0)) {
+    return gamma;
+  }
   Real gamma_h2_inv = static_cast<Real>(2.5);
-  if (n_h2 / num_dens > static_cast<Real>(1.0e-3)) {
+  if (temp > static_cast<Real>(0.0) && n_h2 / num_dens > static_cast<Real>(1.0e-3)) {
     const Real x = static_cast<Real>(6100.0) / temp;
-    if (x < static_cast<Real>(10.0)) {
+    if (x < static_cast<Real>(1.0e-3)) {
+      gamma_h2_inv = static_cast<Real>(3.5);
+    } else if (x < static_cast<Real>(10.0)) {
       const Real ex = enzo::exp(x);
       const Real exm1 = ex - static_cast<Real>(1.0);
       gamma_h2_inv = static_cast<Real>(0.5) *

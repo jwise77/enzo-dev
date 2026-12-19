@@ -13,8 +13,8 @@ Real ngb_treefind(FOF_particle_data *P, double xyz[3], Eint desngb, Real hguess,
                   Real **r2listback);
 
 struct NODE {
-  Real center[3], len; /* center and sidelength of treecubes */
-  Real xmin[3], xmax[3];
+  double center[3], len; /* center and sidelength of treecubes */
+  double xmin[3], xmax[3];
   Eint count; /* total # of particles in cell      */
   NODE *father, *suns[8];
   Eint first; /* index of first particle           */

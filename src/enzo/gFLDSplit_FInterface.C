@@ -114,7 +114,7 @@ Eint gFLDSplit::SetupSystem(double *mat, double *rhs, Real *rhsnorm, Real *E0, R
   // (since I perform no MPI in F90 modules)
   Real rhssum = 0.0;
 #ifdef USE_MPI
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   MPI_Allreduce(rhsnorm, &rhssum, 1, DataType, MPI_SUM, MPI_COMM_WORLD);
 #else
   rhssum = *rhsnorm;
