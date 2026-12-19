@@ -144,13 +144,13 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
   const double mass_msun = this->ReturnMass() * MassConversion / SolarMass;  // Msun
 
 #if STELLAR
-  static Real ptime = 0.0;
+  FLOAT ptime = this->LastStellarEvalTime;
   if (this->ParticleClass == POPIII || this->ParticleClass == SMS) {
     this->RadiationLifetime = 1e6 * yr_s / TimeUnits;   // Code Time
     this->LuminosityPerSolarMass = 6.696798e49 / 40.0;  // In physical units
 
     Real smdot = this->CurrentAccretionRate() * MassUnits / TimeUnits;
-    Real dt_enzo = Time - ptime;
+    Real dt_enzo = static_cast<Real>(Time - ptime);
     Real slum = 0.0, rad = 0.0;
     if (ptime > 0.0 && mass_msun > 0.0) {
       FORTRAN_NAME(stellar)(&smdot, &dt_enzo, &slum, &rad);
@@ -159,7 +159,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
       this->LuminosityPerSolarMass = 1e10;
     }
   }
-  ptime = Time;
+  this->LastStellarEvalTime = Time;
   return SUCCESS;
 #endif
 

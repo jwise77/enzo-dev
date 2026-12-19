@@ -33,6 +33,7 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "TopGridData.h"
+#include "EnzoOpenMP.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
@@ -198,28 +199,42 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
           std::sort(tasks.begin(), tasks.end(),
                     [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
         }
+        enzo_omp::ParallelExceptionGuard copy_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
 #endif
         for (Eint ti = 0; ti < ntasks; ti++) {
-          grid *dst = tasks[ti].dst;
-          const auto &srcs = *(tasks[ti].srcs);
-          const Eint fs = tasks[ti].f_start;
-          const Eint fe = tasks[ti].f_end;
-          FLOAT LocalZero[] = {0, 0, 0};
-          for (grid *src : srcs) {
-            dst->CopyZonesFromGridFields(src, LocalZero, fs, fe);
-          }
+          copy_exc.run([&]() -> Eint {
+            grid *dst = tasks[ti].dst;
+            const auto &srcs = *(tasks[ti].srcs);
+            const Eint fs = tasks[ti].f_start;
+            const Eint fe = tasks[ti].f_end;
+            FLOAT LocalZero[] = {0, 0, 0};
+            for (grid *src : srcs) {
+              if (dst->CopyZonesFromGridFields(src, LocalZero, fs, fe) == FAIL) {
+                return FAIL;
+              }
+            }
+            return SUCCESS;
+          });
+        }
+        if (copy_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in CopyZonesFromGridFields.\n");
         }
       }
 
+      enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid > 1 && !use_gpu) schedule(dynamic, 1)
 #endif
       for (Eint og = 0; og < EndGrid; og++) {
-        if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
-          old_grids[og]->DeleteAllFields();
+        del_exc.run([&]() -> Eint {
+          if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
+            old_grids[og]->DeleteAllFields();
+          return SUCCESS;
+        });
       }
+      del_exc.check_or_rethrow();
     } else {
       for (Temp = FirstGrid, gridcount = 0; Temp && gridcount < EndGrid;
            Temp = Temp->NextGridThisLevel, gridcount++) {

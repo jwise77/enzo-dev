@@ -88,26 +88,32 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
       if (ndesc >= 4) {
         g_enzo_atomic_deposit_baryons = true;
         Eint desc_failed = FALSE;
+        enzo_omp::ParallelExceptionGuard desc_exc;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 1)
 #endif
         for (Eint di = 0; di < ndesc; di++) {
-          HierarchyEntry *cur = desc[di];
-          cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
-          for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
-               sub = sub->NextGridThisLevel) {
-            cur->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0,
-                                                    FALSE, TRUE);
-          }
-          if (cur->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
+          desc_exc.run([&]() -> Eint {
+            HierarchyEntry *cur = desc[di];
+            cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE,
+                                                    TRUE);
+            for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
+                 sub = sub->NextGridThisLevel) {
+              cur->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0,
+                                                      FALSE, TRUE);
+            }
+            if (cur->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            desc_failed = TRUE;
-          }
+              desc_failed = TRUE;
+              return FAIL;
+            }
+            return SUCCESS;
+          });
         }
         g_enzo_atomic_deposit_baryons = false;
-        if (desc_failed) {
+        if (desc_exc.check_or_rethrow() == FAIL || desc_failed) {
           ENZO_FAIL("Error in parallel DepositBaryonsChildren.\n");
         }
       } else {

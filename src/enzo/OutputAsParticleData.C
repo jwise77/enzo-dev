@@ -165,11 +165,12 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
 
   /* Error check. */
 
-  /* Initialize Particle List info */
+  /* Initialize Particle List info (3 output categories: .gas, .dm, .star). */
 
-  ListOfParticles *ListOfParticlesHead[NUM_PARTICLE_TYPES];
-  Eint TotalNumberOfParticles[NUM_PARTICLE_TYPES];
-  for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
+  constexpr Eint kNumOutputParticleCategories = 3;
+  ListOfParticles *ListOfParticlesHead[kNumOutputParticleCategories];
+  Eint TotalNumberOfParticles[kNumOutputParticleCategories];
+  for (i = 0; i < kNumOutputParticleCategories; i++) {
     ListOfParticlesHead[i] = NULL;
     TotalNumberOfParticles[i] = 0;
   }
@@ -193,10 +194,10 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
     while (Temp != NULL) {
       /* Allocate a new ListOfParticles for this grid. */
 
-      for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
-        ListOfParticles *Temp = ListOfParticlesHead[i];
+      for (i = 0; i < kNumOutputParticleCategories; i++) {
+        ListOfParticles *TempList = ListOfParticlesHead[i];
         ListOfParticlesHead[i] = new ListOfParticles;
-        ListOfParticlesHead[i]->NextList = Temp;
+        ListOfParticlesHead[i]->NextList = TempList;
       }
 
       /* Set particle density. */
@@ -228,7 +229,7 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
       Temp->GridData->OutputAsParticleData(RegionLeft, RegionRight, ListOfParticlesHead,
                                            BaseRadius);
 
-      for (i = 0; i < NUM_PARTICLE_TYPES; i++)
+      for (i = 0; i < kNumOutputParticleCategories; i++)
         TotalNumberOfParticles[i] += ListOfParticlesHead[i]->NumberOfParticles;
 
       /* Next grid on this level. */
@@ -252,7 +253,7 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
   log_fptr = fopen(logname, "a");
   delete[] logname;
 
-  for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
+  for (i = 0; i < kNumOutputParticleCategories; i++) {
     char FileName[MAX_LINE_LENGTH];
     enzo::copy_str(FileName, OutputFileName);
 

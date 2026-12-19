@@ -54,6 +54,7 @@
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "AMRH5writer.h"
+#include "EnzoScratchPool.h"
 
 void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 
@@ -88,8 +89,6 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadOnly);
-
   /* Exit if last timestep, but not called from WriteDataHierarchy */
   if (!lastMovieStep && Time >= StopTime)
     return SUCCESS;
@@ -112,6 +111,10 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     if (Left[dim] >= Right[dim])
       return SUCCESS;
   }
+
+  this->RequireOnHost(enzo::target::kAllFields, MovieVertexCentered
+                                                    ? enzo::target::AccessMode::kReadWrite
+                                                    : enzo::target::AccessMode::kReadOnly);
 
   Eint nFields = 0;
   Eint NeedTemperature = FALSE;
@@ -250,17 +253,24 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     doubleGridLeftEdge[dim] = (double)GridLeftEdge[dim];
   }
 
+  enzo::ScratchScope movie_scratch;
   if (NeedTemperature == TRUE) {
-    temperature = new Real[allsize];
+    temperature = movie_scratch.alloc<Real>(static_cast<std::size_t>(allsize));
 
     if (this->ComputeTemperatureField(temperature) == FAIL) {
       enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
       return FAIL;
     }
 
-    BaryonField[TemperatureField] = new Real[allsize];
-    for (i = 0; i < allsize; i++)
-      BaryonField[TemperatureField][i] = temperature[i];
+    if (MovieVertexCentered && Movie3DVolumes > 0) {
+      if (NumberOfBaryonFields > 0) {
+        this->EnsureBaryonSlabCapacity(TemperatureField + 1, allsize, NumberOfBaryonFields);
+      } else {
+        BaryonField[TemperatureField] = new Real[allsize];
+      }
+      for (i = 0; i < allsize; i++)
+        BaryonField[TemperatureField][i] = temperature[i];
+    }
   }
 
   Eint field_num;
@@ -285,6 +295,9 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
 
         if (this->ComputeVertexCenteredField(field_num) == FAIL) {
           enzo::print(stderr, "Error in grid->ComputeVertexCenteredField.\n");
+          if (NeedTemperature == TRUE && BaryonField[TemperatureField] != NULL) {
+            this->FreeBaryonFieldSlot(TemperatureField);
+          }
           return FAIL;
         }
 
@@ -296,7 +309,8 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
         /* CELL-CENTERED DATA */
 
         temp = new Real[size];
-        ThisField = BaryonField[field_num];
+        ThisField =
+            (MovieDataField[field] == TEMPERATURE_FIELD) ? temperature : BaryonField[field_num];
 
         for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
           for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -540,7 +554,6 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
   /* Clean up */
 
   if (NeedTemperature == TRUE) {
-    delete[] temperature;
     if (BaryonField[TemperatureField] != NULL) {
       this->FreeBaryonFieldSlot(TemperatureField);
     }

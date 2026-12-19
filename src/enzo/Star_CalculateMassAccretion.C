@@ -25,6 +25,7 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
+#include "EnzoScratchPool.h"
 
 Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
   if ((this->type != BlackHole && this->type != MBH) || (this->CurrentGrid == NULL))
@@ -32,6 +33,11 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
 
   if (this->type == MBH && MBHAccretion == 0)
     return SUCCESS;
+
+  if (CurrentGrid->ReturnProcessorNumber() != MyProcessorNumber)
+    return SUCCESS;
+
+  CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   const Eint AccretionType = LOCAL_ACCRETION;
   FLOAT time = CurrentGrid->OldTime;
@@ -68,10 +74,18 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= CurrentGrid->GridDimension[dim];
-    igrid[dim] = (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[0][0]);
+    if (dim < CurrentGrid->GridRank) {
+      const Eint raw_idx =
+          (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[dim][0]);
+      const Eint max_idx = CurrentGrid->GridEndIndex[dim] - CurrentGrid->GridStartIndex[dim];
+      igrid[dim] = enzo::max(Eint(0), enzo::min(raw_idx, max_idx));
+    } else {
+      igrid[dim] = 0;
+    }
   }
 
-  temperature = new Real[size];
+  enzo::ScratchScope temp_scratch;
+  temperature = temp_scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (CurrentGrid->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in ComputeTemperatureField.\n");
   }
@@ -101,23 +115,30 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
         number_density += CurrentGrid->BaryonField[HMNum][index] +
                           0.5 * (CurrentGrid->BaryonField[H2INum][index] +
                                  CurrentGrid->BaryonField[H2IINum][index]);
-      mu = density / number_density;
+      mu = (number_density > 0.0) ? (density / number_density) : Mu;
     }
 
     c_s = sqrt(Gamma * kboltz * temperature[index] / (mu * mh));
     old_mass = (Real)(this->Mass);
 
     // Calculate gas relative velocity (cm/s)
+    const Eint vel_nums[3] = {Vel1Num, Vel2Num, Vel3Num};
     v_rel = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num + dim][index];
+      if (dim < CurrentGrid->GridRank && vel_nums[dim] >= 0) {
+        delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[vel_nums[dim]][index];
+      } else {
+        delta_vel[dim] = vel[dim];
+      }
       v_rel += delta_vel[dim] * delta_vel[dim];
     }
     v_rel = sqrt(v_rel) * VelocityUnits;
 
     // Calculate accretion rate in SolarMass/s
-    mdot = 4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
-           (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
+    const Real v2_sum = c_s * c_s + v_rel * v_rel;
+    mdot = (v2_sum > 0.0) ? (4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
+                             (density * DensityUnits) / enzo::pow(v2_sum, 1.5))
+                          : Real(0.0);
 
     //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
 
@@ -177,13 +198,18 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
         number_density += CurrentGrid->BaryonField[HMNum][index] +
                           0.5 * (CurrentGrid->BaryonField[H2INum][index] +
                                  CurrentGrid->BaryonField[H2IINum][index]);
-      mu = density / number_density;
+      mu = (number_density > 0.0) ? (density / number_density) : Mu;
     }
 
     // Calculate gas relative velocity (cm/s)
+    const Eint vel_nums[3] = {Vel1Num, Vel2Num, Vel3Num};
     v_rel = 0.0;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[Vel1Num + dim][index];
+      if (dim < CurrentGrid->GridRank && vel_nums[dim] >= 0) {
+        delta_vel[dim] = vel[dim] - CurrentGrid->BaryonField[vel_nums[dim]][index];
+      } else {
+        delta_vel[dim] = vel[dim];
+      }
       v_rel += delta_vel[dim] * delta_vel[dim];
     }
     v_rel = sqrt(v_rel) * VelocityUnits;
@@ -203,8 +229,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
     old_mass = (Real)(this->Mass);
 
     // Calculate accretion rate in SolarMass/s
-    mdot = 4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
-           (density * DensityUnits) / enzo::pow(c_s * c_s + v_rel * v_rel, 1.5);
+    const Real v2_sum = c_s * c_s + v_rel * v_rel;
+    mdot = (v2_sum > 0.0) ? (4.0 * PI * GravConst * GravConst * (old_mass * old_mass * SolarMass) *
+                             (density * DensityUnits) / enzo::pow(v2_sum, 1.5))
+                          : Real(0.0);
 
     /* For MBH, MBHAccretingMassRatio is implemented; when we resolve Bondi radius, 
        the local density used to calculate mdot can be higher than what was supposed 
@@ -214,8 +242,8 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
        (similar to Wang et al. 2009) -Ji-hoon Kim, Sep.2009 */
 
     mdot_original = mdot;
-    BondiRadius =
-        2.0 * GravConst * old_mass * SolarMass / (c_s * c_s + v_rel * v_rel) / LengthUnits;
+    BondiRadius = (v2_sum > 0.0) ? (2.0 * GravConst * old_mass * SolarMass / v2_sum / LengthUnits)
+                                 : Real(0.0);
 
     if (MBHAccretingMassRatio > 0) {
       mdot *= MBHAccretingMassRatio;
@@ -404,8 +432,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
       }
 
       // specific gas angular momentum in: Mpc * km/s
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-        gas_angmom[dim] /= total_gas_mass;
+      if (total_gas_mass > 0.0) {
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          gas_angmom[dim] /= total_gas_mass;
+      }
 
       // the specific angular momentum in Keplerian orbit in: Mpc * km/s
       double Keplerian_angmom =
@@ -450,7 +480,10 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
        just use the actual converging mass into the cell to calculate mdot */
 
     if (MBHAccretion == 8 || MBHAccretion == 18) {
-      Eint index_i1, index_j1, index_k1, index_i2, index_j2, index_k2, divergence;
+      if (CurrentGrid->GridRank != 3)
+        ENZO_FAIL("Converging mass flow accretion requires 3D.");
+      Eint index_i1, index_j1, index_k1, index_i2, index_j2, index_k2;
+      Real divergence = 0.0;
       index_i1 = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] +
                   igrid[1] + CurrentGrid->GridStartIndex[1]) *
                      CurrentGrid->GridDimension[0] +
@@ -477,19 +510,17 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
                  igrid[0] + CurrentGrid->GridStartIndex[0];
 
       if (HydroMethod == 2) {
-        divergence = CurrentGrid->BaryonField[Vel1Num + dim][index_i1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index] +
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_j1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index] +
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_k1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index];
+        divergence =
+            CurrentGrid->BaryonField[Vel1Num][index_i1] - CurrentGrid->BaryonField[Vel1Num][index] +
+            CurrentGrid->BaryonField[Vel2Num][index_j1] - CurrentGrid->BaryonField[Vel2Num][index] +
+            CurrentGrid->BaryonField[Vel3Num][index_k1] - CurrentGrid->BaryonField[Vel3Num][index];
       } else {
-        divergence = CurrentGrid->BaryonField[Vel1Num + dim][index_i1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_i2] +
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_j1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_j2] +
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_k1] -
-                     CurrentGrid->BaryonField[Vel1Num + dim][index_k2];
+        divergence = CurrentGrid->BaryonField[Vel1Num][index_i1] -
+                     CurrentGrid->BaryonField[Vel1Num][index_i2] +
+                     CurrentGrid->BaryonField[Vel2Num][index_j1] -
+                     CurrentGrid->BaryonField[Vel2Num][index_j2] +
+                     CurrentGrid->BaryonField[Vel3Num][index_k1] -
+                     CurrentGrid->BaryonField[Vel3Num][index_k2];
       }
 
       // Calculate accretion rate in SolarMass/s
@@ -538,8 +569,6 @@ Eint Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
   if (AccretionType == BONDI_ACCRETION || AccretionType == RADIAL_ACCRETION) {
     ENZO_VFAIL("AccretionType = {} not implemented yet.\n", AccretionType);
   }
-
-  delete[] temperature;
 
   return SUCCESS;
 }

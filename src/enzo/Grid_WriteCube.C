@@ -93,8 +93,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
     case 16:
       FLOAT_type_id = enzo::hdf5_mem_type<long double>();
-      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
-      H5Tset_size(FILE_type_id, 16);
+      FILE_type_id = enzo::hdf5_file_type<long double>();
       break;
 
     default:
@@ -134,7 +133,34 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
     }
   }
 
-  if (MyProcessorNumber == ProcessorNumber) {
+  auto open_or_create_cube_dataset = [&](const char *fname, const char *dname, hid_t ftype,
+                                         hid_t fdsp, hid_t &out_fid, hid_t &out_did) {
+    bool exists = false;
+    if (grid_id > 1) {
+      if (FILE *probe = fopen(fname, "rb")) {
+        fclose(probe);
+        exists = true;
+      }
+    }
+    if (exists) {
+      out_fid = H5Fopen(fname, H5F_ACC_RDWR, H5P_DEFAULT);
+      if (out_fid == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+      out_did = H5Dopen(out_fid, dname);
+    } else {
+      out_fid = H5Fcreate(fname, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+      if (out_fid == h5_error) {
+        my_exit(EXIT_FAILURE);
+      }
+      out_did = H5Dcreate(out_fid, dname, ftype, fdsp, H5P_DEFAULT);
+    }
+    if (out_did == h5_error) {
+      my_exit(EXIT_FAILURE);
+    }
+  };
+
+  {
 #ifdef USE_MPI
     MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
 #endif
@@ -154,7 +180,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
       pof[ipe] = 0;
     }
 
-    nop[MyProcessorNumber] = NumberOfParticles;
+    nop[MyProcessorNumber] = (MyProcessorNumber == ProcessorNumber) ? NumberOfParticles : 0;
 
 #ifdef USE_MPI
     MPI_Allreduce(nop, nopout, Count, DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
@@ -170,15 +196,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
       TCount = TCount + nop[ipe];
     }
 
-    //    fprintf(stderr, "nop %" ISYM": %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", MyProcessorNumber,
-    //      nop[0], nop[1], nop[2], nop[3], nop[4], nop[5], nop[6], nop[7]);
-    //    fprintf(stderr, "pof %" ISYM": %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM" %" ISYM"\n", MyProcessorNumber,
-    //      pof[0], pof[1], pof[2], pof[3], pof[4], pof[5], pof[6], pof[7]);
-    //    fprintf(stderr, "total particle count: %" ISYM"\n", TCount);
-
-    //  fprintf(stderr, "Call Barrier 1 on task %" ISYM", grid %" ISYM"\n", MyProcessorNumber, grid_id);
     CommunicationBarrier();
-    //  fprintf(stderr, "Call Barrier 1 on task %" ISYM", grid %" ISYM" complete\n", MyProcessorNumber, grid_id);
   }
 
   if (MyProcessorNumber == ProcessorNumber) {
@@ -248,17 +266,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        // Set file access template and switch to MPI I/O mode
-
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        // Open or create cube file using independent I/O (only owning rank writes this grid).
 
         mem_dsp_id = H5Screate_simple((std::int32_t)3, InDim, NULL);
         if (mem_dsp_id == h5_error) {
@@ -270,21 +278,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, FieldName, file_type_id, file_dsp_id, file_id,
+                                    dset_id);
 
         // Write out co-ordinate values.  Use the centre of each cell.
 
@@ -345,18 +340,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status =
-            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *)temp);
+            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -376,11 +361,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        h5_status = H5Pclose(xfer_prop_list);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status = H5Fclose(file_id);
         enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
         if (h5_status == h5_error) {
@@ -395,11 +375,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
   }  // if MyProcessorNumber
 
-  if (MyProcessorNumber == ProcessorNumber) {
-    //  fprintf(stderr, "Call Barrier 2 on task %" ISYM", grid %" ISYM"\n", MyProcessorNumber, grid_id);
-    CommunicationBarrier();
-    //  fprintf(stderr, "Call Barrier 2 on task %" ISYM", grid %" ISYM" complete\n", MyProcessorNumber, grid_id);
-  }
+  CommunicationBarrier();
 
   // repeat for temperature
 
@@ -417,17 +393,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        // Set file access template and switch to MPI I/O mode
-
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        // Open or create cube file using independent I/O (only owning rank writes this grid).
 
         mem_dsp_id = H5Screate_simple((std::int32_t)3, InDim, NULL);
         if (mem_dsp_id == h5_error) {
@@ -439,21 +405,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, FieldName, file_type_id, file_dsp_id, file_id,
+                                    dset_id);
 
         // Write out co-ordinate values.  Use the centre of each cell.
 
@@ -523,18 +476,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status =
-            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *)temp);
+            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -550,11 +493,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         h5_status = H5Sclose(file_dsp_id);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(xfer_prop_list);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -618,17 +556,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        // Set file access template and switch to MPI I/O mode
-
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        // Open or create cube file using independent I/O (only owning rank writes this grid).
 
         mem_dsp_id = H5Screate_simple((std::int32_t)3, InDim, NULL);
         if (mem_dsp_id == h5_error) {
@@ -640,21 +568,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id = H5Dcreate(file_id, FieldName, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, FieldName, file_type_id, file_dsp_id, file_id,
+                                    dset_id);
 
         // Write out co-ordinate values.  Use the centre of each cell.
 
@@ -719,18 +634,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status =
-            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *)temp);
+            H5Dwrite(dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -750,11 +655,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        h5_status = H5Pclose(xfer_prop_list);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status = H5Fclose(file_id);
         enzo::print(log_fptr, "H5Fclose: {}\n", h5_status);
         if (h5_status == h5_error) {
@@ -769,11 +669,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
 
   }  // end: if MyProcessor
 
-  if (MyProcessorNumber == ProcessorNumber) {
-    //  fprintf(stderr, "Call Barrier 3 on task %" ISYM", grid %" ISYM"\n", MyProcessorNumber, grid_id);
-    CommunicationBarrier();
-    //  fprintf(stderr, "Call Barrier 3 on task %" ISYM", grid %" ISYM" complete\n", MyProcessorNumber, grid_id);
-  }
+  CommunicationBarrier();
 
   // particles
 
@@ -819,40 +715,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           if (io_log)
             enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-          file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-          if (file_access_template == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
           file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
           if (file_dsp_id == h5_error) {
             my_exit(EXIT_FAILURE);
           }
 
-          file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-          if (file_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          dset_id = H5Dcreate(file_id, PartName, FILE_type_id, file_dsp_id, H5P_DEFAULT);
-          if (dset_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-          if (xfer_prop_list == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
+          open_or_create_cube_dataset(GlueFile, PartName, FILE_type_id, file_dsp_id, file_id,
+                                      dset_id);
 
           l_size = nop[MyProcessorNumber];
 
@@ -881,7 +750,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
             my_exit(EXIT_FAILURE);
           }
 
-          h5_status = H5Dwrite(dset_id, FLOAT_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list,
+          h5_status = H5Dwrite(dset_id, FLOAT_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                                (void *)temp_pointer);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
@@ -898,17 +767,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           }
 
           h5_status = H5Dclose(dset_id);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(file_access_template);
-          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(xfer_prop_list);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
           }
@@ -957,40 +815,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           if (io_log)
             enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-          file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-          if (file_access_template == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
           file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
           if (file_dsp_id == h5_error) {
             my_exit(EXIT_FAILURE);
           }
 
-          file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-          if (file_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          dset_id = H5Dcreate(file_id, PartName, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (dset_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-          if (xfer_prop_list == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
+          open_or_create_cube_dataset(GlueFile, PartName, file_type_id, file_dsp_id, file_id,
+                                      dset_id);
 
           l_size = nop[MyProcessorNumber];
 
@@ -1019,8 +850,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
             my_exit(EXIT_FAILURE);
           }
 
-          h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list,
-                               (void *)temp);
+          h5_status =
+              H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
           }
@@ -1036,17 +867,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           }
 
           h5_status = H5Dclose(dset_id);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(file_access_template);
-          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(xfer_prop_list);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
           }
@@ -1087,40 +907,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
         if (file_dsp_id == h5_error) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id = H5Dcreate(file_id, PartName, file_type_id, file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, PartName, file_type_id, file_dsp_id, file_id,
+                                    dset_id);
 
         l_size = nop[MyProcessorNumber];
 
@@ -1150,7 +943,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         h5_status =
-            H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list, (void *)temp);
+            H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -1166,17 +959,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         h5_status = H5Dclose(dset_id);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(xfer_prop_list);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -1205,7 +987,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         tempPINT = new PINT[NumberOfParticles];
 
         for (i = 0; i < NumberOfParticles; i++)
-          tempint[i] = ParticleNumber[i];
+          tempPINT[i] = ParticleNumber[i];
 
         enzo::copy_str(PartName, "particle_index");
         enzo::copy_str(GlueFile, base_name);
@@ -1216,41 +998,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
         if (file_dsp_id == h5_error) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id =
-            H5Dcreate(file_id, PartName, enzo::hdf5_file_type<PINT>(), file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, PartName, enzo::hdf5_file_type<PINT>(), file_dsp_id,
+                                    file_id, dset_id);
 
         l_size = nop[MyProcessorNumber];
 
@@ -1280,7 +1034,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), mem_dsp_id, file_dsp_id,
-                             xfer_prop_list, (void *)tempPINT);
+                             H5P_DEFAULT, (void *)tempPINT);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -1300,17 +1054,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(xfer_prop_list);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
         enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
         if (h5_status == h5_error) {
@@ -1323,7 +1066,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        delete[] tempint;
+        delete[] tempPINT;
+        tempPINT = NULL;
 
       }  // if output cube active
 
@@ -1344,41 +1088,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         if (io_log)
           enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-        file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-        if (file_access_template == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
         if (file_dsp_id == h5_error) {
           my_exit(EXIT_FAILURE);
         }
 
-        file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-        if (file_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        dset_id =
-            H5Dcreate(file_id, PartName, enzo::hdf5_file_type<Eint>(), file_dsp_id, H5P_DEFAULT);
-        if (dset_id == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-        if (xfer_prop_list == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
+        open_or_create_cube_dataset(GlueFile, PartName, enzo::hdf5_file_type<Eint>(), file_dsp_id,
+                                    file_id, dset_id);
 
         l_size = nop[MyProcessorNumber];
 
@@ -1408,7 +1124,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), mem_dsp_id, file_dsp_id,
-                             xfer_prop_list, (void *)tempint);
+                             H5P_DEFAULT, (void *)tempint);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
         }
@@ -1428,17 +1144,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           my_exit(EXIT_FAILURE);
         }
 
-        h5_status = H5Pclose(file_access_template);
-        enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
-        h5_status = H5Pclose(xfer_prop_list);
-        if (h5_status == h5_error) {
-          my_exit(EXIT_FAILURE);
-        }
-
         h5_status = H5Fflush(file_id, H5F_SCOPE_GLOBAL);
         enzo::print(log_fptr, "H5Fflush: {}\n", h5_status);
         if (h5_status == h5_error) {
@@ -1452,7 +1157,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
         }
 
         delete[] tempint;
-        delete[] tempPINT;
 
       }  // if output cube active
 
@@ -1477,40 +1181,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           if (io_log)
             enzo::print(log_fptr, "GlueFile name = {}\n", GlueFile);
 
-          file_access_template = H5Pcreate(H5P_FILE_ACCESS);
-          if (file_access_template == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_fapl_mpio(file_access_template, MPI_COMM_WORLD, MPI_INFO_NULL);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
           file_dsp_id = H5Screate_simple((std::int32_t)1, &m_size, NULL);
           if (file_dsp_id == h5_error) {
             my_exit(EXIT_FAILURE);
           }
 
-          file_id = H5Fcreate(GlueFile, H5F_ACC_TRUNC, H5P_DEFAULT, file_access_template);
-          if (file_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          dset_id = H5Dcreate(file_id, PartName, file_type_id, file_dsp_id, H5P_DEFAULT);
-          if (dset_id == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          xfer_prop_list = H5Pcreate(H5P_DATASET_XFER);
-          if (xfer_prop_list == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pset_dxpl_mpio(xfer_prop_list, H5FD_MPIO_COLLECTIVE);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
+          open_or_create_cube_dataset(GlueFile, PartName, file_type_id, file_dsp_id, file_id,
+                                      dset_id);
 
           l_size = nop[MyProcessorNumber];
 
@@ -1539,8 +1216,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
             my_exit(EXIT_FAILURE);
           }
 
-          h5_status = H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, xfer_prop_list,
-                               (void *)temp);
+          h5_status =
+              H5Dwrite(dset_id, float_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, (void *)temp);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
           }
@@ -1556,17 +1233,6 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
           }
 
           h5_status = H5Dclose(dset_id);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(file_access_template);
-          enzo::print(log_fptr, "H5Pclose: {}\n", h5_status);
-          if (h5_status == h5_error) {
-            my_exit(EXIT_FAILURE);
-          }
-
-          h5_status = H5Pclose(xfer_prop_list);
           if (h5_status == h5_error) {
             my_exit(EXIT_FAILURE);
           }

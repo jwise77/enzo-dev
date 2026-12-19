@@ -240,7 +240,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
   Eint ForbidNum = 0, iTE = is_nested ? ietot : 0, iGE = 0, iCRD = 0;
   Eint RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
-  enzo::InitsReal *tempbuffer = NULL;
+  Real *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
 
   const herr_t h5_error = -1;
@@ -855,7 +855,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         if (debug)
           enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
 
-        enzo::InitsReal *RingTemp = new enzo::InitsReal[NumberOfParticles];
+        Real *RingTemp = new Real[NumberOfParticles];
         Eint *IntRingTemp = new Eint[NumberOfParticles];
 
         if (CosmologySimulationParticlePositionName != NULL) {
@@ -913,7 +913,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           BitMask[ibm] = BitMaskTrue;
 
         const Eint ppbuffsize = enzo::min(Eint(1024), TotalParticleCount);
-        enzo::InitsReal *TempField = new enzo::InitsReal[ppbuffsize];
+        Real *TempField = new Real[ppbuffsize];
         Eint *IntTempField = new Eint[ppbuffsize];
 
         auto is_masked_in = [&](Eint idx) -> bool {

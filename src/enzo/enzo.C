@@ -493,6 +493,8 @@ int MAIN_NAME(int argc, char *argv[]) {
     }
 
     AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
+    SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
+                                 MetaData.RightFaceBoundaryCondition);
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
@@ -673,10 +675,14 @@ int MAIN_NAME(int argc, char *argv[]) {
         enzo::print(stderr, "Error in Parameter File {}.\n", ParameterFile);
       my_exit(EXIT_FAILURE);
     } else {
+      SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
+                                   MetaData.RightFaceBoundaryCondition);
       if (MyProcessorNumber == ROOT_PROCESSOR)
         enzo::print(stderr, "Successfully read in parameter file {}.\n", ParameterFile);
       //      Exterior.Prepare(TopGrid.GridData);
       AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
+      SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
+                                   MetaData.RightFaceBoundaryCondition);
     }
 
 #ifdef USE_MPI

@@ -215,15 +215,7 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
         const Real BubbleVolume = (4.0 * pi / 3.0) * pow(influenceRadius, 3.0);
         const double ejecta_mass =
             EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
-        if (old_mass > ejecta_mass) {
-          cstar->AddMass(-ejecta_mass);
-          const Real frac = static_cast<Real>(old_mass / cstar->ReturnMass());
-          Real *vel = cstar->ReturnVelocity();
-          for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
-            vel[dim] *= frac;
-        } else {
-          cstar->AddMass(-old_mass);
-        }
+        cstar->AddMass(-enzo::min(old_mass, ejecta_mass));
       }
     }  // ENDIF
 

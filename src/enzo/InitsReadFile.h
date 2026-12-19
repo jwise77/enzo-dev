@@ -8,8 +8,7 @@
 #include "typedefs.h"
 
 Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart);
+              Eint BufferOffset[], Real *buffer, Real **tempbuffer, Eint Part, Eint Npart);
 
 Eint ReadIntFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
                  Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);

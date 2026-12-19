@@ -31,6 +31,7 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
   const Coord aye_c = static_cast<Coord>(aye);
   const Real visc_coef = static_cast<Real>(4.0) * c2;
   dt = static_cast<Real>(huge_number);
+  dtviscous = static_cast<Real>(huge_number);
 
   if (rank == 1) {
     for (Eint i = i1; i <= i2; ++i) {
@@ -53,6 +54,8 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
   }
 
   if (rank == 2) {
+    if (v == nullptr || dy == nullptr)
+      return;
     const std::size_t stride_j = static_cast<std::size_t>(idim);
     for (Eint j = j1; j <= j2; ++j) {
       const std::size_t row = static_cast<std::size_t>(j) * stride_j;
@@ -89,6 +92,8 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
   }
 
   if (rank == 3) {
+    if (v == nullptr || w == nullptr || dy == nullptr || dz == nullptr)
+      return;
     const std::size_t stride_j = static_cast<std::size_t>(idim);
     const std::size_t plane = stride_j * static_cast<std::size_t>(jdim);
     for (Eint k = k1; k <= k2; ++k) {

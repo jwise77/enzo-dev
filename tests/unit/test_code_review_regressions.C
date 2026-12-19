@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -52,6 +53,9 @@
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
 
+#include "CosmologySimulationHelpers.h"
+#include "EnzoCFLHost.h"
+#include "FastSiblingLocator.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
@@ -60,6 +64,10 @@
 #include "cooling/RateCoolKernels.h"
 #include "hydro_rk/HydroMHDRiemannCommon.h"
 #include "ppm/PpmKernels.h"
+#include "star/StarFeedbackKernels.h"
+
+Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
+                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
 
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
 Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
@@ -834,6 +842,220 @@ void test_omp_parallel_exception_guard() {
   std::printf("  [PASS] test_omp_parallel_exception_guard\n");
 }
 
+void test_round3_sphere_feedback_and_cfl() {
+  // C-R3-9: Metal dilution factor=1/1.2^3, inc_r >= 0 clamp, kFormation De neutrality, periodic gating.
+  const std::int32_t nx = 8, ny = 8, nz = 8;
+  const std::size_t fstride = static_cast<std::size_t>(nx * ny * nz);
+  const std::int16_t nfields = 12;
+  std::vector<Real> bslab(static_cast<std::size_t>(nfields) * fstride, Real(0.0));
+
+  auto set_field = [&](std::int16_t f, Real val) {
+    for (std::size_t c = 0; c < fstride; ++c) {
+      bslab[static_cast<std::size_t>(f) * fstride + c] = val;
+    }
+  };
+  set_field(0, Real(0.1));   // Dens
+  set_field(1, Real(1.0));   // TE
+  set_field(2, Real(1.0));   // GE
+  set_field(6, Real(0.01));  // De
+  set_field(7, Real(0.07));  // HI
+  set_field(8, Real(0.01));  // HII
+  set_field(9, Real(0.02));  // HeI
+  set_field(10, Real(0.0));  // HeII
+  set_field(11, Real(0.0));  // HeIII
+  std::vector<Real> bslab_metal_check(static_cast<std::size_t>(nfields + 1) * fstride, Real(0.0));
+  for (std::size_t c = 0; c < fstride; ++c) {
+    bslab_metal_check[c] = Real(0.1);
+    bslab_metal_check[1 * fstride + c] = Real(1.0);
+    bslab_metal_check[2 * fstride + c] = Real(1.0);
+    bslab_metal_check[7 * fstride + c] = Real(0.05);  // HI
+    bslab_metal_check[12 * fstride + c] = Real(0.0);  // Metal
+  }
+
+  enzo::star::FeedbackSphereParams prm;
+  prm.mode = enzo::star::SphereFeedbackMode::kSupernova;
+  prm.dim0 = nx;
+  prm.dim1 = ny;
+  prm.dim2 = nz;
+  prm.dx[0] = prm.dx[1] = prm.dx[2] = Coord(1.0 / nx);
+  prm.domain_width[0] = prm.domain_width[1] = prm.domain_width[2] = Coord(1.0);
+  prm.star_pos[0] = Coord(0.0625);
+  prm.star_pos[1] = Coord(0.5);
+  prm.star_pos[2] = Coord(0.5);
+  prm.radius = Real(0.2);
+  prm.metal_radius = Real(0.2);
+  prm.ejecta_density = 0.05;
+  prm.ejecta_metal_density = 0.5;
+  prm.ejecta_thermal_energy = 1.0;
+  prm.dual_energy = 1;
+  prm.multi_species = 1;
+  prm.metallicity_field = 1;
+  prm.f_dens = 0;
+  prm.f_te = 1;
+  prm.f_ge = 2;
+  prm.f_vx = 3;
+  prm.f_vy = 4;
+  prm.f_vz = 5;
+  prm.f_de = 6;
+  prm.f_hi = 7;
+  prm.f_hii = 8;
+  prm.f_hei = 9;
+  prm.f_heii = 10;
+  prm.f_heiii = 11;
+  prm.f_metal = 12;
+
+  // Non-periodic x-axis must NOT wrap to x=0.9375 (cell i=7).
+  prm.periodic_axis[0] = 0;
+  prm.periodic_axis[1] = 1;
+  prm.periodic_axis[2] = 1;
+  enzo::star::ApplyFeedbackSphereDevice(bslab_metal_check.data(), fstride, prm, false);
+  const std::size_t idx_center = static_cast<std::size_t>((4 * ny + 4) * nx + 0);
+  const std::size_t idx_wrap_x = static_cast<std::size_t>((4 * ny + 4) * nx + 7);
+  ENZO_TEST_NEAR(bslab_metal_check[12 * fstride + idx_center], Real(0.578704) * Real(0.5), 10);
+  ENZO_TEST_REQUIRE(bslab_metal_check[7 * fstride + idx_center] >= Real(0.0));
+  ENZO_TEST_REQUIRE(bslab_metal_check[12 * fstride + idx_wrap_x] == Real(0.0));
+
+  // Enabling x periodicity must reach cell i=7.
+  prm.periodic_axis[0] = 1;
+  enzo::star::ApplyFeedbackSphereDevice(bslab_metal_check.data(), fstride, prm, false);
+  ENZO_TEST_REQUIRE(bslab_metal_check[12 * fstride + idx_wrap_x] > Real(0.0));
+
+  // kFormation charge neutrality: De == HII + 0.25 * HeII + 0.5 * HeIII.
+  prm.mode = enzo::star::SphereFeedbackMode::kFormation;
+  prm.star_pos[0] = Coord(0.5);
+  prm.ejecta_density = 2.0;
+  prm.metallicity_field = 0;
+  enzo::star::ApplyFeedbackSphereDevice(bslab.data(), fstride, prm, false);
+  const std::size_t idx_mid = static_cast<std::size_t>((4 * ny + 4) * nx + 4);
+  const Real de = bslab[6 * fstride + idx_mid];
+  const Real hii = bslab[8 * fstride + idx_mid];
+  const Real heii = bslab[10 * fstride + idx_mid];
+  const Real heiii = bslab[11 * fstride + idx_mid];
+  ENZO_TEST_NEAR(de, hii + Real(0.25) * heii + Real(0.5) * heiii, 100);
+
+  // Y-R3-5: calc_dt_host dtviscous initialization and rank==2 nullptr guard.
+  Coord dx[4] = {Coord(0.25), Coord(0.25), Coord(0.25), Coord(0.25)};
+  Real d1[4] = {Real(1), Real(1), Real(1), Real(1)};
+  Real p1[4] = {Real(1), Real(1), Real(1), Real(1)};
+  Real u1[4] = {Real(0), Real(0), Real(0), Real(0)};
+  Real dt = Real(0), dtviscous = Real(-999.0);
+  enzo::hydro::calc_dt_host(1, 4, 1, 1, 0, 3, 0, 0, 0, 0, 0, Real(0.1), dx, nullptr, nullptr,
+                            Real(0), Real(0), Real(0), Real(5.0 / 3.0), 0, Real(1), d1, p1, u1,
+                            nullptr, nullptr, dt, dtviscous);
+  ENZO_TEST_REQUIRE(dt > Real(0) && dtviscous == static_cast<Real>(huge_number));
+  enzo::hydro::calc_dt_host(2, 4, 4, 1, 0, 3, 0, 3, 0, 0, 0, Real(0.1), dx, dx, nullptr, Real(0),
+                            Real(0), Real(0), Real(5.0 / 3.0), 0, Real(1), d1, p1, u1, nullptr,
+                            nullptr, dt, dtviscous);
+  std::printf("  [PASS] test_round3_sphere_feedback_and_cfl\n");
+}
+
+void test_round3_must_refine_sibling_uuid_and_cr_fail() {
+  // C-R3-12: InitializeMustRefineParticlesFlaggingList + safe binary_search at <min/match/>max.
+  char cwd_buf[512] = {0};
+  ENZO_TEST_REQUIRE(getcwd(cwd_buf, sizeof(cwd_buf)) != nullptr);
+  char tmp_dir[128] = {0};
+  std::snprintf(tmp_dir, sizeof(tmp_dir), "/tmp/enzo_mr_r3_%ld", static_cast<long>(getpid()));
+  ENZO_TEST_REQUIRE(mkdir(tmp_dir, 0755) == 0);
+  ENZO_TEST_REQUIRE(chdir(tmp_dir) == 0);
+
+  {
+    FILE *fp = std::fopen("MustRefineParticlesFlaggingList.in", "w");
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    std::fprintf(fp, "# header\n30\n10\n20\n20\n");
+    std::fclose(fp);
+  }
+  ENZO_TEST_REQUIRE(InitializeMustRefineParticlesFlaggingList() == SUCCESS);
+
+  grid g;
+  Eint dims[3] = {4, 4, 4};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetProcessorNumber(MyProcessorNumber);
+  g.AllocateNewParticles(3);
+  g.SetNumberOfParticles(3);
+  g.GetParticleNumberHost()[0] = PINT(5);   // < min (10)
+  g.GetParticleNumberHost()[1] = PINT(20);  // exact match
+  g.GetParticleNumberHost()[2] = PINT(99);  // > max (30)
+  g.GetParticleTypeHost()[0] = PARTICLE_TYPE_DARK_MATTER;
+  g.GetParticleTypeHost()[1] = PARTICLE_TYPE_DARK_MATTER;
+  g.GetParticleTypeHost()[2] = PARTICLE_TYPE_DARK_MATTER;
+  ENZO_TEST_REQUIRE(g.MustRefineParticlesFlagFromList() == SUCCESS);
+  ENZO_TEST_REQUIRE(g.GetParticleTypeHost()[0] == PARTICLE_TYPE_DARK_MATTER);
+  ENZO_TEST_REQUIRE(g.GetParticleTypeHost()[1] == PARTICLE_TYPE_MUST_REFINE);
+  ENZO_TEST_REQUIRE(g.GetParticleTypeHost()[2] == PARTICLE_TYPE_DARK_MATTER);
+
+  std::remove("MustRefineParticlesFlaggingList.in");
+  ENZO_TEST_REQUIRE(chdir(cwd_buf) == 0);
+  rmdir(tmp_dir);
+
+  // C-R3-13: CreateSiblingList(NumberOfGrids == 1) allocates array-new compatible with delete[].
+  TopGridData meta;
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.TopGridDims[0] = meta.TopGridDims[1] = meta.TopGridDims[2] = 4;
+  HierarchyEntry he;
+  he.GridData = &g;
+  he.NextGridThisLevel = nullptr;
+  he.NextGridNextLevel = nullptr;
+  he.ParentGrid = nullptr;
+  HierarchyEntry *he_ptr = &he;
+  SiblingGridList sib{};
+  ENZO_TEST_REQUIRE(CreateSiblingList(&he_ptr, 1, &sib, 0, &meta, 0) == SUCCESS);
+  ENZO_TEST_REQUIRE(sib.NumberOfSiblings == 1 && sib.GridList[0] == &g);
+  delete[] sib.GridList;
+  g.DeleteParticles();
+
+  // Y-R3-4: MetaDataRestartDatasetUUID round-trip without MetaDataDatasetUUID.
+  char uuid_path[128] = {0};
+  std::snprintf(uuid_path, sizeof(uuid_path), "/tmp/enzo_r3_uuid_%ld.enzo",
+                static_cast<long>(getpid()));
+  {
+    FILE *fp = std::fopen(uuid_path, "w");
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    std::fprintf(fp, "MetaDataRestartDatasetUUID = r3-parent-uuid-1234\n");
+    std::fclose(fp);
+  }
+  SetDefaultGlobalValues(meta);
+  Real init_dt = Real(0);
+  {
+    FILE *fp = std::fopen(uuid_path, "r");
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    ENZO_TEST_REQUIRE(ReadParameterFile(fp, meta, &init_dt) != FAIL);
+    std::fclose(fp);
+  }
+  ENZO_TEST_REQUIRE(meta.RestartDatasetUUID != nullptr &&
+                    std::strcmp(meta.RestartDatasetUUID, "r3-parent-uuid-1234") == 0);
+  delete[] meta.RestartDatasetUUID;
+  meta.RestartDatasetUUID = nullptr;
+  std::remove(uuid_path);
+
+  // C-R3-5 (Decision 3): HD_RK + CRModel != 0 fails fast in ReadParameterFile.
+  char cr_path[128] = {0};
+  std::snprintf(cr_path, sizeof(cr_path), "/tmp/enzo_r3_hdrk_cr_%ld.enzo",
+                static_cast<long>(getpid()));
+  {
+    FILE *fp = std::fopen(cr_path, "w");
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    std::fprintf(fp, "HydroMethod = %d\nCRModel = 1\n", static_cast<int>(HD_RK));
+    std::fclose(fp);
+  }
+  SetDefaultGlobalValues(meta);
+  bool hdrk_cr_failed = false;
+  FILE *cr_fp = std::fopen(cr_path, "r");
+  ENZO_TEST_REQUIRE(cr_fp != nullptr);
+  try {
+    ReadParameterFile(cr_fp, meta, &init_dt);
+  } catch (const EnzoFatalException &) {
+    hdrk_cr_failed = true;
+  }
+  std::fclose(cr_fp);
+  std::remove(cr_path);
+  SetDefaultGlobalValues(meta);
+  ENZO_TEST_REQUIRE(hdrk_cr_failed);
+  std::printf("  [PASS] test_round3_must_refine_sibling_uuid_and_cr_fail\n");
+}
+
 }  // namespace
 
 int main() {
@@ -848,6 +1070,8 @@ int main() {
   test_eos_riemann_and_ppm_idiff();
   test_jhw_metal_cooling_parity_and_edge_cases();
   test_omp_parallel_exception_guard();
+  test_round3_sphere_feedback_and_cfl();
+  test_round3_must_refine_sibling_uuid_and_cr_fail();
   std::printf("ALL test_code_review_regressions PASSED!\n");
   return 0;
 }

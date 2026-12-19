@@ -51,6 +51,7 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
 
     this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
+    const Eint slab_size = size;
     if ((Unigrid == 1) &&
         ((ProblemType == 30) || (ProblemType == 60) || (ProblemType >= 400)))  //AK
     {
@@ -63,15 +64,15 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
       size = 1;
     }
 
-    //    else
-    //    {
-    //       printf("ZeroSUS - NumberOfBaryonFields: %" ISYM"\n", NumberOfBaryonFields);
-    //       printf("ZeroSUS - Zero field size: %" ISYM"\n", (int) (size*sizeof(float)));
-    //    }
-
-    BaryonField[NumberOfBaryonFields] = new Real[size];
-    for (i = 0; i < size; i++)
-      BaryonField[NumberOfBaryonFields][i] = 0.0;
+    if (NumberOfBaryonFields > 0) {
+      this->EnsureBaryonSlabCapacity(NumberOfBaryonFields + 1, slab_size, NumberOfBaryonFields);
+      for (i = 0; i < slab_size; i++)
+        BaryonField[NumberOfBaryonFields][i] = 0.0;
+    } else {
+      this->EnsureBaryonSlabCapacity(1, size, 0);
+      for (i = 0; i < size; i++)
+        BaryonField[0][i] = 0.0;
+    }
     return SUCCESS;
   }
 

@@ -12,7 +12,7 @@
 using enzo::Real;
 using Eint = enzo::Int;
 using Euint = enzo::UInt;
-using FLOAT = enzo::InitsReal;
+using FLOAT = enzo::Real;
 
 /* Modifiable Parameters */
 

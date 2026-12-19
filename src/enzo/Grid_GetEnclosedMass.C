@@ -32,9 +32,7 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kBaryons,
-      enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
+  /* Quick check to see if sphere overlaps this grid (periodic-aware on periodic axes). */
 
   Eint i, j, k, index, dim;
   FLOAT DomainWidth[MAX_DIMENSION];
@@ -44,9 +42,16 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
     size *= GridDimension[dim];
   }
 
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
-    for (Eint shift = -1; shift <= 1; shift++) {
+    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
+    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = star->pos[dim] + shift * DomainWidth[dim];
       if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -56,6 +61,10 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
     if (!overlap_dim)
       return SUCCESS;
   }
+
+  this->RequireOnHost(enzo::target::kBaryons, star->ReturnFeedbackFlag() == COLOR_FIELD
+                                                  ? enzo::target::AccessMode::kReadWrite
+                                                  : enzo::target::AccessMode::kReadOnly);
 
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
@@ -122,17 +131,20 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2]);
-    delz = enzo::min(delz, DomainWidth[2] - delz);
+    if (periodic_axis[2])
+      delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1]);
-      dely = enzo::min(dely, DomainWidth[1] - dely);
+      if (periodic_axis[1])
+        dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
         delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0]);
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        if (periodic_axis[0])
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;
 
@@ -167,9 +179,7 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kBaryons,
-      enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
+  /* Quick check to see if sphere overlaps this grid (periodic-aware on periodic axes). */
 
   Eint i, j, k, index, dim;
   FLOAT DomainWidth[MAX_DIMENSION];
@@ -179,9 +189,16 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
     size *= GridDimension[dim];
   }
 
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
-    for (Eint shift = -1; shift <= 1; shift++) {
+    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
+    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = star_pos[dim] + shift * DomainWidth[dim];
       if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -191,6 +208,8 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
     if (!overlap_dim)
       return SUCCESS;
   }
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
@@ -254,17 +273,20 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star_pos[2]);
-    delz = enzo::min(delz, DomainWidth[2] - delz);
+    if (periodic_axis[2])
+      delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star_pos[1]);
-      dely = enzo::min(dely, DomainWidth[1] - dely);
+      if (periodic_axis[1])
+        dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
         delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star_pos[0]);
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        if (periodic_axis[0])
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;
 

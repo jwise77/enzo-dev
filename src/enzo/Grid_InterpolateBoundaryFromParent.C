@@ -1830,19 +1830,26 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         }
 
     if (UseMHDCT == TRUE) {
-      Real *MHDChildTemp[3], *dummy = new Real;
-      ;
+      Real *MHDChildTemp[3] = {NULL, NULL, NULL};
+      Real dummy_val = 1.0;
 
       Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3], MHDParentDims[3][3];
 
       Eint MHDParentTempSize[3] = {1, 1, 1}, MHDChildTempSize[3] = {1, 1, 1};
 
-      *dummy = 1;
-
-      //These get saved for the call to CID
-      ParentDx = ParentGrid->CellWidth[0][0];
-      ParentDy = ParentGrid->CellWidth[1][0];
-      ParentDz = ParentGrid->CellWidth[2][0];
+      // Compute parent cell widths without dereferencing NULL ParentGrid->CellWidth on remote ranks.
+      ParentDx = (ParentGrid->CellWidth[0] != NULL)
+                     ? ParentGrid->CellWidth[0][0]
+                     : ((GridRank > 0 && CellWidth[0] != NULL) ? CellWidth[0][0] * Refinement[0]
+                                                               : FLOAT(1.0));
+      ParentDy = (ParentGrid->CellWidth[1] != NULL)
+                     ? ParentGrid->CellWidth[1][0]
+                     : ((GridRank > 1 && CellWidth[1] != NULL) ? CellWidth[1][0] * Refinement[1]
+                                                               : FLOAT(1.0));
+      ParentDz = (ParentGrid->CellWidth[2] != NULL)
+                     ? ParentGrid->CellWidth[2][0]
+                     : ((GridRank > 2 && CellWidth[2] != NULL) ? CellWidth[2][0] * Refinement[2]
+                                                               : FLOAT(1.0));
 
       //
       // the field loop
@@ -1867,7 +1874,7 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         }
 
         if (MHDParentTemp[field] != NULL)
-          delete MHDParentTemp[field];
+          delete[] MHDParentTemp[field];
 
         MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
         MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
@@ -1913,19 +1920,19 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       //FILL
       FORTRAN_NAME(mhd_interpolate)(
           MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2], ParentTempDim, Refinement,
-          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim, dummy,
-          dummy, dummy, ZeroVector, ZeroVector, DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz,
-          DxyBz, DBxFlag, DByFlag, DBzFlag, ParentGrid->CellWidth[0], ParentGrid->CellWidth[1],
-          ParentGrid->CellWidth[2], &mhd_interpolate_face, &Step, &Step);
+          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim,
+          &dummy_val, &dummy_val, &dummy_val, ZeroVector, ZeroVector, DyBx, DzBx, DyzBx, DxBy, DzBy,
+          DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx, &ParentDy, &ParentDz,
+          &mhd_interpolate_face, &Step, &Step);
 
       Step = 2;
 
       FORTRAN_NAME(mhd_interpolate)(
           MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2], ParentTempDim, Refinement,
-          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim, dummy,
-          dummy, dummy, ZeroVector, ZeroVector, DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz,
-          DxyBz, DBxFlag, DByFlag, DBzFlag, ParentGrid->CellWidth[0], ParentGrid->CellWidth[1],
-          ParentGrid->CellWidth[2], &mhd_interpolate_face, &Step, &Step);
+          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim,
+          &dummy_val, &dummy_val, &dummy_val, ZeroVector, ZeroVector, DyBx, DzBx, DyzBx, DxBy, DzBy,
+          DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx, &ParentDy, &ParentDz,
+          &mhd_interpolate_face, &Step, &Step);
 
       for (field = 0; field < 3; field++) {
         for (k = 0; k < MHDChildTempDims[field][2]; k++)
@@ -2036,9 +2043,9 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       }  //field
 
       for (field = 0; field < 3; field++) {
-        delete MHDParentTemp[field];
+        delete[] MHDParentTemp[field];
         MHDParentTemp[field] = NULL;
-        delete MHDChildTemp[field];
+        delete[] MHDChildTemp[field];
 
         if (ParentGrid->ProcessorNumber != MyProcessorNumber) {
           ParentGrid->FreeMagneticFieldSlot(field);

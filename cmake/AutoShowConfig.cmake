@@ -34,7 +34,6 @@ void auto_show_config(FILE *fp) {
    fprintf (fp,\"   CONFIG_PARTICLES  [particles-{32,64,128}]                 : ${ENZO_PARTICLES}\\n\");
    fprintf (fp,\"   CONFIG_INTEGERS  [integers-{32,64}]                       : ${ENZO_INTEGERS}\\n\");
    fprintf (fp,\"   CONFIG_PARTICLE_IDS  [particle-id-{32,64}]                : ${ENZO_PARTICLE_IDS}\\n\");
-   fprintf (fp,\"   CONFIG_INITS  [inits-{32,64}]                             : ${ENZO_INITS_PRECISION}\\n\");
    fprintf (fp,\"   CONFIG_IO  [io-{32,64}]                                   : ${ENZO_IO_PRECISION}\\n\");
    fprintf (fp,\"   CONFIG_USE_MPI  [ENZO_USE_MPI-{ON,OFF}]                   : ${ENZO_USE_MPI}\\n\");
    fprintf (fp,\"   CONFIG_OPENMP  [ENZO_USE_OPENMP-{ON,OFF}]                 : ${ENZO_USE_OPENMP}\\n\");

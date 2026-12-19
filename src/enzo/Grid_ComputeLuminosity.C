@@ -156,18 +156,6 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
         &RadiationFieldRecomputeMetalRates, &RadiationData.RadiationShield, &HIShieldFactor,
         &HeIShieldFactor, &HeIIShieldFactor, &RadiativeTransfer, BaryonField[ctx.rt.gamma]);
   else {
-#ifdef UNUSED
-    FORTRAN_NAME(cool_time)(
-        BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num],
-        BaryonField[Vel2Num], BaryonField[Vel3Num], luminosity, GridDimension, GridDimension + 1,
-        GridDimension + 2, &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod,
-        &DualEnergyFormalism, &GridRank, GridStartIndex, GridStartIndex + 1, GridStartIndex + 2,
-        GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtFixed, &afloat,
-        &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &CoolData.HydrogenFractionByMass,
-        &TemperatureUnits, &DensityUnits, &DualEnergyFormalismEta1, &DualEnergyFormalismEta2,
-        &Gamma, CoolData.EquilibriumRate, &Mu);
-#endif
-
     // TODO: Convert cooling time to luminosity
 
     ENZO_FAIL("Grid_ComputeLuminosity not ready for MultiSpecies = 0\n");

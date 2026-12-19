@@ -284,16 +284,21 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
       rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc);
     } else {
+      enzo_omp::ParallelExceptionGuard rt_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < n_all_loc; gi++) {
-        if (AllLocalGrids[gi]->InitializeRadiativeTransferFields() == FAIL) {
+        if (rt_exc.run([&]() { return AllLocalGrids[gi]->InitializeRadiativeTransferFields(); }) ==
+            FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
           rt_status = FAIL;
         }
+      }
+      if (rt_exc.check_or_rethrow() == FAIL) {
+        rt_status = FAIL;
       }
     }
     if (rt_status == FAIL) {
@@ -306,16 +311,22 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     if (RadiationXRayComptonHeating) {
       rt_status = SUCCESS;
       for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+        enzo_omp::ParallelExceptionGuard comp_exc;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
         for (i = 0; i < nGrids[lvl]; i++)
-          if (Grids[lvl][i]->GridData->InitializeTemperatureFieldForComptonHeating() == FAIL) {
+          if (comp_exc.run([&]() {
+                return Grids[lvl][i]->GridData->InitializeTemperatureFieldForComptonHeating();
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
             rt_status = FAIL;
           }
+        if (comp_exc.check_or_rethrow() == FAIL) {
+          rt_status = FAIL;
+        }
       }
       if (rt_status == FAIL) {
         ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
@@ -410,17 +421,25 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
+      enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < n_all_loc; gi++)
-        AllLocalGrids[gi]->DeletePhotonPackages();
+        del_exc.run([&]() { return AllLocalGrids[gi]->DeletePhotonPackages(); });
+      if (del_exc.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in DeletePhotonPackages.\n");
+      }
     } else {
+      enzo_omp::ParallelExceptionGuard move_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < n_all_loc; gi++)
-        AllLocalGrids[gi]->MoveFinishedPhotonsBack();
+        move_exc.run([&]() { return AllLocalGrids[gi]->MoveFinishedPhotonsBack(); });
+      if (move_exc.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in MoveFinishedPhotonsBack.\n");
+      }
     }
     END_PERF(7);
     PrintMemoryUsage("EvolvePhotons -- deleted photons");
@@ -491,12 +510,16 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
       grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop);
     } else {
+      enzo_omp::ParallelExceptionGuard fin_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < n_nottop; gi++)
         if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE)
-          AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
+          fin_exc.run([&]() { return AllLocalGridsNotTop[gi]->FinalizeRadiationFields(); });
+      if (fin_exc.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in FinalizeRadiationFields.\n");
+      }
     }
     END_PERF(8);
 
@@ -509,11 +532,17 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
         grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, AllStars,
                                      NumberOfSources);
       } else {
+        enzo_omp::ParallelExceptionGuard h2_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
         for (Eint gi = 0; gi < n_nottop; gi++)
-          AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+          h2_exc.run([&]() {
+            return AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+          });
+        if (h2_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in AddH2Dissociation.\n");
+        }
       }
     }
     END_PERF(10);
@@ -555,16 +584,18 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
             light_rad.push_back(g);
           }
         }
-        auto run_coupled = [&](grid *g) {
+        auto run_coupled = [&](grid *g) -> Eint {
           if (cpl_status == FAIL)
-            return;
+            return FAIL;
           Eint RTCoupledSolverIntermediateStep = TRUE;
           if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
             cpl_status = FAIL;
+            return FAIL;
           }
+          return SUCCESS;
         };
         if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
           if (nrad > 0) {
@@ -583,11 +614,14 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
             run_coupled(light_rad[0]);
           } else if (n_lrad > 1) {
             enzo_omp::ScopedNestedGuard light_cpl_guard(cpl_max_t, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (cpl_max_t > 1) schedule(dynamic, 1)
 #endif
             for (Eint gi = 0; gi < n_lrad; gi++)
-              run_coupled(light_rad[gi]);
+              exc_guard.run([&]() -> Eint { return run_coupled(light_rad[gi]); });
+            if (exc_guard.check_or_rethrow() == FAIL)
+              cpl_status = FAIL;
           }
         }
       }
@@ -602,16 +636,22 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
     if (RadiationXRayComptonHeating) {
       rt_status = SUCCESS;
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++) {
+        enzo_omp::ParallelExceptionGuard fin_comp_exc;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
         for (i = 0; i < nGrids[lvl]; i++)
-          if (Grids[lvl][i]->GridData->FinalizeTemperatureFieldForComptonHeating() == FAIL) {
+          if (fin_comp_exc.run([&]() {
+                return Grids[lvl][i]->GridData->FinalizeTemperatureFieldForComptonHeating();
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
             rt_status = FAIL;
           }
+        if (fin_comp_exc.check_or_rethrow() == FAIL) {
+          rt_status = FAIL;
+        }
       }
       if (rt_status == FAIL) {
         ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");

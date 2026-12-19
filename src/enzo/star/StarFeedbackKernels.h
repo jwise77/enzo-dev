@@ -142,6 +142,7 @@ struct FeedbackSphereParams {
   std::int32_t use_mhd = 0;
   std::int32_t multi_species = 0;
   std::int32_t metallicity_field = 0;
+  std::uint8_t periodic_axis[3] = {1, 1, 1};
 
   std::int16_t f_dens = -1, f_te = -1, f_ge = -1;
   std::int16_t f_vx = -1, f_vy = -1, f_vz = -1;

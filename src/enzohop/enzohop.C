@@ -228,7 +228,7 @@ int main(int argc, char *argv[]) {
   kd->p = new PARTICLE[kd->nActive];
   if (kd->p == NULL) {
     enzo::print(stderr, "failed allocating particles.\n");
-    assert(kd->p != NULL);
+    exit(EXIT_FAILURE);
   }
 
   /* printf("getparts SIZE_OF_FLOAT = %d\n",SIZE_OF_FLOAT); */
@@ -697,19 +697,26 @@ int AddParticlesToArrays(int gridnum) {
   if (debug)
     enzo::print(stderr, "AddParticlesToArrays {} {}\n", gridfilenames[gridnum], gridnump[gridnum]);
 
-  file_id = H5Fopen(gridfilenames[gridnum], H5F_ACC_RDWR, H5P_DEFAULT);
+  auto check_h5 = [&](bool ok, const char *what, int line_no) {
+    if (!ok) {
+      enzo::print(stderr, "{}:{} ERROR in AddParticlesToArrays (grid={}): {}\n", __FILE__, line_no,
+                  gridnum, what);
+      exit(EXIT_FAILURE);
+    }
+  };
+
+  file_id = H5Fopen(gridfilenames[gridnum], H5F_ACC_RDONLY, H5P_DEFAULT);
   if (file_id == h5_error) {
     enzo::print(stderr, "{}:{} ERROR OPENING HDF5 FILE [{}]: EXITING\n", __FILE__, __LINE__,
                 gridfilenames[gridnum]);
-    exit(1);
+    exit(EXIT_FAILURE);
   }
-  assert(file_id != h5_error);
 
   /* open group in packed AMR file if nopacked = 0 */
   if (nopacked == 0) {
     enzo::format_to_buf(groupname, "/Grid{:08d}", gridnum + 1);
     group_id = H5Gopen(file_id, groupname);
-    assert(group_id != h5_error);
+    check_h5(group_id != h5_error, "H5Gopen grid group", __LINE__);
   } else {
     group_id = file_id;
   }
@@ -721,24 +728,24 @@ int AddParticlesToArrays(int gridnum) {
 
   /* get particle positions - 64 bit! */
   pposx_dset_id = H5Dopen(group_id, "particle_position_x");
-  assert(pposx_dset_id != h5_error);
+  check_h5(pposx_dset_id != h5_error, "H5Dopen particle_position_x", __LINE__);
 
   pposy_dset_id = H5Dopen(group_id, "particle_position_y");
-  assert(pposy_dset_id != h5_error);
+  check_h5(pposy_dset_id != h5_error, "H5Dopen particle_position_y", __LINE__);
 
   pposz_dset_id = H5Dopen(group_id, "particle_position_z");
-  assert(pposz_dset_id != h5_error);
+  check_h5(pposz_dset_id != h5_error, "H5Dopen particle_position_z", __LINE__);
 
   pID_dset_id = H5Dopen(group_id, "particle_index");
-  assert(pID_dset_id != h5_error);
+  check_h5(pID_dset_id != h5_error, "H5Dopen particle_index", __LINE__);
 
   /* open particle pos x dataspace (to get dimensions) */
   dsp_id = H5Dget_space(pposx_dset_id);
-  assert(dsp_id != h5_error);
+  check_h5(dsp_id != h5_error, "H5Dget_space particle_position_x", __LINE__);
 
   /* get data type (only once!) */
   typ_id = H5Dget_type(pposx_dset_id);
-  assert(typ_id != h5_error);
+  check_h5(typ_id != h5_error, "H5Dget_type particle_position_x", __LINE__);
 
   /* get dimensional information from dataspace (only once) */
   ndims = H5Sget_simple_extent_dims(dsp_id, xdims, maxdims);
@@ -758,10 +765,10 @@ int AddParticlesToArrays(int gridnum) {
     enzo::print(stderr, "Size {}\n", (int)size);
 
   file_dsp_id = H5Screate_simple(ndims, dims, NULL);
-  assert(file_dsp_id != h5_error);
+  check_h5(file_dsp_id != h5_error, "H5Screate_simple file_dsp_id", __LINE__);
 
   mem_dsp_id = H5Screate_simple(1, &size, NULL);
-  assert(mem_dsp_id != h5_error);
+  check_h5(mem_dsp_id != h5_error, "H5Screate_simple mem_dsp_id", __LINE__);
 
   if (debug)
     enzo::print(stderr, "(3)\n");
@@ -775,77 +782,75 @@ int AddParticlesToArrays(int gridnum) {
                       particle_posx_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos x field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dread particle_position_x", __LINE__);
 
   /* read particle position y field into an array */
   h5_status = H5Dread(pposy_dset_id, H5T_NATIVE_DOUBLE, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_posy_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos y field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dread particle_position_y", __LINE__);
 
   /* read particle position z field into an array */
   h5_status = H5Dread(pposz_dset_id, H5T_NATIVE_DOUBLE, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_posz_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos z field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dread particle_position_z", __LINE__);
 
   /* read particle ID field into an array */
   h5_status = H5Dread(pID_dset_id, H5T_NATIVE_LONG, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_ID_buffer);
   if (debug)
     enzo::print(stderr, "int read status {} for particle index field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dread particle_index", __LINE__);
 
   /* close hdf5 file, doing appropriate error checking */
   h5_status = H5Sclose(dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose dsp_id", __LINE__);
 
   h5_status = H5Tclose(typ_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Tclose typ_id", __LINE__);
 
   h5_status = H5Sclose(mem_dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose mem_dsp_id", __LINE__);
 
   h5_status = H5Sclose(file_dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose file_dsp_id", __LINE__);
 
   /* close all position datasets */
   h5_status = H5Dclose(pposx_dset_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dclose pposx_dset_id", __LINE__);
 
   h5_status = H5Dclose(pposy_dset_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dclose pposy_dset_id", __LINE__);
 
   h5_status = H5Dclose(pposz_dset_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dclose pposz_dset_id", __LINE__);
 
   h5_status = H5Dclose(pID_dset_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dclose pID_dset_id", __LINE__);
 
   /* ------------------ get particle mass and creation time info */
 
   pmass_dset_id = H5Dopen(group_id, "particle_mass");
-  assert(pmass_dset_id != h5_error);
+  check_h5(pmass_dset_id != h5_error, "H5Dopen particle_mass", __LINE__);
 
-  pcrtime_dset_id = H5Dopen(group_id, "creation_time");
-  assert(pcrtime_dset_id != h5_error);
-
-  pdyntime_dset_id = H5Dopen(group_id, "dynamical_time");
-  assert(pdyntime_dset_id != h5_error);
-
-  pmfrac_dset_id = H5Dopen(group_id, "metallicity_fraction");
-  assert(pmfrac_dset_id != h5_error);
+  H5E_BEGIN_TRY {
+    pcrtime_dset_id = H5Dopen(group_id, "creation_time");
+    pdyntime_dset_id = H5Dopen(group_id, "dynamical_time");
+    pmfrac_dset_id = H5Dopen(group_id, "metallicity_fraction");
+  }
+  H5E_END_TRY;
 
   /* open particle mass dataspace (to get dimensions) */
   /* only once! */
   dsp_id = H5Dget_space(pmass_dset_id);
-  assert(dsp_id != h5_error);
+  check_h5(dsp_id != h5_error, "H5Dget_space particle_mass", __LINE__);
 
   /* get data type (only once!) */
   typ_id = H5Dget_type(pmass_dset_id);
-  assert(typ_id != h5_error);
+  check_h5(typ_id != h5_error, "H5Dget_type particle_mass", __LINE__);
 
   /* get dimensional information from dataspace (only once) */
   ndims = H5Sget_simple_extent_dims(dsp_id, xdims, maxdims);
@@ -865,10 +870,10 @@ int AddParticlesToArrays(int gridnum) {
     enzo::print(stderr, "Size {}\n", (int)size);
 
   file_dsp_id = H5Screate_simple(ndims, dims, NULL);
-  assert(file_dsp_id != h5_error);
+  check_h5(file_dsp_id != h5_error, "H5Screate_simple mass file_dsp_id", __LINE__);
 
   mem_dsp_id = H5Screate_simple(1, &size, NULL);
-  assert(mem_dsp_id != h5_error);
+  check_h5(mem_dsp_id != h5_error, "H5Screate_simple mass mem_dsp_id", __LINE__);
 
   particle_mass_buffer = new float[(int)size];
   particle_crtime_buffer = new float[(int)size];
@@ -880,67 +885,59 @@ int AddParticlesToArrays(int gridnum) {
                       particle_mass_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle mass field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dread particle_mass", __LINE__);
 
-  /* read particle crtime field into an array */
-  h5_status = H5Dread(pcrtime_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                      particle_crtime_buffer);
-  if (debug)
-    enzo::print(stderr, "float read status {} for particle crtime field\n", (int)h5_status);
-  assert(h5_status != h5_error);
-
-  /* read particle dyntime field into an array */
-  h5_status = H5Dread(pdyntime_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                      particle_dyntime_buffer);
-  if (debug)
-    enzo::print(stderr, "float read status {} for particle dyntime field\n", (int)h5_status);
-  assert(h5_status != h5_error);
-
-  /* read particle mfrac field into an array */
-  h5_status = H5Dread(pmfrac_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                      particle_mfrac_buffer);
-  if (debug)
-    enzo::print(stderr, "float read status {} for particle mfrac field\n", (int)h5_status);
-  assert(h5_status != h5_error);
+  /* read optional star particle attribute datasets, zero-filling when absent */
+  auto read_optional_float = [&](hid_t dset_id, float *buf, const char *name) {
+    if (dset_id != h5_error) {
+      herr_t st = H5Dread(dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT, buf);
+      if (debug)
+        enzo::print(stderr, "float read status {} for {} field\n", (int)st, name);
+      check_h5(st != h5_error, name, __LINE__);
+      check_h5(H5Dclose(dset_id) != h5_error, name, __LINE__);
+    } else {
+      for (int idx = 0; idx < (int)size; ++idx) {
+        buf[idx] = 0.0f;
+      }
+    }
+  };
+  read_optional_float(pcrtime_dset_id, particle_crtime_buffer, "creation_time");
+  read_optional_float(pdyntime_dset_id, particle_dyntime_buffer, "dynamical_time");
+  read_optional_float(pmfrac_dset_id, particle_mfrac_buffer, "metallicity_fraction");
 
   /* close hdf5 data, doing appropriate error checking */
   h5_status = H5Sclose(dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose mass dsp_id", __LINE__);
 
   h5_status = H5Tclose(typ_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Tclose mass typ_id", __LINE__);
 
   h5_status = H5Sclose(mem_dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose mass mem_dsp_id", __LINE__);
 
   h5_status = H5Sclose(file_dsp_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Sclose mass file_dsp_id", __LINE__);
 
   h5_status = H5Dclose(pmass_dset_id);
-  assert(h5_status != h5_error);
-
-  h5_status = H5Dclose(pcrtime_dset_id);
-  assert(h5_status != h5_error);
-
-  h5_status = H5Dclose(pdyntime_dset_id);
-  assert(h5_status != h5_error);
-
-  h5_status = H5Dclose(pmfrac_dset_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Dclose pmass_dset_id", __LINE__);
 
   /* close group if using packed data*/
   if (nopacked == 0) {
     h5_status = H5Gclose(group_id);
-    assert(h5_status != h5_error);
+    check_h5(h5_status != h5_error, "H5Gclose group_id", __LINE__);
   }
 
   /* close file */
   h5_status = H5Fclose(file_id);
-  assert(h5_status != h5_error);
+  check_h5(h5_status != h5_error, "H5Fclose file_id", __LINE__);
 
   numberofparticles = ((int)size);
 
-  assert(numberofparticles == gridnump[gridnum]);
+  if (numberofparticles != gridnump[gridnum]) {
+    enzo::print(stderr, "{}:{} ERROR particle count mismatch on grid {}: {} != {}\n", __FILE__,
+                __LINE__, gridnum, numberofparticles, gridnump[gridnum]);
+    exit(EXIT_FAILURE);
+  }
 
   for (i = 0; i < numberofparticles; i++) {
     /*  for(i=array_position; i<array_position+numberofparticles; i++){ */

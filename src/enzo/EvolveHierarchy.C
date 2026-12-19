@@ -153,6 +153,9 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
   LCAPERF_BEGIN("EL");
   LCAPERF_START("EvolveHierarchy");
 
+  SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
+                               MetaData.RightFaceBoundaryCondition);
+
   if (MetaData.Time >= MetaData.StopTime)
     Stop = TRUE;
   if (MetaData.CycleNumber >= MetaData.StopCycle)

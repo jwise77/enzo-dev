@@ -1248,12 +1248,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
   if ((NumberOfGrids > 1) || (StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      // Need this check to match that from CreateSiblingList.C and
-      // Grid_FastSiblingLocatorFindSiblings.C
-      if (NumberOfGrids == 1)
-        delete SiblingList[grid1].GridList;
-      else
-        delete[] SiblingList[grid1].GridList;
+      delete[] SiblingList[grid1].GridList;
     }
     delete[] SiblingList;
     SiblingGridListStorage[level] = NULL;

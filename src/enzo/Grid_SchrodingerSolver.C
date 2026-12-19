@@ -54,6 +54,7 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
 
 Eint rk3tvd(Real *repsi, Real *impsi, Real *repsi0, Real *impsi0, Real alpha, Real beta, Eint in,
             Eint jn, Eint kn, Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
@@ -93,9 +94,11 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   /* Create a cell width array to pass (and convert to absolute coords). */
 
+  enzo::ScratchScope cell_width_scratch;
   Real *CellWidthTemp[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    CellWidthTemp[dim] = new Real[GridDimension[dim]];
+    CellWidthTemp[dim] =
+        cell_width_scratch.alloc<Real>(static_cast<std::size_t>(GridDimension[dim]));
     for (i = 0; i < GridDimension[dim]; i++)
       if (dim < GridRank)
         CellWidthTemp[dim][i] = Real(a * CellWidth[dim][i]);

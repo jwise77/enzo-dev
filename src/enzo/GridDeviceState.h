@@ -154,17 +154,31 @@ class GridDeviceState {
     }
 
     // Discrete device mirror mode: ensure pooled device slab covers active_bytes.
+    std::size_t valid_d_bytes = 0;
+    const bool was_device_valid = is_device_valid_locked(s);
     if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
       void *new_d = device_pool::alloc_device_slab(active_bytes);
+      const std::size_t old_bytes = d_bytes_[s];
       if (d_ptr_[s] != nullptr) {
-        if (mode != target::AccessMode::kWriteOverwrite && is_device_valid_locked(s) &&
-            d_bytes_[s] > 0) {
-          device_pool::memcpy_d2d(new_d, d_ptr_[s], std::min(d_bytes_[s], active_bytes));
+        if (mode != target::AccessMode::kWriteOverwrite && was_device_valid && old_bytes > 0) {
+          valid_d_bytes = std::min(old_bytes, active_bytes);
+          device_pool::memcpy_d2d(new_d, d_ptr_[s], valid_d_bytes);
         }
-        device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+        device_pool::free_device_slab(d_ptr_[s], old_bytes);
       }
       d_ptr_[s] = new_d;
       d_bytes_[s] = active_bytes;
+      if (mode != target::AccessMode::kWriteOverwrite && was_device_valid &&
+          valid_d_bytes < active_bytes) {
+        const std::size_t tail_bytes = active_bytes - valid_d_bytes;
+        if (is_host_valid_locked(s)) {
+          device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + valid_d_bytes,
+                                  static_cast<const char *>(h_slab) + valid_d_bytes, tail_bytes,
+                                  level, idx);
+        } else {
+          device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + valid_d_bytes, tail_bytes);
+        }
+      }
     }
 
     if (mode == target::AccessMode::kWriteOverwrite) {

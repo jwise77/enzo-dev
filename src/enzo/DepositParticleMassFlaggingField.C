@@ -135,18 +135,24 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
       const Eint nlight = static_cast<Eint>(light_grids.size());
       const Eint light_outer = (nlight < max_t) ? nlight : max_t;
       enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
+      enzo_omp::ParallelExceptionGuard light_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
 #endif
       for (Eint gi = 0; gi < nlight; gi++) {
         Eint Zero = 0;
-        if (light_grids[gi]->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
-                                                          MustRefineMethod) == FAIL) {
+        if (light_exc.run([&]() {
+              return light_grids[gi]->SetParticleMassFlaggingField(
+                  Zero, Zero, level, ParticleMassMethod, MustRefineMethod);
+            }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
           failed = TRUE;
         }
+      }
+      if (light_exc.check_or_rethrow() == FAIL) {
+        failed = TRUE;
       }
     }
     if (failed) {
@@ -408,19 +414,22 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
         }
         const Eint nloc_pmf = static_cast<Eint>(local_pmf_grids.size());
         Eint pmf_failed = FALSE;
+        enzo_omp::ParallelExceptionGuard pmf_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_pmf > 1) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc_pmf; idx++) {
-          if (Grids[local_pmf_grids[idx]]->GridData->SetParticleMassFlaggingField(
-                  StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod) == FAIL) {
+          if (pmf_exc.run([&]() {
+                return Grids[local_pmf_grids[idx]]->GridData->SetParticleMassFlaggingField(
+                    StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod);
+              }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
             pmf_failed = TRUE;
           }
         }
-        if (pmf_failed) {
+        if (pmf_exc.check_or_rethrow() == FAIL || pmf_failed) {
           ENZO_FAIL("Error in grid->SetParticleMassFlaggingField(local send).\n");
         }
 

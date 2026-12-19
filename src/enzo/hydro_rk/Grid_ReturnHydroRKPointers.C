@@ -60,7 +60,7 @@ Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
     Prim[iPhi] = Fields[ctx.mhd.Phi];
   }
 
-  if (CRModel) {
+  if (HydroMethod == MHD_RK && CRModel && iCR >= 0) {
     Prim[iCR] = Fields[ctx.hydro.CR];
   }
 

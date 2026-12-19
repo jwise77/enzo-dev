@@ -48,7 +48,6 @@ Option                  Default      Description
 **ENZO_INTEGERS**       ``64``       Integer size for grid indices (32 or 64).
 **ENZO_PARTICLES**      ``64``       Particle position precision (32, 64, or 128).
 **ENZO_PARTICLE_IDS**   ``64``       Particle ID integer size (32 or 64).
-**ENZO_INITS**          ``64``       Initial conditions precision (32 or 64).
 **ENZO_IO**             ``32``       HDF5 I/O precision (32 or 64).
 ======================  ===========  ==============================================================
 

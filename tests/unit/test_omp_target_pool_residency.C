@@ -901,6 +901,129 @@ void TestClampedD2HAndConcurrentReadOnly() {
   std::printf("[PASS] Clamped D2H & concurrent RequireOnHost kReadOnly\n");
 }
 
+void TestSlabCapacityGrowthTailResidency() {
+  const std::size_t small_n = 512;
+  const std::size_t big_n = 2048;
+  const std::size_t small_bytes = small_n * sizeof(Real);
+  const std::size_t big_bytes = big_n * sizeof(Real);
+  Real *buf = static_cast<Real *>(enzo::device_pool::alloc_host_slab(big_bytes));
+  if (!buf) {
+    std::fprintf(stderr, "FAIL: alloc_host_slab returned null\n");
+    std::abort();
+  }
+
+  for (std::size_t i = 0; i < big_n; ++i) {
+    buf[i] = static_cast<Real>(100 + i);
+  }
+
+  {
+    enzo::GridDeviceState state;
+    // Case 1: kBothValid slab growth must preserve prefix and upload host tail.
+    state.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, buf, small_bytes);
+    void *d_small = state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                            enzo::target::AccessMode::kReadOnly, buf, small_bytes);
+    void *d_big = state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                          enzo::target::AccessMode::kReadOnly, buf, big_bytes);
+    if (enzo::target::gpu_active()) {
+      if (!d_small || !d_big) {
+        std::fprintf(stderr, "FAIL: require_on_device returned null\n");
+        std::abort();
+      }
+      if (!enzo::target::unified_memory_compiled()) {
+        std::vector<Real> check(big_n, Real(-1.0));
+        enzo::device_pool::memcpy_d2h(check.data(), d_big, big_bytes);
+        for (std::size_t i = 0; i < big_n; ++i) {
+          if (check[i] != static_cast<Real>(100 + i)) {
+            std::fprintf(stderr, "FAIL: kBothValid growth mismatch at %zu\n", i);
+            std::abort();
+          }
+        }
+      }
+    } else if (d_small != nullptr || d_big != nullptr) {
+      std::fprintf(stderr, "FAIL: inactive GPU require_on_device returned non-null\n");
+      std::abort();
+    }
+    state.release_all();
+  }
+
+  for (std::size_t i = 0; i < small_n; ++i) {
+    buf[i] = static_cast<Real>(500 + i);
+  }
+  for (std::size_t i = small_n; i < big_n; ++i) {
+    buf[i] = static_cast<Real>(999.0);
+  }
+
+  {
+    enzo::GridDeviceState state;
+    // Case 2: kDeviceValid slab growth must keep prefix and zero-fill device tail.
+    state.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, buf, small_bytes);
+    state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                            enzo::target::AccessMode::kReadWrite, buf, small_bytes);
+    for (std::size_t i = 0; i < big_n; ++i) {
+      buf[i] = static_cast<Real>(999.0);
+    }
+    void *d_big = state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                          enzo::target::AccessMode::kReadWrite, buf, big_bytes);
+    if (enzo::target::gpu_active()) {
+      if (!d_big) {
+        std::fprintf(stderr, "FAIL: kDeviceValid require_on_device returned null\n");
+        std::abort();
+      }
+      if (!enzo::target::unified_memory_compiled()) {
+        std::vector<Real> check(big_n, Real(-1.0));
+        enzo::device_pool::memcpy_d2h(check.data(), d_big, big_bytes);
+        for (std::size_t i = 0; i < small_n; ++i) {
+          if (check[i] != static_cast<Real>(500 + i)) {
+            std::fprintf(stderr, "FAIL: kDeviceValid growth prefix clobbered at %zu\n", i);
+            std::abort();
+          }
+        }
+        for (std::size_t i = small_n; i < big_n; ++i) {
+          if (check[i] != Real(0.0)) {
+            std::fprintf(stderr, "FAIL: kDeviceValid growth tail non-zero at %zu\n", i);
+            std::abort();
+          }
+        }
+      }
+    } else if (d_big != nullptr) {
+      std::fprintf(stderr, "FAIL: inactive GPU kDeviceValid returned non-null\n");
+      std::abort();
+    }
+    state.release_all();
+  }
+  enzo::device_pool::free_host_slab(buf, big_bytes);
+
+  // Verify grid slab growth via EnsureBaryonSlabCapacity preserves fields & clears new slots.
+  grid g;
+  Eint dims[3] = {8, 8, 8};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetProcessorNumber(0);
+  Eint ftypes[1] = {Density};
+  g.AddFields(ftypes, 1);
+  Real *dens = g.AccessDensity();
+  const Eint ncells = dims[0] * dims[1] * dims[2];
+  for (Eint i = 0; i < ncells; ++i) {
+    dens[i] = Real(2.5);
+  }
+  g.EnsureBaryonSlabCapacity(3, ncells, 1);
+  dens = g.AccessDensity();
+  const Real *slab = g.GetBaryonSlabHost();
+  const Eint stride = g.GetBaryonFieldStride();
+  for (Eint i = 0; i < ncells; ++i) {
+    if (dens[i] != Real(2.5) || slab[stride + i] != Real(0.0) ||
+        slab[2 * stride + i] != Real(0.0)) {
+      std::fprintf(stderr, "FAIL: EnsureBaryonSlabCapacity growth corrupted slot values\n");
+      std::abort();
+    }
+  }
+  g.FreeBaryonFieldSlot(2);
+  g.FreeBaryonFieldSlot(1);
+  g.DeleteAllFields();
+  std::printf("[PASS] Slab capacity growth tail residency (C-R3-1 & Y-R3-6)\n");
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -926,6 +1049,7 @@ int main(int argc, char *argv[]) {
     TestResidencyAndDualExec();
     TestPersistentDeviceBufferAndEvictDiscard();
     TestClampedD2HAndConcurrentReadOnly();
+    TestSlabCapacityGrowthTailResidency();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

@@ -73,12 +73,19 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
-  /* Check if sphere overlaps with this grid (periodic-aware, including ghost cells) */
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+
+  /* Check if sphere overlaps with this grid (periodic-aware on periodic axes, including ghosts) */
 
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
     const FLOAT reach = FLOAT(1.2) * radius + NumberOfGhostZones * CellWidth[dim][0];
-    for (Eint shift = -1; shift <= 1; shift++) {
+    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
+    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = cstar->pos[dim] + shift * DomainWidth[dim];
       if (p - reach <= GridRightEdge[dim] && p + reach >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -218,6 +225,9 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     sprm.use_mhd = UseMHD ? 1 : 0;
     sprm.multi_species = static_cast<std::int32_t>(MultiSpecies);
     sprm.metallicity_field = static_cast<std::int32_t>(MetallicityField);
+    for (int d = 0; d < 3; d++) {
+      sprm.periodic_axis[d] = periodic_axis[d] ? 1 : 0;
+    }
     sprm.f_dens = static_cast<std::int16_t>(DensNum);
     sprm.f_te = static_cast<std::int16_t>(TENum);
     sprm.f_ge = static_cast<std::int16_t>(GENum);
@@ -273,7 +283,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
   //const float MetalRadius = 0.75;
   const Real MetalRadius = 1.0;
   Real ionizedFraction = 0.999;  // Assume supernova is ionized
-  Real maxGE = 0.0, MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
+  Real maxGE = 0.0;
   Real metallicity = 0.0, fhz = 0.0, fhez = 0.0;
   Real outerRadius2 = 1.2 * 1.2 * radius * radius, delta_fz = 0.0;
 
@@ -283,23 +293,25 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     // Correct for smaller enrichment radius
     EjectaMetalDensity *= pow(MetalRadius, -3.0);
-    MetalRadius2 = radius * radius * MetalRadius * MetalRadius;
     outerRadius2 = 1.2 * 1.2 * radius * radius;
 
     maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - 1.0) * 0.6);
 
     for (k = 0; k < GridDimension[2]; k++) {
       delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
-      delz = enzo::min(delz, DomainWidth[2] - delz);
+      if (periodic_axis[2])
+        delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
         dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
-        dely = enzo::min(dely, DomainWidth[1] - dely);
+        if (periodic_axis[1])
+          dely = enzo::min(dely, DomainWidth[1] - dely);
 
         index = (k * GridDimension[1] + j) * GridDimension[0];
         for (i = 0; i < GridDimension[0]; i++, index++) {
           delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0]);
-          delx = enzo::min(delx, DomainWidth[0] - delx);
+          if (periodic_axis[0])
+            delx = enzo::min(delx, DomainWidth[0] - delx);
 
           radius2 = delx * delx + dely * dely + delz * delz;
           if (radius2 <= outerRadius2) {
@@ -333,16 +345,18 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
             cell_write_energy(index, BaryonField[DensNum][index], newGE);
 
             /* Update species and colour fields */
-            if (MetallicityField == TRUE && radius2 <= MetalRadius2)
-              delta_fz = EjectaMetalDensity / OldDensity;
-            else
-              delta_fz = 0.0;
-            increase = BaryonField[DensNum][index] / OldDensity - delta_fz;
+            const Real added_metals =
+                (MetallicityField == TRUE) ? (factor * EjectaMetalDensity) : Real(0);
+            delta_fz = added_metals / OldDensity;
+            increase = enzo::max(
+                static_cast<double>(BaryonField[DensNum][index]) / static_cast<double>(OldDensity) -
+                    static_cast<double>(delta_fz),
+                0.0);
 
             enzo::subgrid::ScaleMultiSpeciesAtCell(BaryonField, index, MultiSpecies, sp, increase);
 
             if (MetallicityField == TRUE)
-              BaryonField[MetalNum][index] += EjectaMetalDensity;
+              BaryonField[MetalNum][index] += added_metals;
 
             if (is_mbh_thermal && MBHColourNum > 0)
               BaryonField[MBHColourNum][index] += factor * EjectaDensity;
@@ -621,7 +635,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
       Eint sz = enzo::sign(delz);
       delz = std::fabs(delz);
-      if (DomainWidth[2] - delz < delz) {
+      if (periodic_axis[2] && DomainWidth[2] - delz < delz) {
         delz = DomainWidth[2] - delz;
         sz = -sz;
       }
@@ -630,7 +644,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
         dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
         Eint sy = enzo::sign(dely);
         dely = std::fabs(dely);
-        if (DomainWidth[1] - dely < dely) {
+        if (periodic_axis[1] && DomainWidth[1] - dely < dely) {
           dely = DomainWidth[1] - dely;
           sy = -sy;
         }
@@ -639,7 +653,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
           delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
           Eint sx = enzo::sign(delx);
           delx = std::fabs(delx);
-          if (DomainWidth[0] - delx < delx) {
+          if (periodic_axis[0] && DomainWidth[0] - delx < delx) {
             delx = DomainWidth[0] - delx;
             sx = -sx;
           }
@@ -705,15 +719,18 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     for (k = 0; k < GridDimension[2]; k++) {
       delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
-      delz = enzo::min(delz, DomainWidth[2] - delz);
+      if (periodic_axis[2])
+        delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
         dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
-        dely = enzo::min(dely, DomainWidth[1] - dely);
+        if (periodic_axis[1])
+          dely = enzo::min(dely, DomainWidth[1] - dely);
 
         for (i = 0; i < GridDimension[0]; i++, index++) {
           delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0]);
-          delx = enzo::min(delx, DomainWidth[0] - delx);
+          if (periodic_axis[0])
+            delx = enzo::min(delx, DomainWidth[0] - delx);
 
           radius2 = delx * delx + dely * dely + delz * delz;
           if (radius2 <= radius * radius) {
@@ -739,13 +756,15 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
             }
 
             if (MultiSpecies) {
-              BaryonField[DeNum][index] = BaryonField[DensNum][index] * ionizedFraction;
               BaryonField[HINum][index] = BaryonField[DensNum][index] * (1 - ionizedFraction) * fhz;
               BaryonField[HIINum][index] = BaryonField[DensNum][index] * ionizedFraction * fhz;
               BaryonField[HeINum][index] =
                   BaryonField[DensNum][index] * (1 - ionizedFraction) * fhez;
               BaryonField[HeIINum][index] = BaryonField[DensNum][index] * (ionizedFraction)*fhez;
               BaryonField[HeIIINum][index] = 1e-10 * BaryonField[DensNum][index];
+              BaryonField[DeNum][index] = BaryonField[HIINum][index] +
+                                          Real(0.25) * BaryonField[HeIINum][index] +
+                                          Real(0.5) * BaryonField[HeIIINum][index];
             }
             if (MultiSpecies > 1) {
               BaryonField[HMNum][index] = tiny_number;

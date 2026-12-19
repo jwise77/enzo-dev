@@ -720,8 +720,21 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ret++;
     }
     if (enzo::read_param_str(line, "MetaDataDatasetUUID", dummy, MAX_LINE_LENGTH) == 1) {
+      delete[] MetaData.RestartDatasetUUID;
       MetaData.RestartDatasetUUID = dummy;
       ret++;
+    }
+    if (MetaData.RestartDatasetUUID == NULL) {
+      if (enzo::read_param_str(line, "MetaDataRestartDatasetUUID", dummy, MAX_LINE_LENGTH) == 1) {
+        MetaData.RestartDatasetUUID = dummy;
+        ret++;
+      }
+    } else {
+      char ignored_uuid[MAX_LINE_LENGTH];
+      if (enzo::read_param_str(line, "MetaDataRestartDatasetUUID", ignored_uuid, MAX_LINE_LENGTH) ==
+          1) {
+        ret++;
+      }
     }
     if (enzo::read_param_str(line, "MetaDataInitialConditionsUUID", dummy, MAX_LINE_LENGTH) == 1) {
       MetaData.InitialConditionsUUID = dummy;
@@ -1689,6 +1702,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     iPhi = 9;
     iEint = 5;
   }
+  if (CRModel && HydroMethod == HD_RK) {
+    ENZO_FAIL(
+        "CRModel is not supported with HydroMethod == HD_RK (use MHD_RK or PPM_DirectEuler).");
+  }
   if ((CRModel) && (HydroMethod == 4)) {
     // Along with the variables above, iCR is a hard-coded index used in arrays generated
     // in the hydro_rk riemann solvers
@@ -1967,6 +1984,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     NumberOfCores = NumberOfProcessors;
 
   CheckShearingBoundaryConsistency(MetaData);
+  SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
+                               MetaData.RightFaceBoundaryCondition);
 
   /* Check that all of the parameters are set for minimum stellar mass ramp --
      if all of them are NOT set, things will behave oddly. */

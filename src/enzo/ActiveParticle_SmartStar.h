@@ -75,6 +75,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     }
     TimeIndex = -1;
     oldmass = -1;
+    LastStellarEvalTime = 0.0;
   };
   ActiveParticleType_SmartStar(ActiveParticleType_SmartStar *part)
       : ActiveParticleType(static_cast<ActiveParticleType *>(part)) {
@@ -97,6 +98,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     beta_jet = part->beta_jet;
     mass_in_accretion_sphere = part->mass_in_accretion_sphere;
     InfluenceRadius = part->InfluenceRadius;
+    LastStellarEvalTime = part->LastStellarEvalTime;
   };
   ActiveParticleType *clone() {
     return static_cast<ActiveParticleType *>(new ActiveParticleType_SmartStar(this));
@@ -190,6 +192,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
   Real beta_jet, epsilon_deltat;
   Real Accreted_angmom[MAX_DIMENSION];
   Real InfluenceRadius;
+  FLOAT LastStellarEvalTime;
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
 };
 

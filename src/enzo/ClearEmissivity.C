@@ -39,6 +39,7 @@ Eint grid::ClearEmissivity() {
     enzo::print(stderr, "Cannot find EmissivityField.\n");
     return FAIL;
   }
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   for (Eint i = 0; i < size; i++) {
     if (BaryonField[EtaNum][i] > 1e-40)
       enzo::print("before clear was {:22.16e}\n", BaryonField[EtaNum][i]);

@@ -30,10 +30,14 @@
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
 
 Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level, Eint *ParticleBufferSize) {
-  /* If there are no stars in this grid, return. */
+  /* If there are no stars in this grid or this rank doesn't own it, return. */
 
-  if (Stars == NULL)
+  if (Stars == NULL || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
+
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
 
   const Real PISNLowerMass = 140.0, PISNUpperMass = 260.0;
   const Real StartRefineAtTime = 0.99;  // Percentage of stellar lifetime

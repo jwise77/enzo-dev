@@ -1,6 +1,9 @@
+#ifndef ENZO_FORTRAN_FILE
+#define ENZO_FORTRAN_FILE __FILE__
+#endif
 #define ERROR_MESSAGE \
-      call f_error(__FILE__,__LINE__)
+      call f_error(ENZO_FORTRAN_FILE,__LINE__)
 #define WARNING_MESSAGE \
-      call f_warning(__FILE__,__LINE__)
+      call f_warning(ENZO_FORTRAN_FILE,__LINE__)
 #define DEBUG_MESSAGE \
-      call f_warning(__FILE__,__LINE__)
+      call f_warning(ENZO_FORTRAN_FILE,__LINE__)

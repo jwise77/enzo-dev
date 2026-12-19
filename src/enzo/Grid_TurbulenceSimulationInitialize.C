@@ -60,7 +60,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
 
   Eint dim, i, vel;
 
-  enzo::InitsReal *tempbuffer = NULL;
+  Real *tempbuffer = NULL;
 
   FILE *log_fptr;
 

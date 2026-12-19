@@ -61,15 +61,6 @@ inline constexpr int pint_bits = 64;
 #error "EnzoTypes.h: Must define exactly one of CONFIG_PINT_4 or CONFIG_PINT_8."
 #endif
 
-// --- Inits precision (ENZO_INITS_PRECISION) ---
-#if defined(INITS32)
-using InitsReal = float;
-#elif defined(INITS64)
-using InitsReal = double;
-#else
-using InitsReal = Real;
-#endif
-
 // --- Compile-time invariants ---
 static_assert(sizeof(Real) == (real_bits / 8), "Real byte size mismatch");
 static_assert(sizeof(Int) == (int_bits / 8), "Int byte size mismatch");

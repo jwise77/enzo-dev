@@ -107,6 +107,7 @@ struct CudaPinRuntime {
   using CuInitFn = int (*)(unsigned int);
   using CuDevGetFn = int (*)(int *, int);
   using CuRetainPrimaryCtxFn = int (*)(void **, int);
+  using CuReleasePrimaryCtxFn = int (*)(int);
   using CuCtxGetCurrentFn = int (*)(void **);
   using CuCtxSetCurrentFn = int (*)(void *);
   using CuMemHostRegisterFn = int (*)(void *, std::size_t, unsigned int);
@@ -118,9 +119,11 @@ struct CudaPinRuntime {
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
   std::atomic<int> active_cudev{-1};
+  int retained_cudev_handle = -1;
   std::atomic<void *> primary_ctx{nullptr};
   CuDevGetFn fn_dev_get = nullptr;
   CuRetainPrimaryCtxFn fn_retain = nullptr;
+  CuReleasePrimaryCtxFn fn_release = nullptr;
   CuCtxGetCurrentFn fn_ctx_get = nullptr;
   CuCtxSetCurrentFn fn_ctx_set = nullptr;
   CuMemHostRegisterFn fn_register = nullptr;
@@ -161,6 +164,7 @@ struct CudaPinRuntime {
       auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
       fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
       fn_retain = reinterpret_cast<CuRetainPrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRetain"));
+      fn_release = reinterpret_cast<CuReleasePrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRelease"));
       fn_ctx_get = reinterpret_cast<CuCtxGetCurrentFn>(dlsym(lib, "cuCtxGetCurrent"));
       fn_ctx_set = reinterpret_cast<CuCtxSetCurrentFn>(dlsym(lib, "cuCtxSetCurrent"));
       fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister_v2"));
@@ -195,10 +199,16 @@ struct CudaPinRuntime {
     int cudev = 0;
     void *pctx = nullptr;
     if (fn_dev_get(&cudev, latest_dev) != 0 || fn_retain(&pctx, cudev) != 0 || pctx == nullptr) {
-      state.store(-1, std::memory_order_release);
+      if (cur_st == 0) {
+        state.store(-1, std::memory_order_release);
+      }
       return false;
     }
 
+    if (cur_st == 1 && retained_cudev_handle >= 0 && fn_release != nullptr) {
+      (void)fn_release(retained_cudev_handle);
+    }
+    retained_cudev_handle = cudev;
     primary_ctx.store(pctx, std::memory_order_release);
     active_cudev.store(latest_dev, std::memory_order_release);
     state.store(1, std::memory_order_release);

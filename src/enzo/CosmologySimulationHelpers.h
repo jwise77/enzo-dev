@@ -10,6 +10,7 @@
 class grid;
 struct HierarchyEntry;
 struct TopGridData;
+Eint InitializeMustRefineParticlesFlaggingList();
 #endif
 
 namespace enzo {

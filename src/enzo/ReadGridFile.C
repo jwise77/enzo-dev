@@ -31,8 +31,7 @@ void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
 // HDF5 function prototypes
 
 Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-                  Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-                  Eint Npart) {
+                  Eint BufferOffset[], Real *buffer, Real **tempbuffer, Eint Part, Eint Npart) {
   hid_t file_id, dset_id, attr_id;
   hid_t file_dsp_id, mem_dsp_id, attr_dsp_id;
   hid_t mem_type_id;
@@ -93,25 +92,14 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
                   BufferOffset[i]);
   }
 
-  // This routine reads only data from Inits: inits_type is 32- or 64-bit
+  // Allocate space using Real precision (matches inits/Enzo build precision)
 
-  Eint ii = sizeof(enzo::InitsReal);
+  Eint ii = sizeof(Real);
 
   if (io_log)
     enzo::print(log_fptr, "GR size of inits_type is {}\n", ii);
 
-  switch (ii) {
-    case 4:
-      mem_type_id = enzo::hdf5_mem_type<float>();
-      break;
-
-    case 8:
-      mem_type_id = enzo::hdf5_mem_type<double>();
-      break;
-
-    default:
-      mem_type_id = enzo::hdf5_mem_type<float>();
-  }
+  mem_type_id = enzo::hdf5_mem_type<Real>();
 
   // Open the HDF5 file and dataset
 
@@ -327,7 +315,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   if (io_log)
     enzo::print(log_fptr, "Allocate {} inits_types for *tempbuffer\n", size);
 
-  (*tempbuffer) = new enzo::InitsReal[size];
+  (*tempbuffer) = new Real[size];
 
   // Read the whole data set
 

@@ -617,6 +617,12 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
 
   /* Initialize the previously-generated grids. */
 
+  if (ParallelRootGridIO != TRUE && MustRefineParticlesCreateParticles == 1 &&
+      MustRefineParticlesRefineToLevel != -1 && MustRefineParticlesRightEdge[0] == 0.0 &&
+      MustRefineParticlesRightEdge[1] == 0.0 && MustRefineParticlesRightEdge[2] == 0.0) {
+    InitializeMustRefineParticlesFlaggingList();
+  }
+
   if (is_nested && MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Start loop initializing generated grids, from zero\n");
 
@@ -677,6 +683,12 @@ Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulati
                                          HierarchyEntry *TopGrid, TopGridData &MetaData) {
   const bool multi_grid_suffix = (CosmologySimulationNumberOfInitialGrids > 1);
   const Eint num_reinit_grids = is_nested ? CosmologySimulationNumberOfInitialGrids : 1;
+
+  if (MustRefineParticlesCreateParticles == 1 && MustRefineParticlesRefineToLevel != -1 &&
+      MustRefineParticlesRightEdge[0] == 0.0 && MustRefineParticlesRightEdge[1] == 0.0 &&
+      MustRefineParticlesRightEdge[2] == 0.0) {
+    InitializeMustRefineParticlesFlaggingList();
+  }
 
   HierarchyEntry *CurrentGrid = TopGrid;
   PINT ParticleCount = 0;

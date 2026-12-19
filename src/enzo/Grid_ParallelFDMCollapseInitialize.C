@@ -55,7 +55,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
   /* declarations */
   Eint dim;
 
-  enzo::InitsReal *tempbuffer = NULL;
+  Real *tempbuffer = NULL;
 
   FILE *log_fptr;
 

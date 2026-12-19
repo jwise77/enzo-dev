@@ -129,11 +129,20 @@ int main(int argc, char *argv[]) {
   MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
   MPI_Get_processor_name(proc_name, &lname);
+  if (lname < 0)
+    lname = 0;
+  if (static_cast<std::size_t>(lname) >= sizeof(proc_name))
+    lname = static_cast<int>(sizeof(proc_name)) - 1;
+  proc_name[lname] = '\0';
 
   enzo::print(stderr, "Proc {} of {} is {}\n", mpi_rank, mpi_size, proc_name);
 
   ncpu = mpi_size;
   jcpu = mpi_rank;
+  if (ncpu <= 0 || ncpu > MAXCPU) {
+    enzo::print(stderr, "Invalid MPI communicator size {} (MAXCPU = {})\n", ncpu, MAXCPU);
+    MPI_Abort(MPI_COMM_WORLD, 1);
+  }
 
   /* 
   if ( argc != 5 )
@@ -792,7 +801,7 @@ int main(int argc, char *argv[]) {
 
       /* Transmit left */
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Source = nextnode;
       Tag = ltype;
       Type = MPI_DOUBLE;
@@ -802,7 +811,7 @@ int main(int argc, char *argv[]) {
       if (io_log)
         enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Dest = prevnode;
       Tag = stype;
       Type = MPI_DOUBLE;
@@ -1113,7 +1122,7 @@ int main(int argc, char *argv[]) {
 
         // Transmit left
 
-        Count = ParticlesPerCPU;
+        Count = enzo::mpi_count(ParticlesPerCPU);
         Source = nextnode;
         Tag = ltype;
         Type = MPI_DOUBLE;
@@ -1123,7 +1132,7 @@ int main(int argc, char *argv[]) {
         if (io_log)
           enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
 
-        Count = ParticlesPerCPU;
+        Count = enzo::mpi_count(ParticlesPerCPU);
         Dest = prevnode;
         Tag = stype;
         Type = MPI_DOUBLE;
@@ -1543,7 +1552,7 @@ int main(int argc, char *argv[]) {
 
         // Transmit left
 
-        Count = ParticlesPerCPU;
+        Count = enzo::mpi_count(ParticlesPerCPU);
         Source = nextnode;
         Tag = ltype;
         Type = MPI_DOUBLE;
@@ -1553,13 +1562,12 @@ int main(int argc, char *argv[]) {
         if (io_log)
           enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
 
-        Count = ParticlesPerCPU;
+        Count = enzo::mpi_count(ParticlesPerCPU);
         Dest = prevnode;
         Tag = stype;
         Type = MPI_DOUBLE;
 
-        ier =
-            MPI_Isend(buff[i], ParticlesPerCPU, MPI_DOUBLE, prevnode, stype, MPI_COMM_WORLD, req2);
+        ier = MPI_Isend(buff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2);
         if (io_log)
           enzo::print(log, "SEND proc {} buffer[{}] err {}\n", thisnode, i, ier);
 
@@ -1977,7 +1985,7 @@ int main(int argc, char *argv[]) {
 
       // Transmit left
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Source = nextnode;
       Tag = ltype;
       Type = MPI_DOUBLE;
@@ -1987,7 +1995,7 @@ int main(int argc, char *argv[]) {
       if (io_log)
         enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Dest = prevnode;
       Tag = stype;
       Type = MPI_DOUBLE;
@@ -2408,7 +2416,7 @@ int main(int argc, char *argv[]) {
 
       // Transmit left
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Source = nextnode;
       Tag = ltype;
       Type = enzo::mpi_type<Eint>();
@@ -2418,7 +2426,7 @@ int main(int argc, char *argv[]) {
       if (io_log)
         enzo::print(log, "IRECV proc {} buffer[{}] err {}\n", thisnode, j, ier);
 
-      Count = ParticlesPerCPU;
+      Count = enzo::mpi_count(ParticlesPerCPU);
       Dest = prevnode;
       Tag = stype;
       Type = enzo::mpi_type<Eint>();

@@ -675,26 +675,19 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
       }
 
       num_type = H5Dget_type(dset_id);
+      const H5T_class_t num_class = H5Tget_class(num_type);
       num_size = H5Tget_size(num_type);
+      H5Tclose(num_type);
 
-      if (sizeof(FLOAT) == 16) {
-        //                                 NOTE: for 128bits this must be FILE_type_id and NOT FLOAT_type_id!
-        h5_status = H5Dread(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                            (void *)ParticlePosition[dim]);
-        if (io_log)
-          enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          ENZO_FAIL("Error in IO");
-        }
-
-      } else {
-        h5_status = H5Dread(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                            (void *)ParticlePosition[dim]);
-        if (io_log)
-          enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-        if (h5_status == h5_error) {
-          ENZO_FAIL("Error in IO");
-        }
+      const hid_t pos_mem_type =
+          (sizeof(FLOAT) == 16 && num_class == H5T_BITFIELD && num_size == 16) ? FILE_type_id
+                                                                               : FLOAT_type_id;
+      h5_status = H5Dread(dset_id, pos_mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                          (void *)ParticlePosition[dim]);
+      if (io_log)
+        enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
+      if (h5_status == h5_error) {
+        ENZO_FAIL("Error in IO");
       }
 
       h5_status = H5Sclose(file_dsp_id);
@@ -1015,6 +1008,10 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
     }
 
 #endif
+  }
+
+  if (sizeof(FLOAT) == 16) {
+    H5Tclose(FILE_type_id);
   }
 
   if (MyProcessorNumber == ProcessorNumber) {

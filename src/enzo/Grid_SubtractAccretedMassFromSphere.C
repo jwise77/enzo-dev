@@ -49,12 +49,19 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
-  /* Check if sphere overlaps with this grid (periodic-aware, including ghost cells) */
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+
+  /* Check if sphere overlaps with this grid (periodic-aware on periodic axes, including ghosts) */
 
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
     const FLOAT reach = radius + NumberOfGhostZones * CellWidth[dim][0];
-    for (Eint shift = -1; shift <= 1; shift++) {
+    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
+    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = cstar->pos[dim] + shift * DomainWidth[dim];
       if (p - reach <= GridRightEdge[dim] && p + reach >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -117,19 +124,22 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
 
   for (k = 0; k < GridDimension[2]; k++) {
     delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
-    delz = fabs(delz);
-    delz = enzo::min(delz, DomainWidth[2] - delz);
+    delz = std::fabs(delz);
+    if (periodic_axis[2])
+      delz = enzo::min(delz, DomainWidth[2] - delz);
 
     for (j = 0; j < GridDimension[1]; j++) {
       dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
-      dely = fabs(dely);
-      dely = enzo::min(dely, DomainWidth[1] - dely);
+      dely = std::fabs(dely);
+      if (periodic_axis[1])
+        dely = enzo::min(dely, DomainWidth[1] - dely);
 
       index = (k * GridDimension[1] + j) * GridDimension[0];
       for (i = 0; i < GridDimension[0]; i++, index++) {
         delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0];
-        delx = fabs(delx);
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        delx = std::fabs(delx);
+        if (periodic_axis[0])
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
         radius2 = delx * delx + dely * dely + delz * delz;
         if (radius2 <= radius * radius) {

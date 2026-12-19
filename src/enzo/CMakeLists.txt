@@ -120,6 +120,14 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
         PROPERTIES COMPILE_FLAGS "${ENZO_FORTRAN_ALLOW_MISMATCH_FLAG} -w")
 endif()
 
+foreach(_enzo_src IN LISTS ENZO_ALL_LIB_SOURCES)
+    if (_enzo_src MATCHES "\\.([Ff]|[Ff]90)$")
+        get_filename_component(_enzo_fname "${_enzo_src}" NAME)
+        set_source_files_properties("${_enzo_src}" APPEND
+            PROPERTY COMPILE_DEFINITIONS "ENZO_FORTRAN_FILE=\"${_enzo_fname}\"")
+    endif()
+endforeach()
+
 # Precompile standard C/C++, MPI, and enzo_core precision/format headers on host C++ builds.
 # Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per translation unit.
 if (ENZO_ENABLE_PCH

@@ -434,9 +434,8 @@ Eint ReadInitsHdf5Field(const char *name, const char *log_prefix, Eint Rank, Ein
   return SUCCESS;
 }
 
-template Eint ReadInitsHdf5Field<Real, enzo::InitsReal>(const char *, const char *, Eint, Eint[],
-                                                        Eint[], Eint[], Eint[], Real *,
-                                                        enzo::InitsReal **, Eint, Eint);
+template Eint ReadInitsHdf5Field<Real, Real>(const char *, const char *, Eint, Eint[], Eint[],
+                                             Eint[], Eint[], Real *, Real **, Eint, Eint);
 
 template Eint ReadInitsHdf5Field<Eint, Eint>(const char *, const char *, Eint, Eint[], Eint[],
                                              Eint[], Eint[], Eint *, Eint **, Eint, Eint);
@@ -444,10 +443,9 @@ template Eint ReadInitsHdf5Field<Eint, Eint>(const char *, const char *, Eint, E
 }  // namespace enzo
 
 Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, enzo::InitsReal **tempbuffer, Eint Part,
-              Eint Npart) {
-  return enzo::ReadInitsHdf5Field<Real, enzo::InitsReal>(
-      name, "RHDF", Rank, Dim, StartIndex, EndIndex, BufferOffset, buffer, tempbuffer, Part, Npart);
+              Eint BufferOffset[], Real *buffer, Real **tempbuffer, Eint Part, Eint Npart) {
+  return enzo::ReadInitsHdf5Field<Real, Real>(name, "RHDF", Rank, Dim, StartIndex, EndIndex,
+                                              BufferOffset, buffer, tempbuffer, Part, Npart);
 }
 
 void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,

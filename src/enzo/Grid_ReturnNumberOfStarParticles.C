@@ -27,6 +27,9 @@
 Eint grid::ReturnNumberOfStarParticles(void) {
   Eint np = 0;
   if (MyProcessorNumber == ProcessorNumber) {
+    if (NumberOfParticles <= 0)
+      return 0;
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
     [[maybe_unused]] const bool use_omp =
         (inner_nt >= enzo_omp::max_threads() && inner_nt > 1 && NumberOfParticles >= 4096);

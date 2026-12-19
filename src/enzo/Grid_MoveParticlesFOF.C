@@ -94,28 +94,28 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
 
     /* Only move particles in this slab -- exclude the shadows. */
 
+    if (NumberOfParticles > 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kWriteOverwrite);
+    }
     this->AllocateNewParticles(npart);
 
-    for (dim = 0; dim < GridRank; dim++)
-      for (i = 0; i < AllVars.Nlocal; i++)
-        if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
-          ParticlePosition[dim][i] = P[i].Pos[dim] * BoxSizeInv;
-          ParticleVelocity[dim][i] = P[i].Vel[dim] * VelConvInv;
-        }
-
-    for (j = 0; j < NumberOfParticleAttributes; j++)
-      for (i = 0; i < AllVars.Nlocal; i++)
-        if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0)
-          ParticleAttribute[j][i] = P[i].Attr[j];
-
-    for (i = 0; i < AllVars.Nlocal; i++)
+    Eint ip = 0;
+    for (i = 0; i < AllVars.Nlocal; i++) {
       if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
-        ParticleMass[i] = P[i].Mass * MassConvInv;
-        ParticleType[i] = P[i].Type;
-        ParticleNumber[i] = P[i].PartID;
+        for (dim = 0; dim < GridRank; dim++) {
+          ParticlePosition[dim][ip] = P[i].Pos[dim] * BoxSizeInv;
+          ParticleVelocity[dim][ip] = P[i].Vel[dim] * VelConvInv;
+        }
+        for (j = 0; j < NumberOfParticleAttributes; j++)
+          ParticleAttribute[j][ip] = P[i].Attr[j];
+        ParticleMass[ip] = P[i].Mass * MassConvInv;
+        ParticleType[ip] = P[i].Type;
+        ParticleNumber[ip] = P[i].PartID;
+        ip++;
       }
+    }
 
-    NumberOfParticles = npart;
+    NumberOfParticles = ip;
     this->MarkHostDirty(enzo::target::FieldGroupIndex::kParticles);
 
   }  // ENDELSE (COPY_IN)

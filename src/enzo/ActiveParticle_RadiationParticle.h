@@ -133,7 +133,8 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
   static Eint InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
   static void SetRadiationDefaults();
-  static Eint *GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge, Real CellWidth);
+  static void GetGridIndices(const FLOAT *position, const FLOAT *GridLeftEdge, Real CellWidth,
+                             Eint out_indices[3]);
   static Eint ReadRadiationParameterFile();
 
   static Eint ResetAcceleration(Real *ActiveParticleAcceleration);

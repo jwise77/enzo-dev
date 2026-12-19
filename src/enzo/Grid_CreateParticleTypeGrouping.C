@@ -26,6 +26,11 @@
 
 Eint grid::CreateParticleTypeGrouping(hid_t ptype_dset, hid_t ptype_dspace, hid_t parent_group,
                                       hid_t file_id) {
+  if (NumberOfParticles <= 0)
+    return SUCCESS;
+
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
   Eint CurrentParticleType = ParticleType[0];
   Eint i;
   hsize_t start[1], count[1];

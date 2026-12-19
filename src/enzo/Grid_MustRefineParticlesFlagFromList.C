@@ -17,6 +17,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <algorithm>
+#include <string>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -24,68 +27,68 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoTableBroadcast.h"
+#include "CosmologySimulationHelpers.h"
 #include "Grid.h"
 
-Eint grid::MustRefineParticlesFlagFromList() {
-  Eint i, LowerIndex, UpperIndex, MidPoint, ParticlesFound, ParticlesFlagged, *ParticleNumberList;
-  FILE *fptr;
+namespace {
+bool g_must_refine_list_loaded = false;
+std::vector<PINT> g_must_refine_ids;
 
-  if (MyProcessorNumber != ProcessorNumber)
+void ParseMustRefineFlaggingList(std::string_view text) {
+  g_must_refine_ids.clear();
+  enzo::MemoryLineReader reader(text);
+  char line[MAX_LINE_LENGTH];
+  while (reader.getline(line, MAX_LINE_LENGTH)) {
+    if (line[0] != '#') {
+      PINT id = 0;
+      if (enzo::scan_values(line, id) == 1) {
+        g_must_refine_ids.push_back(id);
+      }
+    }
+  }
+  std::sort(g_must_refine_ids.begin(), g_must_refine_ids.end());
+  g_must_refine_ids.erase(std::unique(g_must_refine_ids.begin(), g_must_refine_ids.end()),
+                          g_must_refine_ids.end());
+  g_must_refine_list_loaded = true;
+}
+}  // namespace
+
+Eint InitializeMustRefineParticlesFlaggingList() {
+  std::string list_text;
+  if (!enzo::read_text_file_rank0_bcast("MustRefineParticlesFlaggingList.in", list_text)) {
+    ENZO_FAIL("Error opening MustRefineParticlesFlaggingList.in");
+  }
+  ParseMustRefineFlaggingList(list_text);
+  return SUCCESS;
+}
+
+Eint grid::MustRefineParticlesFlagFromList() {
+  if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
     return SUCCESS;
 
-  /*Read in particle indicies*/
-
-  fptr = fopen("MustRefineParticlesFlaggingList.in", "r");
-
-  char line[MAX_LINE_LENGTH];
-  ParticlesFound = 0;
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    if (line[0] != '#')
-      ParticlesFound++;
+  if (!g_must_refine_list_loaded) {
+    std::string list_text;
+    if (!enzo::read_text_file_local("MustRefineParticlesFlaggingList.in", list_text)) {
+      ENZO_FAIL("Error opening MustRefineParticlesFlaggingList.in");
+    }
+    ParseMustRefineFlaggingList(list_text);
+  }
 
   if (debug)
-    enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, ParticlesFound);
+    enzo::print("P({}): ParticlesFound = {}\n", MyProcessorNumber, g_must_refine_ids.size());
 
-  ParticleNumberList = new Eint[ParticlesFound];  //to allocate array space
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
-  rewind(fptr);
-  i = 0;
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-    if (line[0] != '#')
-      if (enzo::scan_values(line, ParticleNumberList[i]) == 1)
-        i++;
-
-  fclose(fptr);
-
-  /* Loop over particles. A bisection search is employed to speed things up.
-     For this to work, the ParticleNumberList must be sorted before it is 
-     read in. */
-  ParticlesFlagged = 0.;
-  for (i = 0; i < NumberOfParticles; i++) {
-    /* Find place in sorted ParticleNumberList by bisection. */
-
-    LowerIndex = -1;
-    UpperIndex = ParticlesFound;
-
-    while (UpperIndex - LowerIndex > 1) {
-      MidPoint = (LowerIndex + UpperIndex) / 2;
-      if (ParticleNumber[i] > ParticleNumberList[MidPoint])
-        LowerIndex = MidPoint;
-      else
-        UpperIndex = MidPoint;
-    }
-
-    /* If found, set left/right edge and output */
-    if (ParticleNumber[i] == ParticleNumberList[LowerIndex] ||
-        ParticleNumber[i] == ParticleNumberList[UpperIndex]) {
+  Eint ParticlesFlagged = 0;
+  for (Eint i = 0; i < NumberOfParticles; i++) {
+    if (std::binary_search(g_must_refine_ids.begin(), g_must_refine_ids.end(), ParticleNumber[i])) {
       ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
-      ParticlesFlagged = ParticlesFlagged + 1.;
-    }  // end: if (index != -1)
-
-  }  // end: loop over particles
+      ParticlesFlagged++;
+    }
+  }
   if (ParticlesFlagged > 0)
     enzo::print("P({}): MustRefineParticlesFlagFromList:ParticlesFlagged={}\n", MyProcessorNumber,
                 ParticlesFlagged);
-  delete[] ParticleNumberList;
   return SUCCESS;
 }

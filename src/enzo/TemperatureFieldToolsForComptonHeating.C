@@ -43,7 +43,11 @@ Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
   Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  BaryonField[slot] = new Real[size];
+  const Eint req_fields = (slot + 1 > NumberOfBaryonFields) ? (slot + 1) : NumberOfBaryonFields;
+  this->EnsureBaryonSlabCapacity(req_fields, size, NumberOfBaryonFields);
+  if (BaryonField[slot] == NULL) {
+    BaryonField[slot] = new Real[size];
+  }
 
   if (this->ComputeTemperatureField(BaryonField[slot]) == FAIL) {
     this->FreeBaryonFieldSlot(slot);

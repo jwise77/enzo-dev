@@ -23,6 +23,9 @@
 #include "Grid.h"
 
 Eint grid::ReturnParticleEntry(ParticleEntry *List) {
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
   for (Eint i = 0; i < NumberOfParticles; i++) {
     List->Number = ParticleNumber[i];
     List->Type = ParticleType[i];
@@ -40,6 +43,9 @@ Eint grid::ReturnParticleEntry(ParticleEntry *List) {
 }
 
 void grid::RemoveMergedParticles(ParticleEntry *List, const Eint &Size, Eint *Flag) {
+  if (NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
   for (Eint i = 0; i < NumberOfParticles; i++) {
     /* for every particle, check the global list whether it will be merged */
 

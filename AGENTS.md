@@ -30,7 +30,7 @@
 
 ## 2. Enzo Precision Types, Formatters & Parameter I/O Rules
 
-Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTypes.h` (re-exported in `src/enzo/macros_and_parameters.h` and auxiliary target headers) and datatype/math traits in `src/include/EnzoTraits.h`, rather than overriding C++ keywords (`#define int` / `#define float` are permanently retired). Always use `<cstdint>` (`std::int32_t`, `std::int64_t`) or native C++ types (`int`, `float`, `double`, `long double`) for fixed-width or external API interfaces, and never use retired legacy aliases or macros (`Eint32`, `Eint64`, `long_int`, `Elong_int`, `Eflt`, `Eflt32`, `Eflt64`, `Eflt128`, `float32`, `float64`, `float128`, `MPI_Arg`, `VOIDP`, `*SYM` printf macros, `HDF5_*`, `*DataType`, `POW`, `ABS`, `PEXP`, `MODF`, `sign`, `nint`, `nlongint`).
+Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTypes.h` (re-exported in `src/enzo/macros_and_parameters.h` and auxiliary target headers) and datatype/math traits in `src/include/EnzoTraits.h`, rather than overriding C++ keywords (`#define int` / `#define float` are permanently retired). Always use `<cstdint>` (`std::int32_t`, `std::int64_t`) or native C++ types (`int`, `float`, `double`, `long double`) for fixed-width or external API interfaces, and never use retired legacy aliases or macros (`Eint32`, `Eint64`, `long_int`, `Elong_int`, `Eflt`, `Eflt32`, `Eflt64`, `Eflt128`, `float32`, `float64`, `float128`, `MPI_Arg`, `VOIDP`, `*SYM` printf macros, `HDF5_*`, `*DataType`, `POW`, `ABS`, `PEXP`, `MODF`, `sign`, `nint`, `nlongint`, `enzo::InitsReal`).
 
 ### Precision Types (`src/include/EnzoTypes.h`)
 
@@ -41,7 +41,6 @@ Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTy
 | `Eint` (`enzo::Int`) | `ENZO_INTEGERS=32` (`SMALL_INTS`) or `64` (`LARGE_INTS`) | `std::int32_t` or `std::int64_t` | Simulation indices, counts, parameters, Fortran integers |
 | `Euint` (`enzo::UInt`) | `ENZO_INTEGERS=32` or `64` | `std::uint32_t` or `std::uint64_t` | Unsigned simulation counters/bitmasks |
 | `PINT` (`enzo::ParticleID`) | `ENZO_PARTICLE_IDS=32` (`CONFIG_PINT_4`) or `64` (`CONFIG_PINT_8`) | `std::int32_t` or `std::int64_t` | Global particle IDs and global particle counts |
-| `enzo::InitsReal` | `INITS32` / `INITS64` | `float`, `double`, or `Real` | `inits` cosmological IC I/O buffers |
 | `int` / `std::int32_t` / `std::int64_t` | Fixed-width | `int`, 32-bit, or 64-bit integer | `main(argc, argv)`, MPI counts/ranks, HDF5 rank/herr_t, fixed-ABI data |
 
 ### Traits, Formatting, & Parameter I/O (`src/include/`)
@@ -178,4 +177,3 @@ Configure Git locally so `git blame` ignores both the C/C++/CUDA and Fortran bul
 ```bash
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
-

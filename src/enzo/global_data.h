@@ -246,6 +246,24 @@ EXTERN Eint NumberOfBufferZones;
 EXTERN FLOAT DomainLeftEdge[MAX_DIMENSION];
 EXTERN FLOAT DomainRightEdge[MAX_DIMENSION];
 
+/* Domain external boundary conditions (synced from TopGridData for Grid helpers). */
+
+EXTERN boundary_type DomainLeftBoundaryCondition[MAX_DIMENSION];
+EXTERN boundary_type DomainRightBoundaryCondition[MAX_DIMENSION];
+
+inline void SyncDomainBoundaryConditions(const boundary_type left_bc[],
+                                         const boundary_type right_bc[]) noexcept {
+  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+    DomainLeftBoundaryCondition[d] = left_bc[d];
+    DomainRightBoundaryCondition[d] = right_bc[d];
+  }
+}
+
+inline bool IsDomainPeriodicAxis(Eint dim) noexcept {
+  return dim >= 0 && dim < MAX_DIMENSION && DomainLeftBoundaryCondition[dim] == periodic &&
+         DomainRightBoundaryCondition[dim] == periodic;
+}
+
 /* Velocity of entire computational domain. */
 
 EXTERN Real GridVelocity[MAX_DIMENSION];

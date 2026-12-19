@@ -162,6 +162,8 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
     MetaData.TopGridDims[dim] = INT_UNDEFINED;
     MetaData.LeftFaceBoundaryCondition[dim] = reflecting;
     MetaData.RightFaceBoundaryCondition[dim] = reflecting;
+    DomainLeftBoundaryCondition[dim] = reflecting;
+    DomainRightBoundaryCondition[dim] = reflecting;
   }
   MetaData.BoundaryConditionName = NULL;
 
@@ -810,6 +812,7 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   UsePhysicalUnit = 0;
   NEQ_HYDRO = 5;
   NEQ_MHD = 9;
+  iCR = -1;
   SmallRho = 1e-30;
   SmallP = 1e-35;
   SmallEint = 1e-30;

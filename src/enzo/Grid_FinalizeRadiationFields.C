@@ -32,6 +32,7 @@
 #include "fortran.def"
 #include "Grid.h"
 #include "phys_constants.h"
+#include "EnzoOpenMP.h"
 
 #ifdef TRANSFER
 namespace {
@@ -104,15 +105,16 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
 
 #ifdef TRANSFER
   if (!enzo::target::gpu_active()) {
+    enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
     for (Eint gi = 0; gi < ngrids; gi++) {
       if (grids[gi] != nullptr && grids[gi]->RadiationPresent() == TRUE) {
-        grids[gi]->FinalizeRadiationFields();
+        exc_guard.run([&]() { return grids[gi]->FinalizeRadiationFields(); });
       }
     }
-    return SUCCESS;
+    return exc_guard.check_or_rethrow();
   }
 
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;

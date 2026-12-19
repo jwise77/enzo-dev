@@ -940,21 +940,35 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     if (UseMHDCT) {
       Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3];
 
-      Real *MHDChildTemp[3], *dummy = new Real;
+      Real *MHDChildTemp[3] = {NULL, NULL, NULL};
+      Real dummy_val = 1.0;
 
       Eint MHDParentTempSize[3] = {1, 1, 1}, MHDChildTempSize[3] = {1, 1, 1}, One[3] = {1, 1, 1};
       Eint i;
       Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
 
-      *dummy = 1;
+      ParentDx = (ParentGrid->CellWidth[0] != NULL)
+                     ? ParentGrid->CellWidth[0][0]
+                     : ((GridRank > 0 && CellWidth[0] != NULL) ? CellWidth[0][0] * Refinement[0]
+                                                               : FLOAT(1.0));
+      ParentDy = (ParentGrid->CellWidth[1] != NULL)
+                     ? ParentGrid->CellWidth[1][0]
+                     : ((GridRank > 1 && CellWidth[1] != NULL) ? CellWidth[1][0] * Refinement[1]
+                                                               : FLOAT(1.0));
+      ParentDz = (ParentGrid->CellWidth[2] != NULL)
+                     ? ParentGrid->CellWidth[2][0]
+                     : ((GridRank > 2 && CellWidth[2] != NULL) ? CellWidth[2][0] * Refinement[2]
+                                                               : FLOAT(1.0));
+
+      if (MagneticField[0] == NULL || MagneticField[1] == NULL || MagneticField[2] == NULL) {
+        this->AllocateMHDSlab(false);
+      }
+
       for (field = 0; field < 3; field++) {
         //save these values for use in the prolongation,
         //called from Grid_CopyZonesFromGrid
         MHDParentTempPermanent[field] = ParentTempDim[field];
         MHDRefinementFactors[field] = Refinement[field];
-        ParentDx = ParentGrid->CellWidth[0][0];
-        ParentDy = ParentGrid->CellWidth[1][0];
-        ParentDz = ParentGrid->CellWidth[2][0];
 
         for (dim = 0; dim < 3; dim++) {
           MHDParentTempDims[field][dim] = ParentTempDim[dim] + MHDAdd[field][dim];
@@ -965,7 +979,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
         //	fprintf(stderr, "Parent Temp Size %" ISYM " \n ", MHDParentTempSize[field] );
 
         if (MHDParentTemp[field] != NULL)
-          delete MHDParentTemp[field];
+          delete[] MHDParentTemp[field];
 
         MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
         MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
@@ -1005,12 +1019,12 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
       //Allocate derivatives on the parent grid.
       Eint Step = 1;
       Eint mhd_interpolate_face = 0;
-      FORTRAN_NAME(mhd_interpolate)(
-          MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2], ParentTempDim, Refinement,
-          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim, dummy,
-          dummy, dummy, One, One, DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz, DxyBz, DBxFlag,
-          DByFlag, DBzFlag, ParentGrid->CellWidth[0], ParentGrid->CellWidth[1],
-          ParentGrid->CellWidth[2], &mhd_interpolate_face, &Step, &Step);
+      FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
+                                    ParentTempDim, Refinement, MHDChildTemp[0], MHDChildTemp[1],
+                                    MHDChildTemp[2], TempDim, ZeroVector, TempDim, &dummy_val,
+                                    &dummy_val, &dummy_val, One, One, DyBx, DzBx, DyzBx, DxBy, DzBy,
+                                    DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx,
+                                    &ParentDy, &ParentDz, &mhd_interpolate_face, &Step, &Step);
 
       if (MHD_DCheck(TempDim, "1") == FAIL)
         ENZO_FAIL("Error:  fail at mhd_interpolate, MHD_DCheck");
@@ -1048,12 +1062,12 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
             enzo::print(stderr, "Error: nan. in MHDCHildTemp\n");
 
       mhd_interpolate_face = 0;
-      FORTRAN_NAME(mhd_interpolate)(
-          MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2], ParentTempDim, Refinement,
-          MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], TempDim, ZeroVector, TempDim, dummy,
-          dummy, dummy, One, One, DyBx, DzBx, DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz, DxyBz, DBxFlag,
-          DByFlag, DBzFlag, ParentGrid->CellWidth[0], ParentGrid->CellWidth[1],
-          ParentGrid->CellWidth[2], &mhd_interpolate_face, &Step, &Step);
+      FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
+                                    ParentTempDim, Refinement, MHDChildTemp[0], MHDChildTemp[1],
+                                    MHDChildTemp[2], TempDim, ZeroVector, TempDim, &dummy_val,
+                                    &dummy_val, &dummy_val, One, One, DyBx, DzBx, DyzBx, DxBy, DzBy,
+                                    DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx,
+                                    &ParentDy, &ParentDz, &mhd_interpolate_face, &Step, &Step);
 
       for (field = 0; field < 3; field++) {
         for (i = 0; i < MHDChildTempSize[field]; i++)

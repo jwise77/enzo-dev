@@ -71,7 +71,7 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
   Eint Offset[] = {0, 0, 0};
-  enzo::InitsReal *tempbuffer = NULL;
+  Real *tempbuffer = NULL;
 
   // Allocate Fields
   this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);

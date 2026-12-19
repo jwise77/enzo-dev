@@ -227,7 +227,7 @@ void enzoCountLocalParticles(char *fname, int files) {
   FILE *fptr;
   char buf[200], line[200];
 #ifdef USE_HDF5
-  char *filename[MAXFILES] = {NULL};
+  char **filename = (files > 0) ? (char **)calloc((size_t)files, sizeof(char *)) : NULL;
   char dummy_str[MAX_FILE_LENGTH];
 #endif
   int i, j, dim, dummy, grid, filecount_local;
@@ -285,8 +285,10 @@ void enzoCountLocalParticles(char *fname, int files) {
   level = (int *)malloc(sizeof(int) * files);
   inside = (int *)malloc(sizeof(int) * files);
 #ifdef USE_HDF5
-  for (i = 0; i < files; i++)
-    filename[i] = (char *)malloc(MAX_FILE_LENGTH);
+  if (filename != NULL) {
+    for (i = 0; i < files; i++)
+      filename[i] = (char *)calloc(MAX_FILE_LENGTH, 1);
+  }
 #endif
 
   for (i = 0; i < files; i++)
@@ -313,8 +315,15 @@ void enzoCountLocalParticles(char *fname, int files) {
 
   grid = 0;
   while (fgets(line, 200, fptr) != NULL) {
-    if (enzo::read_param(line, "Grid", dummy) == 1)
+    if (enzo::read_param(line, "Grid", dummy) == 1) {
       grid = dummy - 1;
+      if (grid < 0 || grid >= files) {
+        enzo::print(stderr, "enzoCountLocalParticles: grid index {} out of range [0, {})\n", grid,
+                    files);
+        MPI_Finalize();
+        exit(1);
+      }
+    }
     enzo::read_param(line, "GridStartIndex", startIndex);
     enzo::read_param(line, "GridEndIndex", endIndex);
     enzo::read_param_array(line, "GridLeftEdge", GridLeftEdge, 3);
@@ -383,6 +392,11 @@ void enzoCountLocalParticles(char *fname, int files) {
 
 #ifdef USE_HDF5
     enzo::format_to_buf(buf, "Grid{:08d}", i + 1);
+    if (filename == NULL || filename[i] == NULL || filename[i][0] == '\0') {
+      enzo::print(stderr, "enzoCountLocalParticles: missing ParticleFileName for grid {}\n", i);
+      MPI_Finalize();
+      exit(1);
+    }
     if ((h5_file = H5Fopen(filename[i], H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
       enzo::print(stderr, "enzoCountLocalParticles: error opening {}\n", filename[i]);
       MPI_Finalize();
@@ -419,12 +433,16 @@ void enzoCountLocalParticles(char *fname, int files) {
       }
 
       slab = (int)((pos[0][n] - leftEdge[0]) / (rightEdge[0] - leftEdge[0]) * NTask);
+      if (slab < 0)
+        slab = 0;
+      else if (slab >= NTask)
+        slab = NTask - 1;
       PbufPlace = Nlocal_in_file;
       Nslab_local[slab]++;
 
       for (dim = 0; dim < 3; dim++) {
         Pbuf_local[PbufPlace].Pos[dim] =
-            (pos[dim][n] - leftEdge[dim]) * (BoxSize / (rightEdge[0] - leftEdge[0]));
+            (pos[dim][n] - leftEdge[dim]) * (BoxSize / (rightEdge[dim] - leftEdge[dim]));
         Pbuf_local[PbufPlace].Vel[dim] = vel[dim][n] * EnzoVelocityUnit / UnitVelocity_in_cm_per_s;
       }  // ENDFOR dimension
 
@@ -486,8 +504,11 @@ void enzoCountLocalParticles(char *fname, int files) {
   }
 
 #ifdef USE_HDF5
-  for (i = 0; i < files; i++)
-    free(filename[i]);
+  if (filename != NULL) {
+    for (i = 0; i < files; i++)
+      free(filename[i]);
+    free(filename);
+  }
 #endif
   free(level);
   free(inside);
@@ -533,8 +554,10 @@ void MarkInteriorParticles(char *fname, int files) {
   int nRemove, total_nRemove;
   PINT *id = NULL;
   char buf[200], line[200];
-  char *filename[MAXFILES];
+#ifdef USE_HDF5
+  char **filename = (files > 0) ? (char **)calloc((size_t)files, sizeof(char *)) : NULL;
   char dummy_str[MAX_FILE_LENGTH];
+#endif
   double *pos[3];
   float maxEdgeLength = 0.0;
 
@@ -570,17 +593,27 @@ void MarkInteriorParticles(char *fname, int files) {
   /* Load particle filenames */
 
 #ifdef USE_HDF5
-  for (i = 0; i < files; i++)
-    filename[i] = (char *)malloc(MAX_FILE_LENGTH);
+  if (filename != NULL) {
+    for (i = 0; i < files; i++)
+      filename[i] = (char *)calloc(MAX_FILE_LENGTH, 1);
+  }
   enzo::format_to_buf(buf, "{}.hierarchy", fname);
   if (!(fptr = fopen(buf, "r"))) {
     enzo::print(stderr, "enzoLoadParticles: error reading file {}\n", buf);
     MPI_Finalize();
     exit(1);
   }
+  grid = 0;
   while (fgets(line, 200, fptr) != NULL) {
-    if (enzo::read_param(line, "Grid", dummy) == 1)
+    if (enzo::read_param(line, "Grid", dummy) == 1) {
       grid = dummy - 1;
+      if (grid < 0 || grid >= files) {
+        enzo::print(stderr, "MarkInteriorParticles: grid index {} out of range [0, {})\n", grid,
+                    files);
+        MPI_Finalize();
+        exit(1);
+      }
+    }
     if (enzo::read_param(line, "ParticleFileName", dummy_str) == 1)
       enzo::copy_str(filename[grid], MAX_FILE_LENGTH, dummy_str);
   }
@@ -639,6 +672,11 @@ void MarkInteriorParticles(char *fname, int files) {
 
 #ifdef USE_HDF5
     enzo::format_to_buf(buf, "Grid{:08d}", i + 1);
+    if (filename == NULL || filename[i] == NULL || filename[i][0] == '\0') {
+      enzo::print(stderr, "MarkInteriorParticles: missing ParticleFileName for grid {}\n", i);
+      MPI_Finalize();
+      exit(1);
+    }
     if ((h5_file = H5Fopen(filename[i], H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
       enzo::print(stderr, "MarkInteriorParticles: error opening {}\n", filename[i]);
       MPI_Finalize();
@@ -698,8 +736,11 @@ void MarkInteriorParticles(char *fname, int files) {
   }
 
 #ifdef USE_HDF5
-  for (i = 0; i < files; i++)
-    free(filename[i]);
+  if (filename != NULL) {
+    for (i = 0; i < files; i++)
+      free(filename[i]);
+    free(filename);
+  }
 #endif
 
 #endif /* UNUSED */

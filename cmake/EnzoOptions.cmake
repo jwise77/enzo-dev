@@ -12,7 +12,6 @@ set(ENZO_PRECISION "64" CACHE STRING "Baryon floating point precision (32, 64)")
 set(ENZO_PARTICLES "64" CACHE STRING "Particle position precision (32, 64, 128)")
 set(ENZO_INTEGERS "64" CACHE STRING "Integer size (32, 64)")
 set(ENZO_PARTICLE_IDS "64" CACHE STRING "Particle ID integer size (32, 64)")
-set(ENZO_INITS_PRECISION "64" CACHE STRING "Inits precision (32, 64)")
 set(ENZO_IO_PRECISION "32" CACHE STRING "IO precision (32, 64)")
 
 # Feature Flags
@@ -99,14 +98,6 @@ elseif (ENZO_PARTICLE_IDS EQUAL 64)
     list(APPEND ENZO_COMPILE_DEFINITIONS CONFIG_PINT_8)
 else()
     message(FATAL_ERROR "Invalid ENZO_PARTICLE_IDS value '${ENZO_PARTICLE_IDS}'. Must be 32 or 64.")
-endif()
-
-if (ENZO_INITS_PRECISION EQUAL 32)
-    list(APPEND ENZO_COMPILE_DEFINITIONS INITS32)
-elseif (ENZO_INITS_PRECISION EQUAL 64)
-    list(APPEND ENZO_COMPILE_DEFINITIONS INITS64)
-else()
-    message(FATAL_ERROR "Invalid ENZO_INITS_PRECISION value '${ENZO_INITS_PRECISION}'. Must be 32 or 64.")
 endif()
 
 if (ENZO_IO_PRECISION EQUAL 32)

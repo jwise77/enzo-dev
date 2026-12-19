@@ -49,6 +49,12 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+
   bool inside_outer = true, contained_inner = true;
 
   FLOAT max_dist2 = FLOAT(0);
@@ -56,7 +62,8 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
     bool outer_dim = false;
     FLOAT min_max_d = FLOAT(0);
     bool first_shift = true;
-    for (Eint shift = -1; shift <= 1; shift++) {
+    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
+    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = pos[dim] + shift * DomainWidth[dim];
       if (p - radius1 <= GridRightEdge[dim] && p + radius1 >= GridLeftEdge[dim])
         outer_dim = true;
@@ -147,10 +154,12 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
-    delz = enzo::min(delz, DomainWidth[2] - delz);
+    if (periodic_axis[2])
+      delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1]);
-      dely = enzo::min(dely, DomainWidth[1] - dely);
+      if (periodic_axis[1])
+        dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[NumberOfBaryonFields] != NULL &&
@@ -158,7 +167,8 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
           continue;
 
         delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0]);
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        if (periodic_axis[0])
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;
 

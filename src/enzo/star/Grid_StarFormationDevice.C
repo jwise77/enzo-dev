@@ -325,9 +325,21 @@ inline enzo::Coord sf_periodic_sphere_offset(std::int32_t idx, std::int32_t dim0
   sx = (delx >= enzo::Coord(0)) ? enzo::Real(1) : enzo::Real(-1);
   sy = (dely >= enzo::Coord(0)) ? enzo::Real(1) : enzo::Real(-1);
   sz = (delz >= enzo::Coord(0)) ? enzo::Real(1) : enzo::Real(-1);
-  delx = enzo::min(std::fabs(delx), prm.domain_width[0] - std::fabs(delx));
-  dely = enzo::min(std::fabs(dely), prm.domain_width[1] - std::fabs(dely));
-  delz = enzo::min(std::fabs(delz), prm.domain_width[2] - std::fabs(delz));
+  delx = std::fabs(delx);
+  dely = std::fabs(dely);
+  delz = std::fabs(delz);
+  if (prm.periodic_axis[0] != 0 && prm.domain_width[0] - delx < delx) {
+    delx = prm.domain_width[0] - delx;
+    sx = -sx;
+  }
+  if (prm.periodic_axis[1] != 0 && prm.domain_width[1] - dely < dely) {
+    dely = prm.domain_width[1] - dely;
+    sy = -sy;
+  }
+  if (prm.periodic_axis[2] != 0 && prm.domain_width[2] - delz < delz) {
+    delz = prm.domain_width[2] - delz;
+    sz = -sz;
+  }
   return delx * delx + dely * dely + delz * delz;
 }
 
@@ -387,13 +399,11 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
       f_te[idx] = new_te_hydro + b2_half / new_rho;
     }
 
-    const enzo::Real delta_fz =
-        (prm.metallicity_field && r2 <= static_cast<enzo::Coord>(metal_r2))
-            ? static_cast<enzo::Real>(prm.ejecta_metal_density / static_cast<double>(old_rho))
-            : enzo::Real(0);
-    const enzo::Real inc_r =
-        static_cast<enzo::Real>(static_cast<double>(new_rho) / static_cast<double>(old_rho) -
-                                static_cast<double>(delta_fz));
+    const double added_metals =
+        prm.metallicity_field ? (static_cast<double>(factor) * prm.ejecta_metal_density) : 0.0;
+    const double delta_fz = added_metals / static_cast<double>(old_rho);
+    const enzo::Real inc_r = static_cast<enzo::Real>(
+        enzo::max(static_cast<double>(new_rho) / static_cast<double>(old_rho) - delta_fz, 0.0));
     if (prm.multi_species > 0) {
       bslab[static_cast<std::int64_t>(prm.f_de) * fs + idx] *= inc_r;
       bslab[static_cast<std::int64_t>(prm.f_hi) * fs + idx] *= inc_r;
@@ -414,7 +424,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
     }
     if (prm.metallicity_field && prm.f_metal >= 0) {
       bslab[static_cast<std::int64_t>(prm.f_metal) * fs + idx] +=
-          static_cast<enzo::Real>(prm.ejecta_metal_density);
+          static_cast<enzo::Real>(added_metals);
     }
     if (prm.mode == SphereFeedbackMode::kMbhThermal && prm.f_mbh_col > 0) {
       bslab[static_cast<std::int64_t>(prm.f_mbh_col) * fs + idx] +=
@@ -474,14 +484,18 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
 
     const enzo::Real ion_frac = enzo::Real(0.999);
     if (prm.multi_species > 0) {
-      bslab[static_cast<std::int64_t>(prm.f_de) * fs + idx] = new_rho * ion_frac;
-      bslab[static_cast<std::int64_t>(prm.f_hi) * fs + idx] =
-          new_rho * (enzo::Real(1.0) - ion_frac) * fhz;
-      bslab[static_cast<std::int64_t>(prm.f_hii) * fs + idx] = new_rho * ion_frac * fhz;
-      bslab[static_cast<std::int64_t>(prm.f_hei) * fs + idx] =
-          new_rho * (enzo::Real(1.0) - ion_frac) * fhez;
-      bslab[static_cast<std::int64_t>(prm.f_heii) * fs + idx] = new_rho * ion_frac * fhez;
-      bslab[static_cast<std::int64_t>(prm.f_heiii) * fs + idx] = enzo::Real(1.0e-10) * new_rho;
+      const enzo::Real hi_val = new_rho * (enzo::Real(1.0) - ion_frac) * fhz;
+      const enzo::Real hii_val = new_rho * ion_frac * fhz;
+      const enzo::Real hei_val = new_rho * (enzo::Real(1.0) - ion_frac) * fhez;
+      const enzo::Real heii_val = new_rho * ion_frac * fhez;
+      const enzo::Real heiii_val = enzo::Real(1.0e-10) * new_rho;
+      bslab[static_cast<std::int64_t>(prm.f_hi) * fs + idx] = hi_val;
+      bslab[static_cast<std::int64_t>(prm.f_hii) * fs + idx] = hii_val;
+      bslab[static_cast<std::int64_t>(prm.f_hei) * fs + idx] = hei_val;
+      bslab[static_cast<std::int64_t>(prm.f_heii) * fs + idx] = heii_val;
+      bslab[static_cast<std::int64_t>(prm.f_heiii) * fs + idx] = heiii_val;
+      bslab[static_cast<std::int64_t>(prm.f_de) * fs + idx] =
+          hii_val + enzo::Real(0.25) * heii_val + enzo::Real(0.5) * heiii_val;
     }
     if (prm.multi_species > 1) {
       bslab[static_cast<std::int64_t>(prm.f_hm) * fs + idx] = enzo::Real(1.0e-20);

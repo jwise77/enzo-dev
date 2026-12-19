@@ -33,9 +33,14 @@ Eint Star::AccreteAngularMomentum(void) {
   if (CurrentGrid == NULL || type != MBH || (MBHFeedback < 2 || MBHFeedback > 5))
     return SUCCESS;
 
+  if (CurrentGrid->ReturnProcessorNumber() != MyProcessorNumber)
+    return SUCCESS;
+
   if (CurrentGrid->GridRank != MAX_DIMENSION) {
     ENZO_FAIL("star:AccreteAngularMomentum: 1 or 2 dimension is not implemented! \n");
   }
+
+  CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   Eint dim, i, j, k, index;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
@@ -59,25 +64,24 @@ Eint Star::AccreteAngularMomentum(void) {
       FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3));  // to SolarMass/Mpc^3
   VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5);     // to km/s
 
-  Real CellWidthTemp = Real(CurrentGrid->CellWidth[0][0]);
+  const Real dx0 = Real(CurrentGrid->CellWidth[0][0]);
+  const Real dx1 = Real(CurrentGrid->CellWidth[1][0]);
+  const Real dx2 = Real(CurrentGrid->CellWidth[2][0]);
 
-  for (dim = 0; dim < MAX_DIMENSION; dim++)
-    CellVolume *= CellWidthTemp * BoxSize;  // in Mpc^3
+  CellVolume = (dx0 * BoxSize) * (dx1 * BoxSize) * (dx2 * BoxSize);  // in Mpc^3
 
   /* indices for Star particle */
 
-  i = (Eint)((pos[0] - CurrentGrid->CellLeftEdge[0][0]) / CellWidthTemp);
-  j = (Eint)((pos[1] - CurrentGrid->CellLeftEdge[1][0]) / CellWidthTemp);
-  k = (Eint)((pos[2] - CurrentGrid->CellLeftEdge[2][0]) / CellWidthTemp);
+  i = (Eint)((pos[0] - CurrentGrid->CellLeftEdge[0][0]) / dx0);
+  j = (Eint)((pos[1] - CurrentGrid->CellLeftEdge[1][0]) / dx1);
+  k = (Eint)((pos[2] - CurrentGrid->CellLeftEdge[2][0]) / dx2);
 
-  /* Check whether the current grid contains the whole 27 cells */
+  /* Check whether the current grid contains all 27 stencil cells before indexing. */
 
-  //   if (i < ibuff+1 || i > CurrentGrid->GridDimension[0]-ibuff-2 ||
-  //       j < ibuff+1 || j > CurrentGrid->GridDimension[1]-ibuff-2 ||
-  //       k < ibuff+1 || k > CurrentGrid->GridDimension[2]-ibuff-2) {
-  //     fprintf(stdout, "star::AAM: 27 cells around MBH not contained; moving on.\n");
-  //     return SUCCESS;
-  //   }
+  if (i < 1 || i > CurrentGrid->GridDimension[0] - 2 || j < 1 ||
+      j > CurrentGrid->GridDimension[1] - 2 || k < 1 || k > CurrentGrid->GridDimension[2] - 2) {
+    return SUCCESS;
+  }
 
   /* Find angular momentum in 27 cells */
 
@@ -116,6 +120,9 @@ Eint Star::AccreteAngularMomentum(void) {
 
   //  fprintf(stdout, "star::AAM: gas_angmom = (%g, %g, %g), total_gas_mass = %g, DeltaMass = %g\n",
   //	  gas_angmom[0], gas_angmom[1], gas_angmom[2], total_gas_mass, DeltaMass);
+
+  if (total_gas_mass <= 0.0)
+    return SUCCESS;
 
   // specific gas angular momentum in: Mpc * km/s
   for (dim = 0; dim < MAX_DIMENSION; dim++)

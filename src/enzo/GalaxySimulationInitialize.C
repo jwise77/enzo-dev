@@ -322,8 +322,9 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     const Eint MAX_BNDRY_VARS = 6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     InflowValue[0] = GalaxySimulationRPSWindDensity;
-    InflowValue[1] =
+    const Real wind_etherm =
         GalaxySimulationRPSWindPressure / (Gamma - 1.0) / GalaxySimulationRPSWindDensity;
+    InflowValue[1] = wind_etherm;
     if (HydroMethod != 2) {
       InflowValue[1] = InflowValue[1] + 0.5 * (pow(GalaxySimulationRPSWindVelocity[0], 2) +
                                                pow(GalaxySimulationRPSWindVelocity[1], 2) +
@@ -348,7 +349,7 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     /* Set Global Variables for RPS Wind (see ExternalBoundary_SetGalaxySimulationBoundary.C)*/
 
     GalaxySimulationRPSWindDelay += TopGrid.GridData->ReturnTime();
-    GalaxySimulationRPSWindTotalEnergy = InflowValue[1];
+    GalaxySimulationRPSWindTotalEnergy = wind_etherm;
     GalaxySimulationPreWindDensity = GalaxySimulationUniformDensity / DensityUnits;
     GalaxySimulationPreWindTotalEnergy =
         GalaxySimulationInitialTemperature / TemperatureUnits / ((Gamma - 1.0) * 0.6);

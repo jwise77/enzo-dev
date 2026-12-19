@@ -200,7 +200,7 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
   Eint i = 0;
   Eint GhostZones = thisGrid->GridStartIndex[0];
   Eint mindex = 0;
-  Eint *GridIndices = NULL;
+  Eint GridIndices[3] = {0, 0, 0};
   FLOAT edge[3], cellwidth = 0.0;
   InitData *node = Root, *curnode = NULL;
   FLOAT ppos[3];
@@ -218,7 +218,7 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
       for (i = 0; i < 3; i++)
         ppos[i] = node->Position[i];
       /* Find the indices in the grid */
-      GridIndices = GetGridIndices(ppos, edge, cellwidth);
+      GetGridIndices(ppos, edge, cellwidth, GridIndices);
 
       /* Only if the indices are all good-looking, and if this 
 	 grid is at the finest level in the hierarchy, then 
@@ -316,13 +316,12 @@ Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticl
 /*
  * Get the Cell indices given the positions and the cell bounds. 
  */
-Eint *ActiveParticleType_RadiationParticle::GetGridIndices(FLOAT *position, FLOAT *GridLeftEdge,
-                                                           Real CellWidth) {
-  static Eint ind[3];
-  ind[0] = (Eint)((position[0] - GridLeftEdge[0]) / CellWidth);
-  ind[1] = (Eint)((position[1] - GridLeftEdge[1]) / CellWidth);
-  ind[2] = (Eint)((position[2] - GridLeftEdge[2]) / CellWidth);
-  return ind;
+void ActiveParticleType_RadiationParticle::GetGridIndices(const FLOAT *position,
+                                                          const FLOAT *GridLeftEdge, Real CellWidth,
+                                                          Eint out_indices[3]) {
+  out_indices[0] = (Eint)((position[0] - GridLeftEdge[0]) / CellWidth);
+  out_indices[1] = (Eint)((position[1] - GridLeftEdge[1]) / CellWidth);
+  out_indices[2] = (Eint)((position[2] - GridLeftEdge[2]) / CellWidth);
 }
 
 void ActiveParticleType_RadiationParticle::SetRadiationDefaults() {

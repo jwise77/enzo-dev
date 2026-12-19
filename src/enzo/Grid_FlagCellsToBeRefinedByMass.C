@@ -839,77 +839,86 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     }
     Eint omp_err_kind = 0;
     Eint omp_bad_subgrids = 0;
+    enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nflag > 1) schedule(dynamic, 1)
 #endif
     for (Eint oi = 0; oi < nflag; ++oi) {
-      const Eint k = f_order[static_cast<std::size_t>(oi)];
-      const Eint gi = flagged_idx[static_cast<std::size_t>(k)];
-      HierarchyEntry *Grid = local_entries[static_cast<std::size_t>(gi)];
-      grid *CurrentGrid = Grid->GridData;
-
-      std::vector<ProtoSubgrid *> SubgridList;
-      SubgridList.reserve(64);
-      Eint NumberOfSubgrids = 1;
-      SubgridList.push_back(new ProtoSubgrid);
-      SubgridList[0]->SetLevel(level + 1);
-      enzo::level::LevelPipeline::InitProtoSubgridFromMask(
-          SubgridList[0], CurrentGrid, h_masks.data() + mask_offs[static_cast<std::size_t>(k)]);
-
-      if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
-        for (ProtoSubgrid *ps : SubgridList) {
-          delete ps;
+      exc_guard.run([&]() -> Eint {
+        if (exc_guard.failed()) {
+          return SUCCESS;
         }
+        const Eint k = f_order[static_cast<std::size_t>(oi)];
+        const Eint gi = flagged_idx[static_cast<std::size_t>(k)];
+        HierarchyEntry *Grid = local_entries[static_cast<std::size_t>(gi)];
+        grid *CurrentGrid = Grid->GridData;
+
+        std::vector<ProtoSubgrid *> SubgridList;
+        SubgridList.reserve(64);
+        Eint NumberOfSubgrids = 1;
+        SubgridList.push_back(new ProtoSubgrid);
+        SubgridList[0]->SetLevel(level + 1);
+        enzo::level::LevelPipeline::InitProtoSubgridFromMask(
+            SubgridList[0], CurrentGrid, h_masks.data() + mask_offs[static_cast<std::size_t>(k)]);
+
+        if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
+          for (ProtoSubgrid *ps : SubgridList) {
+            delete ps;
+          }
 #ifdef _OPENMP
 #pragma omp critical(flag_mass_subgrid_err)
 #endif
-        {
-          if (omp_err_kind == 0) {
-            omp_err_kind = 1;
+          {
+            if (omp_err_kind == 0) {
+              omp_err_kind = 1;
+            }
           }
+          return SUCCESS;
         }
-        continue;
-      }
 
-      if (NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS) {
-        for (ProtoSubgrid *ps : SubgridList) {
-          delete ps;
-        }
+        if (NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS) {
+          for (ProtoSubgrid *ps : SubgridList) {
+            delete ps;
+          }
 #ifdef _OPENMP
 #pragma omp critical(flag_mass_subgrid_err)
 #endif
-        {
-          if (omp_err_kind == 0) {
-            omp_err_kind = 2;
-            omp_bad_subgrids = NumberOfSubgrids;
+          {
+            if (omp_err_kind == 0) {
+              omp_err_kind = 2;
+              omp_bad_subgrids = NumberOfSubgrids;
+            }
           }
+          return SUCCESS;
         }
-        continue;
-      }
 
-      HierarchyEntry *PreviousGrid = Grid;
-      for (Eint si = 0; si < NumberOfSubgrids; ++si) {
-        HierarchyEntry *ThisGrid = new HierarchyEntry;
-        if (PreviousGrid == Grid) {
-          Grid->NextGridNextLevel = ThisGrid;
-        } else {
-          PreviousGrid->NextGridThisLevel = ThisGrid;
+        HierarchyEntry *PreviousGrid = Grid;
+        for (Eint si = 0; si < NumberOfSubgrids; ++si) {
+          HierarchyEntry *ThisGrid = new HierarchyEntry;
+          if (PreviousGrid == Grid) {
+            Grid->NextGridNextLevel = ThisGrid;
+          } else {
+            PreviousGrid->NextGridThisLevel = ThisGrid;
+          }
+          ThisGrid->NextGridNextLevel = NULL;
+          ThisGrid->NextGridThisLevel = NULL;
+          ThisGrid->ParentGrid = Grid;
+          ThisGrid->GridData = new grid;
+          ThisGrid->GridData->InheritProperties(CurrentGrid);
+          ThisGrid->GridData->PrepareGrid(
+              SubgridList[static_cast<std::size_t>(si)]->ReturnGridRank(),
+              SubgridList[static_cast<std::size_t>(si)]->ReturnGridDimension(),
+              SubgridList[static_cast<std::size_t>(si)]->ReturnGridLeftEdge(),
+              SubgridList[static_cast<std::size_t>(si)]->ReturnGridRightEdge(), 0);
+          ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
+          PreviousGrid = ThisGrid;
+          delete SubgridList[static_cast<std::size_t>(si)];
         }
-        ThisGrid->NextGridNextLevel = NULL;
-        ThisGrid->NextGridThisLevel = NULL;
-        ThisGrid->ParentGrid = Grid;
-        ThisGrid->GridData = new grid;
-        ThisGrid->GridData->InheritProperties(CurrentGrid);
-        ThisGrid->GridData->PrepareGrid(
-            SubgridList[static_cast<std::size_t>(si)]->ReturnGridRank(),
-            SubgridList[static_cast<std::size_t>(si)]->ReturnGridDimension(),
-            SubgridList[static_cast<std::size_t>(si)]->ReturnGridLeftEdge(),
-            SubgridList[static_cast<std::size_t>(si)]->ReturnGridRightEdge(), 0);
-        ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
-        PreviousGrid = ThisGrid;
-        delete SubgridList[static_cast<std::size_t>(si)];
-      }
+        return SUCCESS;
+      });
     }
+
+    exc_guard.check_or_rethrow();
 
     if (omp_err_kind == 1) {
       ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");

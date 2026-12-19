@@ -2117,7 +2117,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
     bg.f_vx = static_cast<std::int16_t>(Vel1Num);
     bg.f_vy = static_cast<std::int16_t>(Vel2Num);
     bg.f_vz = static_cast<std::int16_t>(Vel3Num);
-    bg.check_div = 1;
+    bg.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
     bg.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
     bg.rho_thresh = OverDensityThreshold;
 

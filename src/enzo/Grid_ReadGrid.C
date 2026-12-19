@@ -844,26 +844,19 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
           }
 
           num_type = H5Dget_type(dset_id);
-          H5Tget_size(num_type);
+          const H5T_class_t num_class = H5Tget_class(num_type);
+          const std::size_t num_size = H5Tget_size(num_type);
+          H5Tclose(num_type);
 
-          if (sizeof(FLOAT) == 16) {
-            //NOTE: for 128bits this must be FILE_type_id and NOT FLOAT_type_id!
-            h5_status = H5Dread(dset_id, FILE_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                                (void *)ParticlePosition[dim]);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("line 693  Grid_ReadGrid \n");
-            }
-
-          } else {
-            h5_status = H5Dread(dset_id, FLOAT_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                                (void *)ParticlePosition[dim]);
-            if (io_log)
-              enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
-            if (h5_status == h5_error) {
-              ENZO_FAIL("line 699  Grid_ReadGrid \n");
-            }
+          const hid_t pos_mem_type =
+              (sizeof(FLOAT) == 16 && num_class == H5T_BITFIELD && num_size == 16) ? FILE_type_id
+                                                                                   : FLOAT_type_id;
+          h5_status = H5Dread(dset_id, pos_mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                              (void *)ParticlePosition[dim]);
+          if (io_log)
+            enzo::print(log_fptr, "H5Dread: {}\n", h5_status);
+          if (h5_status == h5_error) {
+            ENZO_FAIL("line 693  Grid_ReadGrid \n");
           }
 
           h5_status = H5Sclose(file_dsp_id);
@@ -1156,6 +1149,10 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
         ENZO_FAIL("line 910 Grid_ReadGrid \n");
       }
     }
+  }
+
+  if (sizeof(FLOAT) == 16) {
+    H5Tclose(FILE_type_id);
   }
 
   if (MyProcessorNumber == ProcessorNumber) {

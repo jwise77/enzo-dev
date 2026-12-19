@@ -70,7 +70,7 @@ file(MAKE_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 # Configure compiler flags for Fortran
 if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     include(CheckFortranCompilerFlag)
-    set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -fno-second-underscore -ffixed-line-length-none -frecursive -std=legacy -Wuninitialized -Wmaybe-uninitialized -Wcharacter-truncation -Wsurprising -Wunused-label -Wtabs -Wampersand -Wunderflow")
+    set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -fno-second-underscore -ffixed-line-length-none -ffree-line-length-none -frecursive -std=legacy -Wuninitialized -Wmaybe-uninitialized -Wcharacter-truncation -Wsurprising -Wunused-label -Wtabs -Wampersand -Wunderflow -Waliasing -Wc-binding-type -Wline-truncation -Wtarget-lifetime -Winteger-division -Wreal-q-constant -Wundefined-do-loop -Wintrinsic-shadow")
     check_fortran_compiler_flag("-fallow-argument-mismatch" HAS_ALLOW_ARGUMENT_MISMATCH)
     set(ENZO_FORTRAN_ALLOW_MISMATCH_FLAG "")
     if (HAS_ALLOW_ARGUMENT_MISMATCH)

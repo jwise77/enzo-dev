@@ -146,7 +146,7 @@ Eint grid::CosmologyReadGridParticlesImpl(
   FLOAT *temp_pos[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *mass = NULL;
   Eint *types = NULL;
-  enzo::InitsReal *tempbuffer = NULL;
+  Real *tempbuffer = NULL;
   Eint *int_tempbuffer = NULL;
 
   for (dim = 0; dim < GridRank; dim++) {

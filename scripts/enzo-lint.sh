@@ -770,6 +770,7 @@ def check_one(path):
             [
                 gfortran_bin, "-E", "-cpp", "-P",
                 "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8", "-DLARGE_INTS", "-DCONFIG_PINT_8",
+                f'-DENZO_FORTRAN_FILE="{os.path.basename(path)}"',
                 "-Isrc/enzo", "-Isrc/inits", path,
             ],
             cwd=repo_root,
