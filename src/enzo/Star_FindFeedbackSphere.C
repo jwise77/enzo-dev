@@ -240,7 +240,8 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level, Rea
         //EjectaDensity = (MassEnclosed - AccretedMass) / MassEnclosed;
         EjectaDensity =
             (Real)(double(SolarMass * (MassEnclosed - AccretedMass)) /
-                   double(4.0 * pi / 3.0 * enzo::pow(Radius * LengthUnits, 3)) / DensityUnits);
+                   double(4.0 * pi / 3.0 * enzo::pow(double(Radius) * double(LengthUnits), 3)) /
+                   DensityUnits);
 
       else
         // for MBH, we reduce EjectaThermalEnergy because Radius is now expanded

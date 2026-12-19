@@ -491,12 +491,12 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
     const enzo::Real old_rho = f_d[idx];
     const enzo::Real new_rho = static_cast<enzo::Real>(prm.ejecta_density);
     const enzo::Real metallicity =
-        (prm.metallicity_field && prm.f_metal >= 0)
+        (prm.metallicity_field && prm.f_metal >= 0 && old_rho > enzo::Real(0))
             ? (bslab[static_cast<std::int64_t>(prm.f_metal) * fs + idx] / old_rho)
             : enzo::Real(0);
     const enzo::Real fhz = prm.fh * (enzo::Real(1.0) - metallicity);
     const enzo::Real fhez = (enzo::Real(1.0) - prm.fh) * (enzo::Real(1.0) - metallicity);
-    const enzo::Real rho_change = new_rho / old_rho;
+    const enzo::Real rho_change = (old_rho > enzo::Real(0)) ? (new_rho / old_rho) : enzo::Real(0);
     f_d[idx] = new_rho;
 
     const enzo::Real ion_frac = enzo::Real(0.999);
@@ -532,7 +532,8 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
         bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
       }
     }
-    if (prm.use_mhd && prm.f_bx >= 0 && prm.f_by >= 0 && prm.f_bz >= 0 && prm.f_te >= 0) {
+    if (prm.use_mhd && prm.f_bx >= 0 && prm.f_by >= 0 && prm.f_bz >= 0 && prm.f_te >= 0 &&
+        new_rho > enzo::Real(0) && old_rho > enzo::Real(0)) {
       const enzo::Real bx = bslab[static_cast<std::int64_t>(prm.f_bx) * fs + idx];
       const enzo::Real by = bslab[static_cast<std::int64_t>(prm.f_by) * fs + idx];
       const enzo::Real bz = bslab[static_cast<std::int64_t>(prm.f_bz) * fs + idx];

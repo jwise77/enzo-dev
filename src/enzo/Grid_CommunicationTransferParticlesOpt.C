@@ -88,7 +88,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
   const Eint tg1 = (rank > 1) ? TopGridDims[1] : 1;
   const Eint tg2 = (rank > 2) ? TopGridDims[2] : 1;
 
-  if (enzo::target::gpu_active()) {
+  if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     FLOAT *d_px = this->GetDeviceParticlePosition(0);
     FLOAT *d_py = (rank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
@@ -503,7 +503,7 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
     if (NumberOfParticles == 0)
       return SUCCESS;
 
-    if (enzo::target::gpu_active()) {
+    if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
       return this->CompactAndExtractMigratingParticles(Grids, NumberOfGrids, ThisGridNum,
                                                        TopGridDims, NumberToMove, List, Layout,
                                                        GStartIndex, GridMap);
@@ -623,7 +623,12 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
   /* Copy particle back into grid. */
 
   else {
-    if (enzo::target::gpu_active()) {
+    /* Under KEEP_PARTICLES_LOCAL, COPY_IN can stash outbound migrating particles
+       temporarily on remote proxy grids (ProcessorNumber != MyProcessorNumber)
+       until CommunicationCollectParticles(SIBLINGS_ONLY) sends them via MPI.
+       RequireOnDevice() is a no-op for remote grids, so keep remote proxy grids
+       on the host path (avoiding NULL device pointers and pointless H2D/D2H). */
+    if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
       const Eint NumberOfNewParticles = EndIndex - StartIndex;
       const Eint n_stay =
           NumberOfParticles;  // COPY_OUT already compacted staying particles on device

@@ -48,7 +48,8 @@ Eint grid::CleanUpMovedParticles() {
       (DeviceState_.residency(enzo::target::FieldGroupIndex::kParticles) ==
        enzo::target::Residency::kDeviceValid);
 
-  if (enzo::target::gpu_active() && particles_only_on_device && !in_host_omp) {
+  if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber &&
+      particles_only_on_device && !in_host_omp) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     const Real *d_pm = this->GetDeviceParticleMass();
     const Eint npart = NumberOfParticles;

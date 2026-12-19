@@ -153,7 +153,7 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
         ENZO_FAIL("No ParticleVelocity present.");
       }
     }
-    if (enzo::target::gpu_active()) {
+    if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
       this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
       FLOAT *px = this->GetDeviceParticlePosition(0);
       FLOAT *py = (GridRank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
