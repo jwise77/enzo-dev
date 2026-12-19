@@ -319,9 +319,21 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
             ParticlePosition[2][partnum] + l31 * NewPos[0][innerchild] +
             l32 * NewPos[1][innerchild] + l33 * NewPos[2][innerchild];
 
-        if (this->ParticlePosition[0][child] < 0.0 || this->ParticlePosition[0][child] > 1.0 ||
-            this->ParticlePosition[1][child] < 0.0 || this->ParticlePosition[1][child] > 1.0 ||
-            this->ParticlePosition[2][child] < 0.0 || this->ParticlePosition[2][child] > 1.0) {
+        bool out_of_domain = false;
+        for (i = 0; i < GridRank; i++) {
+          if (IsDomainPeriodicAxis(i)) {
+            const FLOAT domain_w = DomainRightEdge[i] - DomainLeftEdge[i];
+            if (this->ParticlePosition[i][child] < DomainLeftEdge[i])
+              this->ParticlePosition[i][child] += domain_w;
+            else if (this->ParticlePosition[i][child] >= DomainRightEdge[i])
+              this->ParticlePosition[i][child] -= domain_w;
+          }
+          if (this->ParticlePosition[i][child] < DomainLeftEdge[i] ||
+              this->ParticlePosition[i][child] > DomainRightEdge[i]) {
+            out_of_domain = true;
+          }
+        }
+        if (out_of_domain) {
           enzo::print(stderr, "WARNING - Child kicked outside domain\n");
           enzo::print(stderr, "OldPos[{}] = ({:f} {:f} {:f})\n NewPos[{}] = ({:f} {:f} {:f})\n\n",
                       partnum, ParticlePosition[0][partnum], ParticlePosition[1][partnum],

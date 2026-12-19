@@ -805,15 +805,21 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       const Eint offset[3] = {1, g->GridDimension[0], g->GridDimension[0] * g->GridDimension[1]};
 
       Eint index = 0;
+      const bool periodic_z = IsDomainPeriodicAxis(2);
+      const bool periodic_y = IsDomainPeriodicAxis(1);
+      const bool periodic_x = IsDomainPeriodicAxis(0);
       for (Eint kk = 0; kk < g->GridDimension[2]; kk++) {
         FLOAT delz = std::fabs(g->CellLeftEdge[2][kk] + 0.5 * g->CellWidth[2][kk] - SS->pos[2]);
-        delz = enzo::min(delz, DomainWidth[2] - delz);
+        if (periodic_z)
+          delz = enzo::min(delz, DomainWidth[2] - delz);
         for (Eint jj = 0; jj < g->GridDimension[1]; jj++) {
           FLOAT dely = std::fabs(g->CellLeftEdge[1][jj] + 0.5 * g->CellWidth[1][jj] - SS->pos[1]);
-          dely = enzo::min(dely, DomainWidth[1] - dely);
+          if (periodic_y)
+            dely = enzo::min(dely, DomainWidth[1] - dely);
           for (Eint ii = 0; ii < g->GridDimension[0]; ii++, index++) {
             FLOAT delx = std::fabs(g->CellLeftEdge[0][ii] + 0.5 * g->CellWidth[0][ii] - SS->pos[0]);
-            delx = enzo::min(delx, DomainWidth[0] - delx);
+            if (periodic_x)
+              delx = enzo::min(delx, DomainWidth[0] - delx);
             const FLOAT radius2 = delx * delx + dely * dely + delz * delz;
             if (radius2 <= r_inf2) {
               const Real old_rho = g->BaryonField[DensNum][index];
@@ -1218,21 +1224,26 @@ Eint ActiveParticleType_SmartStar::UpdateRadiationLifetimes(
 
 /* Find the stellar radius of the sink particle using the SAM from Smith et al. (2011) */
 Real GetStellarRadius(Real cmass, Real accrate) {
-  Real p1 = 0, p2 = 0;
-  Real A1 = 1.0, A2 = 1.0;
-  Real stellar_radius = 0.0;
-  Real R_ms = 0.28 * enzo::pow(cmass, 0.61);
-  p1 = 5.0 * enzo::pow(accrate, 0.27);  //in mass units
-  p2 = 7.0 * enzo::pow(accrate, 0.27);  //in mass units
+  const Real m_safe = enzo::max(cmass, tiny_number);
+  const Real mdot_norm = enzo::max(accrate, tiny_number) / Real(1.0e-3);
+  const Real R_ms = Real(0.28) * enzo::pow(m_safe, Real(0.61));
+  const Real p1 = Real(5.0) * enzo::pow(mdot_norm, Real(0.27));  // in Msun
+  const Real p2 = Real(7.0) * enzo::pow(mdot_norm, Real(0.27));  // in Msun
+  const Real R_p1 = Real(26.0) * enzo::pow(p1, Real(0.27)) * enzo::pow(mdot_norm, Real(0.41));
+  const Real A1 = R_p1 / (p1 * p1 * p1);
+  const Real R_p2 = A1 * (p2 * p2 * p2);
+  const Real A2 = R_p2 * (p2 * p2);
 
-  if (cmass <= p1) {
-    stellar_radius = 26.0 * enzo::pow(cmass, 0.27) * enzo::pow(accrate / 1e-3, 0.41);
-  } else if (cmass > p1 && cmass < p2) {
-    stellar_radius = A1 * enzo::pow(cmass, 3.0);
-  } else
-    stellar_radius = enzo::max(A2 * enzo::pow(cmass, -2.0), R_ms);
+  Real stellar_radius = Real(0.0);
+  if (m_safe <= p1) {
+    stellar_radius = Real(26.0) * enzo::pow(m_safe, Real(0.27)) * enzo::pow(mdot_norm, Real(0.41));
+  } else if (m_safe < p2) {
+    stellar_radius = A1 * (m_safe * m_safe * m_safe);
+  } else {
+    stellar_radius = enzo::max(A2 / (m_safe * m_safe), R_ms);
+  }
 
-  return stellar_radius;  //in solar radii
+  return stellar_radius;  // in solar radii
 }
 
 ActiveParticleType_info *RegisterActiveParticle_SmartStar() {

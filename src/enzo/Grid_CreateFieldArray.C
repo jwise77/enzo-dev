@@ -119,10 +119,14 @@ const field_map field_map_list[] = {{Density, "Density", 0},
 field_type get_field_id(const char *field_name) {
   // loops over list above
   // if the field isn't found, returns -1
+  if (field_name == NULL) {
+    return -1;
+  }
   Eint i;
   field_type field_id = -1;
+  const Eint nfields = static_cast<Eint>(sizeof(field_map_list) / sizeof(field_map_list[0]));
 
-  for (i = 0; i < FieldUndefined; i++) {
+  for (i = 0; i < nfields; i++) {
     if (strcmp(field_map_list[i].field_name, field_name) == 0) {
       field_id = field_map_list[i].field;
       break;
@@ -160,7 +164,8 @@ EnzoArray<bool> *grid::CreateFieldArrayBool(const char *field_name) {
 EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kPotential |
-                            enzo::target::kGravMass | enzo::target::kGravMassParticles,
+                            enzo::target::kGravMass | enzo::target::kGravMassParticles |
+                            enzo::target::kParticles | enzo::target::kParticleAccel,
                         enzo::target::AccessMode::kReadWrite);
   }
   Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
@@ -230,15 +235,15 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
         break;
 
       case gParticleAttribute:
-        if (this->NumberOfParticles > 0) {
+        if (this->NumberOfParticles > 0 && NumberOfParticleAttributes > 0) {
           dims[0] = NumberOfParticleAttributes;
           dims[1] = this->NumberOfParticles;
           sindex[0] = 0;
+          sindex[1] = 0;
           eindex[0] = NumberOfParticleAttributes - 1;
-          sindex[0] = 0;
-          eindex[0] = this->NumberOfParticles - 1;
+          eindex[1] = this->NumberOfParticles - 1;
 
-          array = new EnzoArray<Real>(1, dims, sindex, eindex);
+          array = new EnzoArray<Real>(2, dims, sindex, eindex);
           for (i = 0; i < NumberOfParticleAttributes; i++) {
             array->Vector[i] = this->ParticleAttribute[i];
           }
@@ -284,27 +289,31 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
         }
         break;
 
-      case gVelocity:
+      case gVelocity: {
         // This breaks the pattern. Here, the rank, dims,
         // and indexes refer to the individual arrays of the
         // Vector
-        array = new EnzoArray<Real>(this->GridRank, this->GridDimension, this->GridStartIndex,
-                                    this->GridEndIndex, cell_width);
+        const field_type v1 = FindField(Velocity1, this->FieldType, this->NumberOfBaryonFields);
+        const field_type v2 =
+            (this->GridRank > 1) ? FindField(Velocity2, this->FieldType, this->NumberOfBaryonFields)
+                                 : 0;
+        const field_type v3 = (this->GridRank == 3) ? FindField(Velocity3, this->FieldType,
+                                                                this->NumberOfBaryonFields)
+                                                    : 0;
+        if (v1 != -1 && (this->GridRank <= 1 || v2 != -1) && (this->GridRank < 3 || v3 != -1)) {
+          array = new EnzoArray<Real>(this->GridRank, this->GridDimension, this->GridStartIndex,
+                                      this->GridEndIndex, cell_width);
 
-        field_index = FindField(Velocity1, this->FieldType, this->NumberOfBaryonFields);
-
-        array->Vector[0] = this->BaryonField[field_index];
-        if (this->GridRank > 1) {
-          field_index = FindField(Velocity2, this->FieldType, this->NumberOfBaryonFields);
-
-          array->Vector[1] = this->BaryonField[field_index];
-          if (this->GridRank == 3) {
-            field_index = FindField(Velocity3, this->FieldType, this->NumberOfBaryonFields);
-
-            array->Vector[2] = this->BaryonField[field_index];
+          array->Vector[0] = this->BaryonField[v1];
+          if (this->GridRank > 1) {
+            array->Vector[1] = this->BaryonField[v2];
+            if (this->GridRank == 3) {
+              array->Vector[2] = this->BaryonField[v3];
+            }
           }
         }
         break;
+      }
     }
   }
 
@@ -312,6 +321,9 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
 }
 
 EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
   Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<FLOAT> *array = NULL;
   //  float cell_width[] = {0, 0, 0};
@@ -342,6 +354,10 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
 }
 
 EnzoArray<Eint> *grid::CreateFieldArrayInt(field_type field) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles | enzo::target::kFlagging,
+                        enzo::target::AccessMode::kReadWrite);
+  }
   Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<Eint> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
@@ -376,11 +392,11 @@ EnzoArray<Eint> *grid::CreateFieldArrayInt(field_type field) {
 }
 
 EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field) {
-  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
-  EnzoArray<PINT> *array = NULL;
-
-  for (i = 0; i < this->GridRank; i++) {
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
+  Eint dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  EnzoArray<PINT> *array = NULL;
 
   switch (field) {
     case gParticleNumber:
@@ -399,11 +415,7 @@ EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field) {
 }
 
 EnzoArray<bool> *grid::CreateFieldArrayBool(field_type field) {
-  Eint i;
   EnzoArray<bool> *array = NULL;
-
-  for (i = 0; i < this->GridRank; i++) {
-  }
 
   // No booleans yet.
 

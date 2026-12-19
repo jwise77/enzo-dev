@@ -109,12 +109,26 @@ Eint DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
 
   Exterior.Prepare(TopGrid.GridData);
 
-  Real InflowValue[5], Dummy[5];
-  InflowValue[0] = d0;
-  InflowValue[1] = e0 / d0 + 0.5 * (u0 * u0 + v0 * v0 + w0 * w0);
-  InflowValue[2] = u0;
-  InflowValue[3] = v0;
-  InflowValue[4] = w0;
+  /* set up field names and units */
+
+  const enzo::init::FieldSchema schema =
+      enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, DualEnergyFormalism != 0);
+  enzo::init::RegisterGlobalFieldSchema(schema, false);
+
+  Real InflowValue[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+  Real Dummy[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+  InflowValue[schema.find_or_zero(Density)] = d0;
+  InflowValue[schema.find_or_zero(TotalEnergy)] = e0 / d0 + 0.5 * (u0 * u0 + v0 * v0 + w0 * w0);
+  if (DualEnergyFormalism != 0) {
+    InflowValue[schema.find_or_zero(InternalEnergy)] = e0 / d0;
+  }
+  InflowValue[schema.find_or_zero(Velocity1)] = u0;
+  if (MetaData.TopGridRank > 1) {
+    InflowValue[schema.find_or_zero(Velocity2)] = v0;
+  }
+  if (MetaData.TopGridRank > 2) {
+    InflowValue[schema.find_or_zero(Velocity3)] = w0;
+  }
 
   if (Exterior.InitializeExternalBoundaryFace(0, inflow, outflow, InflowValue, Dummy) == FAIL) {
     ENZO_FAIL("Error in InitializeExternalBoundaryFace.\n");
@@ -123,11 +137,6 @@ Eint DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
   Exterior.InitializeExternalBoundaryFace(1, inflow, inflow, InflowValue, InflowValue);
   if (MetaData.TopGridRank > 2)
     Exterior.InitializeExternalBoundaryFace(2, reflecting, reflecting, Dummy, Dummy);
-
-  /* set up field names and units */
-
-  enzo::init::RegisterGlobalFieldSchema(
-      enzo::init::BuildBasicHydroFieldSchema(MetaData.TopGridRank, false), false);
 
   /* Write parameters to parameter output file */
 

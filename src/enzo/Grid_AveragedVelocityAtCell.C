@@ -24,41 +24,55 @@
 std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(Eint index, Eint DensNum,
                                                              Eint Vel1Num) {
   const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  Eint gsize = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    gsize *= GridDimension[dim];
+  }
 
-  Eint i, dim, indices[7];
+  Eint i, dim, n_indices = 0, indices[7];
   Real weight;
   std::array<Real, MAX_DIMENSION> vel = {0, 0, 0};
   Real *rho = BaryonField[DensNum];
-  Real *allv[] = {BaryonField[Vel1Num], BaryonField[Vel1Num + 1], BaryonField[Vel1Num + 2]};
+  Real *allv[MAX_DIMENSION] = {
+      BaryonField[Vel1Num],
+      (GridRank > 1) ? BaryonField[Vel1Num + 1] : nullptr,
+      (GridRank > 2) ? BaryonField[Vel1Num + 2] : nullptr,
+  };
 
-  indices[0] = index;              //(i,j,k)
-  indices[1] = index - offset[0];  //(i-1,j,k)
-  indices[2] = index + offset[0];  //(i+1,j,k)
-  indices[3] = index - offset[1];  //(i,j-1,k)
-  indices[4] = index + offset[1];  //(i,j+1,k)
-  indices[5] = index - offset[2];  //(i,j,k-1)
-  indices[6] = index + offset[2];  //(i,j,k+1)
+  auto push_idx = [&](Eint idx) {
+    if (idx >= 0 && idx < gsize) {
+      indices[n_indices++] = idx;
+    }
+  };
+  push_idx(index);
+  for (dim = 0; dim < GridRank; dim++) {
+    push_idx(index - offset[dim]);
+    push_idx(index + offset[dim]);
+  }
 
   if (HydroMethod == Zeus_Hydro) {
     for (dim = 0; dim < GridRank; dim++) {
       weight = 0;
       vel[dim] = 0;
-      for (i = 0; i < 7; i++) {
-        weight += rho[indices[i]];
-        vel[dim] += 0.5 * (allv[dim][indices[i]] + allv[dim][indices[i] + offset[dim]]);
+      for (i = 0; i < n_indices; i++) {
+        const Eint idx = indices[i];
+        const Eint idx_p = (idx + offset[dim] < gsize) ? (idx + offset[dim]) : idx;
+        weight += rho[idx];
+        vel[dim] += Real(0.5) * (allv[dim][idx] + allv[dim][idx_p]) * rho[idx];
       }
-      vel[dim] /= weight;
+      vel[dim] = (weight > Real(0.0)) ? (vel[dim] / weight) : Real(0.0);
     }  // ENDFOR dim
 
   } else {
     for (dim = 0; dim < GridRank; dim++) {
       weight = 0;
       vel[dim] = 0;
-      for (i = 0; i < 7; i++) {
-        weight += rho[indices[i]];
-        vel[dim] += allv[dim][indices[i]] * rho[indices[i]];
+      for (i = 0; i < n_indices; i++) {
+        const Eint idx = indices[i];
+        weight += rho[idx];
+        vel[dim] += allv[dim][idx] * rho[idx];
       }
-      vel[dim] /= weight;
+      vel[dim] = (weight > Real(0.0)) ? (vel[dim] / weight) : Real(0.0);
     }  // ENDFOR dim
 
   }  // ENDELSE !Zeus

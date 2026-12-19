@@ -1560,6 +1560,8 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
   /* Clean up. */
 
+  if (sizeof(FLOAT) == 16)
+    H5Tclose(FILE_type_id);
   delete[] name;
   delete[] procfilename;
   delete[] groupfilename;

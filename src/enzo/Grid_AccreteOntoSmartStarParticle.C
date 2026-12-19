@@ -82,31 +82,57 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
    */
 
   Real MaxAccretionRate = huge_number;
-  /* 
-    * If we want to cap the accretion rate at the Eddington rate the most sensible thing
-    * is to restrict the amount of mass that can be extracted during an accretion event.
-    * Physically I don't like this and you should consider why you want to do this. 
-    * It can be very useful for testing however. 
-    */
-  if (BH == SS->ParticleClass && SmartStarEddingtonCap) {
-    Real mdot_edd = static_cast<Real>(
-        enzo::subgrid::ComputeEddingtonAccretionRateCGS(mparticle * MassUnits, SS->eta_disk));
-    Real accrate_cgs = (*AccretionRate * MassUnits / TimeUnits);
-    // printf("%s: So the accretion rate is %e Msolar/yr and the EddRate is %e Msolar/yr?\n",
-    // 	    __FUNCTION__, accrate_cgs*3.154e7/SolarMass, mdot_edd*3.154e7/SolarMass);
-    if (accrate_cgs > mdot_edd)
-      MaxAccretionRate = mdot_edd * TimeUnits / MassUnits;
-    else
-      MaxAccretionRate = *AccretionRate;
+  bool jet_super_edd = false;
+  Real eta_jet = Real(0.0);
+  Real drain_mult = Real(1.0);
+  if (BH == SS->ParticleClass && SmartStarBHFeedback) {
+    /*
+     * Partition accretion rate and apply subgrid timestep clamping (epsilon_deltat)
+     * BEFORE RemoveMassFromGrid so only final accreted + jet-entrained mass is drained.
+     */
+    const Real mdot_disk = (*AccretionRate) * (Real(1.0) - SS->eta_disk);  // CodeMass / CodeTime
+    *AccretionRate = mdot_disk;
+    if (SmartStarEddingtonCap) {
+      const Real mdot_edd = static_cast<Real>(
+          enzo::subgrid::ComputeEddingtonAccretionRateCGS(mparticle * MassUnits, SS->eta_disk));
+      const Real accrate_cgs = (*AccretionRate * MassUnits / TimeUnits);
+      if (accrate_cgs > mdot_edd)
+        MaxAccretionRate = mdot_edd * TimeUnits / MassUnits;
+      else
+        MaxAccretionRate = *AccretionRate;
+    }
+    if (SmartStarBHJetFeedback && mdot_disk > Real(0.0)) {
+      const Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  // In solar masses
+      const Real eddrate = static_cast<Real>(enzo::subgrid::ComputeEddingtonAccretionRateCGS(
+                               BHMass * SolarMass, SS->eta_disk)) *
+                           yr_s / SolarMass;  // Msolar/yr
+      const Real accrate_msolar =
+          mdot_disk * yr_s * MassUnits / (SolarMass * TimeUnits);  // Msolar/yr
+      eta_jet = Real(1.3) * enzo::pow(SmartStarSpin, Real(2.0));
+      SS->beta_jet = (Real(1.0) / SmartStarJetVelocity) * (Real(1.0) / SmartStarJetVelocity) *
+                     Real(2.0) * eta_jet;
+      const Real mdot_total = (SS->mass_in_accretion_sphere * CellVolume) / this->dtFixed;
+      const Real accretion_ratio = mdot_total / mdot_disk;
+      SS->epsilon_deltat =
+          enzo::min(Real(1.0), accretion_ratio * (Real(1.0) / (Real(1.0) - SS->eta_disk)) *
+                                   (Real(1.0) / (Real(1.0) + SS->beta_jet)));
+      SS->MassToBeEjected = Real(0.0);
+#if ACCRETE_DEBUG
+      enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n",
+                  __FUNCTION__, eddrate, accrate_msolar, accrate_msolar / eddrate);
+#endif
+      if (accrate_msolar > eddrate) {
+        jet_super_edd = true;
+        drain_mult = (Real(1.0) - eta_jet) + SS->beta_jet;
+        *AccretionRate = mdot_disk * SS->epsilon_deltat * drain_mult;
+        if (SmartStarEddingtonCap) {
+          MaxAccretionRate *= SS->epsilon_deltat * drain_mult;
+        }
+      }
+    }
   }
-  /* 
-   * Remove mass from the grid in a sensible way using a kernel weighting 
-   * NB: This will almost certainly cause a difference to the 
-   * calculated accretion rate above since we apply a weighting kernel.
-   * The weighting kernel takes account of the Bondi-Hoyle radius and whether we
-   * are resolving that radius or not. The mass actually accreted (i.e. removed from 
-   * the grid) can then be much less than found from the mass flux for example but 
-   * is closer to what the black hole would actually accrete. 
+  /*
+   * Remove mass from the grid in a sensible way using a kernel weighting.
    */
 
   RemoveMassFromGrid(ThisParticle, AccretionRadius, *AccretionRate, &AccretedMass, delta_vpart,
@@ -122,81 +148,32 @@ Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT 
   Real NewVelocity[3] = {Vel[0] + delta_vpart[0], Vel[1] + delta_vpart[1], Vel[2] + delta_vpart[2]};
 
   SS->SetVelocity(NewVelocity);
-  /* 
-   * This value is the actual accretion rate onto the SmartStar. It was initially
-   * calculated according to some prescription (e.g. Bondi-Hoyle) and then
-   * a kernel weighting applied to extract gas from the grid.
-   */
-  *AccretionRate = AccretedMass / this->dtFixed;  //in units of density/time
-
   /*
-   * Using the actual accretion rate we can update how much of the gas makes it onto the
-   * smart star and of the mass that is available for feedback how much, if any, ends 
-   * up in Jets. 
+   * Partition the actual drained mass rate (CodeDensity / CodeTime) consistently
+   * between BH growth and jet ejecta with no un-drained gas loss.
    */
-  if (BH == SS->ParticleClass && SmartStarBHFeedback) {
-    *AccretionRate *= (1.0 - SS->eta_disk);
-    if (SmartStarBHJetFeedback && *AccretionRate > Real(0.0)) {
-      /*
-       * Now this is the complicated/clever bit.
-       * The MassEjected will not be a fraction of the accreted mass but a fraction of the available mass
-       * from the surrounding cells. The mass in the surrounding cells is mass_in_accretion_sphere
-       * beta_jet = Jet Mass Loading
-       * eta_jet = Jet efficiency (comes from GRMHD simulations)
-       * epsilon_deltat = subgrids the timestep and effectively restricts jet emission
-       * to some small part of the timestep which we do not resolve.
-       * Mdot_Jet = beta_jet * (1 - eta_disk) * mdot * epsilon_deltat
-       * MassEjected = Mdot_Jet * dt
-       */
-      Real BHMass = SS->ReturnMass() * MassConversion / SolarMass;  // In solar masses
-      Real eddrate = static_cast<Real>(enzo::subgrid::ComputeEddingtonAccretionRateCGS(
-          BHMass * SolarMass, SS->eta_disk));  // g/s
-      eddrate = eddrate * yr_s / SolarMass;    // in Msolar/yr
-      Real accrate_msolar =
-          (*AccretionRate) * yr_s * MassConversion / (SolarMass * TimeUnits);  // Msolar/yr
-      /* eta_jet comes from the fit given in Sadowski et al. (2016) */
-      Real eta_jet = 1.3 * enzo::pow(SmartStarSpin, 2.0);
-      SS->beta_jet = (1.0 / SmartStarJetVelocity) * (1.0 / SmartStarJetVelocity) * 2.0 * eta_jet;
-      Real mdot_total = SS->mass_in_accretion_sphere / this->dtFixed;
-      Real accretion_ratio = mdot_total / (*AccretionRate);
-      SS->epsilon_deltat = enzo::min(
-          1.0, accretion_ratio * (1.0 / (1.0 - SS->eta_disk)) * (1.0 / (1.0 + SS->beta_jet)));
-      SS->MassToBeEjected = 0.0;
+  const Real drained_rate = AccretedMass / this->dtFixed;
+  if (jet_super_edd && drain_mult > Real(0.0)) {
+    const Real disk_rate = drained_rate / drain_mult;
+    SS->MassToBeEjected = SS->beta_jet * disk_rate * this->dtFixed * dx * dx * dx;  // Code Mass
+    *AccretionRate = disk_rate * (Real(1.0) - eta_jet);
 #if ACCRETE_DEBUG
-      enzo::print("{}: Eddrate = {:e} Msolar/yr AccRate = {:e} Msolar/yr\t Ratio = {:f}\n",
-                  __FUNCTION__, eddrate, accrate_msolar, accrate_msolar / eddrate);
+    enzo::print("{}: eta_disk = {:f}\n", __FUNCTION__, SS->eta_disk);
+    enzo::print("{}: eta_jet = {:f}\t beta_jet = {:f}\t ParticleClass = {}\n", __FUNCTION__,
+                eta_jet, SS->beta_jet, SS->ParticleClass);
+    enzo::print("{}: Mass in surrounding sphere = {:e} Msolar\n", __FUNCTION__,
+                SS->mass_in_accretion_sphere * MassConversion / SolarMass);
+    enzo::print("{}: Macc = {:e} Msolar\t Mjet = {:e} Msolar\n", __FUNCTION__,
+                (*AccretionRate) * this->dtFixed * MassConversion / SolarMass,
+                SS->MassToBeEjected * MassUnits / SolarMass);
+    enzo::print("{}: epsilon_deltat = {:e}\n", __FUNCTION__, SS->epsilon_deltat);
+    enzo::print("{}: Mass to be ejected = {:f} Msolar ({:e} code)\n", __FUNCTION__,
+                SS->MassToBeEjected * MassUnits / SolarMass, SS->MassToBeEjected);
+    enzo::print("{}: Updated Accretion rate = {:e} Msolar/yr\n", __FUNCTION__,
+                (*AccretionRate) * yr_s * MassConversion / (SolarMass * TimeUnits));
 #endif
-      if (accrate_msolar > eddrate) {
-        *AccretionRate *= SS->epsilon_deltat;
-        SS->MassToBeEjected =
-            SS->beta_jet * (*AccretionRate) * this->dtFixed * dx * dx * dx;  // Code Mass
-        *AccretionRate *= (1 - eta_jet);
-#if ACCRETE_DEBUG
-        enzo::print("{}: eta_disk = {:f}\n", __FUNCTION__, SS->eta_disk);
-        enzo::print("{}: eta_jet = {:f}\t beta_jet = {:f}\t ParticleClass = {}\n", __FUNCTION__,
-                    eta_jet, SS->beta_jet, SS->ParticleClass);
-        enzo::print("{}: Mass in surrounding sphere = {:e} Msolar\n", __FUNCTION__,
-                    SS->mass_in_accretion_sphere * MassConversion / SolarMass);
-        enzo::print("{}: Macc = {:e} Msolar\t Mjet = {:e} Msolar\n", __FUNCTION__,
-                    (*AccretionRate) * this->dtFixed * MassConversion / SolarMass,
-                    SS->MassToBeEjected * MassUnits / SolarMass);
-        enzo::print("{}: accretion_ratio = {:f}\n", __FUNCTION__, accretion_ratio);
-        enzo::print("{}: epsilon_deltat = {:e}\n", __FUNCTION__, SS->epsilon_deltat);
-        enzo::print("{}: Mass to be ejected = {:f} Msolar ({:e} code)\n", __FUNCTION__,
-                    SS->MassToBeEjected * MassUnits / SolarMass, SS->MassToBeEjected);
-        enzo::print("{}: Updated Accretion rate = {:e} Msolar/yr\n", __FUNCTION__,
-                    (*AccretionRate) * yr_s * MassConversion / (SolarMass * TimeUnits));
-        enzo::print("{}: No update would be = {:e} Msolar/yr\n", __FUNCTION__,
-                    (*AccretionRate / SS->epsilon_deltat) * yr_s * MassConversion /
-                        (SolarMass * TimeUnits));
-#endif
-      } else {
-#if ACCRETE_DEBUG
-        enzo::print("{}: AccrateionRateRatio = {:f}. No jets this time\n", __FUNCTION__,
-                    accrate_msolar / eddrate);
-#endif
-      }
-    }
+  } else {
+    *AccretionRate = drained_rate;
   }
 
   AccretedMass = (*AccretionRate) * this->dtFixed;

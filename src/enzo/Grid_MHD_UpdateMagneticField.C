@@ -47,7 +47,8 @@
 Eint grid::MHD_UpdateMagneticField(Eint level, LevelHierarchyEntry *NextLevel,
                                    Eint TimeIsBeforeSetLevelTimestep) {
   if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                        enzo::target::AccessMode::kReadWrite);
   }
   if (MyProcessorNumber != ProcessorNumber || UseMHDCT != TRUE)
     return SUCCESS;

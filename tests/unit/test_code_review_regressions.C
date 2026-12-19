@@ -25,6 +25,14 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#ifndef ENZO_NO_HDF5
+#include <hdf5.h>
+#endif
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -72,6 +80,10 @@ Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridLi
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
 Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
 Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+Real GetStellarRadius(Real cmass, Real accrate);
+field_type get_field_id(const char *field_name);
+Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
+                    FLOAT WriteTime);
 
 extern "C" void FORTRAN_NAME(cool1d_multi)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
@@ -1056,9 +1068,255 @@ void test_round3_must_refine_sibling_uuid_and_cr_fail() {
   std::printf("  [PASS] test_round3_must_refine_sibling_uuid_and_cr_fail\n");
 }
 
+void test_round4_regressions() {
+  // 1. interp_log_temp_rate upper-bound clamping safety (C-R4-9).
+  {
+    constexpr Eint nbins = 8;
+    const Real logtem0 = std::log(Real(1.0));
+    const Real logtem9 = std::log(Real(1.0e7));
+    const Real dlogtem = (logtem9 - logtem0) / static_cast<Real>(nbins - 1);
+    std::vector<Real> buf(nbins + 1, Real(0.0));
+    for (Eint k = 0; k < nbins; ++k) {
+      buf[k] = Real(10.0) + static_cast<Real>(k);
+    }
+    buf[nbins] = Real(1.0e30);  // Poison sentinel strictly past [0, nbins).
+
+    const Real v_end = enzo::cooling::interp_log_temp_rate(buf.data(), std::exp(logtem9), logtem0,
+                                                           logtem9, dlogtem, nbins);
+    const Real v_above = enzo::cooling::interp_log_temp_rate(
+        buf.data(), std::exp(logtem9) * Real(100.0), logtem0, logtem9, dlogtem, nbins);
+    ENZO_TEST_NEAR(v_end, buf[nbins - 1], Real(1e3));
+    ENZO_TEST_NEAR(v_above, buf[nbins - 1], Real(1e3));
+  }
+
+  // 2. ac_h2 H-mass conservation with iradtrans == 1 and self-shielded k31s < p.k31 (C-R4-8).
+  {
+    constexpr Eint nratec = 8;
+    std::vector<Real> zeros(nratec, Real(0.0));
+    enzo::cooling::RateCoolTableView tv{};
+    tv.k1 = zeros.data();
+    tv.k2 = zeros.data();
+    tv.k3 = zeros.data();
+    tv.k4 = zeros.data();
+    tv.k5 = zeros.data();
+    tv.k6 = zeros.data();
+    tv.k7 = zeros.data();
+    tv.k8 = zeros.data();
+    tv.k9 = zeros.data();
+    tv.k10 = zeros.data();
+    tv.k11 = zeros.data();
+    tv.k12 = zeros.data();
+    tv.k13 = zeros.data();
+    tv.k14 = zeros.data();
+    tv.k15 = zeros.data();
+    tv.k16 = zeros.data();
+    tv.k17 = zeros.data();
+    tv.k18 = zeros.data();
+    tv.k19 = zeros.data();
+    tv.k22 = zeros.data();
+    tv.ncrn = zeros.data();
+    tv.ncrd1 = zeros.data();
+    tv.ncrd2 = zeros.data();
+    tv.ceHI = zeros.data();
+    tv.ceHeI = zeros.data();
+    tv.ceHeII = zeros.data();
+    tv.ciHI = zeros.data();
+    tv.ciHeI = zeros.data();
+    tv.ciHeIS = zeros.data();
+    tv.ciHeII = zeros.data();
+    tv.reHII = zeros.data();
+    tv.reHeII1 = zeros.data();
+    tv.reHeII2 = zeros.data();
+    tv.reHeIII = zeros.data();
+    tv.brem = zeros.data();
+    tv.gaHI = zeros.data();
+    tv.gaH2 = zeros.data();
+    tv.gaHe = zeros.data();
+    tv.gaHp = zeros.data();
+    tv.gael = zeros.data();
+    tv.gphdl = zeros.data();
+    tv.cieco = zeros.data();
+    tv.hdlte = zeros.data();
+    tv.hdlow = zeros.data();
+    tv.gasgr = zeros.data();
+
+    enzo::cooling::RateCoolParams p{};
+    p.nratec = nratec;
+    p.ispecies = 2;
+    p.ithreebody = 1;
+    p.iradtrans = 1;
+    p.irt_honly = 1;
+    p.iradshield = 2;
+    p.imcool = 0;
+    p.imetal = 0;
+    p.ih2co = 0;
+    p.ipiht = 0;
+    p.idust = 0;
+    p.dt = Real(1.0);
+    p.dom = Real(1.0e8);
+    p.dx_cgs = Real(1.0e18);
+    p.xbase1 = Real(1.0e18);
+    p.utem = Real(1.0);
+    p.gamma = Real(5.0 / 3.0);
+    p.temstart = Real(1.0);
+    p.temend = Real(1.0e7);
+    p.logtem0 = std::log(p.temstart);
+    p.logtem9 = std::log(p.temend);
+    p.dlogtem = (p.logtem9 - p.logtem0) / static_cast<Real>(nratec - 1);
+    p.k31 = Real(1.0e-2);
+    p.tiny_val = Real(1.0e-20);
+
+    enzo::cooling::StiffCellWorkItem st{};
+    st.d = Real(1.0);
+    st.HI = Real(0.26);
+    st.HII = Real(1.0e-6);
+    st.HM = Real(1.0e-10);
+    st.H2I = Real(0.50);
+    st.H2II = Real(1.0e-10);
+    st.HeI = Real(0.24);
+    st.de = Real(1.0e-6);
+    st.ge = Real(1.0e4);
+    st.e = st.ge;
+
+    const Real h_before = st.HI + st.HII + st.HM + st.H2I + st.H2II;
+    const bool converged = enzo::cooling::rc_advance_rate_cool_cell(
+        tv, p, st, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(2.0e-2), Real(0.0), 0.0,
+        Real(1.0), 1, 200);
+    ENZO_TEST_REQUIRE(converged);
+    const Real h_after = st.HI + st.HII + st.HM + st.H2I + st.H2II;
+    const Real rel_err = std::fabs(h_after - h_before) / h_before;
+    const Real tol = (sizeof(Real) == 4) ? Real(1.0e-4) : Real(1.0e-8);
+    ENZO_TEST_REQUIRE(rel_err < tol);
+  }
+
+  // 3. GetStellarRadius continuity across p1 and p2 (C-R4-16).
+  {
+    const Real accrate = Real(4.0e-3);
+    const Real mdot_norm = accrate / Real(1.0e-3);
+    const Real p1 = Real(5.0) * enzo::pow(mdot_norm, Real(0.27));
+    const Real p2 = Real(7.0) * enzo::pow(mdot_norm, Real(0.27));
+    const Real r1_lo = GetStellarRadius(p1 * Real(0.9999), accrate);
+    const Real r1_hi = GetStellarRadius(p1 * Real(1.0001), accrate);
+    const Real r2_lo = GetStellarRadius(p2 * Real(0.9999), accrate);
+    const Real r2_hi = GetStellarRadius(p2 * Real(1.0001), accrate);
+    ENZO_TEST_REQUIRE(std::fabs(r1_hi - r1_lo) / r1_lo < Real(1.0e-3));
+    ENZO_TEST_REQUIRE(std::fabs(r2_hi - r2_lo) / r2_lo < Real(1.0e-3));
+  }
+
+  // 4. get_field_id bounds & null safety (C-R4-5).
+  {
+    ENZO_TEST_REQUIRE(get_field_id("NonExistentField") == -1);
+    ENZO_TEST_REQUIRE(get_field_id(nullptr) == -1);
+    ENZO_TEST_REQUIRE(get_field_id("Velocity") == gVelocity);
+  }
+
+#ifndef ENZO_NO_HDF5
+  // 5. Multi-grid WriteDataCubes / WriteCube 1D particle hyperslab offsets (C-R4-1).
+  {
+    TopGridData meta{};
+    SetDefaultGlobalValues(meta);
+    NumberOfParticleAttributes = 0;
+    ComovingCoordinates = 0;
+    for (Eint ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
+      CubeDumps[ci] = nullptr;
+    }
+    CubeDumps[0] = const_cast<char *>("particle_position_x");
+
+    Eint dims[3] = {4, 4, 4};
+    FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+
+    grid g0, g1;
+    g0.SetProcessorNumber(MyProcessorNumber);
+    g1.SetProcessorNumber(MyProcessorNumber);
+    g0.SetGridID(0);
+    g1.SetGridID(1);
+    g0.PrepareGrid(3, dims, left0, right0, 0);
+    g1.PrepareGrid(3, dims, left1, right1, 0);
+    DataLabel[0] = const_cast<char *>("Density");
+    DataUnits[0] = nullptr;
+    g0.AllocateNewParticles(3);
+    g1.AllocateNewParticles(2);
+    g0.SetNumberOfParticles(3);
+    g1.SetNumberOfParticles(2);
+
+    const FLOAT x0_vals[3] = {FLOAT(0.1), FLOAT(0.2), FLOAT(0.3)};
+    for (Eint i = 0; i < 3; ++i) {
+      g0.GetParticlePositionHost(0)[i] = x0_vals[i];
+      g0.GetParticlePositionHost(1)[i] = FLOAT(0.5);
+      g0.GetParticlePositionHost(2)[i] = FLOAT(0.5);
+      g0.GetParticleNumberHost()[i] = i;
+    }
+    const FLOAT x1_vals[2] = {FLOAT(0.6), FLOAT(0.8)};
+    for (Eint i = 0; i < 2; ++i) {
+      g1.GetParticlePositionHost(0)[i] = x1_vals[i];
+      g1.GetParticlePositionHost(1)[i] = FLOAT(0.5);
+      g1.GetParticlePositionHost(2)[i] = FLOAT(0.5);
+      g1.GetParticleNumberHost()[i] = 3 + i;
+    }
+
+    HierarchyEntry h0{}, h1{};
+    h0.GridData = &g0;
+    h1.GridData = &g1;
+    h0.NextGridThisLevel = &h1;
+
+    char base_path[128] = {0};
+    std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_r4_cube_%ld",
+                  static_cast<long>(getpid()));
+    char h5_path[160] = {0};
+    std::snprintf(h5_path, sizeof(h5_path), "%s.particle_position_x", base_path);
+    std::remove(h5_path);
+
+    Eint tg_dims[3] = {4, 4, 4};
+    Eint grid_id = 0;
+    ENZO_TEST_REQUIRE(WriteDataCubes(&h0, tg_dims, base_path, grid_id, FLOAT(-1.0)) == SUCCESS);
+
+    hid_t fid = H5Fopen(h5_path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    ENZO_TEST_REQUIRE(fid >= 0);
+    hid_t did = H5Dopen2(fid, "particle_position_x", H5P_DEFAULT);
+    ENZO_TEST_REQUIRE(did >= 0);
+    hid_t sid = H5Dget_space(did);
+    ENZO_TEST_REQUIRE(sid >= 0);
+    hsize_t dset_dims[1] = {0};
+    ENZO_TEST_REQUIRE(H5Sget_simple_extent_dims(sid, dset_dims, nullptr) == 1);
+    ENZO_TEST_REQUIRE(dset_dims[0] == 5);
+    double out_x[5] = {0.0};
+    ENZO_TEST_REQUIRE(H5Dread(did, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, out_x) >= 0);
+    H5Sclose(sid);
+    H5Dclose(did);
+    H5Fclose(fid);
+    std::remove(h5_path);
+    CubeDumps[0] = nullptr;
+
+    const double expected_x[5] = {0.1, 0.2, 0.3, 0.6, 0.8};
+    const double pos_tol = (sizeof(FLOAT) == 4) ? 1.0e-5 : 1.0e-12;
+    for (int idx = 0; idx < 5; ++idx) {
+      ENZO_TEST_REQUIRE(std::fabs(out_x[idx] - expected_x[idx]) < pos_tol);
+    }
+    g0.DeleteParticles();
+    g1.DeleteParticles();
+  }
+#endif
+
+  std::printf("  [PASS] test_round4_regressions\n");
+}
+
 }  // namespace
 
-int main() {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+#ifdef USE_MPI
+  MPI_Init(&argc, &argv);
+  int rank = 0, nprocs = 1;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+  MyProcessorNumber = static_cast<Eint>(rank);
+  NumberOfProcessors = static_cast<Eint>(nprocs);
+#else
+  MyProcessorNumber = 0;
+  NumberOfProcessors = 1;
+#endif
   std::printf("Running test_code_review_regressions...\n");
   test_c1_c2_mhd_eos_parity();
   test_c3_reflecting_bc_symmetry();
@@ -1072,6 +1330,10 @@ int main() {
   test_omp_parallel_exception_guard();
   test_round3_sphere_feedback_and_cfl();
   test_round3_must_refine_sibling_uuid_and_cr_fail();
+  test_round4_regressions();
   std::printf("ALL test_code_review_regressions PASSED!\n");
+#ifdef USE_MPI
+  MPI_Finalize();
+#endif
   return 0;
 }

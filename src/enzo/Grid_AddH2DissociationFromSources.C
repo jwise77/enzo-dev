@@ -55,13 +55,17 @@ inline Real lw_inv_r2_contrib(double kdr2_d, double r2, double dil_r2_d) noexcep
 }
 
 inline double periodic_dist_sq_3d(FLOAT cx, FLOAT cy, FLOAT cz, FLOAT px, FLOAT py, FLOAT pz,
-                                  FLOAT dw0, FLOAT dw1, FLOAT dw2) noexcept {
+                                  FLOAT dw0, FLOAT dw1, FLOAT dw2, bool p0, bool p1,
+                                  bool p2) noexcept {
   FLOAT dx = enzo::abs(cx - px);
-  dx = enzo::min(dx, dw0 - dx);
+  if (p0)
+    dx = enzo::min(dx, dw0 - dx);
   FLOAT dy = enzo::abs(cy - py);
-  dy = enzo::min(dy, dw1 - dy);
+  if (p1)
+    dy = enzo::min(dy, dw1 - dy);
   FLOAT dz = enzo::abs(cz - pz);
-  dz = enzo::min(dz, dw2 - dz);
+  if (p2)
+    dz = enzo::min(dz, dw2 - dz);
   const double dx_d = static_cast<double>(dx);
   const double dy_d = static_cast<double>(dy);
   const double dz_d = static_cast<double>(dz);
@@ -197,14 +201,17 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 #endif
         /* Pre-calculate distances from cells to source */
 
-        for (dim = 0; dim < GridRank; dim++)
+        for (dim = 0; dim < GridRank; dim++) {
+          const bool is_periodic = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim);
           for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
             // Calculate dr_i first, then square it
             ddr2[dim][i] =
                 fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - RS->Position[dim]);
-            ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim] - ddr2[dim][i]);
+            if (is_periodic)
+              ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim] - ddr2[dim][i]);
             ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
           }
+        }
 
         /* Loop over cells */
 
@@ -324,12 +331,15 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
     } else {
       for (std::size_t si = 0; si < lw_stars.size(); si++) {
         const LivingLWStar &st = lw_stars[si];
-        for (dim = 0; dim < GridRank; dim++)
+        for (dim = 0; dim < GridRank; dim++) {
+          const bool is_periodic = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim);
           for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
             FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - st.pos[dim]);
-            dr = enzo::min(dr, DomainWidth[dim] - dr);
+            if (is_periodic)
+              dr = enzo::min(dr, DomainWidth[dim] - dr);
             ddr2[dim][i] = dr * dr;
           }
+        }
 
         const double kdr2_d = static_cast<double>(st.kdiss_r2);
         const FLOAT *ddr2_x = ddr2[0];
@@ -562,6 +572,9 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   const enzo::batch::BatchTile *d_tiles = pack.device_ptr(s_tiles);
   const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
+  const bool p0 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
+  const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
+  const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
         const LWGridDesc gd = d_grids[grid_idx];
@@ -581,7 +594,8 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
             Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
             for (Eint si = 0; si < nstars; ++si) {
               const LWStarDesc st = d_stars[si];
-              const double r2 = periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2);
+              const double r2 =
+                  periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2, p0, p1, p2);
               acc += lw_inv_r2_contrib(st.kdr2, r2, dil_r2_d);
             }
             gd.d_kdiss[cell] = acc;

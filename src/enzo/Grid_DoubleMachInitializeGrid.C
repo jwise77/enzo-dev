@@ -38,7 +38,8 @@ Eint grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0)
 
   /* create fields */
 
-  this->ApplyFieldSchema(enzo::init::BuildBasicHydroFieldSchema(GridRank, false));
+  this->ApplyFieldSchema(
+      enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0));
 
   /* Return if this doesn't concern us. */
 
@@ -46,6 +47,11 @@ Eint grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0)
     return SUCCESS;
 
   this->AllocateGrids();
+
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
 
   /* set fields */
 
@@ -55,19 +61,10 @@ Eint grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0)
       xx = 1.0 / 6.0 + (CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]) / sqrt(3.0);
       for (i = 0; i < GridDimension[0]; i++) {
         if (CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] < xx) {
-          BaryonField[0][index + i] = d0;
-          BaryonField[1][index + i] = e0 / d0 + 0.5 * (u0 * u0 + v0 * v0 + w0 * w0);
-          BaryonField[2][index + i] = u0;
-          BaryonField[3][index + i] = v0;
-          if (GridRank > 2)
-            BaryonField[4][index + i] = w0;
+          enzo::init::WriteCellHydroMHDState(*this, hf, index + i, d0, e0 / d0, u0, v0, w0);
         } else {
-          BaryonField[0][index + i] = 1.4;
-          BaryonField[1][index + i] = 2.5 / 1.4;
-          BaryonField[2][index + i] = 0.0;
-          BaryonField[3][index + i] = 0.0;
-          if (GridRank > 2)
-            BaryonField[4][index + i] = 0.0;
+          enzo::init::WriteCellHydroMHDState(*this, hf, index + i, Real(1.4), Real(2.5) / Real(1.4),
+                                             Real(0.0), Real(0.0), Real(0.0));
         }
       }
     }

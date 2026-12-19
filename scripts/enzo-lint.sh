@@ -662,10 +662,12 @@ run_cpp_lint() {
     fi
 
     echo "Linting compiled translation units with ${ct_bin} (build-dir: ${BUILD_DIR}, jobs: ${NJOBS})..."
-    python3 - "${ct_bin}" "${BUILD_DIR}" "${compile_db}" "${NJOBS}" "${REPO_ROOT}" "${CPP_FILES[@]}" <<'PY'
+    python3 - "${ct_bin}" "${BUILD_DIR}" "${compile_db}" "${NJOBS}" "${REPO_ROOT}" "${cpplint_cmd}" "${CPP_FILES[@]}" <<'PY'
 import concurrent.futures
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 
@@ -674,21 +676,121 @@ build_dir = sys.argv[2]
 compile_db_path = sys.argv[3]
 njobs = int(sys.argv[4])
 repo_root = os.path.realpath(sys.argv[5])
-candidates = {os.path.realpath(os.path.join(repo_root, p)) for p in sys.argv[6:]}
+cpplint_cmd = sys.argv[6].strip()
+raw_paths = sys.argv[7:]
+
+header_exts = {".h", ".hh", ".hpp", ".hxx", ".inc", ".def"}
+candidates = []
+header_candidates = []
+for p in raw_paths:
+    rp = os.path.realpath(os.path.join(repo_root, p))
+    candidates.append(rp)
+    if os.path.splitext(rp)[1].lower() in header_exts:
+        header_candidates.append(rp)
+
+candidate_set = set(candidates)
 
 with open(compile_db_path, "r", encoding="utf-8") as fh:
     entries = json.load(fh)
 
-tu_files = []
-seen = set()
+db_tus = []
+db_seen = set()
 for entry in entries:
     f = os.path.realpath(entry["file"])
-    if f in candidates and f not in seen:
-        seen.add(f)
+    if f not in db_seen:
+        db_seen.add(f)
+        db_tus.append(f)
+
+tu_files = []
+tu_seen = set()
+for f in db_tus:
+    if f in candidate_set and f not in tu_seen:
+        tu_seen.add(f)
         tu_files.append(f)
 
+unmapped_headers = []
+if header_candidates:
+    max_consumers_per_header = 8
+    header_consumers = {h: [] for h in header_candidates}
+    basename_to_headers = {}
+    for h in header_candidates:
+        basename_to_headers.setdefault(os.path.basename(h), []).append(h)
+
+    inc_re = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[>"]', re.MULTILINE)
+    include_cache = {}
+
+    def direct_includes(path):
+        cached = include_cache.get(path)
+        if cached is not None:
+            return cached
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as sf:
+                text = sf.read()
+        except OSError:
+            include_cache[path] = ()
+            return ()
+        incs = tuple(os.path.basename(p) for p in inc_re.findall(text))
+        include_cache[path] = incs
+        return incs
+
+    # Index repo headers by basename for transitive header -> consumer TU resolution.
+    repo_header_by_base = {}
+    for root_dir in (os.path.join(repo_root, "src"), os.path.join(repo_root, "tests")):
+        if not os.path.isdir(root_dir):
+            continue
+        for cur_root, _, fnames in os.walk(root_dir):
+            for fn in fnames:
+                if os.path.splitext(fn)[1].lower() in header_exts:
+                    repo_header_by_base.setdefault(fn, os.path.realpath(os.path.join(cur_root, fn)))
+
+    for src in db_tus:
+        if not os.path.isfile(src):
+            continue
+        matched_headers = set()
+        visited_bases = set()
+        queue = list(direct_includes(src))
+        while queue:
+            inc_base = queue.pop()
+            if inc_base in visited_bases:
+                continue
+            visited_bases.add(inc_base)
+            for h in basename_to_headers.get(inc_base, ()):
+                matched_headers.add(h)
+            nested_hdr = repo_header_by_base.get(inc_base)
+            if nested_hdr is not None:
+                queue.extend(direct_includes(nested_hdr))
+        for h in matched_headers:
+            consumers = header_consumers[h]
+            if len(consumers) < max_consumers_per_header:
+                consumers.append(src)
+                if src not in tu_seen:
+                    tu_seen.add(src)
+                    tu_files.append(src)
+
+    for h, consumers in header_consumers.items():
+        if not consumers:
+            unmapped_headers.append(h)
+
+    mapped_count = len(header_candidates) - len(unmapped_headers)
+    if mapped_count:
+        print(f"Mapped {mapped_count} modified header(s) to {len(tu_files)} translation unit(s) in compile_commands.json.")
+
+if unmapped_headers:
+    if cpplint_cmd:
+        rel_headers = [os.path.relpath(h, repo_root) for h in unmapped_headers]
+        print(f"Falling back to {cpplint_cmd} for {len(rel_headers)} unmapped header(s)...")
+        cpplint_res = subprocess.run(
+            shlex.split(cpplint_cmd) + ["--quiet"] + rel_headers,
+            cwd=repo_root,
+        )
+        if cpplint_res.returncode != 0:
+            sys.exit(cpplint_res.returncode)
+    else:
+        print(f"Warning: {len(unmapped_headers)} modified header(s) have no consumer TU and cpplint is unavailable.", file=sys.stderr)
+
 if not tu_files:
-    print("No compiled translation units matched the selected files in compile_commands.json.")
+    if not unmapped_headers:
+        print("No compiled translation units matched the selected files in compile_commands.json.")
     sys.exit(0)
 
 print(f"Running {ct_bin} on {len(tu_files)} translation unit(s)...")

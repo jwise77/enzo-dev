@@ -28,6 +28,7 @@
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
+#include "cooling/RateCoolKernels.h"
 
 #define MAX_CHANGE 0.5
 
@@ -67,19 +68,23 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  Eint tidx, nbins;
+  Eint nbins;
   Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
-  Real logtem, logtem0, logtem9, dlogtem, t1, t2, tdef;
+  Real logtem0, logtem9, dlogtem;
 
   a3inv = 1.0 / (a * a * a);
   a6inv = a3inv * a3inv;
 
+  const Real *k1_tab = RateData.k1;
+  const Real *k2_tab = RateData.k2;
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
     dlogtem = (logtem9 - logtem0) / Real(nbins - 1);
+    k1_tab = grackle_rates.k1;
+    k2_tab = grackle_rates.k2;
   } else
 #endif
   {
@@ -104,26 +109,10 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
           // optical depth in a cell
           tau = sigma_dx * BaryonField[HINum][index];
 
-          logtem = enzo::min(enzo::max(log(temperature[index]), logtem0), logtem9);
-          tidx = enzo::min(nbins - 1, enzo::max(1, Eint((logtem - logtem0) / dlogtem) + 1));
-          t1 = logtem0 + (tidx - 1) * dlogtem;
-          t2 = logtem0 + (tidx)*dlogtem;
-          tdef = t2 - t1;
-
-#ifdef USE_GRACKLE
-          if (grackle_data->use_grackle == TRUE) {
-            kr1 = grackle_rates.k1[tidx] +
-                  (logtem - t1) * (grackle_rates.k1[tidx + 1] - grackle_rates.k1[tidx]) / tdef;
-            kr2 = grackle_rates.k2[tidx] +
-                  (logtem - t1) * (grackle_rates.k2[tidx + 1] - grackle_rates.k2[tidx]) / tdef;
-          } else
-#endif
-          {
-            kr1 = RateData.k1[tidx] +
-                  (logtem - t1) * (RateData.k1[tidx + 1] - RateData.k1[tidx]) / tdef;
-            kr2 = RateData.k2[tidx] +
-                  (logtem - t1) * (RateData.k2[tidx + 1] - RateData.k2[tidx]) / tdef;
-          }
+          kr1 = enzo::cooling::interp_log_temp_rate(k1_tab, temperature[index], logtem0, logtem9,
+                                                    dlogtem, nbins);
+          kr2 = enzo::cooling::interp_log_temp_rate(k2_tab, temperature[index], logtem0, logtem9,
+                                                    dlogtem, nbins);
 
           HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
                             kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +

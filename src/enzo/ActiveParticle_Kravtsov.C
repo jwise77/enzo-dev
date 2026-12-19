@@ -67,7 +67,6 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
 
   Real gasfrac, starmass, densthresh, timeconstant;
   Eint i, j, k, index;
-  Eint NumberOfNewParticles = 0;
 
   // calculate density threshold.  odthresh is in proper particles per
   // cc and (d1/mproton) gives the mean density of the universe in
@@ -128,7 +127,7 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
         supp_data.NumberOfNewParticles++;
 
         np->Mass = gasfrac * density[index];
-        density[index] = (1.0 - gasfrac) * density[index];
+        DrainActiveParticleMassFromCell(thisgrid_orig, supp_data, index, gasfrac * density[index]);
 
         np->type = np->GetEnabledParticleID();
         np->level = supp_data.level;
@@ -163,7 +162,7 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
     }  // ENDFOR j
   }  // ENDFOR k
 
-  return NumberOfNewParticles;
+  return SUCCESS;
 }
 
 void ActiveParticleType_Kravtsov::DescribeSupplementalData(

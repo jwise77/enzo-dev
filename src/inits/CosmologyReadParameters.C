@@ -22,8 +22,7 @@
 Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
 Eint CosmologyReadParameters(FILE *fptr) {
-  char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
-  dummy[0] = 0;
+  char line[MAX_LINE_LENGTH];
 
   // Set defaults
 
@@ -51,13 +50,6 @@ Eint CosmologyReadParameters(FILE *fptr) {
     ret += enzo::read_param(line, "CosmologyOmegaBaryonNow", OmegaBaryonNow);
     ret += enzo::read_param(line, "CosmologyComovingBoxSize", ComovingBoxSize);
     ret += enzo::read_param(line, "CosmologyInitialRedshift", InitialRedshift);
-
-    // If the dummy char space was used, then make another
-
-    if (*dummy != 0) {
-      dummy = new char[MAX_LINE_LENGTH];
-      ret++;
-    }
 
     // If the line is suspicious, issue a warning
 

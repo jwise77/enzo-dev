@@ -36,7 +36,8 @@
 Eint Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
 
-  if ((this->type != BlackHole) || (this->CurrentGrid == NULL))
+  if ((this->type != BlackHole) || (this->CurrentGrid == NULL) ||
+      (MyProcessorNumber != CurrentGrid->ReturnProcessorNumber()))
     return SUCCESS;
 
   CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -78,7 +79,14 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   /* Now let's start working! */
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[0][0]);
+    if (dim < CurrentGrid->GridRank) {
+      igrid[dim] =
+          (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[dim][0]);
+      const Eint max_act = CurrentGrid->GridEndIndex[dim] - CurrentGrid->GridStartIndex[dim];
+      igrid[dim] = enzo::max(Eint(0), enzo::min(max_act, igrid[dim]));
+    } else {
+      igrid[dim] = 0;
+    }
   }
 
   index = ((igrid[2] + CurrentGrid->GridStartIndex[2]) * CurrentGrid->GridDimension[1] + igrid[1] +
@@ -86,7 +94,11 @@ Eint Star::SubtractAccretedMassFromCell(void) {
               CurrentGrid->GridDimension[0] +
           igrid[0] + CurrentGrid->GridStartIndex[0];
 
-  Real MassConversion = (Real)(pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0) *
+  Real CellVolume = Real(1.0);
+  for (dim = 0; dim < CurrentGrid->GridRank; dim++) {
+    CellVolume *= CurrentGrid->CellWidth[dim][0];
+  }
+  Real MassConversion = (Real)(pow(double(LengthUnits), 3.0) * double(CellVolume) *
                                double(DensityUnits) / enzo::phys::SolarMass);
   Real ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
   double OldDensity, NewDensity, factor;
@@ -94,24 +106,31 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   /* Subtract accreted mass from the grids, and calculate new densities */
 
   OldDensity = CurrentGrid->BaryonField[DensNum][index];
-  NewDensity = OldDensity - this->DeltaMass / MassConversion;
+  if (OldDensity <= tiny_number) {
+    return SUCCESS;
+  }
+  const double requested_drho = this->DeltaMass / MassConversion;
+  NewDensity = enzo::max(OldDensity - requested_drho, static_cast<double>(tiny_number));
+  const double actual_drho = enzo::max(0.0, OldDensity - NewDensity);
   factor = NewDensity / OldDensity;
 
-  denssink = (Real(this->Mass) - this->DeltaMass) / MassConversion;  //check below
+  denssink = enzo::max((Real(this->Mass) - this->DeltaMass) / MassConversion, tiny_number);
   usink = this->vel[0];
   vsink = this->vel[1];
   wsink = this->vel[2];
   ugrid = CurrentGrid->BaryonField[Vel1Num][index];
-  vgrid = CurrentGrid->BaryonField[Vel2Num][index];
-  wgrid = CurrentGrid->BaryonField[Vel3Num][index];
-  drho = this->DeltaMass / MassConversion;
+  vgrid = (CurrentGrid->GridRank > 1) ? CurrentGrid->BaryonField[Vel2Num][index] : Real(0.0);
+  wgrid = (CurrentGrid->GridRank > 2) ? CurrentGrid->BaryonField[Vel3Num][index] : Real(0.0);
+  drho = static_cast<Real>(actual_drho);
 
   /* Modify density and velocity fields, for both the particle and the grid */
 
   //this->Mass += this->DeltaMass; //this is already done in Star_Accrete.C
-  this->vel[0] = (denssink * usink + drho * ugrid) / (denssink + drho);
-  this->vel[1] = (denssink * vsink + drho * vgrid) / (denssink + drho);
-  this->vel[2] = (denssink * wsink + drho * wgrid) / (denssink + drho);
+  if (denssink + drho > Real(0.0)) {
+    this->vel[0] = (denssink * usink + drho * ugrid) / (denssink + drho);
+    this->vel[1] = (denssink * vsink + drho * vgrid) / (denssink + drho);
+    this->vel[2] = (denssink * wsink + drho * wgrid) / (denssink + drho);
+  }
 
   CurrentGrid->BaryonField[DensNum][index] *= factor;
   //CurrentGrid->BaryonField[Vel1Num][index] = (densgrid*ugrid - drho*ugrid) / (densgrid - drho);

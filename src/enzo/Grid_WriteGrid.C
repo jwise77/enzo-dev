@@ -402,7 +402,7 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
             for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
               temp[(i - GridStartIndex[0]) + (j - GridStartIndex[1]) * ActiveDim[0] +
                    (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
-                  io_type(temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
+                  io_type(dust_temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
 
         file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
         if (io_log)
@@ -483,7 +483,7 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
             for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
               temp[(i - GridStartIndex[0]) + (j - GridStartIndex[1]) * ActiveDim[0] +
                    (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
-                  io_type(temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
+                  io_type(dust_temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
 
         file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
         if (io_log)
@@ -1336,6 +1336,8 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
 
   /* Clean up. */
 
+  if (sizeof(FLOAT) == 16)
+    H5Tclose(FILE_type_id);
   delete[] name;
 
   return SUCCESS;

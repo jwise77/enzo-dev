@@ -110,7 +110,7 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Ei
 
 #ifdef USE_MPI
     Eint value = PhotonCount;
-    MPI_Allreduce(&value, &PhotonCount, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&value, &PhotonCount, 1, enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
 #endif /* USE_MPI */
 
     if (LastPhotonCount > 0)

@@ -39,6 +39,8 @@ class ActiveParticleType {
   void static ConstructData(grid *_grid, ActiveParticleFormationDataFlags &flags,
                             ActiveParticleFormationData &data, enzo::ScratchScope &scratch);
   void static DestroyData(grid *_grid, ActiveParticleFormationData &data);
+  void static DrainMassFromCell(grid *_grid, ActiveParticleFormationData &data, Eint cell_index,
+                                Real mass_density_drained);
   Eint static WriteDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
                            hid_t data_type, void *data);
   Eint static ReadDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
@@ -356,6 +358,7 @@ struct ActiveParticleFormationData {
   Eint level;
   FLOAT CellSize;
   Eint GridID;
+  bool MagneticEnergyStripped;
 };
 
 const struct ActiveParticleFormationData data_default = {
@@ -383,8 +386,11 @@ const struct ActiveParticleFormationData data_default = {
     -1,                                        // MetalNum
     -1,                                        // MetalIaNum
     -1,                                        // ColourNum
+    -1,                                        // GravPotentialNum
     -1,                                        // level
-    -1                                         // GridID
+    0.0,                                       // CellSize
+    -1,                                        // GridID
+    false                                      // MagneticEnergyStripped
 };
 
 struct ActiveParticleFormationDataFlags {
@@ -1014,6 +1020,9 @@ ActiveParticleType_info *register_ptype(std::string name) {
 Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration,
                                       Eint NumberOfActiveParticles,
                                       ActiveParticleList<ActiveParticleType> &ActiveParticles);
+
+void DrainActiveParticleMassFromCell(grid *_grid, ActiveParticleFormationData &data,
+                                     Eint cell_index, Real mass_density_drained);
 
 #define ENABLED_PARTICLE_ID_ACCESSOR             \
   Eint GetEnabledParticleID(Eint myid = -1) {    \

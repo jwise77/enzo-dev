@@ -65,15 +65,21 @@ Eint grid::AddRadiationImpulse(Eint field, double Luminosity, double sigma, FLOA
 
   index = 0;
   kdiss_r2 = (Real)(Luminosity * sigma / (4.0 * pi));
+  const bool periodic_z = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
+  const bool periodic_y = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
+  const bool periodic_x = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
   for (k = 0; k < GridDimension[2]; k++) {
     delz = fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
-    delz = enzo::min(delz, DomainWidth[2] - delz);
+    if (periodic_z)
+      delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = 0; j < GridDimension[1]; j++) {
       dely = fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1]);
-      dely = enzo::min(dely, DomainWidth[1] - dely);
+      if (periodic_y)
+        dely = enzo::min(dely, DomainWidth[1] - dely);
       for (i = 0; i < GridDimension[0]; i++, index++) {
         delx = fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0]);
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        if (periodic_x)
+          delx = enzo::min(delx, DomainWidth[0] - delx);
         radius2 = delx * delx + dely * dely + delz * delz;
         if (radius2 > outerFront * outerFront || radius2 < innerFront * innerFront)
           continue;

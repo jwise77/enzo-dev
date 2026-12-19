@@ -55,7 +55,8 @@
 //          This techinique is equivalent to flux correction, but requires less machinery.
 Eint grid::MHD_Curl(Eint *Start, Eint *End, Eint Method) {
   if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                        enzo::target::AccessMode::kReadWrite);
   }
   // loop & index variables
   Eint i, j, k, dimX, dimY, dimZ;

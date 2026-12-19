@@ -69,35 +69,8 @@ bool can_use_fast_cfl_path() noexcept {
 }
 
 enzo::eos::EOSParams make_cfl_eos_params(Eint rank, Real TempUnits, Real VelUnits, Real DensUnits) {
-  enzo::eos::EOSParams p{};
-  p.rank = rank;
-  p.max_vel_index =
-      (HydroMethod == HD_RK || HydroMethod == MHD_RK || HydroMethod == MHD_Li) ? 3 : rank;
-  p.hydro_method = static_cast<Eint>(HydroMethod);
-  p.equation_of_state = EquationOfState;
-  p.eos_type = EOSType;
-  p.dual_energy = DualEnergyFormalism;
-  p.use_mhd = UseMHD;
-  p.use_mhd_ct = UseMHDCT;
-  p.pressure_free = PressureFree;
-  p.multi_species = MultiSpecies;
-  p.cr_model = CRModel;
-  p.include_crs = (CRModel != 0) ? 1 : 0;
-  p.gamma = Gamma;
-  p.cr_gamma = CRgamma;
-  p.iso_cs = IsothermalSoundSpeed;
-  p.eos_cs = (VelUnits > Real(0.0)) ? static_cast<Real>(EOSSoundSpeed / VelUnits) : EOSSoundSpeed;
-  p.eos_gamma = EOSGamma;
-  p.eos_rho_cr =
-      (DensUnits > Real(0.0)) ? static_cast<Real>(EOSCriticalDensity / DensUnits) : Real(1.0);
-  p.eos_pmin_coeff = (DensUnits > Real(0.0) && VelUnits > Real(0.0))
-                         ? static_cast<Real>(EOSCriticalDensity * kboltz * Real(10.0) /
-                                             (Real(1.22) * mh * DensUnits * VelUnits * VelUnits))
-                         : Real(0.0);
-  p.min_support_coeff = Real(0.0);
-  p.temp_units = TempUnits;
-  p.tiny_val = static_cast<Real>(tiny_number);
-  return p;
+  return enzo::eos::make_cell_eos_params_with_units(rank, static_cast<double>(DensUnits),
+                                                    static_cast<double>(VelUnits), TempUnits);
 }
 
 ENZO_BEGIN_DECLARE_TARGET

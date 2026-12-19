@@ -398,7 +398,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     if (i < ibuff || i > GridDimension[0] - ibuff - 1 || j < ibuff ||
         j > GridDimension[1] - ibuff - 1 || k < ibuff || k > GridDimension[2] - ibuff - 1 ||
-        cstar->ReturnCurrentGrid() == NULL || cstar->level > level) {
+        cstar->ReturnCurrentGrid() == NULL || cstar->level != level) {
       //    fprintf(stdout, "grid::AddFS: MBH_JETS - MBH doesn't belong to this grid.\n");
       return SUCCESS;
     }
@@ -453,9 +453,15 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     L_y = cstar->accreted_angmom[1];
     L_z = cstar->accreted_angmom[2];
     L_s = sqrt(pow(L_x, 2) + pow(L_y, 2) + pow(L_z, 2));
-    nx_L = L_x / L_s;  //normalized directional vector
-    ny_L = L_y / L_s;
-    nz_L = L_z / L_s;
+    if (L_s > tiny_number) {
+      nx_L = L_x / L_s;  // normalized directional vector
+      ny_L = L_y / L_s;
+      nz_L = L_z / L_s;
+    } else {
+      nx_L = 0.0;
+      ny_L = 0.0;
+      nz_L = 1.0;
+    }
 
     // if MBHFeedback = 3, direct the jets always along the z-axis
     if (MBHFeedback == 3) {
@@ -602,15 +608,12 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     }  // END ic in n_cell_edge
 
-    /* Remove ejected mass from star; now that we injected the NotEjectedMass, set it to zero */
+    /* Remove ejected mass from star without unphysical velocity boost (bipolar jets). */
 
-    double old_mass = cstar->Mass;
-    cstar->Mass -= cstar->NotEjectedMass;
+    const double old_mass = cstar->Mass;
+    const double dm_ej = enzo::min(cstar->NotEjectedMass, 0.99 * old_mass);
+    cstar->Mass = enzo::max(0.0, old_mass - dm_ej);
     cstar->NotEjectedMass = 0.0;
-
-    cstar->vel[0] *= old_mass / cstar->Mass;
-    cstar->vel[1] *= old_mass / cstar->Mass;
-    cstar->vel[2] *= old_mass / cstar->Mass;
 
     const Real diag_v3 = (n_cell_edge > 0) ? BaryonField[Vel3Num][jet_edges[n_cell_edge - 1].index]
                                            : static_cast<Real>(0.0);
@@ -808,15 +811,21 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     for (k = 0; k < GridDimension[2]; k++) {
       delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
-      delz = enzo::min(delz, DomainWidth[2] - delz);
+      if (periodic_axis[2]) {
+        delz = enzo::min(delz, DomainWidth[2] - delz);
+      }
 
       for (j = 0; j < GridDimension[1]; j++) {
         dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
-        dely = enzo::min(dely, DomainWidth[1] - dely);
+        if (periodic_axis[1]) {
+          dely = enzo::min(dely, DomainWidth[1] - dely);
+        }
 
         for (i = 0; i < GridDimension[0]; i++, index++) {
           delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - cstar->pos[0]);
-          delx = enzo::min(delx, DomainWidth[0] - delx);
+          if (periodic_axis[0]) {
+            delx = enzo::min(delx, DomainWidth[0] - delx);
+          }
 
           radius2 = delx * delx + dely * dely + delz * delz;
           if (radius2 <= radius * radius) {

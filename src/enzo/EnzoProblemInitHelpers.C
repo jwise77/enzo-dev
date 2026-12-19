@@ -9,6 +9,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "EnzoEOS.h"
 #include "EnzoProblemInitHelpers.h"
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
@@ -209,7 +210,7 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryon
   if (has_baryons) {
     schema.add_hydro(HydroFieldOrder::VelocityFirst, rank,
                      HydroMethod == MHD_RK || HydroMethod == HD_RK, DualEnergyFormalism != 0);
-    schema.add_mhd(HydroMethod == MHD_RK, HydroMethod == MHD_RK,
+    schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
                    HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
     schema.add_species(MultiSpecies);
     schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
@@ -524,6 +525,53 @@ Eint ReadTestProblemChemistryParam(const char *line, bool include_inner, bool in
   }
 
   return ret;
+}
+
+Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
+  out = GridHydroMHDFieldIndices{};
+  if (g.IdentifyPhysicalQuantities(out.DensNum, out.GENum, out.Vel1Num, out.Vel2Num, out.Vel3Num,
+                                   out.TENum) == FAIL) {
+    return FAIL;
+  }
+  out.has_mhd = (UseMHD != 0);
+  if (out.has_mhd) {
+    if (g.IdentifyMHDQuantities(out.B1Num, out.B2Num, out.B3Num, out.PhiNum) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
+}
+
+void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx, Real rho,
+                            Real e_internal, Real vx, Real vy, Real vz) {
+  g.AccessBaryonField(f.DensNum)[idx] = rho;
+  g.AccessBaryonField(f.Vel1Num)[idx] = vx;
+  if (f.Vel2Num >= 0) {
+    g.AccessBaryonField(f.Vel2Num)[idx] = vy;
+  }
+  if (f.Vel3Num >= 0) {
+    g.AccessBaryonField(f.Vel3Num)[idx] = vz;
+  }
+  if (DualEnergyFormalism && f.GENum >= 0) {
+    g.AccessBaryonField(f.GENum)[idx] = e_internal;
+  }
+  Real te = e_internal;
+  if (HydroMethod != Zeus_Hydro) {
+    Real v2 = vx * vx;
+    if (f.Vel2Num >= 0) {
+      v2 += vy * vy;
+    }
+    if (f.Vel3Num >= 0) {
+      v2 += vz * vz;
+    }
+    te += Real(0.5) * v2;
+    if (f.has_mhd && rho > Real(0) && f.B1Num >= 0) {
+      te += enzo::eos::magnetic_specific(rho, g.AccessBaryonField(f.B1Num)[idx],
+                                         g.AccessBaryonField(f.B2Num)[idx],
+                                         g.AccessBaryonField(f.B3Num)[idx], true);
+    }
+  }
+  g.AccessBaryonField(f.TENum)[idx] = te;
 }
 
 }  // namespace init

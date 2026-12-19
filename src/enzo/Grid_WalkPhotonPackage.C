@@ -1302,11 +1302,13 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
         }
       }
 
+#ifdef USE_MPI
       if (NumberOfProcessors > 1) {
         Eint global_err = static_cast<Eint>(any_err);
         CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
         any_err = static_cast<std::int32_t>(global_err);
       }
+#endif
       if (any_err)
         break;
 

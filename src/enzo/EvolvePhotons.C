@@ -240,6 +240,9 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     if (NumberOfSources == 0) {
       PhotonTime += dtPhoton;
+      if (!LoopTime)
+        break;
+      FirstTime = false;
       continue;
     }
 
@@ -255,7 +258,9 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
        to avoid per-level OpenMP barriers and straggler imbalance. */
     std::vector<grid *> AllLocalGrids;
     std::vector<grid *> AllLocalGridsNotTop;
-    {
+    auto rebuild_local_grid_lists = [&]() {
+      AllLocalGrids.clear();
+      AllLocalGridsNotTop.clear();
       Eint tot_n = 0;
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
         tot_n += nGrids[lvl];
@@ -274,7 +279,8 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
       auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
       std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
       std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
-    }
+    };
+    rebuild_local_grid_lists();
 
     /* Initialize radiation fields */
 
@@ -493,8 +499,10 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
        which was saved in CommunicationLoadBalancePhotonGrids.  Photon
        packages must be moved back, too. */
 
-    if (RadiativeTransferLoadBalance && NumberOfSources > 0)
+    if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
       RadiativeTransferLoadBalanceRevert(Grids, nGrids);
+      rebuild_local_grid_lists();
+    }
 
     /************************************************************************/
     /********************* Coupled rate & energy solver *********************/
@@ -635,7 +643,7 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
 
     if (RadiationXRayComptonHeating) {
       rt_status = SUCCESS;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++) {
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
         enzo_omp::ParallelExceptionGuard fin_comp_exc;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -658,14 +666,14 @@ Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Sta
       }
     }
     if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->FinalizeTemperatureFieldForH2Shield() == FAIL) {
             ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
           }
 #if USE_H2II_LOOKUP
     if (RadiativeTransferH2IIDiss == TRUE) {
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; lvl++)
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->FinalizeTemperatureFieldForH2IICrossSection() == FAIL) {
             ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");

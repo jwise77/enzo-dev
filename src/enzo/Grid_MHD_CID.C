@@ -67,19 +67,25 @@ Eint grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   //In order to reuse CheckForOverlap, I need to get around it's fixed
   //signature by putting some extra parameters in this structure.
-  Eint Offset[MAX_DIMENSION];
-  Eint TempDim[MAX_DIMENSION];
+  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
+  Eint TempDim[MAX_DIMENSION] = {1, 1, 1};
 
   for (dim = 0; dim < GridRank; dim++) {
     Offset[dim] = CID_Params.Offset[dim];
     TempDim[dim] = CID_Params.TempDim[dim];
+  }
+  for (dim = 0; dim < MAX_DIMENSION; dim++) {
+    Start[dim] = 0;
+    End[dim] = 0;
+    StartOther[dim] = 0;
+    OtherDim[dim] = 1;
   }
 
   OnlyOneFace = -1;
   Overlap = TRUE;
 
   //Overlap will be changed during this loop, so it's important to check at the beginning.
-  for (dim = 0; dim < 3; dim++) {
+  for (dim = 0; dim < GridRank; dim++) {
     if (Overlap == TRUE) {
       //Calculate left and right edge of the entire New Fine Grid Expanded.
       //The expansion generalizes the interpolation to any refinement level,
@@ -402,10 +408,10 @@ Eint grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, Ein
 
   //In order to reuse CheckForOverlap, I need to get around its fixed
   //signature by putting some extra parameters in this structure.
-  for (dim = 0; dim < GridRank; dim++) {
-    CID_Params.Offset[dim] = Offset[dim];
-    CID_Params.TempDim[dim] = TempDim[dim];
-    CID_Params.Refinement[dim] = Refinement[dim];
+  for (dim = 0; dim < MAX_DIMENSION; dim++) {
+    CID_Params.Offset[dim] = (dim < GridRank) ? Offset[dim] : 0;
+    CID_Params.TempDim[dim] = (dim < GridRank) ? TempDim[dim] : 1;
+    CID_Params.Refinement[dim] = (dim < GridRank) ? Refinement[dim] : 1;
   }
 
   if (ver == TRUE)

@@ -202,6 +202,8 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
     return SUCCESS;
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
+                      enzo::target::AccessMode::kReadWrite);
   struct ActiveParticleFormationData supplemental_data = data_default;
   supplemental_data.level = level;
   supplemental_data.GridID = this->ID;
@@ -283,6 +285,8 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
     SetNumberOfParticles(ii);
     NumberOfStarParticles = NumberOfStarParticles - particles2convert;
   }
+
+  this->FreeBaryonFieldSlot(NumberOfBaryonFields);  // refinement flag field
 
   LCAPERF_STOP("grid_ActiveParticleHandler_Convert");
 #if H_DEBUG

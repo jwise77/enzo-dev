@@ -80,7 +80,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
   char pid[MAX_TASK_TAG_SIZE];
   enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
 
-  char *logname = new char[MAX_NAME_LENGTH];
+  char logname[MAX_NAME_LENGTH];
   enzo::copy_str(logname, MAX_NAME_LENGTH, "TSlog.");
   enzo::append_str(logname, MAX_NAME_LENGTH, pid);
 
@@ -294,7 +294,9 @@ Eint grid::TurbulenceSimulationInitializeGrid(
         }
         if (UseMHDCT == TRUE && TurbulenceSimulationMagneticNames[0] == NULL) {
           for (Eint field = 0; field < 3; field++) {
-            MagneticField[field] = new Real[MagneticSize[field]];
+            if (MagneticField[field] == NULL) {
+              MagneticField[field] = new Real[MagneticSize[field]];
+            }
             for (i = 0; i < MagneticSize[field]; i++)
               MagneticField[field][i] = TurbulenceSimulationInitialMagneticField[field];
           }  //field

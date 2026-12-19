@@ -85,9 +85,9 @@ Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
   //     this->CellLeftEdge[1][3] + 0.5*this->CellWidth[1][3],
   //     this->CellLeftEdge[2][3] + 0.5*this->CellWidth[2][3]);
 
-  for (k = 0; k < GravitatingMassFieldDimension[0]; k++) {
+  for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-      index = GRIDINDEX_NOGHOST(0, j, k);
+      index = (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0];
       for (i = 0; i < this->GravitatingMassFieldDimension[0]; i++, index++) {
         max_gmf = enzo::max(this->GravitatingMassField[index], max_gmf);
       }  // i
@@ -95,13 +95,16 @@ Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
   }  // k
   // We actually need the distance from a cell to the particle, so these
   // heavy loops are required.
-  for (k = 0; k < GravitatingMassFieldDimension[0]; k++) {
-    zz = this->GravitatingMassFieldLeftEdge[2] + (Real(k) + 0.5) * this->CellWidth[2][k];
+  for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
+    zz = this->GravitatingMassFieldLeftEdge[2] +
+         (Real(k) + 0.5) * this->GravitatingMassFieldCellSize;
     for (j = 0; j < GravitatingMassFieldDimension[1]; j++) {
-      yy = this->GravitatingMassFieldLeftEdge[1] + (Real(j) + 0.5) * this->CellWidth[1][j];
-      index = GRIDINDEX_NOGHOST(0, j, k);
+      yy = this->GravitatingMassFieldLeftEdge[1] +
+           (Real(j) + 0.5) * this->GravitatingMassFieldCellSize;
+      index = (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0];
       for (i = 0; i < this->GravitatingMassFieldDimension[0]; i++, index++) {
-        xx = this->GravitatingMassFieldLeftEdge[0] + (Real(i) + 0.5) * this->CellWidth[0][i];
+        xx = this->GravitatingMassFieldLeftEdge[0] +
+             (Real(i) + 0.5) * this->GravitatingMassFieldCellSize;
         // Don't need to consider periodicity because this grid is contiguous.
         dist2 = ((xx - ParticlePosition[0]) * (xx - ParticlePosition[0]) +
                  (yy - ParticlePosition[1]) * (yy - ParticlePosition[1]) +

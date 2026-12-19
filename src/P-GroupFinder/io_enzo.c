@@ -85,7 +85,7 @@ void enzoLoadPositions(char *fname, int files) {
 
 int enzoFindFiles(char *fname) {
   FILE *fptr;
-  char hFilename[200], line[200];
+  char hFilename[MAX_FILE_LENGTH], line[1024];
   float redshift = 0.0f, initialRedshift = 0.0f, HubbleConstantNow = 0.0f;
   float TempFloatArray[3] = {0.0f, 0.0f, 0.0f};
   float GridLeftEdge[3], GridRightEdge[3];
@@ -107,7 +107,7 @@ int enzoFindFiles(char *fname) {
     rightEdge[dim] = 1.0;
   }
 
-  while (fgets(line, 200, fptr) != NULL) {
+  while (fgets(line, sizeof(line), fptr) != NULL) {
     enzo::read_param(line, "InitialTime", Time);
     enzo::read_param(line, "InitialCycleNumber", CycleNumber);
     enzo::read_param_array(line, "TopGridDimensions", TopGrid, 3);
@@ -181,9 +181,15 @@ int enzoFindFiles(char *fname) {
   NumPart = 0;
   NumFiles = 0;
   NpartInGrids = (int *)malloc(sizeof(int) * MAXFILES);
+  if (NpartInGrids == NULL) {
+    enzo::print(stderr, "enzoFindFiles: Memory allocation failed\n");
+    MPI_Finalize();
+    exit(1);
+  }
 
   if (!(fptr = fopen(hFilename, "r"))) {
     enzo::print(stderr, "enzoFindFiles: Error opening file {}\n", hFilename);
+    free(NpartInGrids);
     MPI_Finalize();
     exit(1);
   }
@@ -193,7 +199,7 @@ int enzoFindFiles(char *fname) {
     fflush(stdout);
   }
 
-  while (fgets(line, 200, fptr) != NULL) {
+  while (fgets(line, sizeof(line), fptr) != NULL) {
     enzo::read_param_array(line, "GridLeftEdge", GridLeftEdge, 3);
     enzo::read_param_array(line, "GridRightEdge", GridRightEdge, 3);
     if (enzo::read_param(line, "NumberOfParticles", dummy) == 1) {
@@ -204,6 +210,14 @@ int enzoFindFiles(char *fname) {
       // Only count particles if inside the region
       if (inside)
         NumPart += dummy;
+      if (NumFiles >= MAXFILES) {
+        enzo::print(stderr, "enzoFindFiles: NumFiles ({}) exceeds MAXFILES ({})\n", NumFiles,
+                    MAXFILES);
+        fclose(fptr);
+        free(NpartInGrids);
+        MPI_Finalize();
+        exit(1);
+      }
       NpartInGrids[NumFiles] = dummy;
       NumFiles++;
     }
@@ -216,7 +230,11 @@ int enzoFindFiles(char *fname) {
     enzo::print(stdout, "Grids = {}, NumPart = {}\n", NumFiles, NumPart);
 
   // Reduce NpartInGrids array from MAXFILES to NumFiles
-  NpartInGrids = (int *)realloc(NpartInGrids, NumFiles * sizeof(int));
+  if (NumFiles > 0) {
+    int *shrunk = (int *)realloc(NpartInGrids, (size_t)NumFiles * sizeof(int));
+    if (shrunk != NULL)
+      NpartInGrids = shrunk;
+  }
 
   return NumFiles;
 }
@@ -225,7 +243,7 @@ int enzoFindFiles(char *fname) {
 
 void enzoCountLocalParticles(char *fname, int files) {
   FILE *fptr;
-  char buf[200], line[200];
+  char buf[MAX_FILE_LENGTH], line[1024];
 #ifdef USE_HDF5
   char **filename = (files > 0) ? (char **)calloc((size_t)files, sizeof(char *)) : NULL;
   char dummy_str[MAX_FILE_LENGTH];
@@ -314,12 +332,13 @@ void enzoCountLocalParticles(char *fname, int files) {
   }
 
   grid = 0;
-  while (fgets(line, 200, fptr) != NULL) {
+  while (fgets(line, sizeof(line), fptr) != NULL) {
     if (enzo::read_param(line, "Grid", dummy) == 1) {
       grid = dummy - 1;
       if (grid < 0 || grid >= files) {
         enzo::print(stderr, "enzoCountLocalParticles: grid index {} out of range [0, {})\n", grid,
                     files);
+        fclose(fptr);
         MPI_Finalize();
         exit(1);
       }
@@ -553,7 +572,7 @@ void MarkInteriorParticles(char *fname, int files) {
   int i, j, n, dim, NumPart0, dummy, grid, ngrid_local, count;
   int nRemove, total_nRemove;
   PINT *id = NULL;
-  char buf[200], line[200];
+  char buf[MAX_FILE_LENGTH], line[1024];
 #ifdef USE_HDF5
   char **filename = (files > 0) ? (char **)calloc((size_t)files, sizeof(char *)) : NULL;
   char dummy_str[MAX_FILE_LENGTH];
@@ -604,12 +623,13 @@ void MarkInteriorParticles(char *fname, int files) {
     exit(1);
   }
   grid = 0;
-  while (fgets(line, 200, fptr) != NULL) {
+  while (fgets(line, sizeof(line), fptr) != NULL) {
     if (enzo::read_param(line, "Grid", dummy) == 1) {
       grid = dummy - 1;
       if (grid < 0 || grid >= files) {
         enzo::print(stderr, "MarkInteriorParticles: grid index {} out of range [0, {})\n", grid,
                     files);
+        fclose(fptr);
         MPI_Finalize();
         exit(1);
       }

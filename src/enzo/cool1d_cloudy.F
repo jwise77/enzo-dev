@@ -340,22 +340,24 @@
 !  Locals
 
         INTG_PREC index1
-        R_PREC slope
+        R_PREC slope, clamped1
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
 
-!     Calculate interpolation index
+!     Clamp parameter to table bounds and calculate interpolation index
 
+        clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((input1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
 
 !     Interpolate over parameter 1
 
         slope = (dataField(index1+1) - dataField(index1)) /
      &       (gridPar1(index1+1) - gridPar1(index1))
 
-        value = (input1 - gridPar1(index1)) * slope + dataField(index1)
+        value = (clamped1 - gridPar1(index1)) * slope +
+     &       dataField(index1)
 
         return
       end
@@ -383,17 +385,19 @@
 !  Locals
 
         INTG_PREC index1, index2, int_index, q
-        R_PREC slope, value2(2)
+        R_PREC slope, value2(2), clamped1, clamped2
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
 
-!     Calculate interpolation indices
+!     Clamp parameters to table bounds and calculate indices
 
+        clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
+        clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((input1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((input2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
 
         do q=1, 2
 
@@ -404,7 +408,7 @@
           slope = (dataField(int_index+1) - dataField(int_index)) /
      &         (gridPar2(index2+1) - gridPar2(index2))
 
-          value2(q) = (input2 - gridPar2(index2)) * slope +
+          value2(q) = (clamped2 - gridPar2(index2)) * slope +
      &         dataField(int_index)
 
         enddo
@@ -414,7 +418,7 @@
         slope = (value2(2) - value2(1)) /
      &       (gridPar1(index1+1) - gridPar1(index1))
 
-        value = (input1 - gridPar1(index1)) * slope + value2(1)
+        value = (clamped1 - gridPar1(index1)) * slope + value2(1)
 
         return
       end
@@ -444,19 +448,23 @@
 !  Locals
 
         INTG_PREC index1, index2, index3, int_index, q, w
-        R_PREC slope, value3(2), value2(2)
+        R_PREC slope, value3(2), value2(2),
+     &       clamped1, clamped2, clamped3
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
 
-!     Calculate interpolation indices
+!     Clamp parameters to table bounds and calculate indices
 
+        clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
+        clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
+        clamped3 = min(gridPar3(gridDim(3)), max(gridPar3(1), input3))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((input1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((input2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((input3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
 
         do q=1, 2
 
@@ -470,7 +478,7 @@
             slope = (dataField(int_index+1) - dataField(int_index)) /
      &           (gridPar3(index3+1) - gridPar3(index3))
 
-            value3(w) = (input3 - gridPar3(index3)) * slope +
+            value3(w) = (clamped3 - gridPar3(index3)) * slope +
      &           dataField(int_index)
 
           enddo
@@ -480,7 +488,8 @@
           slope = (value3(2) - value3(1)) /
      &         (gridPar2(index2+1) - gridPar2(index2))
 
-          value2(q) = (input2 - gridPar2(index2)) * slope + value3(1)
+          value2(q) = (clamped2 - gridPar2(index2)) * slope +
+     &         value3(1)
 
         enddo
 
@@ -489,7 +498,7 @@
         slope = (value2(2) - value2(1)) /
      &       (gridPar1(index1+1) - gridPar1(index1))
 
-        value = (input1 - gridPar1(index1)) * slope + value2(1)
+        value = (clamped1 - gridPar1(index1)) * slope + value2(1)
 
         return
       end
@@ -522,21 +531,26 @@
 !  Locals
 
         INTG_PREC index1, index2, index3, index4, int_index, q, w, e
-        R_PREC slope, value4(2), value3(2), value2(2)
+        R_PREC slope, value4(2), value3(2), value2(2),
+     &       clamped1, clamped2, clamped3, clamped4
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
 
-!     Calculate interpolation indices
+!     Clamp parameters to table bounds and calculate indices
 
+        clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
+        clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
+        clamped3 = min(gridPar3(gridDim(3)), max(gridPar3(1), input3))
+        clamped4 = min(gridPar4(gridDim(4)), max(gridPar4(1), input4))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((input1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((input2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((input3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
         index4 = min(gridDim(4)-1, max(1,
-     &       int((input4-gridPar4(1))/dgridPar4,IKIND)+1))
+     &       int((clamped4-gridPar4(1))/dgridPar4,IKIND)+1))
 
         do q=1, 2
 
@@ -552,7 +566,7 @@
               slope = (dataField(int_index+1) - dataField(int_index)) /
      &             (gridPar4(index4+1) - gridPar4(index4))
 
-              value4(e) = (input4 - gridPar4(index4)) * slope +
+              value4(e) = (clamped4 - gridPar4(index4)) * slope +
      &             dataField(int_index)
 
             enddo
@@ -562,7 +576,7 @@
             slope = (value4(2) - value4(1)) /
      &           (gridPar3(index3+1) - gridPar3(index3))
 
-            value3(w) = (input3 - gridPar3(index3)) * slope +
+            value3(w) = (clamped3 - gridPar3(index3)) * slope +
      &           value4(1)
 
           enddo
@@ -572,7 +586,8 @@
           slope = (value3(2) - value3(1)) /
      &         (gridPar2(index2+1) - gridPar2(index2))
 
-          value2(q) = (input2 - gridPar2(index2)) * slope + value3(1)
+          value2(q) = (clamped2 - gridPar2(index2)) * slope +
+     &         value3(1)
 
         enddo
 
@@ -581,7 +596,7 @@
         slope = (value2(2) - value2(1)) /
      &       (gridPar1(index1+1) - gridPar1(index1))
 
-        value = (input1 - gridPar1(index1)) * slope + value2(1)
+        value = (clamped1 - gridPar1(index1)) * slope + value2(1)
 
         return
       end
@@ -617,32 +632,38 @@
 
         INTG_PREC index1, index2, index3, index4, index5,
      &       int_index, q, w, e, r, midPt, highPt
-        R_PREC slope, value5(2), value4(2), value3(2), value2(2)
+        R_PREC slope, value5(2), value4(2), value3(2), value2(2),
+     &       clamped1, clamped2, clamped3, clamped4, clamped5
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
 
-!     Calculate interpolation indices
+!     Clamp parameters to table bounds and calculate indices
 
+        clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
+        clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
+        clamped3 = min(gridPar3(gridDim(3)), max(gridPar3(1), input3))
+        clamped4 = min(gridPar4(gridDim(4)), max(gridPar4(1), input4))
+        clamped5 = min(gridPar5(gridDim(5)), max(gridPar5(1), input5))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((input1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((input2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((input3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
 #define INDEX_4_BISECTION
 #ifdef INDEX_4_BISECTION
 !     get index 4 with bisection, since not evenly spaced
-        if (input4 <= gridPar4(1)) then
+        if (clamped4 <= gridPar4(1)) then
           index4 = 1
-        else if (input4 >= gridPar4(gridDim(4)-1)) then
+        else if (clamped4 >= gridPar4(gridDim(4)-1)) then
           index4 = gridDim(4) - 1
         else
           index4 = 1
           highPt = gridDim(4)
           do while ((highPt - index4) > 1)
             midPt = int((highPt + index4) / 2,IKIND)
-            if (input4 >= gridPar4(midPt)) then
+            if (clamped4 >= gridPar4(midPt)) then
               index4 = midPt
             else
               highPt = midPt
@@ -651,10 +672,10 @@
         endif
 #else
         index4 = min(gridDim(4)-1, max(1,
-     &       int((input4-gridPar4(1))/dgridPar4,IKIND)+1))
+     &       int((clamped4-gridPar4(1))/dgridPar4,IKIND)+1))
 #endif /* INDEX_4_BISECTION */
         index5 = min(gridDim(5)-1, max(1,
-     &       int((input5-gridPar5(1))/dgridPar5,IKIND)+1))
+     &       int((clamped5-gridPar5(1))/dgridPar5,IKIND)+1))
 
         do q=1, 2
 
@@ -675,7 +696,7 @@
      &               dataField(int_index)) /
      &               (gridPar5(index5+1) - gridPar5(index5))
 
-                value5(r) = (input5 - gridPar5(index5)) * slope +
+                value5(r) = (clamped5 - gridPar5(index5)) * slope +
      &               dataField(int_index)
 
               enddo
@@ -685,7 +706,7 @@
               slope = (value5(2) - value5(1)) /
      &             (gridPar4(index4+1) - gridPar4(index4))
 
-              value4(e) = (input4 - gridPar4(index4)) * slope +
+              value4(e) = (clamped4 - gridPar4(index4)) * slope +
      &             value5(1)
 
             enddo
@@ -695,7 +716,7 @@
             slope = (value4(2) - value4(1)) /
      &           (gridPar3(index3+1) - gridPar3(index3))
 
-            value3(w) = (input3 - gridPar3(index3)) * slope +
+            value3(w) = (clamped3 - gridPar3(index3)) * slope +
      &           value4(1)
 
           enddo
@@ -705,7 +726,7 @@
           slope = (value3(2) - value3(1)) /
      &         (gridPar2(index2+1) - gridPar2(index2))
 
-          value2(q) = (input2 - gridPar2(index2)) * slope +
+          value2(q) = (clamped2 - gridPar2(index2)) * slope +
      &         value3(1)
 
         enddo
@@ -715,7 +736,7 @@
         slope = (value2(2) - value2(1)) /
      &       (gridPar1(index1+1) - gridPar1(index1))
 
-        value = (input1 - gridPar1(index1)) * slope + value2(1)
+        value = (clamped1 - gridPar1(index1)) * slope + value2(1)
 
         return
       end

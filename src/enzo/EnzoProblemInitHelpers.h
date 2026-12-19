@@ -453,6 +453,24 @@ Eint RefineHierarchyAtStart(
     const RefineAtStartOptions &opts = RefineAtStartOptions{},
     const std::function<Eint(LevelHierarchyEntry *[])> &pre_project_fn = {});
 
+struct GridHydroMHDFieldIndices {
+  Eint DensNum = -1;
+  Eint GENum = -1;
+  Eint TENum = -1;
+  Eint Vel1Num = -1;
+  Eint Vel2Num = -1;
+  Eint Vel3Num = -1;
+  Eint B1Num = -1;
+  Eint B2Num = -1;
+  Eint B3Num = -1;
+  Eint PhiNum = -1;
+  bool has_mhd = false;
+};
+
+Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out);
+void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx, Real rho,
+                            Real e_internal, Real vx, Real vy = Real(0), Real vz = Real(0));
+
 Eint ReadTestProblemChemistryParam(const char *line, bool include_inner = false,
                                    bool include_glover = false);
 

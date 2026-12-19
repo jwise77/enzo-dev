@@ -652,7 +652,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
-        const bool init_mhd = is_nested ? (HydroMethod == MHD_RK) : (UseMHD != 0);
+        const bool init_mhd = (UseMHD != 0);
         if (init_mhd) {
           for (i = 0; i < size; i++) {
             BaryonField[iBx][i] = CosmologySimulationInitialUniformBField[0];
@@ -668,7 +668,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
-        if (!is_nested && UseMHDCT) {
+        if (UseMHDCT) {
           for (Eint field = 0; field < 3; field++)
             for (Eint k = 0; k < MagneticDims[field][2]; k++)
               for (Eint jj = 0; jj < MagneticDims[field][1]; jj++)

@@ -352,10 +352,13 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   if (!handled_baryons_on_device) {
     if (enzo::target::gpu_active() && NumberOfBaryonFields > 0) {
-      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      const std::uint32_t grp =
+          (AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons;
+      this->RequireOnHost(grp, enzo::target::AccessMode::kReadWrite);
     }
 
     Eint ext_bc_failed = FALSE;
+    enzo_omp::ParallelExceptionGuard exc_guard;
 #ifndef OOC_BOUNDARY
     [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
@@ -363,19 +366,21 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 #endif
 #endif
     for (field = 0; field < NumberOfBaryonFields; field++) {
+      if (exc_guard.run([&]() -> Eint {
 #ifdef OOC_BOUNDARY
-      ExternalBoundaryField = field;
+            ExternalBoundaryField = field;
 #endif
-      if (Exterior->SetExternalBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                        GridEndIndex, BaryonField[field],
-                                        FieldType[field]) == FAIL) {
+            return Exterior->SetExternalBoundary(GridRank, GridDimension, GridOffset,
+                                                 GridStartIndex, GridEndIndex, BaryonField[field],
+                                                 FieldType[field]);
+          }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
         ext_bc_failed = TRUE;
       }
     }
-    if (ext_bc_failed) {
+    if (exc_guard.check_or_rethrow() == FAIL || ext_bc_failed) {
       ENZO_FAIL("Error in Exterior->SetExternalBoundary.\n");
     }
   }
@@ -385,7 +390,10 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
     The Pseudo-Vector nature of B poses a problem that I haven't sorted out all the way.
     Currently, it's being set as if it were a Plain vector.*/
 
-  if (UseMHDCT && NumberOfBaryonFields > 0) {
+  if (UseMHDCT && AccelerationHack == FALSE && NumberOfBaryonFields > 0) {
+    if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    }
     if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
                                       GridEndIndex, MagneticField[0], Bfield1) == FAIL)
       ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B1.");

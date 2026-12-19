@@ -737,6 +737,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       }
     }
     if (enzo::read_param_str(line, "MetaDataInitialConditionsUUID", dummy, MAX_LINE_LENGTH) == 1) {
+      delete[] MetaData.InitialConditionsUUID;
       MetaData.InitialConditionsUUID = dummy;
       ret++;
     }
@@ -934,8 +935,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "ShearingBoxProblemType", ShearingBoxProblemType);
 
 #ifdef STAGE_INPUT
-    enzo::read_param(line, "LocalPath", LocalPath);
-    enzo::read_param(line, "GlobalPath", GlobalPath);
+    ret += enzo::read_param(line, "LocalPath", LocalPath);
+    ret += enzo::read_param(line, "GlobalPath", GlobalPath);
 #endif
 
     /* Embedded Python */

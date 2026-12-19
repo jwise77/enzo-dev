@@ -30,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 Eint grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity,
@@ -39,17 +40,11 @@ Eint grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity,
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  /* declarations */
-
-  Eint dim;
-  for (dim = 0; dim < GridRank; dim++)
-    ;
-
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
   }
 
   Eint i, j, k, n = 0;
@@ -65,63 +60,54 @@ Eint grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity,
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
 
         /* everywhere set the sinusoidal perturbation in v_y */
-        BaryonField[Vel2Num][n] = KHPerturbationAmplitude * sin(4.0 * pi * x);
+        const Real vy = KHPerturbationAmplitude * sin(4.0 * pi * x);
+        const Real vz = (hf.Vel3Num >= 0) ? BaryonField[hf.Vel3Num][n] : Real(0);
 
         /* set density and velocity fields in "inner region" */
         if (y > 0.25 && y < 0.75) {
-          BaryonField[DensNum][n] = KHInnerDensity;
-          BaryonField[Vel1Num][n] = KHInnerVx;
+          Real rho = KHInnerDensity;
+          Real vx = KHInnerVx;
 
           /* modify the top half of the inner fluid to account for ramp */
           if (y >= 0.5) {
-            BaryonField[DensNum][n] -=
-                DensityDiff * exp((-0.5 / KHRampWidth2) *
-                                  pow(y - 0.75 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
-            BaryonField[Vel1Num][n] -=
-                VelocityDiff * exp((-0.5 / KHRampWidth2) *
-                                   pow(y - 0.75 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            rho -= DensityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.75 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            vx -= VelocityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.75 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
           } else {
             /* modify the bottom half of the inner fluid to account for ramp */
-            BaryonField[DensNum][n] -=
-                DensityDiff * exp((-0.5 / KHRampWidth2) *
-                                  pow(y - 0.25 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
-            BaryonField[Vel1Num][n] -=
-                VelocityDiff * exp((-0.5 / KHRampWidth2) *
-                                   pow(y - 0.25 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            rho -= DensityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.25 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            vx -= VelocityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.25 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
           }
 
-          /* set the energy in the "inner region" to be thermal + kinetic */
-          BaryonField[TENum][n] =
-              KHInnerPressure / ((Gamma - 1.0) * BaryonField[DensNum][n]) +
-              (enzo::pow(BaryonField[Vel1Num][n], 2) + enzo::pow(BaryonField[Vel2Num][n], 2)) / 2.0;
+          /* set the energy in the "inner region" to be thermal + kinetic (+ MHD) */
+          const Real e_int = KHInnerPressure / ((Gamma - 1.0) * rho);
+          enzo::init::WriteCellHydroMHDState(*this, hf, n, rho, e_int, vx, vy, vz);
 
           /* set density and velocity fields in "outer region" */
         } else {
-          BaryonField[DensNum][n] = KHOuterDensity;
-          BaryonField[Vel1Num][n] = KHOuterVx;
+          Real rho = KHOuterDensity;
+          Real vx = KHOuterVx;
 
           /* modify the top half of the outer fluid to account for ramp */
           if (y >= 0.5) {
-            BaryonField[DensNum][n] +=
-                DensityDiff * exp((-0.5 / KHRampWidth2) *
-                                  pow(y - 0.75 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
-            BaryonField[Vel1Num][n] +=
-                VelocityDiff * exp((-0.5 / KHRampWidth2) *
-                                   pow(y - 0.75 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            rho += DensityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.75 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            vx += VelocityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.75 + sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
           } else {
             /* modify the bottom half of the outer fluid to account for ramp */
-            BaryonField[DensNum][n] +=
-                DensityDiff * exp((-0.5 / KHRampWidth2) *
-                                  pow(y - 0.25 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
-            BaryonField[Vel1Num][n] +=
-                VelocityDiff * exp((-0.5 / KHRampWidth2) *
-                                   pow(y - 0.25 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            rho += DensityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.25 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
+            vx += VelocityDiff * exp((-0.5 / KHRampWidth2) *
+                                     pow(y - 0.25 - sqrt(-2.0 * KHRampWidth2 * log(0.5)), 2));
           }
 
-          /* set the energy in the "outer region" to be thermal + kinetic */
-          BaryonField[TENum][n] =
-              KHOuterPressure / ((Gamma - 1.0) * BaryonField[DensNum][n]) +
-              (enzo::pow(BaryonField[Vel1Num][n], 2) + enzo::pow(BaryonField[Vel2Num][n], 2)) / 2.0;
+          /* set the energy in the "outer region" to be thermal + kinetic (+ MHD) */
+          const Real e_int = KHOuterPressure / ((Gamma - 1.0) * rho);
+          enzo::init::WriteCellHydroMHDState(*this, hf, n, rho, e_int, vx, vy, vz);
         }
       }
   return SUCCESS;

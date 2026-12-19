@@ -13,7 +13,7 @@
 ************************************************************************/
 
 #include <stdio.h>
-#include <math.h>
+#include <cmath>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -22,14 +22,20 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
                                       Real EjectaThermalEnergy, FLOAT EjectaCenter[3],
                                       Eint ColourField, Eint *NumberOfCellsSet) {
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
+
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
   /* declarations */
 
   Eint dim, i, j, k, n;
-  FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION];
+  FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION] = {0.0, 0.0, 0.0};
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
@@ -41,31 +47,34 @@ Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
   }
 
   /* Loop over grid and set quantities. */
 
   n = 0;
   for (k = 0; k < GridDimension[2]; k++) {
-    if (GridRank > 1) {
-      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - EjectaCenter[2];
-      delz = enzo::min(delz, DomainWidth[2] - delz);
+    if (GridRank > 2) {
+      delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - EjectaCenter[2]);
+      if (IsDomainPeriodicAxis(2))
+        delz = enzo::min(delz, DomainWidth[2] - delz);
     } else
       delz = 0;
 
     for (j = 0; j < GridDimension[1]; j++) {
-      if (GridRank > 0) {
-        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - EjectaCenter[1];
-        dely = enzo::min(dely, DomainWidth[1] - dely);
+      if (GridRank > 1) {
+        dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - EjectaCenter[1]);
+        if (IsDomainPeriodicAxis(1))
+          dely = enzo::min(dely, DomainWidth[1] - dely);
       } else
         dely = 0;
 
       for (i = 0; i < GridDimension[0]; i++, n++) {
-        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - EjectaCenter[0];
-        delx = enzo::min(delx, DomainWidth[0] - delx);
+        delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - EjectaCenter[0]);
+        if (IsDomainPeriodicAxis(0))
+          delx = enzo::min(delx, DomainWidth[0] - delx);
 
         /* Compute square of distance from cell to center. */
 
@@ -77,12 +86,8 @@ Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
 
           /* Cell is within ejecta, so set density, etc. */
 
-          BaryonField[DensNum][n] = EjectaDensity;
-          BaryonField[TENum][n] = EjectaThermalEnergy * ramp;
-          if (GENum >= 0)
-            BaryonField[GENum][n] = BaryonField[TENum][n];
-          for (dim = 0; dim < GridRank; dim++)
-            BaryonField[Vel1Num + dim][n] = 0;
+          enzo::init::WriteCellHydroMHDState(*this, hf, n, EjectaDensity,
+                                             EjectaThermalEnergy * ramp, Real(0), Real(0), Real(0));
           (*NumberOfCellsSet)++;
 
         }  // end: if (radius2 < EjectaRadius*EjectaRadius)

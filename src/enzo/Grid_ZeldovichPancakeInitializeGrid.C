@@ -163,16 +163,19 @@ Eint grid::ZeldovichPancakeInitializeGrid(
            BaryonField[iBz][i] * BaryonField[iBz][i]) /
           BaryonField[iden][i];
     }
-    if (UseMHDCT) {
-      MagneticField[0][i] = ZeldovichPancakeInitialUniformBField[0];
-      MagneticField[1][i] = ZeldovichPancakeInitialUniformBField[1];
-      MagneticField[2][i] = ZeldovichPancakeInitialUniformBField[2];
-    }
     if (HydroMethod == MHD_RK) {
       BaryonField[iPhi][i] = 0.0;
     }
 
   }  // ENDFOR zones
+
+  if (UseMHDCT) {
+    for (field = 0; field < 3; field++) {
+      for (i = 0; i < MagneticSize[field]; i++) {
+        MagneticField[field][i] = ZeldovichPancakeInitialUniformBField[field];
+      }
+    }
+  }
 
   /* set transverse velocities (i.e. erase any incorrectly set velocities). */
 

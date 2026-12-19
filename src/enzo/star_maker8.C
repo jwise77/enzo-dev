@@ -184,8 +184,14 @@ static Eint star_maker8_impl(
         wgridc = 0.0;
         /* Caclualte the weights and weighted mean mass */
         for (Eint kk = -4; kk <= 4; kk++) {
+          if (k + kk < 0 || k + kk >= *nz)
+            continue;
           for (Eint jj = -4; jj <= 4; jj++) {
+            if (j + jj < 0 || j + jj >= *ny)
+              continue;
             for (Eint ii = -4; ii <= 4; ii++) {
+              if (i + ii < 0 || i + ii >= *nx)
+                continue;
               x_cell = ii * (*dx), y_cell = jj * (*dx), z_cell = kk * (*dx);
               radius2 = enzo::pow(x_cell, 2) + enzo::pow(y_cell, 2) + enzo::pow(z_cell, 2);
               radius = sqrt(radius2);
@@ -208,17 +214,25 @@ static Eint star_maker8_impl(
           }
         }
 
-        densgrid = density_sum / weight_total;
-        ugridc /= weight_total;
-        vgridc /= weight_total;
-        wgridc /= weight_total;
+        if (weight_total > 0.0) {
+          densgrid = density_sum / weight_total;
+          ugridc /= weight_total;
+          vgridc /= weight_total;
+          wgridc /= weight_total;
+        } else {
+          densgrid = d[index];
+          ugridc = u[index];
+          vgridc = v[index];
+          wgridc = w[index];
+        }
         vrelc2 = enzo::pow(ugridc - usink, 2) + enzo::pow(vgridc - vsink, 2) +
                  enzo::pow(wgridc - wsink, 2);
         // printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1),  wgridc*(*v1), vrelc2, vrel2 );
 
         /* Loop for finding correct vrel */
         Eint nloops = 0;
-        while (vrelc2 / vrel2 < 0.5 || vrel2 / vrelc2 < 0.5) {
+        while (nloops < 32 && vrel2 > 0.0 && vrelc2 > 0.0 &&
+               (vrelc2 / vrel2 < 0.5 || vrel2 / vrelc2 < 0.5)) {
           vreld2 = vrel2;
           vrel2 = vrelc2;
           enzo::print("\n XXX star_maker8: recalculate r_bh XXX  \n");
@@ -242,8 +256,14 @@ static Eint star_maker8_impl(
           wgridc = 0.0;
           /* Caclualte the weights and weighted mean mass */
           for (Eint kk = -4; kk <= 4; kk++) {
+            if (k + kk < 0 || k + kk >= *nz)
+              continue;
             for (Eint jj = -4; jj <= 4; jj++) {
+              if (j + jj < 0 || j + jj >= *ny)
+                continue;
               for (Eint ii = -4; ii <= 4; ii++) {
+                if (i + ii < 0 || i + ii >= *nx)
+                  continue;
                 x_cell = ii * (*dx), y_cell = jj * (*dx), z_cell = kk * (*dx);
                 radius2 = enzo::pow(x_cell, 2) + enzo::pow(y_cell, 2) + enzo::pow(z_cell, 2);
                 radius = sqrt(radius2);
@@ -264,16 +284,23 @@ static Eint star_maker8_impl(
               }
             }
           }
-          densgrid = density_sum / weight_total;
-          ugridc /= weight_total;
-          vgridc /= weight_total;
-          wgridc /= weight_total;
+          if (weight_total > 0.0) {
+            densgrid = density_sum / weight_total;
+            ugridc /= weight_total;
+            vgridc /= weight_total;
+            wgridc /= weight_total;
+          } else {
+            densgrid = d[index];
+            ugridc = u[index];
+            vgridc = v[index];
+            wgridc = w[index];
+          }
           vrelc2 = enzo::pow(ugridc - usink, 2) + enzo::pow(vgridc - vsink, 2) +
                    enzo::pow(wgridc - wsink, 2);
           // printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1), wgridc*(*v1), vrelc2, vrel2 );
-          if (vrelc2 / vrel2 < 0.5 || vrel2 / vrelc2 < 0.5)
+          if (vrel2 > 0.0 && vrelc2 > 0.0 && (vrelc2 / vrel2 < 0.5 || vrel2 / vrelc2 < 0.5))
             enzo::print("XXXX need another loop!!! \n");
-          if (vreld2 / vrel2 > 0.95 && vrel2 / vreld2 > 0.95) {
+          if (vreld2 > 0.0 && vrel2 > 0.0 && vreld2 / vrel2 > 0.95 && vrel2 / vreld2 > 0.95) {
             vrelc2 = 0.5 * (vrelc2 + vrel2);
             enzo::print(" possible jumping loop, set vrelc2 to average of vrelc2 and vrel2 \n");
           }
@@ -432,14 +459,20 @@ static Eint star_maker8_impl(
             by_c = by[index];
             bz_c = bz[index];
           } else {
-            bx_c = rand() / 332767.0;
-            by_c = rand() / 332767.0;
-            bz_c = rand() / 332767.0;
+            bx_c = rand() / static_cast<Real>(RAND_MAX);
+            by_c = rand() / static_cast<Real>(RAND_MAX);
+            bz_c = rand() / static_cast<Real>(RAND_MAX);
           }
           b_c = sqrt(enzo::pow(bx_c, 2) + enzo::pow(by_c, 2) + enzo::pow(bz_c, 2));
-          nx_b = bx_c / b_c;
-          ny_b = by_c / b_c;
-          nz_b = bz_c / b_c;
+          if (b_c > 0.0) {
+            nx_b = bx_c / b_c;
+            ny_b = by_c / b_c;
+            nz_b = bz_c / b_c;
+          } else {
+            nx_b = 0.0;
+            ny_b = 0.0;
+            nz_b = 1.0;
+          }
           if (jet_by_b) {
             enzo::print("StellarWindFeedback = 1 l219, nx_b = {:f}, ny_b = {:f}, nz_b = {:f}\n",
                         nx_b, ny_b, nz_b);
@@ -457,14 +490,19 @@ static Eint star_maker8_impl(
 
         n_cell = enzo::subgrid::CollectSupercellJetEdges(i, j, k, *nx, *ny, 2, nx_b, ny_b, nz_b,
                                                          costheta, MAX_SUPERCELL_NUMBER, jet_edges);
+        if (n_cell <= 0)
+          continue;
         m_cell = 0;
         for (Eint ic = 0; ic < n_cell; ic++) {
           m_cell += d[jet_edges[ic].index] * enzo::pow(*dx, 3);
         }
 
         /* Calculate the feedback velocity and jet density */
-        v_wind = p_wind / (m_cell + fe * dmold[bb]);
-        rho_wind = (m_cell + fe * dmold[bb]) / (n_cell * enzo::pow(*dx, 3));
+        const Real denom_mass = m_cell + fe * dmold[bb];
+        if (denom_mass <= 0.0)
+          continue;
+        v_wind = p_wind / denom_mass;
+        rho_wind = denom_mass / (n_cell * enzo::pow(*dx, 3));
 
         if (jet_by_b) {
           enzo::print(
@@ -484,11 +522,20 @@ static Eint star_maker8_impl(
           d[cidx] = rho_wind;
           Eint dir_sign = enzo::sign(jet_edges[ic].nx * nx_b + jet_edges[ic].ny * ny_b +
                                      jet_edges[ic].nz * nz_b);
-          te[cidx] -= 0.5 * (enzo::pow(u[cidx], 2) + enzo::pow(v[cidx], 2) + enzo::pow(w[cidx], 2));
-          u[cidx] = dir_sign * nx_b * v_wind;
-          v[cidx] = dir_sign * ny_b * v_wind;
-          w[cidx] = dir_sign * nz_b * v_wind;
-          te[cidx] += 0.5 * (enzo::pow(u[cidx], 2) + enzo::pow(v[cidx], 2) + enzo::pow(w[cidx], 2));
+          const Real u_new = dir_sign * nx_b * v_wind;
+          const Real v_new = dir_sign * ny_b * v_wind;
+          const Real w_new = dir_sign * nz_b * v_wind;
+          if (*imethod != 2) {
+            te[cidx] -=
+                0.5 * (enzo::pow(u[cidx], 2) + enzo::pow(v[cidx], 2) + enzo::pow(w[cidx], 2));
+            te[cidx] += 0.5 * (u_new * u_new + v_new * v_new + w_new * w_new);
+            if (*idual == 1 && ge != NULL) {
+              ge[cidx] = enzo::max(ge[cidx], Real(0.0));
+            }
+          }
+          u[cidx] = u_new;
+          v[cidx] = v_new;
+          w[cidx] = w_new;
         }
 
         /* Subtract the ejected mass and set dm to be zero */
@@ -545,9 +592,8 @@ static Eint star_maker8_impl(
 
         /* Decide whether the current grid contains the whole supercell */
 
-        /*if (i < *ibuff+2 || i > *nx-*ibuff-3 || 
-	  j < *ibuff+2 || j > *ny-*ibuff-3 ||
-	  k < *ibuff+2 || k > *nz-*ibuff-3) continue;*/
+        if (i < 3 || i > *nx - 4 || j < 3 || j > *ny - 4 || k < 3 || k > *nz - 4)
+          continue;
 
         n_cell = 0;
         m_cell = 0;
@@ -624,8 +670,10 @@ static Eint star_maker8_impl(
           v[ind_cell[ic]] = ny_cell[ic] * v_wind;
           w[ind_cell[ic]] = nz_cell[ic] * v_wind;
 
-          te[ind_cell[ic]] -= 0.5 * (u1 * u1 + v1 * v1 + w1 * w1);
-          te[ind_cell[ic]] += 0.5 * v_wind * v_wind;
+          if (*imethod != 2) {
+            te[ind_cell[ic]] -= 0.5 * (u1 * u1 + v1 * v1 + w1 * w1);
+            te[ind_cell[ic]] += 0.5 * v_wind * v_wind;
+          }
         }
 
         // if (m_wind > 0.0) printf("  density in cells changed, dt = %e, t = %e\n",(*dt),(*t));

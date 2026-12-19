@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
 Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox, Real FreeExpansionDensity,
@@ -41,8 +42,10 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox, Real FreeExpan
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
-  IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
 
   /* Compute some normalization factors, core and maximum velocity,
      time, and radius where the free expansion stage ends */
@@ -95,13 +98,10 @@ Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox, Real FreeExpan
             density = FreeExpansionDensity;
           density = enzo::max(density, FreeExpansionDensity);
 
-          BaryonField[DensNum][index] = density;
-          BaryonField[Vel1Num][index] = speed * delx / radius;
-          if (GridRank > 1)
-            BaryonField[Vel2Num][index] = speed * dely / radius;
-          if (GridRank > 2)
-            BaryonField[Vel3Num][index] = speed * delz / radius;
-          BaryonField[TENum][index] = 0.5 * speed * speed;
+          const Real inv_r = (radius > Real(0)) ? (Real(1) / radius) : Real(0);
+          const Real e_int = (hf.GENum >= 0) ? BaryonField[hf.GENum][index] : Real(0);
+          enzo::init::WriteCellHydroMHDState(*this, hf, index, density, e_int, speed * delx * inv_r,
+                                             speed * dely * inv_r, speed * delz * inv_r);
 
         }  // ENDIF r2 < router2
       }  // ENDFOR i

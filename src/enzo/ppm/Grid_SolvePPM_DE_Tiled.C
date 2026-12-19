@@ -1140,41 +1140,11 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
     gd.fb.h2i = H2INum;
     gd.fb.h2ii = H2IINum;
 
-    gd.eos_p.rank = g->GridRank;
-    gd.eos_p.max_vel_index = (g->GridRank > 1) ? g->GridRank : 1;
-    if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
-      gd.eos_p.max_vel_index = 3;
-    }
-    gd.eos_p.hydro_method = static_cast<Eint>(HydroMethod);
-    gd.eos_p.equation_of_state = EquationOfState;
-    gd.eos_p.eos_type = EOSType;
-    gd.eos_p.dual_energy = DualEnergyFormalism;
-    gd.eos_p.use_mhd = UseMHD;
-    gd.eos_p.use_mhd_ct = UseMHDCT;
-    gd.eos_p.pressure_free = PressureFree;
-    gd.eos_p.multi_species = MultiSpecies;
-    gd.eos_p.cr_model = CRModel;
-    gd.eos_p.include_crs = CRModel;
-    gd.eos_p.gamma = Gamma;
-    gd.eos_p.cr_gamma = CRgamma;
-    gd.eos_p.iso_cs = IsothermalSoundSpeed;
-    gd.eos_p.eos_cs = (EOSType > 0 && VelocityUnits > Real(0.0))
-                          ? static_cast<Real>(EOSSoundSpeed / VelocityUnits)
-                          : EOSSoundSpeed;
-    gd.eos_p.eos_gamma = EOSGamma;
-    gd.eos_p.eos_rho_cr = (EOSType > 0 && DensityUnits > Real(0.0))
-                              ? static_cast<Real>(EOSCriticalDensity / DensityUnits)
-                              : EOSCriticalDensity;
-    gd.eos_p.eos_pmin_coeff =
-        (EOSType > 0 && DensityUnits > Real(0.0) && VelocityUnits > Real(0.0))
-            ? static_cast<Real>(
-                  EOSCriticalDensity * enzo::phys::kboltz * Real(10.0) /
-                  (Real(1.22) * enzo::phys::mh * DensityUnits * VelocityUnits * VelocityUnits))
-            : Real(0.0);
-    gd.eos_p.min_support_coeff =
+    const Real min_sup =
         (MinSupportCoeffPerGrid != nullptr) ? MinSupportCoeffPerGrid[gidx] : Real(0.0);
-    gd.eos_p.temp_units = TemperatureUnits;
-    gd.eos_p.tiny_val = tiny_number;
+    gd.eos_p = enzo::eos::make_cell_eos_params_with_units(
+        g->GridRank, static_cast<double>(DensityUnits), static_cast<double>(VelocityUnits),
+        TemperatureUnits, min_sup, CRModel);
 
     const Eint nc = (NumberOfColoursPerGrid != nullptr) ? NumberOfColoursPerGrid[gidx] : 0;
     gd.ncolors = nc;

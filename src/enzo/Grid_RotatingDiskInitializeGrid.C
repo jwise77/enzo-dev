@@ -47,7 +47,6 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Re
   const enzo::init::FieldSchema schema =
       enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0);
   this->ApplyFieldSchema(schema);
-  const Eint vel = schema.find_or_zero(Velocity1);
 
   /* Set various units. */
 
@@ -78,6 +77,11 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Re
   /* allocate memory for baryon fields */
 
   this->AllocateGrids();
+
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
 
   /* make disk position the same as external gravity center */
 
@@ -115,51 +119,52 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Re
           /* position in plane of disk */
           drad = sqrt(xpos * xpos + ypos * ypos);
 
-          xpos = xpos / drad;
-          ypos = ypos / drad;
-          zpos = zpos / drad;
+          if (drad > 0.0) {
+            const FLOAT inv_drad = 1.0 / drad;
+            const FLOAT ux = xpos * inv_drad;
+            const FLOAT uy = ypos * inv_drad;
 
-          if (drad < RDOuterRadius)
-            if (dim == 0) {  // calculate everything except velocities if using Zeus
-
+            if (drad < RDOuterRadius && dim == 0) {
               if (RDScaleHeight > CellWidth[0][0])
                 // calculate average density of cell in code units
                 density = average_density(drad, RDCentralDensity, RDScaleRadius, RDScaleHeight,
-                                          CellWidth[0][0], xpos * drad, ypos * drad, zpos * drad);
+                                          CellWidth[0][0], xpos, ypos, zpos);
               else
                 density = RDCentralDensity * enzo::exp(-drad / RDScaleRadius) /
-                          enzo::pow(cosh(zpos * drad / CellWidth[0][0]), 2);
+                          enzo::pow(cosh(zpos / CellWidth[0][0]), 2);
+            }
 
-            }  // end if dim == 0
+            velocity_mag = gas_velocity(drad, RDCentralDensity, RDTotalDMMass, RDScaleRadius,
+                                        RDScaleHeight, RDDMConcentration, RDOuterRadius);
 
-          velocity_mag = gas_velocity(drad, RDCentralDensity, RDTotalDMMass, RDScaleRadius,
-                                      RDScaleHeight, RDDMConcentration, RDOuterRadius);
-
-          /* Compute velocty: L x r_perp. */
-
-          if (dim == 0 || dim == 1)
-            velocity[0] = -velocity_mag * ypos;
-          if (dim == 0 || dim == 2)
-            velocity[1] = velocity_mag * xpos;
-          if (dim == 0 || dim == 3)
-            velocity[2] = 0.0;
+            /* Compute velocty: L x r_perp. */
+            if (dim == 0 || dim == 1)
+              velocity[0] = -velocity_mag * uy;
+            if (dim == 0 || dim == 2)
+              velocity[1] = velocity_mag * ux;
+            if (dim == 0 || dim == 3)
+              velocity[2] = 0.0;
+          } else {
+            if (drad < RDOuterRadius && dim == 0) {
+              if (RDScaleHeight > CellWidth[0][0])
+                density = average_density(0.0, RDCentralDensity, RDScaleRadius, RDScaleHeight,
+                                          CellWidth[0][0], 0.0, 0.0, zpos);
+              else
+                density = RDCentralDensity / enzo::pow(cosh(zpos / CellWidth[0][0]), 2);
+            }
+            if (dim == 0 || dim == 1)
+              velocity[0] = 0.0;
+            if (dim == 0 || dim == 2)
+              velocity[1] = 0.0;
+            if (dim == 0 || dim == 3)
+              velocity[2] = 0.0;
+          }
 
         }  // end: loop over dims
 
-        BaryonField[0][n] = enzo::max(density, 1e-10);
-
-        /* Set energy (thermal and then total if necessary). */
-        BaryonField[1][n] = temperature / TemperatureUnits / ((Gamma - 1.0) * Mu);
-
-        if (DualEnergyFormalism)
-          BaryonField[2][n] = BaryonField[1][n];
-
-        if (HydroMethod != Zeus_Hydro)
-          for (dim = 0; dim < GridRank; dim++)
-            BaryonField[1][n] += 0.5 * enzo::pow(BaryonField[vel + dim][n], 2);
-
-        for (dim = 0; dim < GridRank; dim++)
-          BaryonField[vel + dim][n] = velocity[dim];
+        const Real e_internal = temperature / TemperatureUnits / ((Gamma - 1.0) * Mu);
+        enzo::init::WriteCellHydroMHDState(*this, hf, n, enzo::max(density, 1e-10), e_internal,
+                                           velocity[0], velocity[1], velocity[2]);
 
       }  // end loop over grid
 

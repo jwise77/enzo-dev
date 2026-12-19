@@ -66,7 +66,7 @@ Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, Real *
         enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldLeftEdge[dim]) / CellWidth[dim][0]);
   }
 
-  Real *Acceleration[MAX_DIMENSION];
+  Real *Acceleration[MAX_DIMENSION] = {NULL, NULL, NULL};
   for (dim = 0; dim < GridRank; dim++) {
     Acceleration[dim] = new Real[size];
 
@@ -98,7 +98,7 @@ Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, Real *
     for (dim = 0; dim < GridRank; dim++)
       LeftEdge[dim] = CellLeftEdge[dim][0] - 0.5 * CellWidth[dim][0];
 
-    Real *PartAccel[MAX_DIMENSION];
+    Real *PartAccel[MAX_DIMENSION] = {NULL, NULL, NULL};
     for (dim = 0; dim < GridRank; dim++) {
       PartAccel[dim] = new Real[NumberOfParticles];
 

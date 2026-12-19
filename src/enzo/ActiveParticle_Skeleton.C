@@ -55,7 +55,7 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
                                                     ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
-                                 enzo::target::AccessMode::kReadOnly);
+                                 enzo::target::AccessMode::kReadWrite);
   }
   // Create a 'friend' grid alias that we can use to access private grid data.
   SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisgrid_orig);
@@ -121,7 +121,8 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
           }
 
           // Remove mass from grid
-          density[index] = (1.0 - StarFraction) * density[index];
+          DrainActiveParticleMassFromCell(thisgrid_orig, data, index,
+                                          StarFraction * density[index]);
         }
       }
     }

@@ -503,9 +503,9 @@ RadiationSourceEntry *Star::RadiationSourceInitialize(void) {
   source->AddedEmissivity = false;
   source->Position = new FLOAT[3];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    if (pos[dim] < DomainLeftEdge[dim])
+    if (IsDomainPeriodicAxis(dim) && pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
-    else if (pos[dim] >= DomainRightEdge[dim])
+    else if (IsDomainPeriodicAxis(dim) && pos[dim] >= DomainRightEdge[dim])
       source->Position[dim] = pos[dim] - DomainRightEdge[dim] + DomainLeftEdge[dim];
     else
       source->Position[dim] = pos[dim];

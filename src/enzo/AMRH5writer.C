@@ -758,6 +758,7 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
   if (fileId_particle < 0) {
     enzo::print(stderr, "Can't open file {} for writing.\n", fileName);
     error = true;
+    return;
   }
 
   /* Write time data to a text file */
@@ -794,6 +795,13 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
   hid_t atype;
   enzo::copy_str(str, "/Parameters and Global Attributes");
   checkErr(groupId = H5Gcreate(fileId_particle, str, 0), str);
+  if (groupId < 0) {
+    error = true;
+    for (i = 0; i < NumberOfParticleFields; i++)
+      delete[] HDF5_FieldNames[i];
+    delete[] HDF5_FieldNames;
+    return;
+  }
   writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "NumberOfParticleFields",
                        &NumberOfParticleFields);
 

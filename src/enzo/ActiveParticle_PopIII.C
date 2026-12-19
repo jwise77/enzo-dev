@@ -49,7 +49,6 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
 
   Real bmass, div, dtot, tdyn, LifetimeInYears;
   Eint i, j, k, index, offset_y, offset_z;
-  Eint NumberOfNewParticles = 0;
 
   /* Make it pretty */
 
@@ -172,7 +171,7 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
     }  // ENDFOR j
   }  // ENDFOR k
 
-  return NumberOfNewParticles;
+  return SUCCESS;
 }
 
 void ActiveParticleType_PopIII::DescribeSupplementalData(ActiveParticleFormationDataFlags &flags) {

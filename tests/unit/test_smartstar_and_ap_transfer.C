@@ -72,6 +72,8 @@ Eint CommunicationBufferPurge(void);
 Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                  Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
                                  TopGridData *MetaData = NULL);
+Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
+                    FLOAT WriteTime);
 
 void my_exit(Eint status) {
   std::exit(status);
@@ -786,6 +788,110 @@ void TestMoveSubgridActiveParticles() {
 #endif
 }
 
+#ifndef ENZO_NO_HDF5
+void TestWriteDataCubesMultiRank() {
+  const Eint proc0 = 0;
+  const Eint proc1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  NumberOfParticleAttributes = 0;
+  ComovingCoordinates = 0;
+  for (Eint ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
+    CubeDumps[ci] = nullptr;
+  }
+  CubeDumps[0] = const_cast<char *>("particle_position_x");
+  DataLabel[0] = const_cast<char *>("Density");
+  DataUnits[0] = nullptr;
+
+  Eint dims[3] = {4, 4, 4};
+  FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+  FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+
+  grid g0, g1;
+  g0.SetProcessorNumber(proc0);
+  g1.SetProcessorNumber(proc1);
+  g0.SetGridID(0);
+  g1.SetGridID(1);
+  g0.PrepareGrid(3, dims, left0, right0, 0);
+  g1.PrepareGrid(3, dims, left1, right1, 0);
+
+  if (MyProcessorNumber == proc0) {
+    g0.AllocateNewParticles(2);
+    g0.SetNumberOfParticles(2);
+    const FLOAT x0_vals[2] = {FLOAT(0.1), FLOAT(0.25)};
+    for (Eint i = 0; i < 2; ++i) {
+      g0.GetParticlePositionHost(0)[i] = x0_vals[i];
+      g0.GetParticlePositionHost(1)[i] = FLOAT(0.5);
+      g0.GetParticlePositionHost(2)[i] = FLOAT(0.5);
+      g0.GetParticleNumberHost()[i] = 10 + i;
+    }
+  }
+  if (MyProcessorNumber == proc1) {
+    g1.AllocateNewParticles(3);
+    g1.SetNumberOfParticles(3);
+    const FLOAT x1_vals[3] = {FLOAT(0.6), FLOAT(0.7), FLOAT(0.85)};
+    for (Eint i = 0; i < 3; ++i) {
+      g1.GetParticlePositionHost(0)[i] = x1_vals[i];
+      g1.GetParticlePositionHost(1)[i] = FLOAT(0.5);
+      g1.GetParticlePositionHost(2)[i] = FLOAT(0.5);
+      g1.GetParticleNumberHost()[i] = 20 + i;
+    }
+  }
+
+  HierarchyEntry h0{}, h1{};
+  h0.GridData = &g0;
+  h1.GridData = &g1;
+  h0.NextGridThisLevel = &h1;
+
+  long root_pid = static_cast<long>(getpid());
+#ifdef USE_MPI
+  MPI_Bcast(&root_pid, 1, MPI_LONG, ROOT_PROCESSOR, MPI_COMM_WORLD);
+#endif
+  char base_path[128] = {0};
+  std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_r4_cube_mpi_%ld", root_pid);
+  char h5_path[160] = {0};
+  std::snprintf(h5_path, sizeof(h5_path), "%s.particle_position_x", base_path);
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    std::remove(h5_path);
+  }
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+
+  Eint tg_dims[3] = {4, 4, 4};
+  Eint grid_id = 0;
+  REQUIRE(WriteDataCubes(&h0, tg_dims, base_path, grid_id, FLOAT(-1.0)) == SUCCESS);
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    hid_t fid = H5Fopen(h5_path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    REQUIRE(fid >= 0);
+    hid_t did = H5Dopen2(fid, "particle_position_x", H5P_DEFAULT);
+    REQUIRE(did >= 0);
+    hid_t sid = H5Dget_space(did);
+    REQUIRE(sid >= 0);
+    hsize_t dset_dims[1] = {0};
+    REQUIRE(H5Sget_simple_extent_dims(sid, dset_dims, nullptr) == 1);
+    REQUIRE(dset_dims[0] == 5);
+    double out_x[5] = {0.0};
+    REQUIRE(H5Dread(did, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, out_x) >= 0);
+    H5Sclose(sid);
+    H5Dclose(did);
+    H5Fclose(fid);
+    std::remove(h5_path);
+
+    const double expected_x[5] = {0.1, 0.25, 0.6, 0.7, 0.85};
+    const double pos_tol = (sizeof(FLOAT) == 4) ? 1.0e-5 : 1.0e-12;
+    for (int idx = 0; idx < 5; ++idx) {
+      REQUIRE(std::fabs(out_x[idx] - expected_x[idx]) < pos_tol);
+    }
+  }
+  CubeDumps[0] = nullptr;
+  g0.DeleteParticles();
+  g1.DeleteParticles();
+}
+#endif
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -816,6 +922,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestStarAccreteCompactionAndSolarMass();
   TestUnalignedParticleAttributeHandler();
   TestMoveSubgridActiveParticles();
+#ifndef ENZO_NO_HDF5
+  TestWriteDataCubesMultiRank();
+#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_smartstar_and_ap_transfer PASSED (nprocs=%d)\n",

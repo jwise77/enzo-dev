@@ -690,12 +690,16 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                 for (Eint f = 0; f < nf_tot; ++f) {
                   Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
                   if (d_meta->is_cons_scale[f]) {
-                    fp[idx_l] *= rho_l0;
-                    fp[idx_r] *= rho_r0;
+                    if (do_left)
+                      fp[idx_l] *= rho_l0;
+                    if (do_right)
+                      fp[idx_r] *= rho_r0;
                   }
                   if (d_meta->is_species_scale[f]) {
-                    fp[idx_l] /= rho_l0;
-                    fp[idx_r] /= rho_r0;
+                    if (do_left)
+                      fp[idx_l] /= rho_l0;
+                    if (do_right)
+                      fp[idx_r] /= rho_r0;
                   }
                 }
 
@@ -766,13 +770,18 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                 for (Eint f = 0; f < nf_tot; ++f) {
                   Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
                   if (d_meta->is_cons_scale[f]) {
-                    fp[idx_l] /= rho_l1;
-                    fp[idx_r] /= rho_r1;
+                    if (do_left)
+                      fp[idx_l] /= rho_l1;
+                    if (do_right)
+                      fp[idx_r] /= rho_r1;
                   }
                 }
 
                 if (dual_e) {
                   for (Eint side = 0; side < 2; ++side) {
+                    if ((side == 0 && !do_left) || (side == 1 && !do_right)) {
+                      continue;
+                    }
                     const std::size_t cidx = (side == 0) ? idx_l : idx_r;
                     const Real rho_c = (side == 0) ? rho_l1 : rho_r1;
                     Real ge = d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx];
@@ -805,8 +814,10 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                 for (Eint f = 0; f < nf_tot; ++f) {
                   if (d_meta->is_species_scale[f]) {
                     Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
-                    fp[idx_l] *= rho_l1;
-                    fp[idx_r] *= rho_r1;
+                    if (do_left)
+                      fp[idx_l] *= rho_l1;
+                    if (do_right)
+                      fp[idx_r] *= rho_r1;
                   }
                 }
               });

@@ -5,6 +5,7 @@
 ************************************************************************/
 
 #include "ActiveParticle_CenOstriker.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 /* We need to make sure that we can operate on the grid, so this dance is
@@ -217,7 +218,7 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
 
         // Remove mass from grid
 
-        density[index] = (1.0 - StarFraction) * density[index];
+        DrainActiveParticleMassFromCell(thisGrid, data, index, StarFraction * density[index]);
       }
     }
   }
@@ -242,9 +243,21 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
   Real *vely = thisGrid->BaryonField[data.Vel2Num];
   Real *velz = thisGrid->BaryonField[data.Vel3Num];
   Real *totalenergy = thisGrid->BaryonField[data.TENum];
-  Real *gasenergy = thisGrid->BaryonField[data.GENum];
-  Real *metals = thisGrid->BaryonField[data.MetalNum];
+  Real *gasenergy = (data.GENum >= 0) ? thisGrid->BaryonField[data.GENum] : NULL;
+  Real *metals = (data.MetalNum >= 0) ? thisGrid->BaryonField[data.MetalNum] : NULL;
   Real dt = thisGrid->dtFixed;
+  const bool handle_mhd_here =
+      !data.MagneticEnergyStripped && (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
+  Real *bx = NULL, *by = NULL, *bz = NULL;
+  if (handle_mhd_here) {
+    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    if (thisGrid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyMHDQuantities.");
+    }
+    bx = thisGrid->BaryonField[B1Num];
+    by = thisGrid->BaryonField[B2Num];
+    bz = thisGrid->BaryonField[B3Num];
+  }
 
   Real xv1, xv2, ParticleBirthTime, ParticleDynamicalTimeAtBirth, ParticleMass, ParticleInitialMass,
       ParticleMetalFraction, StarFormationDensityThisTimestep, SupernovaEnergyThisTimestep,
@@ -380,11 +393,15 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
           cellstep = stepj + enzo::abs(ic - i);
           DistIndex = GRIDINDEX_NOGHOST(ic, jc, kc);
           if (cellstep <= FeedbackDistCellStep) {
+            if (handle_mhd_here) {
+              totalenergy[DistIndex] -= enzo::eos::magnetic_specific(
+                  density[DistIndex], bx[DistIndex], by[DistIndex], bz[DistIndex], true);
+            }
             DensityRatio = 1.0 / (density[DistIndex] + DensityToAddToEachCell);
             totalenergy[DistIndex] =
                 ((totalenergy[DistIndex] * density[DistIndex]) + SupernovaEnergyThisTimestep) *
                 DensityRatio;
-            if (DualEnergyFormalism == 1)
+            if (DualEnergyFormalism == 1 && gasenergy != NULL)
               gasenergy[DistIndex] =
                   ((gasenergy[DistIndex] * density[DistIndex]) + SupernovaEnergyThisTimestep) *
                   DensityRatio;
@@ -395,7 +412,7 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
 
             // The "Cen Method".  This takes into account gas recycling:
 
-            if (data.MetalNum != -1) {
+            if (data.MetalNum >= 0 && metals != NULL) {
               metals[DistIndex] = (metals[DistIndex] * density[DistIndex] +
                                    (StarFormationDensityThisTimestep / StarFeedbackDistTotalCells) *
                                        (MetalYield * (1.0 - ParticleMetalFraction) +
@@ -415,11 +432,15 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
 
             // If using DualEnergyFormalism, use gas energy to
             // set total energy
-            if ((HydroMethod != Zeus_Hydro) && (DualEnergyFormalism == 1)) {
+            if ((HydroMethod != Zeus_Hydro) && (DualEnergyFormalism == 1) && gasenergy != NULL) {
               totalenergy[DistIndex] =
                   gasenergy[DistIndex] +
                   0.5 * (velx[DistIndex] * velx[DistIndex] + vely[DistIndex] * vely[DistIndex] +
                          velz[DistIndex] * velz[DistIndex]);
+            }
+            if (handle_mhd_here) {
+              totalenergy[DistIndex] += enzo::eos::magnetic_specific(
+                  density[DistIndex], bx[DistIndex], by[DistIndex], bz[DistIndex], true);
             }
           }
         }

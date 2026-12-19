@@ -1518,7 +1518,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     /* If not set in the above routine, then set the metal fraction to zero. */
 
     Eint NoMetallicityAttribute = STARMAKE_METHOD(SINK_PARTICLE);
-    if (MetallicityField == FALSE || NoMetallicityAttribute)
+    if ((MetallicityField == FALSE || NoMetallicityAttribute) && NumberOfParticleAttributes > 2)
       for (i = 0; i < NumberOfNewParticles; i++)
         tg->ParticleAttribute[2][i] = 0.0;
 
@@ -1560,18 +1560,19 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     /* where values of the emissivity field is calculated */
 
     Eint EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields);
-
-    CalcEmiss(GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
-              BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
-              BaryonField[Vel3Num], (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer,
-              &DualEnergyFormalism, &MetallicityField, &HydroMethod, &dtFixed,
-              BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred, &DensityUnits,
-              &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
-              &StarMassEjectionFraction, &StarMetalYield, &NumberOfParticles, CellLeftEdge[0],
-              CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0],
-              ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1],
-              ParticleVelocity[2], ParticleMass, ParticleAttribute[1], ParticleAttribute[0],
-              ParticleAttribute[2], &justburn, BaryonField[EtaNum], dtLevelAbove);
+    if (EtaNum >= 0) {
+      CalcEmiss(GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
+                BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
+                BaryonField[Vel3Num], (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer,
+                &DualEnergyFormalism, &MetallicityField, &HydroMethod, &dtFixed,
+                BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred, &DensityUnits,
+                &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
+                &StarMassEjectionFraction, &StarMetalYield, &NumberOfParticles, CellLeftEdge[0],
+                CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0],
+                ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1],
+                ParticleVelocity[2], ParticleMass, ParticleAttribute[1], ParticleAttribute[0],
+                ParticleAttribute[2], &justburn, BaryonField[EtaNum], dtLevelAbove);
+    }
   }
 #endif
 

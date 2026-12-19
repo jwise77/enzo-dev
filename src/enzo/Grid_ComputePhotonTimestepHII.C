@@ -204,9 +204,9 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           if (kv <= Ifront_kph && kv > Real(0.0)) {
             const Eint nbins_e = static_cast<Eint>(nbins_d);
             const Real kr1 = enzo::cooling::interp_log_temp_rate(d_k1, tv_c, logtem0_d, logtem9_d,
-                                                                 dlogtem_d, nbins_e, true);
+                                                                 dlogtem_d, nbins_e);
             const Real kr2 = enzo::cooling::interp_log_temp_rate(d_k2, tv_c, logtem0_d, logtem9_d,
-                                                                 dlogtem_d, nbins_e, true);
+                                                                 dlogtem_d, nbins_e);
             const Real hi_v = d_hi[idx];
             const Real hii_v = d_hii[idx];
             const Real de_v = d_de[idx];
@@ -353,9 +353,9 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         //tau = sigma_dx * BaryonField[HINum][index];
         if (BaryonField[kphHINum][index] <= Ifront_kph && BaryonField[kphHINum][index] > 0) {
           kr1 = enzo::cooling::interp_log_temp_rate(k1_tab, temperature[index], logtem0, logtem9,
-                                                    dlogtem, nbins, true);
+                                                    dlogtem, nbins);
           kr2 = enzo::cooling::interp_log_temp_rate(k2_tab, temperature[index], logtem0, logtem9,
-                                                    dlogtem, nbins, true);
+                                                    dlogtem, nbins);
 
           HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
                             kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +

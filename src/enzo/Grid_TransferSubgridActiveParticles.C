@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
+#include "EnzoScratchPool.h"
 
 Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrids,
                                           Eint *&NumberToMove, Eint StartIndex, Eint EndIndex,
@@ -93,16 +94,17 @@ Eint grid::TransferSubgridActiveParticles(
 
     /* Count stars to move */
 
-    Eint *subgrid = NULL;
-    subgrid = new Eint[NumberOfActiveParticles];
+    enzo::ScratchScope subgrid_scratch;
+    Eint *subgrid =
+        subgrid_scratch.alloc_zeroed<Eint>(static_cast<std::size_t>(NumberOfActiveParticles));
 
     for (i = 0; i < NumberOfActiveParticles; i++) {
       /* Compute index of star position. */
 
       i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-      if (GridRank > 0)
-        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
+        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+      if (GridRank > 2)
         k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
@@ -129,7 +131,6 @@ Eint grid::TransferSubgridActiveParticles(
     }  // ENDFOR particles
 
     if (CountOnly == TRUE) {
-      delete[] subgrid;
       return SUCCESS;
     }
 
@@ -184,8 +185,6 @@ Eint grid::TransferSubgridActiveParticles(
       }
 
     }  // ENDIF stars to move
-
-    delete[] subgrid;
 
   }  // end: if (COPY_OUT)
 

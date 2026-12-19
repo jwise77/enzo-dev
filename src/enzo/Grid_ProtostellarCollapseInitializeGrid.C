@@ -21,6 +21,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensity,
                                               Real ProtostellarCollapseCoreEnergy,
@@ -34,6 +35,11 @@ Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensi
   Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
+
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
 
   /* set fields in the rotating core region: x^2+y^2+z^2 < dr^2. */
 
@@ -51,19 +57,12 @@ Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensi
     zonex = *(CellLeftEdge[0] + index) + 0.5 * (*(CellWidth[0] + index)) - xcenter;
     zoney = *(CellLeftEdge[1] + jndex) + 0.5 * (*(CellWidth[1] + jndex)) - ycenter;
     zonez = *(CellLeftEdge[2] + kndex) + 0.5 * (*(CellWidth[2] + kndex)) - zcenter;
-    ;
 
     if (zonex * zonex + zoney * zoney + zonez * zonez < r2) {
-      BaryonField[0][i] = ProtostellarCollapseCoreDensity;
-      // thermal energy
-      BaryonField[1][i] = ProtostellarCollapseCoreEnergy;
-      // solid body clockwise rotation
-      BaryonField[2][i] = ProtostellarCollapseAnguarVelocity * zoney;
-      BaryonField[3][i] = -ProtostellarCollapseAnguarVelocity * zonex;
-      BaryonField[4][i] = 0.0;  // the rotation axis is || to z.
-      // total energy
-      BaryonField[1][i] +=
-          (BaryonField[2][i] * BaryonField[2][i] + BaryonField[3][i] * BaryonField[3][i]) / 2.0;
+      enzo::init::WriteCellHydroMHDState(*this, hf, i, ProtostellarCollapseCoreDensity,
+                                         ProtostellarCollapseCoreEnergy,
+                                         ProtostellarCollapseAnguarVelocity * zoney,
+                                         -ProtostellarCollapseAnguarVelocity * zonex, Real(0.0));
     }
   }
 

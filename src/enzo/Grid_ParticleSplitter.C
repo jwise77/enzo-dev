@@ -183,7 +183,7 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 
     /* If not set in the above routine, then set the metal fraction to zero. */
 
-    if (MetallicityField == FALSE && NumberOfParticleAttributes > 1)
+    if (MetallicityField == FALSE && NumberOfParticleAttributes > 2)
       for (i = 0; i < NumberOfNewParticles; i++)
         tg->ParticleAttribute[2][i] = 0.0;
 

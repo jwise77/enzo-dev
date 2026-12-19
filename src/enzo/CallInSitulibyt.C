@@ -44,6 +44,8 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
 static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
   if (hdf5type == enzo::hdf5_mem_type<Eint>()) {
     return enzo::libyt_type<Eint>();
+  } else if (hdf5type == enzo::hdf5_mem_type<PINT>()) {
+    return enzo::libyt_type<PINT>();
   } else if (hdf5type == enzo::hdf5_mem_type<Real>()) {
     return enzo::libyt_type<Real>();
   } else if (hdf5type == enzo::hdf5_mem_type<double>()) {

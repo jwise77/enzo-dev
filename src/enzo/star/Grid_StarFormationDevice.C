@@ -388,10 +388,14 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
       enzo::Real *const f_ge = bslab + static_cast<std::int64_t>(prm.f_ge) * fs;
       const enzo::Real new_ge = enzo::min((old_rho * f_ge[idx] + dE_vol) / new_rho, prm.max_ge);
       f_ge[idx] = new_ge;
-      const enzo::Real vx = bslab[static_cast<std::int64_t>(prm.f_vx) * fs + idx];
-      const enzo::Real vy = bslab[static_cast<std::int64_t>(prm.f_vy) * fs + idx];
-      const enzo::Real vz = bslab[static_cast<std::int64_t>(prm.f_vz) * fs + idx];
-      f_te[idx] = new_ge + enzo::Real(0.5) * (vx * vx + vy * vy + vz * vz) + b2_half / new_rho;
+      if (prm.hydro_method != static_cast<Eint>(Zeus_Hydro)) {
+        const enzo::Real vx = bslab[static_cast<std::int64_t>(prm.f_vx) * fs + idx];
+        const enzo::Real vy = bslab[static_cast<std::int64_t>(prm.f_vy) * fs + idx];
+        const enzo::Real vz = bslab[static_cast<std::int64_t>(prm.f_vz) * fs + idx];
+        f_te[idx] = new_ge + enzo::Real(0.5) * (vx * vx + vy * vy + vz * vz) + b2_half / new_rho;
+      } else {
+        f_te[idx] = new_ge;
+      }
     } else {
       const enzo::Real te_hydro_old = f_te[idx] - b2_half / old_rho;
       const enzo::Real new_te_hydro =

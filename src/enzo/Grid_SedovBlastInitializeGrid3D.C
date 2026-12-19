@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 #include "EnzoTableBroadcast.h"
 #include "SedovBlastGlobalData.h"
 
@@ -93,6 +94,11 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
      table as needed for the highest resolution subgrid.
    */
 
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
+
   Eint index, jndex, kndex, i;
   Real zonex, zoney, zonez, radius;
   for (i = 0; i < size; i++) {
@@ -111,12 +117,11 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
     radius = sqrt(zonex * zonex + zoney * zoney + zonez * zonez);
 
     Eint num = enzo::nint((radius - r0) / dr);
-    if (num < nlines) {
-      BaryonField[0][i] = den[num];
-      BaryonField[1][i] = pre[num] / den[num] / (Gamma - 1.0) + vel[num] * vel[num] / 2.0;
-      BaryonField[2][i] = vel[num] * zonex / radius;
-      BaryonField[3][i] = vel[num] * zoney / radius;
-      BaryonField[4][i] = vel[num] * zonez / radius;
+    if (num >= 0 && num < nlines) {
+      const Real inv_r = (radius > Real(0)) ? (Real(1) / radius) : Real(0);
+      const Real e_int = pre[num] / den[num] / (Gamma - Real(1.0));
+      enzo::init::WriteCellHydroMHDState(*this, hf, i, den[num], e_int, vel[num] * zonex * inv_r,
+                                         vel[num] * zoney * inv_r, vel[num] * zonez * inv_r);
     }
   }
 

@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoProblemInitHelpers.h"
 
 Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionDiamondTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
@@ -32,6 +33,11 @@ Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionD
   Eint size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
+
+  enzo::init::GridHydroMHDFieldIndices hf;
+  if (enzo::init::IdentifyGridHydroMHDFields(*this, hf) == FAIL) {
+    ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
+  }
 
   /* set fields in a "diamond" region: y=0.15-x. */
 
@@ -44,8 +50,8 @@ Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionD
         0.1517) {  // must be 0.15 but this creates an imperfect initial front
                    // 0.151 is good for 400^2 simulation to fix the
       // imperfection. 0.1517 is good for L2x2 start-up to match the unigrid.
-      BaryonField[0][i] = ImplosionDiamondDensity;
-      BaryonField[1][i] = ImplosionDiamondTotalEnergy;
+      enzo::init::WriteCellHydroMHDState(*this, hf, i, ImplosionDiamondDensity,
+                                         ImplosionDiamondTotalEnergy, Real(0), Real(0), Real(0));
     }
   }
 

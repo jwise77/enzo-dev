@@ -221,6 +221,10 @@ inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real 
 
 // Effective adiabatic index gamma1 accounting for H2 rotational-vibrational excitation.
 inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma) noexcept {
+  const Real gm1 = gamma - static_cast<Real>(1.0);
+  if (enzo::abs(gm1) <= static_cast<Real>(10.0) * enzo::real_epsilon) {
+    return static_cast<Real>(1.0);
+  }
   Real gamma_h2_inv = static_cast<Real>(2.5);
   if (n_h2 / num_dens > static_cast<Real>(1.0e-3)) {
     const Real x = static_cast<Real>(6100.0) / temp;
@@ -231,7 +235,7 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
                      (static_cast<Real>(5.0) + static_cast<Real>(2.0) * x * x * ex / (exm1 * exm1));
     }
   }
-  const Real gamma_inv = static_cast<Real>(1.0) / (gamma - static_cast<Real>(1.0));
+  const Real gamma_inv = static_cast<Real>(1.0) / gm1;
   return static_cast<Real>(1.0) + (n_h2 + num_dens) / (n_h2 * gamma_h2_inv + num_dens * gamma_inv);
 }
 
@@ -438,6 +442,17 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     res.cs = enzo::sqrt(p.gamma * poverrho);
     return res;
   }
+  if (p.eos_type == 7) {
+    const Real ratio = rho / enzo::max(p.eos_rho_cr, p.tiny_val);
+    Real new_gamma = p.gamma;
+    if (ratio > static_cast<Real>(0.25)) {
+      new_gamma =
+          (ratio <= static_cast<Real>(5.0)) ? static_cast<Real>(1.1) : static_cast<Real>(4.0 / 3.0);
+    }
+    res.cs = p.eos_cs * enzo::pow(enzo::max(ratio, p.tiny_val), new_gamma);
+    res.pressure = rho * res.cs * res.cs;
+    return res;
+  }
   res.pressure = gm1 * rho * eint;
   res.cs = enzo::sqrt(p.gamma * enzo::max(res.pressure / rho, p.tiny_val));
   return res;
@@ -484,11 +499,13 @@ inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy
     }
   }
 
-  if (p.multi_species > 1) {
+  const Real gm1_h2 = p.gamma - static_cast<Real>(1.0);
+  if (p.multi_species > 1 && p.equation_of_state == 0 &&
+      enzo::abs(gm1_h2) > static_cast<Real>(10.0) * enzo::real_epsilon) {
     const Real nd = (num_dens == static_cast<Real>(0.0)) ? p.tiny_val : num_dens;
     const Real temp = enzo::max(p.temp_units * pres / (nd + n_h2), static_cast<Real>(1.0));
     const Real gamma1 = compute_h2_gamma_eff(temp, nd, n_h2, p.gamma);
-    pres *= (gamma1 - static_cast<Real>(1.0)) / (p.gamma - static_cast<Real>(1.0));
+    pres *= (gamma1 - static_cast<Real>(1.0)) / gm1_h2;
   }
 
   if (p.cr_model != 0 && p.include_crs != 0) {
@@ -553,13 +570,14 @@ inline Params make_params_at_time(Eint eos_type, FLOAT time) {
   return make_params(eos_type, units);
 }
 
-inline EOSParams make_cell_eos_params(Eint grid_rank, Real temp_units = static_cast<Real>(1.0),
-                                      Real min_support_coeff = static_cast<Real>(0.0),
-                                      Eint include_crs = -1) noexcept {
+inline EOSParams make_cell_eos_params_with_units(Eint grid_rank, double denu, double velu,
+                                                 Real temp_units = static_cast<Real>(1.0),
+                                                 Real min_support_coeff = static_cast<Real>(0.0),
+                                                 Eint include_crs = -1) noexcept {
   EOSParams ep{};
   ep.rank = grid_rank;
   ep.max_vel_index = (grid_rank > 1) ? grid_rank : 1;
-  if (UseMHD || HydroMethod == MHD_RK || UseMHDCT) {
+  if (UseMHD || HydroMethod == HD_RK || HydroMethod == MHD_RK || UseMHDCT) {
     ep.max_vel_index = 3;
   }
   ep.hydro_method = static_cast<Eint>(HydroMethod);
@@ -577,10 +595,34 @@ inline EOSParams make_cell_eos_params(Eint grid_rank, Real temp_units = static_c
   ep.iso_cs = IsothermalSoundSpeed;
   ep.eos_cs = EOSSoundSpeed;
   ep.eos_gamma = EOSGamma;
+  if (EOSType == 4) {
+    ep.eos_rho_cr = EOSCriticalDensity;
+  } else if (EOSType == 7) {
+    ep.eos_rho_cr = (denu > 0.0) ? static_cast<Real>(1.0e-15 / denu) : static_cast<Real>(1.0e-15);
+  } else {
+    const double rho_cr_code =
+        (denu > 0.0) ? (static_cast<double>(EOSCriticalDensity) / denu) : 1.0;
+    ep.eos_rho_cr = static_cast<Real>(rho_cr_code);
+    if (EOSType == 6 && denu > 0.0 && velu > 0.0) {
+      ep.eos_pmin_coeff = static_cast<Real>(1.0e4 * rho_cr_code / enzo::phys::mh *
+                                            enzo::phys::kboltz / (velu * velu));
+    }
+  }
   ep.min_support_coeff = min_support_coeff;
   ep.temp_units = temp_units;
   ep.tiny_val = tiny_number;
   return ep;
+}
+
+inline EOSParams make_cell_eos_params(Eint grid_rank, Real temp_units = static_cast<Real>(1.0),
+                                      Real min_support_coeff = static_cast<Real>(0.0),
+                                      Eint include_crs = -1, FLOAT time = static_cast<FLOAT>(1.0)) {
+  UnitScale u{};
+  if (needs_units(EOSType)) {
+    u = make_unit_scale(time);
+  }
+  return make_cell_eos_params_with_units(grid_rank, u.density_units, u.velocity_units, temp_units,
+                                         min_support_coeff, include_crs);
 }
 
 #endif  // ENZO_EOS_PURE_CORE

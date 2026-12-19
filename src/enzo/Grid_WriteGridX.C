@@ -195,9 +195,9 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
       break;
 
     case 16:
-      FLOAT_type_id = enzo::hdf5_mem_type<long double>();
-      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
-      H5Tset_size(FILE_type_id, 16);
+      // 128-bit ParticlePosition is converted to double[] before H5Dwrite.
+      FLOAT_type_id = enzo::hdf5_mem_type<double>();
+      FILE_type_id = enzo::hdf5_file_type<double>();
       break;
 
     default:
@@ -372,10 +372,6 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
           my_exit(EXIT_FAILURE);
         }
 
-        if (DataUnits[field] == NULL) {
-          DataUnits[field] = "none";
-        }
-
         WriteStringAttr(dset_id, "Label", "Temperature", log_fptr);
         WriteStringAttr(dset_id, "Units", "K", log_fptr);
         WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
@@ -476,10 +472,6 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
           enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if (dset_id == h5_error) {
           my_exit(EXIT_FAILURE);
-        }
-
-        if (DataUnits[field] == NULL) {
-          DataUnits[field] = "none";
         }
 
         WriteStringAttr(dset_id, "Label", "Dark_Matter_Density", log_fptr);

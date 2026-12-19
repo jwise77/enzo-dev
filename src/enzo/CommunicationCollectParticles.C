@@ -262,13 +262,22 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       const Eint nlight = static_cast<Eint>(light_parents.size());
       const Eint light_outer = (nlight < ccp_max_t) ? nlight : ccp_max_t;
       enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1) default(shared)         \
     reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
                   APNumberToMove[ : NumberOfProcessors])
 #endif
       for (Eint idx = 0; idx < nlight; idx++) {
-        count_one_parent(light_parents[idx], NumberToMove, StarsToMove, APNumberToMove);
+        if (!exc_guard.failed()) {
+          exc_guard.run([&]() -> Eint {
+            count_one_parent(light_parents[idx], NumberToMove, StarsToMove, APNumberToMove);
+            return SUCCESS;
+          });
+        }
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in CommunicationCollectParticles (count_one_parent).\n");
       }
     }
 
@@ -327,31 +336,41 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
       const Eint nlight = static_cast<Eint>(light_parents.size());
       const Eint light_outer = (nlight < ccp_max_t) ? nlight : ccp_max_t;
       enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1) default(shared)         \
     reduction(+ : NumberToMove[ : NumberOfProcessors], StarsToMove[ : NumberOfProcessors], \
                   APNumberToMove[ : NumberOfProcessors])
 #endif
       for (Eint idx = 0; idx < nlight; idx++) {
-        const Eint gj = light_parents[idx];
-        GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
-            SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
-            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
-            SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
-            KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        if (!gpu_dist_particles) {
-          g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
-          g_tsp_reuse_cache = true;
-          GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
-              SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero,
-              SendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-          g_tsp_subgrid_cache = NULL;
-          g_tsp_reuse_cache = false;
-        } else {
-          GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
-              GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
+        if (exc_guard.failed()) {
+          continue;
         }
+        exc_guard.run([&]() -> Eint {
+          const Eint gj = light_parents[idx];
+          GridHierarchyPointer[gj]->GridData->TransferSubgridStars(
+              SubgridPointers, NumberOfSubgrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
+              KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+          GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
+              SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
+              KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+          if (!gpu_dist_particles) {
+            g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
+            g_tsp_reuse_cache = true;
+            GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
+                SubgridPointers, NumberOfSubgrids, NumberToMove, ParticleCounter, Zero, Zero,
+                SendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
+            g_tsp_subgrid_cache = NULL;
+            g_tsp_reuse_cache = false;
+          } else {
+            GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
+                GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
+          }
+          return SUCCESS;
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in CommunicationCollectParticles (copy_out).\n");
       }
     }
 
@@ -508,14 +527,23 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
         const Eint nls = static_cast<Eint>(light_subs.size());
         const Eint ls_outer = (nls < ccp_max_t) ? nls : ccp_max_t;
         enzo_omp::ScopedNestedGuard light_in_guard(ls_outer, 1);
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (ls_outer > 1) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nls; idx++) {
-          const Eint sj = light_subs[idx];
-          SubgridPointers[sj]->TransferSubgridParticles(
-              SubgridPointers, NumberOfSubgrids, NumberToMove, p_jstart[sj], p_jend[sj], SharedList,
-              KeepLocal, ParticlesAreLocal, COPY_IN);
+          if (exc_guard.failed()) {
+            continue;
+          }
+          exc_guard.run([&]() -> Eint {
+            const Eint sj = light_subs[idx];
+            return SubgridPointers[sj]->TransferSubgridParticles(
+                SubgridPointers, NumberOfSubgrids, NumberToMove, p_jstart[sj], p_jend[sj],
+                SharedList, KeepLocal, ParticlesAreLocal, COPY_IN);
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in CommunicationCollectParticles (copy_in).\n");
         }
       }
     }

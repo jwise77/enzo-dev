@@ -54,6 +54,13 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, Real R
       // Feedback deposits out to 1.2 * Radius; ensure sphere containment covers that extent.
       direction = (i >> dim & 1) ? 1 : -1;
       corners[dim][i] = pos[dim] + direction * FLOAT(1.21) * Radius;
+      if (IsDomainPeriodicAxis(dim)) {
+        const FLOAT domain_width = DomainRightEdge[dim] - DomainLeftEdge[dim];
+        if (corners[dim][i] < DomainLeftEdge[dim])
+          corners[dim][i] += domain_width;
+        else if (corners[dim][i] >= DomainRightEdge[dim])
+          corners[dim][i] -= domain_width;
+      }
     }
     cornerDone[i] = 0;
   }
@@ -80,7 +87,7 @@ Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, Real R
      this level. */
 
 #ifdef USE_MPI
-  //  CommunicationAllReduceValues(cornerDone, 8, MPI_MAX);
+  CommunicationAllReduceValues(cornerDone, 8, MPI_MAX);
 #endif
 
   cornersContained = 0;

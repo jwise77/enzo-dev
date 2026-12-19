@@ -624,7 +624,11 @@ Eint gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
       rhochem = nHI[i] + nHII[i];
 
       // update HI as appropriate fraction of 'true' density
-      nHI[i] *= rho[i] * HFrac / rhochem;
+      if (rhochem > Real(0.0)) {
+        nHI[i] *= rho[i] * HFrac / rhochem;
+      } else {
+        nHI[i] = rho[i] * HFrac;
+      }
 
       // correct if precision isn't good enough, and all rho is HI
       nHI[i] = enzo::min(nHI[i], rho[i] * HFrac);
@@ -645,8 +649,13 @@ Eint gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
       rhochem = nHeI[i] + nHeII[i] + nHeIII[i];
 
       // update HeI, HeII as appropriate fractions of 'true' density
-      nHeI[i] *= rho[i] * (1.0 - HFrac) / rhochem;
-      nHeII[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+      if (rhochem > Real(0.0)) {
+        nHeI[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+        nHeII[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+      } else {
+        nHeI[i] = rho[i] * (1.0 - HFrac);
+        nHeII[i] = Real(0.0);
+      }
       nHeIII[i] = enzo::max(0.0, rho[i] * (1.0 - HFrac) - nHeI[i] - nHeII[i]);
     }
   }

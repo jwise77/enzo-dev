@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "Star.h"
 #include "Hierarchy.h"
+#include "EnzoScratchPool.h"
 
 Star *PopStar(Star *&Node);
 Star *StarBufferToList(StarBuffer buffer);
@@ -95,16 +96,16 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
 
     /* Count stars to move */
 
-    Eint *subgrid = NULL;
-    subgrid = new Eint[NumberOfStars];
+    enzo::ScratchScope subgrid_scratch;
+    Eint *subgrid = subgrid_scratch.alloc_zeroed<Eint>(static_cast<std::size_t>(NumberOfStars));
 
     for (i = 0, cstar = Stars; cstar; i++, cstar = cstar->NextStar) {
       /* Compute index of star position. */
 
       i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-      if (GridRank > 0)
-        j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
+        j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+      if (GridRank > 2)
         k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
@@ -131,7 +132,6 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
     }  // ENDFOR stars
 
     if (CountOnly == TRUE) {
-      delete[] subgrid;
       return SUCCESS;
     }
 
@@ -179,8 +179,6 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
       }
 
     }  // ENDIF stars to move
-
-    delete[] subgrid;
 
   }  // end: if (COPY_OUT)
 

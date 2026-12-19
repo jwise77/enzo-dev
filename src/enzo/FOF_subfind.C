@@ -277,7 +277,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
         // task != 0
         else {
 #ifdef USE_MPI
-          MPI_Recv(&nsubs, 1, MPI_INT, task, task, MPI_COMM_WORLD, &status);
+          MPI_Recv(&nsubs, 1, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD, &status);
           if (nsubs > 0) {
             bufmsub = new Real[nsubs];
             bufsublen = new Eint[nsubs];
@@ -312,7 +312,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
                         "{:12} {:12} {:12} {:12d} {:12d} {:12d} {:12d} {:12} {:12} {:12} {:12} "
                         "{:12} {:12} {:12} {:12} {:12} {:12}\n",
                         enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), i,
-                        parent, suboffset[i], sublen[i], enzo::full_prec(mtot),
+                        parent, bufsuboffset[i], bufsublen[i], enzo::full_prec(mtot),
                         enzo::full_prec(mstars), enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]),
                         enzo::full_prec(cmv[2]), enzo::full_prec(vrms), enzo::full_prec(AM[0]),
                         enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
@@ -324,9 +324,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
             Index = 0;
             for (dim = 0; dim < 3; dim++)
               for (i = 0; i < len; i++, Index++)
-                temp[Index] = Pbuf[i].Pos[dim] / D.BoxSize;
+                temp[Index] = partbuf[i].Pos[dim] / D.BoxSize;
             for (i = 0; i < len; i++)
-              TempPINT[i] = Pbuf[i].PartID;
+              TempPINT[i] = partbuf[i].PartID;
 
             get_properties(D, partbuf, len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM, &vrms,
                            &spin);
@@ -388,9 +388,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
             hdims[0] = (hsize_t)len;
             hdims[1] = 1;
             dspace_id = H5Screate_simple(1, hdims, NULL);
-            dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<Eint>(), dspace_id,
+            dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
                                 H5P_DEFAULT);
-            H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+            H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                      (void *)TempPINT);
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
@@ -424,10 +424,11 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
       else {
 #ifdef USE_MPI
         if (MyProcessorNumber == task) {
-          MPI_Ssend(&nsubs, 1, MPI_INT, 0, MyProcessorNumber, MPI_COMM_WORLD);
+          MPI_Ssend(&nsubs, 1, enzo::mpi_type<Eint>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
           if (nsubs) {
-            MPI_Ssend(sublen, nsubs, MPI_INT, 0, MyProcessorNumber, MPI_COMM_WORLD);
-            MPI_Ssend(suboffset, nsubs, MPI_INT, 0, MyProcessorNumber, MPI_COMM_WORLD);
+            MPI_Ssend(sublen, nsubs, enzo::mpi_type<Eint>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
+            MPI_Ssend(suboffset, nsubs, enzo::mpi_type<Eint>(), 0, MyProcessorNumber,
+                      MPI_COMM_WORLD);
           }
           MPI_Ssend(Pbuf, D.GroupDatAll[gr - task].Len * sizeof(FOF_particle_data), MPI_BYTE, 0,
                     MyProcessorNumber, MPI_COMM_WORLD);

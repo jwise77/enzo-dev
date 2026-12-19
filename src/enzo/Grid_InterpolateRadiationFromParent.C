@@ -56,9 +56,6 @@ extern "C" void FORTRAN_NAME(combine3d)(Real *source1, Real *weight1, Real *sour
 /* InterpolateBoundaryFromParent function */
 
 Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  }
   /* Return if this doesn't involve us. */
 
   if (RadiativeTransferFLD == FALSE)
@@ -66,6 +63,13 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
 
   if (ProcessorNumber != MyProcessorNumber && ParentGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
+
+  if (MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  }
+  if (MyProcessorNumber == ParentGrid->ProcessorNumber) {
+    ParentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
 
   /* declarations */
 
@@ -230,10 +234,9 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
 
   /* Copy needed portion of temp field to current grid. */
 
-  if (BaryonField[FieldNum] == NULL)
-    BaryonField[FieldNum] = new Real[GridSize];
-  if (BaryonField[FieldNum] == NULL)
-    ENZO_FAIL("malloc error (out of memory?)");
+  if (BaryonField[FieldNum] == NULL) {
+    this->EnsureBaryonSlabCapacity(NumberOfBaryonFields, GridSize, NumberOfBaryonFields);
+  }
 
   FORTRAN_NAME(copy3d)(TemporaryField, BaryonField[FieldNum], TempDim, TempDim + 1, TempDim + 2,
                        GridDimension, GridDimension + 1, GridDimension + 2, &Zero, &Zero, &Zero,
@@ -246,7 +249,7 @@ Eint grid::InterpolateRadiationFromParent(grid *ParentGrid, Eint Field) {
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
-    this->FreeBaryonFieldSlot(FieldNum);
+    ParentGrid->FreeBaryonFieldSlot(FieldNum);
   }
 
   return SUCCESS;

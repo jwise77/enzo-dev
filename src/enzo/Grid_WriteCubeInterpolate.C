@@ -35,7 +35,8 @@
 /* This macro converts a float and writes it to the local buffer, which,
    when full is written to the file pointed to by fptr. */
 
-Eint grid::WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, Eint TGdims[]) {
+Eint grid::WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, Eint TGdims[],
+                                Eint TotalParticlesOnLevel, Eint ParticleOffsetOnLevel) {
   Eint size = 1;
 
   for (Eint dim = 0; dim < GridRank; dim++)
@@ -67,7 +68,8 @@ Eint grid::WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, 
   FLOAT SavedTime = Time;
   Time = WriteTime;
 
-  if (this->WriteCube(base_name, grid_id, TGdims) == FAIL) {
+  if (this->WriteCube(base_name, grid_id, TGdims, TotalParticlesOnLevel, ParticleOffsetOnLevel) ==
+      FAIL) {
     ENZO_FAIL("Error in grid->WriteCube.\n");
   }
 

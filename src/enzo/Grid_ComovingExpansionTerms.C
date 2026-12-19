@@ -62,6 +62,7 @@ struct ComovingGridDesc {
   Real crfac;
   Eint rank;
   Eint dens, te, ge, v1, v2, v3, cr;
+  Eint b1, b2, b3;
   Eint de, hi, hii, hei, heii, heiii, h2i, h2ii;
 };
 
@@ -163,14 +164,25 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
       nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
       nh2 = Real(0.5) * (h2i + h2ii);
     }
+    const bool use_mhd_e =
+        (ep.use_mhd != 0 || ep.hydro_method == static_cast<Eint>(MHD_RK) || ep.use_mhd_ct != 0);
+    const Real bx_m = (use_mhd_e && gd.b1 >= 0)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b1, c_new, c_old)
+                          : Real(0.0);
+    const Real by_m = (use_mhd_e && gd.b2 >= 0)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b2, c_new, c_old)
+                          : Real(0.0);
+    const Real bz_m = (use_mhd_e && gd.b3 >= 0)
+                          ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b3, c_new, c_old)
+                          : Real(0.0);
     enzo::eos::EOSParams ep_g = ep;
     ep_g.rank = gd.rank;
     if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<Eint>(MHD_RK) &&
-        ep_g.use_mhd_ct == 0) {
+        ep_g.hydro_method != static_cast<Eint>(HD_RK) && ep_g.use_mhd_ct == 0) {
       ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
     }
-    p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
-                                             Real(0.0), Real(0.0), cr_m, nd, nh2, ep_g);
+    p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, bx_m, by_m, bz_m,
+                                             cr_m, nd, nh2, ep_g);
   }
 
   apply_comoving_expansion_update(e_arr, ge_arr, cr_arr, u_arr, v_arr, w_arr, idx, d_now, d_old,
@@ -237,7 +249,9 @@ Eint grid::ComovingExpansionTerms() {
         TempUnits = TU;
       }
 
-      const enzo::eos::EOSParams ep = enzo::eos::make_cell_eos_params(GridRank, TempUnits);
+      const enzo::eos::EOSParams ep =
+          enzo::eos::make_cell_eos_params(GridRank, TempUnits, Real(0.0), -1, Time);
+      const bool use_mhd_cells = enzo::eos::is_mhd_active();
 
       ComovingGridDesc gd{};
       gd.d_b = this->GetDeviceBaryonSlab();
@@ -256,6 +270,9 @@ Eint grid::ComovingExpansionTerms() {
       gd.v2 = Vel2Num;
       gd.v3 = Vel3Num;
       gd.cr = CRNum;
+      gd.b1 = use_mhd_cells ? ctx.mhd.B1 : -1;
+      gd.b2 = use_mhd_cells ? ctx.mhd.B2 : -1;
+      gd.b3 = use_mhd_cells ? ctx.mhd.B3 : -1;
       gd.de = DeNum;
       gd.hi = HINum;
       gd.hii = HIINum;
@@ -265,9 +282,13 @@ Eint grid::ComovingExpansionTerms() {
       gd.h2i = H2INum;
       gd.h2ii = H2IINum;
 
-      const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
-      const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
-                          (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+      const Real gm1 = Gamma - Real(1.0);
+      const bool gamma_gt_one = enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon;
+      const Real gterm =
+          (HydroMethod != Zeus_Hydro && gamma_gt_one) ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
+      const bool need_p =
+          (HydroMethod == Zeus_Hydro && CRModel == 0) ||
+          (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
       const Eint idual_l = DualEnergyFormalism;
       const Eint imethod_l = static_cast<Eint>(HydroMethod);
       const Eint icr_l = CRModel;
@@ -338,9 +359,12 @@ Eint grid::ComovingExpansionTerms() {
     const Real efac = (Real(1.0) - coef) / (Real(1.0) + coef);
     const Real vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
     const Real crfac = (Real(2.0) - coef) / (Real(2.0) + coef);
-    const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
+    const Real gm1 = Gamma - Real(1.0);
+    const bool gamma_gt_one = enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon;
+    const Real gterm =
+        (HydroMethod != Zeus_Hydro && gamma_gt_one) ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
     const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
-                        (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+                        (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
     const Eint idual_l = DualEnergyFormalism;
     const Eint imethod_l = static_cast<Eint>(HydroMethod);
     const Eint icr_l = CRModel;
@@ -447,6 +471,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
     }
 
+    const bool use_mhd_cells = enzo::eos::is_mhd_active();
     ComovingGridDesc gd{};
     gd.d_b = g->GetDeviceBaryonSlab();
     gd.d_ob = has_old ? g->GetDeviceOldBaryonSlab() : nullptr;
@@ -464,6 +489,9 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     gd.v2 = Vel2Num;
     gd.v3 = Vel3Num;
     gd.cr = CRNum;
+    gd.b1 = use_mhd_cells ? B1Num : -1;
+    gd.b2 = use_mhd_cells ? B2Num : -1;
+    gd.b3 = use_mhd_cells ? B3Num : -1;
     gd.de = DeNum;
     gd.hi = HINum;
     gd.hii = HIINum;
@@ -482,11 +510,15 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     return true;
   }
 
-  const enzo::eos::EOSParams ep = enzo::eos::make_cell_eos_params(max_rank, temp_units);
+  const enzo::eos::EOSParams ep =
+      enzo::eos::make_cell_eos_params(max_rank, temp_units, Real(0.0), -1, last_tmid);
 
-  const Real gterm = Real(3.0) - Real(2.0) / (Gamma - Real(1.0));
+  const Real gm1 = Gamma - Real(1.0);
+  const bool gamma_gt_one = enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon;
+  const Real gterm =
+      (HydroMethod != Zeus_Hydro && gamma_gt_one) ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
   const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
-                      (HydroMethod != Zeus_Hydro && enzo::abs(gterm) > Real(0.0));
+                      (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
   const Eint idual_l = DualEnergyFormalism;
   const Eint imethod_l = static_cast<Eint>(HydroMethod);
   const Eint icr_l = CRModel;

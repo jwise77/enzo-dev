@@ -168,7 +168,7 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Re
   for (i = 0; i <= irvir; i++) {
     k = pindex[i];
     for (dim = 0; dim < 3; dim++) {
-      delx[dim] = p[k].Pos[dim] - pcm[dim];
+      delx[dim] = FOF_periodic(p[k].Pos[dim] - pcm[dim], D.BoxSize);
       delv[dim] = p[k].Vel[dim] - pcmv[dim];
       vrms += p[k].Mass * delv[dim] * delv[dim];
     }

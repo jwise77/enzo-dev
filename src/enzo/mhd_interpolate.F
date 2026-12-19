@@ -418,7 +418,7 @@ c
      +                             Bz(Pi+1,Pj,Pk)-Bz(Pi  ,Pj,Pk))*dxi
 
                 DyBz(i,j,k)=minmod(Bz(Pi,Pj  ,Pk)-Bz(Pi,Pj-1,Pk),
-     +                             Bz(Pi,Pj+1,Pk)-Bz(Pi,Pj  ,Pk))*dzi
+     +                             Bz(Pi,Pj+1,Pk)-Bz(Pi,Pj  ,Pk))*dyi
                 DxyBz(i,j,k) = zero
               endif
 
@@ -641,7 +641,7 @@ c     we can incorporate the shift into s, but I don't know if that will be any 
 
         do k=k1,k2
           Pk = (k-1+offset2(3))/rf(3) + 1
-          Lk = mod(k-1+offset2(2),rf(3) )
+          Lk = mod(k-1+offset2(3),rf(3) )
           Lz = dz*(one*Lk/rf(3) -half + one/(rf(3)*two ) )
 
           do j=j1,j2
@@ -772,7 +772,7 @@ c     note the change in roles of Pi, Pj, Pk!
           do j=j1,j2
             Pj = (j-1+offset2(2))/rf(2) +1
             Lj = mod(j-1+offset2(2),rf(2) )
-            Ly = dy*(one*Lj/rf(2) -half +one/(rf(1)*two) )
+            Ly = dy*(one*Lj/rf(2) -half +one/(rf(2)*two) )
             do i=i1,i2
               Pi = (i-1+offset2(1))/rf(1)+1
               Li = mod(i-1+offset2(1),rf(1) )

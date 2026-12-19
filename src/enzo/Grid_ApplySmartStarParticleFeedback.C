@@ -157,8 +157,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
       // Hosokawa+ (2011) in Rsun for SMSs
       StarRadius = static_cast<Real>(2600.0 * std::sqrt(StellarMass / 100.0));
     } else {
-      // Smith+ (2011) in Rsun for normal protostars
-      StarRadius = GetStellarRadius(static_cast<Real>(StellarMass), AccretionRate);
+      // Smith+ (2011) in Rsun for normal protostars (expects Msun/yr)
+      StarRadius =
+          GetStellarRadius(static_cast<Real>(StellarMass), AccretionRate * static_cast<Real>(yr_s));
     }
     StarRadius = enzo::max(StarRadius, Real(1e-3));
     /* Volumetric code energy density: u_ej = (L_acc * dt_cgs / V_fb_cgs) / (rho_u * v_u^2). */

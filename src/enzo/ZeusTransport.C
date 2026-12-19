@@ -131,16 +131,17 @@ Eint ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in
         const Eint idx = idx_sc(s, c1, c2);
         f1[idx] = dstar[s] * ueff[s];
         if (std::fabs(vel_s[idx]) > 0.5 * ds[s] / dt) {
+          const Eint sm1 = enzo::max(s - 1, Eint(0));
+          const Eint sp1 = enzo::min(s + 1, n0 - 1);
           Eint coord[3];
           coord[Axis] = s;
           coord[idim] = c1;
           coord[jdim] = c2;
           enzo::print("{}t warning 1: v={:g},{:g},{:g}  dstar={:g},{:g},{:g}  i,j,k={},{},{}\n",
-                      axis_char, vel_s[idx_sc(s - 1, c1, c2)], vel_s[idx],
-                      vel_s[idx_sc(s + 1, c1, c2)], dstar[s - 1], dstar[s], dstar[s + 1], coord[0],
-                      coord[1], coord[2]);
-          enzo::print("  d={:g},{:g},{:g}  ds={:g},{:g}   dt={:g}\n", d[idx_sc(s - 1, c1, c2)],
-                      d[idx], d[idx_sc(s + 1, c1, c2)], ds[s], ds[s + 1], dt);
+                      axis_char, vel_s[idx_sc(sm1, c1, c2)], vel_s[idx], vel_s[idx_sc(sp1, c1, c2)],
+                      dstar[sm1], dstar[s], dstar[sp1], coord[0], coord[1], coord[2]);
+          enzo::print("  d={:g},{:g},{:g}  ds={:g},{:g}   dt={:g}\n", d[idx_sc(sm1, c1, c2)],
+                      d[idx], d[idx_sc(sp1, c1, c2)], ds[s], ds[sp1], dt);
         }
       }
     }

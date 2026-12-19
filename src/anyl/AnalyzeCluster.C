@@ -381,9 +381,8 @@ int main(int argc, char *argv[]) {
         for (dim = 0; dim < MAX_DIMENSION; dim++)
           Buffer1[dim + 1] = Center[dim];
         Buffer1[0] = FLOAT(MaxDensity);
-        MPI_Gather(Buffer1, MAX_DIMENSION + 1, enzo::mpi_type<Coord>(), Buffer2,
-                   NumberOfProcessors * (MAX_DIMENSION + 1), enzo::mpi_type<Coord>(),
-                   ROOT_PROCESSOR, MPI_COMM_WORLD);
+        MPI_Gather(Buffer1, MAX_DIMENSION + 1, enzo::mpi_type<Coord>(), Buffer2, MAX_DIMENSION + 1,
+                   enzo::mpi_type<Coord>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 
         /* Find max on root. */
 

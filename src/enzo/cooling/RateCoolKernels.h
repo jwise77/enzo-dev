@@ -321,16 +321,7 @@ inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dl
 }
 
 inline Real interp_log_temp_rate(const Real *tab, Real temp, Real logtem0, Real logtem9,
-                                 Real dlogtem, Eint nbins,
-                                 bool one_based_fortran_idx = false) noexcept {
-  if (one_based_fortran_idx) {
-    const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
-    const Eint raw_t = static_cast<Eint>((logtem - logtem0) / dlogtem) + 1;
-    const Eint tidx = enzo::min(nbins - 1, enzo::max(Eint(1), raw_t));
-    const Real t1 = logtem0 + static_cast<Real>(tidx - 1) * dlogtem;
-    const Real t2 = logtem0 + static_cast<Real>(tidx) * dlogtem;
-    return tab[tidx] + (logtem - t1) * (tab[tidx + 1] - tab[tidx]) / (t2 - t1);
-  }
+                                 Real dlogtem, Eint nbins) noexcept {
   const LogTempBin bin = rc_log_temp_bin(temp, logtem0, logtem9, dlogtem, nbins, false);
   return rc_interp1d(tab, bin.idx, bin.tdef);
 }
@@ -1313,8 +1304,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       if (p.idust > 0) {
         sc_h2 += Real(2.0) * h2dust_v * st.HI * cs.rhoH;
       }
-      const Real ac_h2 = k13 * st.HI + k11 * st.HII + k12 * st.de + p.k29 + p.k31 +
-                         ((p.iradtrans == 1) ? Real(2.0) * kdissH2I_v : Real(0.0));
+      const Real ac_h2 = k13 * st.HI + k11 * st.HII + k12 * st.de + p.k29 + k31s;
       H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
 
       HMp = (k7 * HIp * dep) / ((k8 + k15) * HIp + (k16 + k17) * HIIp + k14 * dep + p.k27);
@@ -1798,8 +1788,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
       const Real sc_h2 =
           Real(2.0) * (k8 * st.HM * st.HI + Real(0.5) * k10 * st.H2II * st.HI +
                        Real(0.5) * k19 * st.H2II * st.HM + k22 * st.HI * st.HI * st.HI);
-      const Real ac_h2 = k13 * st.HI + k11 * st.HII + k12 * st.de + p.k29 + p.k31 +
-                         ((p.iradtrans == 1) ? Real(2.0) * kdissH2I_v : Real(0.0));
+      const Real ac_h2 = k13 * st.HI + k11 * st.HII + k12 * st.de + p.k29 + k31s;
       H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
       HMp = (k7 * HIp * dep) / ((k8 + k15) * HIp + (k16 + k17) * HIIp + k14 * dep + p.k27);
       H2IIp = Real(2.0) *

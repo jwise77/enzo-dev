@@ -379,7 +379,8 @@ class grid {
 
   /* Write unigrid cubes to a file (returns: success/failure) */
 
-  Eint WriteCube(char *base_name, Eint grid_id, Eint TGdims[]);
+  Eint WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalParticlesOnLevel = -1,
+                 Eint ParticleOffsetOnLevel = 0);
 
   /* Write grid data to a file (returns: success/failure) */
 
@@ -439,7 +440,8 @@ class grid {
   /* Interpolate to specified time and write unigrid cube data to a file
    (returns: success/failure). */
 
-  Eint WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, Eint TGdims[]);
+  Eint WriteCubeInterpolate(FLOAT WriteTime, char *base_name, Eint grid_id, Eint TGdims[],
+                            Eint TotalParticlesOnLevel = -1, Eint ParticleOffsetOnLevel = 0);
 
   /* Interpolate to specified time and write grid data to a file
    (returns: success/failure). */
@@ -2000,6 +2002,9 @@ iveParticles;
 
   /* Apply a unified FieldSchema to FieldType[] and NumberOfBaryonFields */
   void ApplyFieldSchema(const enzo::init::FieldSchema &schema);
+
+  Real *AccessBaryonField(Eint field) { return BaryonField[field]; }
+  const Real *AccessBaryonField(Eint field) const { return BaryonField[field]; }
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
   Eint ProtostellarCollapseInitializeGrid(Real CoreDensity, Real CoreEnergy, Real CoreRadius,

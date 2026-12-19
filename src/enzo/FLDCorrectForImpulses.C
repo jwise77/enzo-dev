@@ -72,43 +72,45 @@ Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[], Eint l
   // Convert from #/s to RT units
   LConv = (double)TimeUnits / pow(LengthUnits, 3);
 
-  while (RS != NULL && cstar != NULL) {
+  if (dtFLD <= Real(0.0)) {
+    return SUCCESS;
+  }
+
+  while ((ProblemType == 50) ? (RS != NULL) : (cstar != NULL)) {
     if (ProblemType == 50) {
+      RadiationSourceEntry *cur_rs = RS;
+      RS = RS->NextSource;
       // Check if this source was created since the last FLD timestep.
       // Only add its flux once!
-      if (RS->AddedEmissivity || RS->CreationTime < FLDTime - dtFLD)
+      if (cur_rs->AddedEmissivity || cur_rs->CreationTime < FLDTime - dtFLD)
         continue;
-      BirthTime = RS->CreationTime;
-      Position = RS->Position;
-      Luminosity = RS->Luminosity * RS->SED[3] / LConv;
-      TimeFraction = (enzo::min(RS->CreationTime + RS->LifeTime, FLDTime) -
-                      enzo::max(RS->CreationTime, FLDTime - dtFLD)) /
+      BirthTime = cur_rs->CreationTime;
+      Position = cur_rs->Position;
+      Luminosity = cur_rs->Luminosity * cur_rs->SED[3] / LConv;
+      TimeFraction = (enzo::min(cur_rs->CreationTime + cur_rs->LifeTime, FLDTime) -
+                      enzo::max(cur_rs->CreationTime, FLDTime - dtFLD)) /
                      dtFLD;
-      RS->AddedEmissivity = true;
+      cur_rs->AddedEmissivity = true;
     } else {
-      BirthTime = cstar->ReturnBirthTime();
-      if (cstar->ReturnEmissivityFlag() || BirthTime < FLDTime - dtFLD)
+      Star *cur_star = cstar;
+      cstar = cstar->NextStar;
+      BirthTime = cur_star->ReturnBirthTime();
+      if (cur_star->ReturnEmissivityFlag() || BirthTime < FLDTime - dtFLD)
         continue;
-      Lifetime = cstar->ReturnLifetime();
-      Position = cstar->ReturnPosition();
-      cstar->ComputePhotonRates(TimeUnits, nbins, energies, LL);
+      Lifetime = cur_star->ReturnLifetime();
+      Position = cur_star->ReturnPosition();
+      cur_star->ComputePhotonRates(TimeUnits, nbins, energies, LL);
       Luminosity = LL[3];
       TimeFraction =
           (enzo::min(BirthTime + Lifetime, FLDTime) - enzo::max(BirthTime, FLDTime - dtFLD)) /
           dtFLD;
-      cstar->AddEmissivityFlag();
+      cur_star->AddEmissivityFlag();
     }
 
     Luminosity *= TimeFraction;
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
         Temp->GridData->AddRadiationImpulse(field, Luminosity, sigma, BirthTime, Position);
-
-    if (ProblemType == 50)
-      RS = RS->NextSource;
-    else
-      cstar = cstar->NextStar;
-
   }  // ENDWHILE sources/stars
 
   return SUCCESS;

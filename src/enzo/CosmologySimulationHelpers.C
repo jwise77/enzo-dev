@@ -665,7 +665,7 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
     enzo::init::RegisterGlobalFieldSchema(
         enzo::init::BuildNestedCosmologySimulationFieldSchema(
             MetaData.TopGridRank, cfg.DensityName != NULL, cfg.UseMetallicityField != 0),
-        false);
+        true);
   } else {
     enzo::init::RegisterGlobalFieldSchema(
         enzo::init::BuildCosmologySimulationFieldSchema(cfg.UseMetallicityField != 0));

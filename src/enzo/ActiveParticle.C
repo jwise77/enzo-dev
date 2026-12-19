@@ -262,6 +262,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
           _grid->BaryonField[DensNum][n], _grid->BaryonField[B1Num][n],
           _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
     }
+    data.MagneticEnergyStripped = true;
   }
 
   if (flags.DarkMatterDensity) {
@@ -355,6 +356,7 @@ void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &d
           _grid->BaryonField[data.DensNum][n], _grid->BaryonField[B1Num][n],
           _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
     }
+    data.MagneticEnergyStripped = false;
   }
 
   /* We convert back from Fractions to Values */
@@ -449,6 +451,33 @@ void ActiveParticleType::OutputPositionInformation() {
   std::cout << "M: ";
   std::cout << this->Mass;
   std::cout << std::endl;
+}
+
+void ActiveParticleType::DrainMassFromCell(grid *_grid, ActiveParticleFormationData &data,
+                                           Eint cell_index, Real mass_density_drained) {
+  if (_grid == NULL || data.DensNum < 0 || mass_density_drained <= Real(0.0))
+    return;
+  const Real old_rho = _grid->BaryonField[data.DensNum][cell_index];
+  const Real new_rho = enzo::max(old_rho - mass_density_drained, Real(0.0));
+  if (!data.MagneticEnergyStripped && data.TENum >= 0 && !enzo::eos::is_zeus_hydro() &&
+      enzo::eos::is_mhd_active() && old_rho > Real(0.0) && new_rho > Real(0.0)) {
+    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    if (_grid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyMHDQuantities.");
+    }
+    const Real b1 = _grid->BaryonField[B1Num][cell_index];
+    const Real b2 = _grid->BaryonField[B2Num][cell_index];
+    const Real b3 = _grid->BaryonField[B3Num][cell_index];
+    _grid->BaryonField[data.TENum][cell_index] +=
+        enzo::eos::magnetic_specific(new_rho, b1, b2, b3, true) -
+        enzo::eos::magnetic_specific(old_rho, b1, b2, b3, true);
+  }
+  _grid->BaryonField[data.DensNum][cell_index] = new_rho;
+}
+
+void DrainActiveParticleMassFromCell(grid *_grid, ActiveParticleFormationData &data,
+                                     Eint cell_index, Real mass_density_drained) {
+  ActiveParticleType::DrainMassFromCell(_grid, data, cell_index, mass_density_drained);
 }
 
 Eint ActiveParticleType_info::TotalEnabledParticleCount = 0;

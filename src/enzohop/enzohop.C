@@ -167,7 +167,7 @@ int main(int argc, char *argv[]) {
   if (nostars) {
     j = 0;
     for (i = 0; i < total_number_particles; i++) {
-      if (particlemetalfrac[i] < 0) {
+      if (particlemetalfrac[i] < 0 && j < total_number_dm_particles) {
         dmxpositions[j] = xpositions[i];
         dmypositions[j] = ypositions[i];
         dmzpositions[j] = zpositions[i];
@@ -268,11 +268,14 @@ int main(int argc, char *argv[]) {
   FILE *fptr;
   if ((fptr = fopen("zregroup.tag", "r")) == NULL) {
     enzo::print(stderr, "Error opening regroup output zregroup.tag\n"); /* S Skory */
+    exit(EXIT_FAILURE);
   }
 
-  int nActive, nGroups;
-  fread(&nActive, SIZE_OF_INT, 1, fptr);
-  fread(&nGroups, SIZE_OF_INT, 1, fptr);
+  int nActive = 0, nGroups = 0;
+  if (fread(&nActive, SIZE_OF_INT, 1, fptr) != 1 || fread(&nGroups, SIZE_OF_INT, 1, fptr) != 1) {
+    enzo::print(stderr, "Error reading header from zregroup.tag\n");
+    exit(EXIT_FAILURE);
+  }
   enzo::print("nActive = {}(={})   nGroups = {}\n", nActive, kd->nActive, nGroups);
 
   /* Allocate space and read group memberships for the particles. */
@@ -280,10 +283,12 @@ int main(int argc, char *argv[]) {
   int *GroupID = new int[nActive];
   if (fread(GroupID, SIZE_OF_INT, (size_t)nActive, fptr) != (size_t)nActive) {
     enzo::print(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
+    exit(EXIT_FAILURE);
   }
   int *realID = new int[nActive];
   if (fread(realID, SIZE_OF_INT, (size_t)nActive, fptr) != (size_t)nActive) {
     enzo::print(stderr, "Error reading GroupID file zregroup.tag\n"); /* S Skory */
+    exit(EXIT_FAILURE);
   }
   fclose(fptr);
 
@@ -292,10 +297,15 @@ int main(int argc, char *argv[]) {
   float *Density = new float[nActive];
   if ((fptr = fopen("output_hop.den", "r")) == NULL) {
     enzo::print(stderr, "Error opening regroup output output_hop.den\n");
+    exit(EXIT_FAILURE);
   }
-  fread(&nActive, SIZE_OF_INT, 1, fptr);
+  if (fread(&nActive, SIZE_OF_INT, 1, fptr) != 1) {
+    enzo::print(stderr, "Error reading count from output_hop.den\n");
+    exit(EXIT_FAILURE);
+  }
   if (fread(Density, SIZE_OF_FLOAT, (size_t)nActive, fptr) != (size_t)nActive) {
     enzo::print(stderr, "Error reading GroupID file output_hop.den\n");
+    exit(EXIT_FAILURE);
   }
   fclose(fptr);
 
@@ -317,6 +327,10 @@ int main(int argc, char *argv[]) {
 
   /* Loop over particles, adding to group properties. */
   FILE *blahfp = fopen("Part-Final.txt", "w"); /* S Skory */
+  if (blahfp == NULL) {
+    enzo::print(stderr, "Error opening output file Part-Final.txt\n");
+    exit(EXIT_FAILURE);
+  }
   for (i = 0; i < nActive; i++)
     if ((j = GroupID[i]) >= 0) {
       if (nostars) {
@@ -402,6 +416,7 @@ int main(int argc, char *argv[]) {
 
   if ((fptr = fopen("HopAnalysis.out", "w")) == NULL) {
     enzo::print(stderr, "Error opening regroup output HopAnalysis.out\n");
+    exit(EXIT_FAILURE);
   }
 
   enzo::print(fptr,
@@ -567,6 +582,10 @@ int GetGridInfo(int numberofgrids, char *hierfilename) {
 
   /* open hierarchy file */
   hierfile = fopen(hierfilename, "r");
+  if (hierfile == NULL) {
+    enzo::print(stderr, "Error opening hierarchy file {}\n", hierfilename);
+    exit(EXIT_FAILURE);
+  }
 
   /* read through hierarchy file, get grid info */
   while (fgets(line, MAX_LINE_LENGTH, hierfile) != NULL) {
@@ -887,8 +906,8 @@ int AddParticlesToArrays(int gridnum) {
     enzo::print(stderr, "float read status {} for particle mass field\n", (int)h5_status);
   check_h5(h5_status != h5_error, "H5Dread particle_mass", __LINE__);
 
-  /* read optional star particle attribute datasets, zero-filling when absent */
-  auto read_optional_float = [&](hid_t dset_id, float *buf, const char *name) {
+  /* read optional star particle attribute datasets, filling sentinel defaults when absent */
+  auto read_optional_float = [&](hid_t dset_id, float *buf, const char *name, float fallback) {
     if (dset_id != h5_error) {
       herr_t st = H5Dread(dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT, buf);
       if (debug)
@@ -897,13 +916,13 @@ int AddParticlesToArrays(int gridnum) {
       check_h5(H5Dclose(dset_id) != h5_error, name, __LINE__);
     } else {
       for (int idx = 0; idx < (int)size; ++idx) {
-        buf[idx] = 0.0f;
+        buf[idx] = fallback;
       }
     }
   };
-  read_optional_float(pcrtime_dset_id, particle_crtime_buffer, "creation_time");
-  read_optional_float(pdyntime_dset_id, particle_dyntime_buffer, "dynamical_time");
-  read_optional_float(pmfrac_dset_id, particle_mfrac_buffer, "metallicity_fraction");
+  read_optional_float(pcrtime_dset_id, particle_crtime_buffer, "creation_time", -1.0f);
+  read_optional_float(pdyntime_dset_id, particle_dyntime_buffer, "dynamical_time", -1.0f);
+  read_optional_float(pmfrac_dset_id, particle_mfrac_buffer, "metallicity_fraction", -1.0f);
 
   /* close hdf5 data, doing appropriate error checking */
   h5_status = H5Sclose(dsp_id);
@@ -941,6 +960,11 @@ int AddParticlesToArrays(int gridnum) {
 
   for (i = 0; i < numberofparticles; i++) {
     /*  for(i=array_position; i<array_position+numberofparticles; i++){ */
+    if (array_position >= total_number_particles) {
+      enzo::print(stderr, "HEY KIDS!  TOTAL NUM PARTICLES EXCEEDED ({})!\n\n",
+                  total_number_particles);
+      exit(EXIT_FAILURE);
+    }
 
     xpositions[array_position] = (double)particle_posx_buffer[i];
     ypositions[array_position] = (double)particle_posy_buffer[i];
@@ -953,9 +977,6 @@ int AddParticlesToArrays(int gridnum) {
 
     array_position++;
     particle_count++;
-
-    if (array_position >= total_number_particles)
-      enzo::print(stderr, "HEY KIDS!  TOTAL NUM PARTICLES REACHED!\n\n");
   }
 
   /* clean up arrays! */

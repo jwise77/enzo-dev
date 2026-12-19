@@ -24,9 +24,12 @@
 #include "Grid.h"
 #include "phys_constants.h"
 Eint grid::PutSinkRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
+  if (MyProcessorNumber != ProcessorNumber)
+    return SUCCESS;
+
   /* declarations */
 
-  Eint dim, i, j, k, l;
+  Eint i, j, k, l;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -35,9 +38,6 @@ Eint grid::PutSinkRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
   double MassUnits = DensityUnits * pow(LengthUnits, 3);
   enzo::print("Mass Units = {:g} \n", MassUnits);
   enzo::print("Time Units = {:g} \n", TimeUnits);
-
-  for (dim = 0; dim < GridRank; dim++)
-    ;
 
   /* Find fields: density, total energy, velocity1-3. */
 

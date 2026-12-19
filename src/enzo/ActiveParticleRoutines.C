@@ -406,9 +406,9 @@ RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
   source->Orientation = NULL;
   source->Position = new FLOAT[3];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    if (this->pos[dim] < DomainLeftEdge[dim])
+    if (IsDomainPeriodicAxis(dim) && this->pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = this->pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
-    else if (this->pos[dim] >= DomainRightEdge[dim])
+    else if (IsDomainPeriodicAxis(dim) && this->pos[dim] >= DomainRightEdge[dim])
       source->Position[dim] = this->pos[dim] - DomainRightEdge[dim] + DomainLeftEdge[dim];
     else
       source->Position[dim] = this->pos[dim];
@@ -419,8 +419,9 @@ RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
 #endif /* TRANSFER */
 
 Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
-  if (CurrentGrid == NULL)
+  if (CurrentGrid == NULL || MyProcessorNumber != CurrentGrid->ReturnProcessorNumber())
     return SUCCESS;
+  CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(CurrentGrid);
   if (CurrentGrid->GetGridRank() != MAX_DIMENSION) {
     ENZO_FAIL("SmartStar:AccreteAngularMomentum: 1 or 2 dimension is not implemented! \n");
@@ -447,38 +448,41 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   DensityConversion = FLOAT(double(DensityUnits) / SolarMass * pow(Mpc_cm, 3));  // to Msun/Mpc^3
   VelocityConversion = FLOAT(double(VelocityUnits) / 1.0e5);                     // to km/s
 
-  Real CellWidthTemp = CurrentGrid->GetCellWidth(0, 0);
-
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    CellVolume *= CellWidthTemp * BoxSize;  // in Mpc^3
+    CellVolume *= CurrentGrid->GetCellWidth(dim, 0) * BoxSize;  // in Mpc^3
 
   /* indices for SS particle */
 
-  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0, 0)) / CellWidthTemp);
-  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1, 0)) / CellWidthTemp);
-  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2, 0)) / CellWidthTemp);
+  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0, 0)) / CurrentGrid->GetCellWidth(0, 0));
+  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1, 0)) / CurrentGrid->GetCellWidth(1, 0));
+  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2, 0)) / CurrentGrid->GetCellWidth(2, 0));
+
+  const Eint k_min = enzo::max(k - 1, Eint(0));
+  const Eint k_max = enzo::min(k + 1, CurrentGrid->GetGridDimension(2) - 1);
+  const Eint j_min = enzo::max(j - 1, Eint(0));
+  const Eint j_max = enzo::min(j + 1, CurrentGrid->GetGridDimension(1) - 1);
+  const Eint i_min = enzo::max(i - 1, Eint(0));
+  const Eint i_max = enzo::min(i + 1, CurrentGrid->GetGridDimension(0) - 1);
 
   /* Find angular momentum in 27 cells */
 
-  for (Eint kk = -1; kk <= 1; kk++) {
+  for (Eint kk = k_min; kk <= k_max; kk++) {
     // relative position
-    delz =
-        (CurrentGrid->GetCellLeftEdge(2, k + kk) + 0.5 * CurrentGrid->GetCellWidth(2, 0) - pos[2]) *
-        BoxSize;  // in Mpc
+    delz = (CurrentGrid->GetCellLeftEdge(2, kk) + 0.5 * CurrentGrid->GetCellWidth(2, 0) - pos[2]) *
+           BoxSize;  // in Mpc
 
-    for (Eint jj = -1; jj <= 1; jj++) {
-      dely = (CurrentGrid->GetCellLeftEdge(1, j + jj) + 0.5 * CurrentGrid->GetCellWidth(1, 0) -
-              pos[1]) *
-             BoxSize;
+    for (Eint jj = j_min; jj <= j_max; jj++) {
+      dely =
+          (CurrentGrid->GetCellLeftEdge(1, jj) + 0.5 * CurrentGrid->GetCellWidth(1, 0) - pos[1]) *
+          BoxSize;
 
-      for (Eint ii = -1; ii <= 1; ii++) {
-        delx = (CurrentGrid->GetCellLeftEdge(0, i + ii) + 0.5 * CurrentGrid->GetCellWidth(0, 0) -
-                pos[0]) *
-               BoxSize;
+      for (Eint ii = i_min; ii <= i_max; ii++) {
+        delx =
+            (CurrentGrid->GetCellLeftEdge(0, ii) + 0.5 * CurrentGrid->GetCellWidth(0, 0) - pos[0]) *
+            BoxSize;
 
-        index = i + ii +
-                (j + jj + (k + kk) * CurrentGrid->GetGridDimension(1)) *
-                    CurrentGrid->GetGridDimension(0);
+        index =
+            ii + (jj + kk * CurrentGrid->GetGridDimension(1)) * CurrentGrid->GetGridDimension(0);
         gas_mass =
             thisGrid->BaryonField[DensNum][index] * DensityConversion * CellVolume;  // in Msun
 
@@ -494,6 +498,12 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
         total_gas_mass += gas_mass;
       }
     }
+  }
+
+  if (total_gas_mass <= 0.0) {
+    for (dim = 0; dim < MAX_DIMENSION; dim++)
+      Accreted_angmom[dim] = 0.0;
+    return SUCCESS;
   }
 
   // specific gas angular momentum in: Mpc * km/s

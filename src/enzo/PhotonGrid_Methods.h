@@ -169,6 +169,10 @@ static Eint EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
 Eint MoveFinishedPhotonsBack(void);
 
 Real ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
+  if (RaySegNum < 0 || MyProcessorNumber != ProcessorNumber) {
+    return Real(0.0);
+  }
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   Real result = 0.0;
   Eint i, j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)

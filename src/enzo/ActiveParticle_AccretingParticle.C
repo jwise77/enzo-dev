@@ -183,7 +183,7 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
 
         // Remove mass from grid
 
-        density[index] = DensityThreshold;
+        DrainActiveParticleMassFromCell(thisGrid, data, index, density[index] - DensityThreshold);
 
       }  // i
     }  // j

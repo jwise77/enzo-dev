@@ -54,7 +54,7 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
 
   hid_t file_id, dset_id;
   hid_t float_type_id;
-  hid_t file_type_id, FILE_type_id;
+  hid_t file_type_id;
   hid_t file_dsp_id, mem_dsp_id;
 
   herr_t h5_status;
@@ -88,26 +88,6 @@ Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray
     default:
       float_type_id = enzo::hdf5_mem_type<float>();
       file_type_id = enzo::hdf5_file_type<float>();
-  }
-
-  Eint jj = sizeof(FLOAT);
-
-  switch (jj) {
-    case 4:
-      FILE_type_id = enzo::hdf5_file_type<float>();
-      break;
-
-    case 8:
-      FILE_type_id = enzo::hdf5_file_type<double>();
-      break;
-
-    case 16:
-      FILE_type_id = H5Tcopy(H5T_STD_B8BE);
-      H5Tset_size(FILE_type_id, 16);
-      break;
-
-    default:
-      enzo::print("INCORRECT FLOAT DEFINITION\n");
   }
 
   /* Set the Cell width of the root grid. */

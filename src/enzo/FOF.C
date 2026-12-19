@@ -152,8 +152,7 @@ void set_units(FOFData &AllVars) {
   AllVars.DesLinkNgb = AllVars.DesDensityNgb;
 
   if (AllVars.DesDensityNgb > AllVars.GroupMinLen) {
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      ENZO_FAIL("Must have DesDensityNgb <= GroupMinLen\n");
+    ENZO_FAIL("Must have DesDensityNgb <= GroupMinLen\n");
   }
 
   AllVars.UnitTime_in_s = AllVars.UnitLength_in_cm / AllVars.UnitVelocity_in_cm_per_s;
@@ -307,7 +306,7 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime) {
         writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
         writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
         writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Velocity dispersion", &vrms);
-        writeArrayAttribute(group_id, enzo::hdf5_mem_type<Coord>(), 3, "Center of mass", cm);
+        writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Center of mass", cm);
         writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Mean velocity [km/s]", cmv);
         writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3,
                             "Angular momentum [Mpc * km/s]", AM);

@@ -63,7 +63,6 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
 
   Real bmass, tstar;
   Eint i, j, k, index;
-  Eint NumberOfNewParticles = 0;
   Real r_float, y, x, pstar, starfraction, usn;
   Real msolar = SolarMass, mproton = mh, beta = 0.1, sqrtepssn = 2.0e24, kb = kboltz;
 
@@ -149,7 +148,8 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
 
         // Give the star mass and then remove the same from the grid.
         np->Mass = starfraction * density[index];
-        density[index] -= starfraction * density[index];
+        DrainActiveParticleMassFromCell(thisgrid_orig, supp_data, index,
+                                        starfraction * density[index]);
 
         np->type = np->GetEnabledParticleID();
         np->level = supp_data.level;
@@ -184,7 +184,7 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
     }  // ENDFOR j
   }  // ENDFOR k
 
-  return NumberOfNewParticles;
+  return SUCCESS;
 }
 
 void ActiveParticleType_SpringelHernquist::DescribeSupplementalData(

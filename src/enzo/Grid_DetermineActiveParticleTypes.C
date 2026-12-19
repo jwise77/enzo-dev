@@ -26,11 +26,15 @@
 #include "ActiveParticle.h"
 
 Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
+  if (MyProcessorNumber == ProcessorNumber && NumberOfParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
   bool present = false;
   Eint numtypes = 0;
 
-  for (Eint ptype = 0; ptype <= MAX_ACTIVE_PARTICLE_TYPES; ptype++) {
+  for (Eint ptype = 0; ptype < MAX_ACTIVE_PARTICLE_TYPES; ptype++) {
     present = false;
+    Eint count_this_type = 0;
     switch (ptype) {
       case PARTICLE_TYPE_SINGLE_STAR:
         for (Eint part = 0; part < NumberOfParticles; part++) {
@@ -38,12 +42,13 @@ Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
             continue;
           if (ParticleType[part] == ptype) {
             present = true;
-            numtypes++;
+            count_this_type++;
           }
         }
         if (present == true) {
           enzo::copy_str(ActiveParticleType[ptype], MAX_LINE_LENGTH, "PopIII");
-          SetActiveParticleTypeCounts(ptype, numtypes);
+          SetActiveParticleTypeCounts(ptype, count_this_type);
+          numtypes++;
         }
         break;
 
@@ -53,12 +58,13 @@ Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
             continue;
           if (ParticleType[part] == ptype) {
             present = true;
-            numtypes++;
+            count_this_type++;
           }
         }
         if (present == true) {
           enzo::copy_str(ActiveParticleType[ptype], MAX_LINE_LENGTH, "CenOstriker");
-          SetActiveParticleTypeCounts(ptype, numtypes);
+          SetActiveParticleTypeCounts(ptype, count_this_type);
+          numtypes++;
         }
         break;
     }

@@ -32,6 +32,9 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
+  if (MyProcessorNumber == ParentGrid.ProcessorNumber) {
+    ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  }
   //
   // checks that there is something do be done on this processor, with this pair of grids, now.
   //
@@ -101,8 +104,10 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
   //'Some' eliminates floting-point logical errors, since comparing equality of two floats
   //is dangerous.  it's 0.1 times the minimum cell size.  (where 0.1 is arbitrary,less than 1)
 
-  Some = (CellWidth[0][0] < CellWidth[1][0]) ? CellWidth[0][0] : CellWidth[1][0];
-  Some = (Some < CellWidth[2][0]) ? Some : CellWidth[2][0];
+  Some = CellWidth[0][0];
+  for (dim = 1; dim < GridRank; dim++) {
+    Some = (Some < CellWidth[dim][0]) ? Some : CellWidth[dim][0];
+  }
   Some *= 0.1;
 
   //
@@ -121,8 +126,8 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         //If you know a slicker way to do the exit, lemme know.
         //
 
-        for (dim = 0; dim < GridRank; dim++)
-          if (LeftFaceBoundaryCondition[dim] != periodic && shift[dim] != 0)
+        for (dim = 0; dim < MAX_DIMENSION; dim++)
+          if ((dim >= GridRank || LeftFaceBoundaryCondition[dim] != periodic) && shift[dim] != 0)
             SkipShift = TRUE;
 
         if (SkipShift == TRUE)
@@ -132,6 +137,10 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         // Now do the actual shifting.
         //
 
+        for (dim = 0; dim < MAX_DIMENSION; dim++) {
+          MovedSubRight[dim] = 0;
+          MovedSubLeft[dim] = 0;
+        }
         for (dim = 0; dim < GridRank; dim++) {
           MovedSubRight[dim] =
               GridRightEdge[dim] + shift[dim] * (DomainRightEdge[dim] - DomainLeftEdge[dim]);
@@ -144,7 +153,7 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         // Set up index arrays.  These will be modified based on facial overlap.
         //
 
-        for (dim = 0; dim < 3; dim++) {
+        for (dim = 0; dim < GridRank; dim++) {
           //This is used for indexing of the parent grid for zeroing purposes.
           //For communication, it will be re-set later.
           ParentDim[dim] = ParentGrid.GridDimension[dim];
@@ -171,12 +180,20 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
           ParentEndIndex[dim] = ParentStartIndex[dim] + Dim[dim] / Refinement[dim] - 1;
 
         }  //index setup
+        for (dim = GridRank; dim < MAX_DIMENSION; dim++) {
+          ParentDim[dim] = 1;
+          ParentStartIndex[dim] = 0;
+          ParentEndIndex[dim] = 0;
+          Dim[dim] = 1;
+          SubgridStartIndex[dim] = 0;
+          MHD_ProjectThisFace[dim] = FALSE;
+        }
         ThisIsAFaceProjection = FALSE;
         //
         // Compare the actual faces for overlap and whatnot.
         //
 
-        for (dim = 0; dim < 3; dim++) {
+        for (dim = 0; dim < GridRank; dim++) {
           //if the subgrids are totally disjoint, move on to the next shift.
 
           if (MovedSubRight[dim] < ParentGrid.GridLeftEdge[dim] - Some) {
@@ -193,7 +210,7 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         if (SkipShift == TRUE)
           continue;
 
-        for (dim = 0; dim < 3; dim++) {
+        for (dim = 0; dim < GridRank; dim++) {
           //Check Left Overlap.
 
           //There should be flags to only check these for certain shifts, that might save

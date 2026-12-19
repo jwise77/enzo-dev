@@ -40,7 +40,7 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
-    return SUCCESS;
+    return Real(0.0);
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   /* Find particle properties */
   FLOAT xparticle[3] = {ThisParticle->ReturnPosition()[0], ThisParticle->ReturnPosition()[1],

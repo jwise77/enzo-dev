@@ -153,7 +153,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
         if (LightBosonProblemType == 4) {
           expa = exp(-alpha * pow((x + a), 2) / sumsquare / 2.) * 50;
           expb = exp(-alpha * pow((x - a), 2) / sumsquare / 2.) * 50;
-          Real rho = expa * expa + expb * expb + expa * expb * 2 * cos(2 * k * x);
+          Real rho = expa * expa + expb * expb + expa * expb * 2 * cos(2 * k1 * x);
 
           BaryonField[RePsiNum][index] =
               25 + sin(16 * pi * x);         //expa*cos(k1*(x+a)) + expb*cos(k2*(x-a)) ;
@@ -166,7 +166,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
 
           BaryonField[ivx][index] = coef *
                                     (k1 * (expa * expa - expb * expb) -
-                                     2 * a * alpha / sumsquare * expa * expb * sin(2 * k * x)) /
+                                     2 * a * alpha / sumsquare * expa * expb * sin(2 * k1 * x)) /
                                     rho;
 
           BaryonField[ivy][index] = 0;

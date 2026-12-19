@@ -15,6 +15,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <memory>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -27,8 +28,8 @@ Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
   Eint i, OutputNumber;
   FLOAT CurrentRedshift, logaInitial, logaFinal;
-  char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
-  dummy[0] = 0;
+  char line[MAX_LINE_LENGTH];
+  std::unique_ptr<char[]> dummy(new char[MAX_LINE_LENGTH]());
 
   /* Set defaults. */
 
@@ -75,15 +76,15 @@ Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
     ret += enzo::read_param(line, "CosmologyTableLogaFinal", CosmologyTableLogaFinal);
 
     ret += enzo::read_param_indexed(line, "CosmologyOutputRedshift", CosmologyOutputRedshift);
-    if (enzo::read_param_indexed_str(line, "CosmologyOutputRedshiftName", OutputNumber, dummy,
+    if (enzo::read_param_indexed_str(line, "CosmologyOutputRedshiftName", OutputNumber, dummy.get(),
                                      MAX_LINE_LENGTH) == 1 &&
-        OutputNumber >= 0 && OutputNumber < MAX_NUMBER_OF_OUTPUT_REDSHIFTS)
-      CosmologyOutputRedshiftName[OutputNumber] = dummy;
-
-    /* If the dummy char space was used, then make another. */
-
-    if (*dummy != 0) {
-      dummy = new char[MAX_LINE_LENGTH];
+        OutputNumber >= 0 && OutputNumber < MAX_NUMBER_OF_OUTPUT_REDSHIFTS) {
+      delete[] CosmologyOutputRedshiftName[OutputNumber];
+      CosmologyOutputRedshiftName[OutputNumber] = dummy.release();
+      dummy.reset(new char[MAX_LINE_LENGTH]());
+      ret++;
+    } else if (*dummy.get() != 0) {
+      dummy[0] = '\0';
       ret++;
     }
 
@@ -138,8 +139,6 @@ Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
     if (TimeActionRedshift[i] != -1)
 
       CosmologyComputeTimeFromRedshift(TimeActionRedshift[i], &TimeActionTime[i]);
-
-  delete[] dummy;
 
   return SUCCESS;
 }

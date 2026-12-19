@@ -166,7 +166,9 @@ Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceE
   result = result0;
   radius2 = 0.0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    dx = Leaf->Position[dim] - pos[dim];
+    dx = std::fabs(Leaf->Position[dim] - pos[dim]);
+    if (RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim))
+      dx = enzo::min(dx, (DomainRightEdge[dim] - DomainLeftEdge[dim]) - dx);
     radius2 += dx * dx;
   }
 
