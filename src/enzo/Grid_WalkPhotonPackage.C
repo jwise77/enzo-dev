@@ -127,6 +127,7 @@ struct ThrRTState {
   std::vector<std::size_t> buf_off;
   std::vector<std::size_t> ifront_off;
   std::vector<Eint> touched_fids;
+  std::vector<Eint> ifront_touched_fids;
   std::vector<Eint> direct_touched_fids;
   std::vector<uint8_t> direct_touched_flag;
   std::vector<Eint> kdiss_touched_fids;
@@ -152,6 +153,7 @@ struct ThrRTState {
       kdiss_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
     }
     touched_fids.clear();
+    ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
     arena_used = 0;
@@ -174,6 +176,8 @@ struct ThrRTState {
   void reset_slots() {
     for (Eint fid : touched_fids) {
       buf_off[fid] = kRTNoSlot;
+    }
+    for (Eint fid : ifront_touched_fids) {
       ifront_off[fid] = kRTNoSlot;
     }
     for (Eint fid : direct_touched_fids) {
@@ -183,13 +187,14 @@ struct ThrRTState {
       kdiss_touched_flag[fid] = 0;
     }
     touched_fids.clear();
+    ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
     arena_used = 0;
     ifront_used = 0;
   }
 
-  std::size_t ensure_buf(Eint fid, Eint sz, int n_acc, bool need_ifront) {
+  std::size_t ensure_buf(Eint fid, Eint sz, int n_acc) {
     std::size_t off = buf_off[fid];
     if (off != kRTNoSlot)
       return off;
@@ -201,8 +206,14 @@ struct ThrRTState {
     std::memset(arena.data() + off, 0, need * sizeof(Real));
     arena_used = off + need;
     buf_off[fid] = off;
-    if (need_ifront) {
-      const std::size_t ioff = ifront_used;
+    touched_fids.push_back(fid);
+    return off;
+  }
+
+  uint8_t *ensure_ifront(Eint fid, Eint sz) {
+    std::size_t ioff = ifront_off[fid];
+    if (ioff == kRTNoSlot) {
+      ioff = ifront_used;
       const std::size_t isz = static_cast<std::size_t>(sz);
       if (ioff + isz > ifront_arena.size()) {
         ifront_arena.resize(std::max(ioff + isz, ifront_arena.size() * 2 + isz));
@@ -210,9 +221,9 @@ struct ThrRTState {
       std::memset(ifront_arena.data() + ioff, 0, isz);
       ifront_used = ioff + isz;
       ifront_off[fid] = ioff;
+      ifront_touched_fids.push_back(fid);
     }
-    touched_fids.push_back(fid);
-    return off;
+    return ifront_arena.data() + ioff;
   }
 
   void mark_direct_touch(Eint fid) {
@@ -1716,8 +1727,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                     Real *acc_kdiss = ctx.kdissH2I;
                     uint8_t *acc_ifront = nullptr;
                     if (use_buf) {
-                      const std::size_t off =
-                          thr.ensure_buf(cur_fid, ctx.size, n_acc, track_ifront);
+                      const std::size_t off = thr.ensure_buf(cur_fid, ctx.size, n_acc);
                       Real *base = thr.arena.data() + off;
                       const std::size_t szu = static_cast<std::size_t>(ctx.size);
                       acc_kph[0] = base;
@@ -1732,11 +1742,11 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                       if (kdiss_slot >= 0) {
                         acc_kdiss = base + static_cast<std::size_t>(kdiss_slot) * szu;
                       }
-                      if (track_ifront) {
-                        acc_ifront = thr.ifront_arena.data() + thr.ifront_off[cur_fid];
-                      }
                     } else {
                       thr.mark_direct_touch(cur_fid);
+                    }
+                    if (track_ifront && (type == iHI || type == XRAYS)) {
+                      acc_ifront = thr.ensure_ifront(cur_fid, ctx.size);
                     }
                     const bool no_atomic = (use_buf || nthr == 1);
 
@@ -2041,44 +2051,7 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
 
                       if (track_ifront && (type == iHI || type == XRAYS) &&
                           cur_ray.ColumnDensity > MinTauIfront) {
-                        if (use_buf) {
-                          acc_ifront[index] = 1;
-                        } else if (nthr == 1) {
-                          if (acc_kph[0][index] > cur_grid->MaximumkphIfront) {
-                            cur_grid->MaximumkphIfront = acc_kph[0][index];
-                            cur_grid->IndexOfMaximumkph = index;
-                          }
-                        } else {
-                          Real local_kph = Real(0.0);
-                          Real cur_max_kph = Real(0.0);
-#ifdef _OPENMP
-#pragma omp atomic read
-#endif
-                          local_kph = acc_kph[0][index];
-#ifdef _OPENMP
-#pragma omp atomic read
-#endif
-                          cur_max_kph = cur_grid->MaximumkphIfront;
-                          if (local_kph > cur_max_kph) {
-#ifdef _OPENMP
-#pragma omp critical(moray_max_kph)
-#endif
-                            {
-                              Real recheck_max = Real(0.0);
-#ifdef _OPENMP
-#pragma omp atomic read
-#endif
-                              recheck_max = cur_grid->MaximumkphIfront;
-                              if (local_kph > recheck_max) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-                                cur_grid->MaximumkphIfront = local_kph;
-                                cur_grid->IndexOfMaximumkph = index;
-                              }
-                            }
-                          }
-                        }
+                        acc_ifront[index] = 1;
                       }
 
                       if (RadiationPressure && dP > FLOAT(0.0) &&
@@ -2404,41 +2377,79 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
           }
         }
       }
+    }
+  }
 
-      if (track_ifront) {
+  /* Unified post-reduction I-front maximum across all CPU paths (matching GPU) */
+  if (track_ifront) {
+    std::vector<Eint> all_ifront_fids;
+    std::vector<uint8_t> ifront_seen(static_cast<std::size_t>(total_grids), 0);
+    for (int t = 0; t < rt_max_t; t++) {
+      for (Eint fid : g_thr_states[t].ifront_touched_fids) {
+        if (ifront_seen[fid] == 0) {
+          ifront_seen[fid] = 1;
+          all_ifront_fids.push_back(fid);
+        }
+      }
+    }
+    std::vector<int> ifront_contrib_threads;
+    std::vector<ReduceChunk> ifront_chunks;
+    for (Eint fid : all_ifront_fids) {
+      const Eint c_begin = static_cast<Eint>(ifront_contrib_threads.size());
+      for (int t = 0; t < rt_max_t; t++) {
+        if (g_thr_states[t].ifront_off[fid] != kRTNoSlot)
+          ifront_contrib_threads.push_back(t);
+      }
+      const Eint c_cnt = static_cast<Eint>(ifront_contrib_threads.size()) - c_begin;
+      const Eint sz = grid_ctx[fid].size;
+      for (Eint c0 = 0; c0 < sz; c0 += chunk_cells) {
+        const Eint c1 = enzo::min(c0 + chunk_cells, sz);
+        ifront_chunks.push_back({fid, c0, c1, c_begin, c_cnt, Real(0.0), INT_UNDEFINED});
+      }
+    }
+    const Eint nif_chunks = static_cast<Eint>(ifront_chunks.size());
+    if (nif_chunks > 0) {
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && nif_chunks > 1) schedule(dynamic, 1)
+#endif
+      for (Eint ci = 0; ci < nif_chunks; ci++) {
+        ReduceChunk &ic = ifront_chunks[ci];
+        const Real *dst_kph0 = grid_ctx[ic.fid].kph[0];
         Real local_max = Real(0.0);
         Eint local_idx = INT_UNDEFINED;
-        for (Eint k = 0; k < rc.contrib_count; k++) {
-          const int t = contrib_threads[rc.contrib_begin + k];
-          const uint8_t *imask =
-              g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[rc.fid];
-          for (Eint c = c0; c < c1; c++) {
-            if (imask[c] != 0 && dst_kph0[c] > local_max) {
-              local_max = dst_kph0[c];
-              local_idx = c;
+        for (Eint c = ic.c0; c < ic.c1; c++) {
+          bool marked = false;
+          for (Eint k = 0; k < ic.contrib_count; k++) {
+            const int t = ifront_contrib_threads[ic.contrib_begin + k];
+            const uint8_t *imask =
+                g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[ic.fid];
+            if (imask[c] != 0) {
+              marked = true;
+              break;
             }
           }
+          if (marked && dst_kph0[c] > local_max) {
+            local_max = dst_kph0[c];
+            local_idx = c;
+          }
         }
-        rc.max_kph = local_max;
-        rc.max_idx = local_idx;
+        ic.max_kph = local_max;
+        ic.max_idx = local_idx;
+      }
+      for (const ReduceChunk &ic : ifront_chunks) {
+        if (ic.max_idx != INT_UNDEFINED) {
+          grid *g = grid_ctx[ic.fid].g;
+          if (ic.max_kph > g->MaximumkphIfront) {
+            g->MaximumkphIfront = ic.max_kph;
+            g->IndexOfMaximumkph = ic.max_idx;
+          }
+        }
       }
     }
   }
 
   for (int t = 0; t < rt_max_t; t++) {
     g_thr_states[t].reset_slots();
-  }
-
-  if (track_ifront) {
-    for (const ReduceChunk &rc : red_chunks) {
-      if (rc.max_idx != INT_UNDEFINED) {
-        grid *g = grid_ctx[rc.fid].g;
-        if (rc.max_kph > g->MaximumkphIfront) {
-          g->MaximumkphIfront = rc.max_kph;
-          g->IndexOfMaximumkph = rc.max_idx;
-        }
-      }
-    }
   }
 
   /* Synchronize per-grid package counts */

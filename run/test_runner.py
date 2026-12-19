@@ -601,6 +601,15 @@ class EnzoTestRun(object):
         self._copy_test_files()
         self._create_run_script()
 
+    def _apply_extra_params(self):
+        extra = getattr(options, 'extra_params', None)
+        if not extra:
+            return
+        par_path = os.path.join(self.run_dir, self.test_data['run_par_file'])
+        if os.path.exists(par_path):
+            with open(par_path, 'a') as f:
+                f.write("\n" + "\n".join(extra) + "\n")
+
     def _copy_test_files(self):
         # Check for existence
         if os.path.exists(self.run_dir):
@@ -614,6 +623,7 @@ class EnzoTestRun(object):
                 if self.exe_path is not None:
                     os.symlink(os.path.realpath(self.exe_path), 
                                os.path.join(self.run_dir, self.local_exe))
+                self._apply_extra_params()
             else:
                 print("%s already exists. Skipping directory." % self.test_data['name'])
         else:
@@ -626,6 +636,7 @@ class EnzoTestRun(object):
                 if os.path.exists(symlink_path):
                     os.remove(symlink_path)
                 os.symlink(os.path.realpath(self.exe_path), symlink_path)
+            self._apply_extra_params()
 
     def _create_run_script(self):
         template_path = os.path.join(os.path.dirname(__file__), 
@@ -740,6 +751,9 @@ if __name__ == "__main__":
                       help="Number of cores to use when running tests and simulations")
     parser.add_option("--run-suffix", dest="run_suffix", default=None, metavar='str',
                       help="An optional suffix to append to the test run directory. Useful to distinguish multiple runs of a given changeset.")
+    parser.add_option("--extra-param", dest="extra_params", action="append",
+                      default=[], metavar='str',
+                      help="Append a parameter assignment line (e.g. 'HybridParallelRootGridSplit = 0') to each copied .enzo parameter file.")
     parser.add_option("", "--bitwise",
                       dest="bitwise", default=None, action="store_true", 
                       help="run bitwise comparison of fields? (trumps strict)")

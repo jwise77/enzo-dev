@@ -7,6 +7,7 @@ stored gold-standard answer caches remain 100% compatible.
 
 import glob
 import os
+import shutil
 import numpy as np
 
 from .analytical import (
@@ -422,7 +423,7 @@ def make_cosmology_sim_suite(
         yt.save_as_dataset(ds, save_filename, data)
         compare_filename = os.path.join(test_data_dir, filename)
         if generate_answers:
-            os.rename(save_filename, compare_filename)
+            shutil.move(save_filename, compare_filename)
             return
         ds_comp = yt.load(compare_filename)
         tol = default_tol if rel_tol is None else rel_tol
