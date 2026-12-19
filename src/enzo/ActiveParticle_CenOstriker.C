@@ -72,13 +72,13 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
                                                        ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
-                                 enzo::target::AccessMode::kReadOnly);
+                                 enzo::target::AccessMode::kReadWrite);
   }
   CenOstrikerGrid *thisGrid = static_cast<CenOstrikerGrid *>(thisgrid_orig);
 
   Real BaryonMass, VelocityDivergence, TotalDensity, DynamicalTime, IsothermalSoundSpeedSquared,
       JeansMass, StarFraction;
-  Real SoundSpeedConstant = 1.3095e8;
+  Real SoundSpeedConstant = enzo::phys::isothermal_sound_speed_const;
   Eint i, j, k, index, offset_y, offset_z;
 
   Real *density = thisGrid->BaryonField[data.DensNum];

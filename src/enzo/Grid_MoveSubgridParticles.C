@@ -32,6 +32,7 @@ Eint grid::MoveSubgridParticles(grid *FromGrid, Eint *Counter, PINT *X_Number, E
 
   this->RequireOnHost(enzo::target::kParticles,
                       enzo::target::AccessMode::kReadWrite); /* Error check. */
+  FromGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   if (ProcessorNumber != FromGrid->ProcessorNumber) {
     ENZO_FAIL("This routine not parallelized.\n");

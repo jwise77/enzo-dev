@@ -25,55 +25,62 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::InitializeTemperatureFieldForComptonHeating() {
+Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  if (RadiationXRayComptonHeating == FALSE)
-    return SUCCESS;
+  if (slot < 0 || slot >= MAX_NUMBER_OF_BARYON_FIELDS) {
+    ENZO_VFAIL("Invalid temporary temperature field slot {} (max={}).\n", slot,
+               MAX_NUMBER_OF_BARYON_FIELDS);
+  }
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
-  Eint TemperatureField, size = 1;
-  Real *temperature;
+  if (BaryonField[slot] != NULL) {
+    this->FreeBaryonFieldSlot(slot);
+  }
 
+  Eint size = 1;
   for (Eint dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  temperature = new Real[size];
+  BaryonField[slot] = new Real[size];
 
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
+  if (this->ComputeTemperatureField(BaryonField[slot]) == FAIL) {
+    this->FreeBaryonFieldSlot(slot);
     enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
     return FAIL;
   }
 
-  TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
-
-  BaryonField[TemperatureField] = new Real[size];
-  for (Eint i = 0; i < size; i++)
-    BaryonField[TemperatureField][i] = temperature[i];
-
-  delete[] temperature;
-
   return SUCCESS;
 }
 
-Eint grid::FinalizeTemperatureFieldForComptonHeating() {
+Eint grid::FinalizeTemporaryTemperatureField(Eint slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  if (RadiationXRayComptonHeating == FALSE)
-    return SUCCESS;
-
-  Eint TemperatureField;
-  TemperatureField = this->GetTemperatureFieldNumberForComptonHeating();
-
-  if (BaryonField[TemperatureField] != NULL) {
-    this->FreeBaryonFieldSlot(TemperatureField);
+  if (slot >= 0 && slot < MAX_NUMBER_OF_BARYON_FIELDS && BaryonField[slot] != NULL) {
+    this->FreeBaryonFieldSlot(slot);
   }
 
   return SUCCESS;
 }
 
+Eint grid::InitializeTemperatureFieldForComptonHeating() {
+  if (RadiationXRayComptonHeating == FALSE)
+    return SUCCESS;
+
+  return this->InitializeTemporaryTemperatureField(
+      this->GetTemperatureFieldNumberForComptonHeating());
+}
+
+Eint grid::FinalizeTemperatureFieldForComptonHeating() {
+  if (RadiationXRayComptonHeating == FALSE)
+    return SUCCESS;
+
+  return this->FinalizeTemporaryTemperatureField(
+      this->GetTemperatureFieldNumberForComptonHeating());
+}
+
 Eint grid::GetTemperatureFieldNumberForComptonHeating() {
-  return NumberOfBaryonFields + 1;
+  return (NumberOfBaryonFields < MAX_NUMBER_OF_BARYON_FIELDS) ? NumberOfBaryonFields : -1;
 }

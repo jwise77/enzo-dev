@@ -191,7 +191,7 @@ c              6) Check to see if star is above threshold (given
 c                 in units of M_solar)
 c
               starfraction = min(masseff, 0.9_RKIND)
-              tdyn = max(tdyn, mintdyn*3.15e7_RKIND/t1)
+              tdyn = max(tdyn, mintdyn*yr_s/t1)
 c
               call sm_star_fraction_threshold(bmass, smthresh, 0_IKIND,
      &             starfraction, sformsum, make_star)

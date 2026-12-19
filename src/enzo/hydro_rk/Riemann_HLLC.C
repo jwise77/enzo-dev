@@ -24,8 +24,8 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
   const Real ap = 0.0, am = 0.0;
 
   for (Eint n = 0; n < ActiveSize + 1; ++n) {
-    const auto sl = enzo::rk::BuildHydroSideState<false>(priml, n, Ul, Fl);
-    const auto sr = enzo::rk::BuildHydroSideState<false>(primr, n, Ur, Fr);
+    const auto sl = enzo::rk::BuildHydroSideState(priml, n, Ul, Fl);
+    const auto sr = enzo::rk::BuildHydroSideState(primr, n, Ur, Fr);
 
     const Real lam_l = enzo::min(sl.lm, sr.lm);
     const Real lam_r = enzo::max(sl.lp, sr.lp);
@@ -37,6 +37,7 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
     auto emit_star_flux = [&](const enzo::rk::HydroSideState &side, Real lam) {
       Real rho_c = side.rho * (lam - side.vx) / (lam - lam_c);
       Real p_c = side.p + side.rho * (side.vx - lam) * (side.vx - lam_c);
+      const Real p_star = p_c;
       const Real vx_c = lam_c;
       const Real vy_c = side.vy * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
       const Real vz_c = side.vz * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
@@ -44,10 +45,10 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
       Real eint_c = 0.0, h = 0.0, cs_c = 0.0, dpdrho = 0.0, dpde = 0.0;
       EOS(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, EOSType, 1);
       Fc[iD] = rho_c * vx_c;
-      Fc[iS1] = rho_c * vx_c * vx_c + p_c;
+      Fc[iS1] = rho_c * vx_c * vx_c + p_star;
       Fc[iS2] = rho_c * vy_c * vx_c;
       Fc[iS3] = rho_c * vz_c * vx_c;
-      Fc[iEtot] = rho_c * (0.5 * v2 + h) * vx_c;
+      Fc[iEtot] = (rho_c * (0.5 * v2 + eint_c) + p_star) * vx_c;
       if (DualEnergyFormalism) {
         Fc[iEint] = rho_c * eint_c * vx_c;
       }

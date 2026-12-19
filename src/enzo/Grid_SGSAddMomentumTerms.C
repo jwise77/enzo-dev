@@ -21,6 +21,7 @@
  *
 ************************************************************************/
 
+#include <cstddef>
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -29,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 /* 
  * This function adds to the SGS stress tensor (Reynolds stress component)
@@ -174,7 +176,8 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
           for (Eint s = 0; s < MAX_DIMENSION; s++)
             JacNorm += JacVel[l][s][igrid] * JacVel[l][s][igrid];
 
-        prefactor = TwoCDeltaSqr * rho[igrid] * SStarSqr / JacNorm;
+        prefactor =
+            (JacNorm > tiny_number) ? (TwoCDeltaSqr * rho[igrid] * SStarSqr / JacNorm) : Real(0.0);
 
         for (Eint l = 0; l < MAX_DIMENSION; l++) {
           Tau[SGSXX][igrid] += prefactor * JacVel[SGSX][l][igrid] * JacVel[SGSX][l][igrid];
@@ -470,10 +473,9 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
     size *= GridDimension[dim];
   }
 
+  enzo::ScratchScope scratch;
   for (Eint dim = 0; dim < 6; dim++) {
-    Tau[dim] = new Real[size];
-    for (Eint i = 0; i < size; i++)
-      Tau[dim][i] = 0.;
+    Tau[dim] = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   }
 
   // the individual terms are added/activated by a non-zero coefficient
@@ -534,10 +536,6 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
         dU[ivz][n] += MomzIncr;
         dU[iEtot][n] += EtotIncr;
       }
-
-  for (Eint dim = 0; dim < 6; dim++) {
-    delete[] Tau[dim];
-  }
 
   return SUCCESS;
 }

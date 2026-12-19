@@ -305,16 +305,16 @@ Eint gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_H
   FORTRAN_NAME(gfldproblem_localrhs)
   (rhs_Er, rhs_ec, rhs_HI, rhs_HeI, rhs_HeII, src_Er, src_ec, src_HI, src_HeI, src_HeII, time, vx,
    vy, vz, rho, ec, Er, nHI, nHeI, nHeII, Temperature, eh, kappaP, kappaE, &a, &adot, &Gamma,
-   &HFrac, &Model, &AnalyticChem, &ESpectrum, &CoolData.comp, &CoolData.comp_xray,
-   &CoolData.temp_xray, &intSigE, &intSigESigHI, &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu,
-   &intSigESigHeII, &intSigESigHeIInu, &CoolData.NumberOfTemperatureBins,
-   &CoolData.TemperatureStart, &CoolData.TemperatureEnd, RateData.k1, RateData.k2, RateData.k3,
-   RateData.k4, RateData.k5, RateData.k6, CoolData.ceHI, CoolData.ceHeI, CoolData.ceHeII,
-   CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII, CoolData.reHII,
-   CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &CoolData.piHI,
-   &CoolData.piHeI, &CoolData.piHeII, &aUnits, &DenUnits, &VelUnits, &LenUnits, &ErUnits, &ecUnits,
-   &NiUnits, &ecScale, &Nchem, &dx[0], &dx[1], &dx[2], &LocDims[0], &LocDims[1], &LocDims[2],
-   &GhDims[0][0], &GhDims[0][1], &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
+   &HFrac, &Model, &AnalyticChem, &ESpectrum, &cgs_comp, &CoolData.comp_xray, &CoolData.temp_xray,
+   &intSigE, &intSigESigHI, &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII,
+   &intSigESigHeIInu, &CoolData.NumberOfTemperatureBins, &CoolData.TemperatureStart,
+   &CoolData.TemperatureEnd, cgs_k1.data(), cgs_k2.data(), cgs_k3.data(), cgs_k4.data(),
+   cgs_k5.data(), cgs_k6.data(), cgs_ceHI.data(), cgs_ceHeI.data(), cgs_ceHeII.data(),
+   cgs_ciHI.data(), cgs_ciHeI.data(), cgs_ciHeIS.data(), cgs_ciHeII.data(), cgs_reHII.data(),
+   cgs_reHeII1.data(), cgs_reHeII2.data(), cgs_reHeIII.data(), cgs_brem.data(), &cgs_piHI,
+   &cgs_piHeI, &cgs_piHeII, &aUnits, &DenUnits, &VelUnits, &LenUnits, &ErUnits, &ecUnits, &NiUnits,
+   &ecScale, &Nchem, &dx[0], &dx[1], &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0],
+   &GhDims[0][1], &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 
@@ -334,18 +334,18 @@ Eint gFLDProblem::LocalJac(Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real 
    ecjac_HeII, HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, HeIjac_Er, HeIjac_ec, HeIjac_HI,
    HeIjac_HeI, HeIjac_HeII, HeIIjac_Er, HeIIjac_ec, HeIIjac_HI, HeIIjac_HeI, HeIIjac_HeII, time, Er,
    ec, nHI, nHeI, nHeII, eh, rho, vx, vy, vz, &Nchem, &HFrac, &Model, &ESpectrum, &ProblemType,
-   &dualenergy, &a, &adot, &CoolData.comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE,
+   &dualenergy, &a, &adot, &cgs_comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE,
    &intSigESigHI, &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII,
    &intSigESigHeIInu, &PlanckOpacityC0, &PlanckOpacityC1, &PlanckOpacityC2, &PlanckOpacityC3,
    &PlanckOpacityC4, &EnergyOpacityC0, &EnergyOpacityC1, &EnergyOpacityC2, &EnergyOpacityC3,
    &EnergyOpacityC4, &Gamma, &CoolData.NumberOfTemperatureBins, &CoolData.TemperatureStart,
-   &CoolData.TemperatureEnd, RateData.k1, RateData.k2, RateData.k3, RateData.k4, RateData.k5,
-   RateData.k6, CoolData.ceHI, CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI,
-   CoolData.ciHeIS, CoolData.ciHeII, CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2,
-   CoolData.reHeIII, CoolData.brem, &CoolData.piHI, &CoolData.piHeI, &CoolData.piHeII, &aUnits,
-   &DenUnits, &VelUnits, &LenUnits, &ErUnits, &ecUnits, &NiUnits, &ecScale, &dx[0], &dx[1], &dx[2],
-   &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1], &GhDims[1][0],
-   &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
+   &CoolData.TemperatureEnd, cgs_k1.data(), cgs_k2.data(), cgs_k3.data(), cgs_k4.data(),
+   cgs_k5.data(), cgs_k6.data(), cgs_ceHI.data(), cgs_ceHeI.data(), cgs_ceHeII.data(),
+   cgs_ciHI.data(), cgs_ciHeI.data(), cgs_ciHeIS.data(), cgs_ciHeII.data(), cgs_reHII.data(),
+   cgs_reHeII1.data(), cgs_reHeII2.data(), cgs_reHeIII.data(), cgs_brem.data(), &cgs_piHI,
+   &cgs_piHeI, &cgs_piHeII, &aUnits, &DenUnits, &VelUnits, &LenUnits, &ErUnits, &ecUnits, &NiUnits,
+   &ecScale, &dx[0], &dx[1], &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0],
+   &GhDims[0][1], &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 
@@ -430,16 +430,16 @@ Eint gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
   Real *HeIIsrc = extsrc->GetData(4);
   FORTRAN_NAME(gfldproblem_analyticinitguess)
   (Er, ec, HI, HeI, HeII, &deltat, vx, vy, vz, rho, eh, Ersrc, ecsrc, HIsrc, HeIsrc, HeIIsrc,
-   &Gamma, &HFrac, &Model, &ESpectrum, &dualenergy, &a, &adot, &CoolData.comp, &CoolData.comp_xray,
+   &Gamma, &HFrac, &Model, &ESpectrum, &dualenergy, &a, &adot, &cgs_comp, &CoolData.comp_xray,
    &CoolData.temp_xray, &intSigE, &intSigESigHI, &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu,
    &intSigESigHeII, &intSigESigHeIInu, &CoolData.NumberOfTemperatureBins,
-   &CoolData.TemperatureStart, &CoolData.TemperatureEnd, RateData.k1, RateData.k2, RateData.k3,
-   RateData.k4, RateData.k5, RateData.k6, CoolData.ceHI, CoolData.ceHeI, CoolData.ceHeII,
-   CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII, CoolData.reHII,
-   CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &aUnits, &DenUnits,
-   &VelUnits, &LenUnits, &TimeUnits, &ErUnits, &ecUnits, &NiUnits, &ecScale, &Nchem, &dx[0], &dx[1],
-   &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1], &GhDims[1][0],
-   &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
+   &CoolData.TemperatureStart, &CoolData.TemperatureEnd, cgs_k1.data(), cgs_k2.data(),
+   cgs_k3.data(), cgs_k4.data(), cgs_k5.data(), cgs_k6.data(), cgs_ceHI.data(), cgs_ceHeI.data(),
+   cgs_ceHeII.data(), cgs_ciHI.data(), cgs_ciHeI.data(), cgs_ciHeIS.data(), cgs_ciHeII.data(),
+   cgs_reHII.data(), cgs_reHeII1.data(), cgs_reHeII2.data(), cgs_reHeIII.data(), cgs_brem.data(),
+   &aUnits, &DenUnits, &VelUnits, &LenUnits, &TimeUnits, &ErUnits, &ecUnits, &NiUnits, &ecScale,
+   &Nchem, &dx[0], &dx[1], &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0],
+   &GhDims[0][1], &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 
@@ -469,15 +469,15 @@ Eint gFLDProblem::AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, R
   FORTRAN_NAME(gfldproblem_analyticresid)
   (ecres, HIres, HeIres, HeIIres, Er, ec, HI, HeI, HeII, Er0, ec0, HI0, HeI0, HeII0, &deltat, vx,
    vy, vz, rho, eh, Ersrc, ecsrc, HIsrc, HeIsrc, HeIIsrc, &Gamma, &HFrac, &Model, &dualenergy, &a,
-   &adot, &CoolData.comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE, &intSigESigHI,
+   &adot, &cgs_comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE, &intSigESigHI,
    &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII, &intSigESigHeIInu,
    &CoolData.NumberOfTemperatureBins, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-   RateData.k1, RateData.k2, RateData.k3, RateData.k4, RateData.k5, RateData.k6, CoolData.ceHI,
-   CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII,
-   CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &aUnits,
-   &DenUnits, &VelUnits, &LenUnits, &TimeUnits, &ErUnits, &ecUnits, &NiUnits, &ecScale, &Nchem,
-   &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1], &GhDims[1][0],
-   &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
+   cgs_k1.data(), cgs_k2.data(), cgs_k3.data(), cgs_k4.data(), cgs_k5.data(), cgs_k6.data(),
+   cgs_ceHI.data(), cgs_ceHeI.data(), cgs_ceHeII.data(), cgs_ciHI.data(), cgs_ciHeI.data(),
+   cgs_ciHeIS.data(), cgs_ciHeII.data(), cgs_reHII.data(), cgs_reHeII1.data(), cgs_reHeII2.data(),
+   cgs_reHeIII.data(), cgs_brem.data(), &aUnits, &DenUnits, &VelUnits, &LenUnits, &TimeUnits,
+   &ErUnits, &ecUnits, &NiUnits, &ecScale, &Nchem, &LocDims[0], &LocDims[1], &LocDims[2],
+   &GhDims[0][0], &GhDims[0][1], &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 

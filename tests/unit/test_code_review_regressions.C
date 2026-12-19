@@ -19,7 +19,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
+#include <unistd.h>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -49,13 +52,43 @@
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
 
+#include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTestHelpers.h"
 #include "cooling/RateCoolKernels.h"
+#include "hydro_rk/HydroMHDRiemannCommon.h"
+#include "ppm/PpmKernels.h"
 
 Eint SetDefaultGlobalValues(TopGridData &MetaData);
+Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
+Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+
+extern "C" void FORTRAN_NAME(cool1d_multi)(
+    Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
+    Real *HeII, Real *HeIII, Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *idual,
+    hydro_method *imethod, Eint *iexpand, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idust,
+    Eint *idim, Eint *is, Eint *ie, Eint *j, Eint *k, Eint *ih2co, Eint *ipiht, Eint *iter,
+    Eint *igammah, Real *aye, Real *redshift, Real *temstart, Real *temend, Real *z_solar,
+    Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
+    Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa,
+    Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema,
+    Real *compa, Real *gammaha, Real *comp_xraya, Real *comp_temp, Real *piHI, Real *piHeI,
+    Real *piHeII, Real *comp1, Real *comp2, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII,
+    Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
+    Real *hyd01k, Real *h2k01, Real *vibh, Real *roth, Real *rotl, Real *gpldla, Real *gphdla,
+    Real *gpldl, Real *gphdl, Real *hdltea, Real *hdlowa, Real *hdlte, Real *hdlow, Real *gaHIa,
+    Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, Eint *n_xe,
+    Real *xe_start, Real *xe_end, double *ceHI, double *ceHeI, double *ceHeII, double *ciHI,
+    double *ciHeI, double *ciHeIS, double *ciHeII, double *reHII, double *reHeII1, double *reHeII2,
+    double *reHeIII, double *brem, Eint *indixe, Real *t1, Real *t2, Real *logtem, Real *tdef,
+    double *edot, Real *tgas, Real *tgasold, Real *p2d, Real *tdust, Real *metallicity, Real *rhoH,
+    Real *inutot, Eint *iradtype, Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp,
+    Real *avgsighep, Real *avgsighe2p, Eint *iradtrans, Real *photogamma, Eint *ih2optical,
+    Eint *iciecool, Real *ciecoa, double *cieco, Eint *icmbTfloor, Eint *iClHeat, Real *clEleFra,
+    Eint *clGridRank, Eint *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4,
+    Real *clPar5, Eint *clDataSize, Real *clCooling, Real *clHeating, Eint *itmask);
 Eint InitializeCosmologyTable();
 Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
 Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
@@ -321,6 +354,486 @@ void test_c24_device_pool_concurrent_pin_free() {
   std::printf("  [PASS] C24 EnzoDevicePool concurrent host slab alloc/pin/free\n");
 }
 
+void test_param_file_roundtrip() {
+  TopGridData meta_out;
+  SetDefaultGlobalValues(meta_out);
+  meta_out.TopGridRank = 3;
+  meta_out.TopGridDims[0] = 8;
+  meta_out.TopGridDims[1] = 8;
+  meta_out.TopGridDims[2] = 8;
+  meta_out.ResubmitCommand = NULL;
+  meta_out.SimulationUUID = NULL;
+#ifdef NEW_PROBLEM_TYPES
+  ProblemTypeName = NULL;
+#endif
+  ParticleSplitterMustRefineIDFile = NULL;
+  HydroMethod = MHD_RK;
+  WriteAcceleration = 1;
+  RandomForcingMachNumber = Real(2.5);
+  SGScoeffSSu = Real(0.125);
+  SGScoeffSSb = Real(0.25);
+  SGScoeffSSemf = Real(0.375);
+  RateData.CaseBRecombination = 1;
+  StringKick = Real(1.5);
+  StringKickDimension = 2;
+  ExtraOutputs[0] = 3;
+  ExtraOutputs[1] = 7;
+  MHDLabel[0] = const_cast<char *>("Bx_test");
+
+  CellFlaggingMethod[8] = 4;
+  MinimumOverDensityForRefinement[8] = Real(12.5);
+  MinimumMassForRefinement[8] = FLOAT_UNDEFINED;
+  UsePhysicalUnit = 1;
+  GlobalDensityUnits = Real(1.0);
+  GlobalLengthUnits = Real(1.0);
+  GlobalTimeUnits = Real(1.0);
+
+  char path[128] = {0};
+  std::snprintf(path, sizeof(path), "/tmp/enzo_param_roundtrip_%ld.enzo",
+                static_cast<long>(getpid()));
+  FILE *wfp = std::fopen(path, "w");
+  ENZO_TEST_REQUIRE(wfp != nullptr);
+  ENZO_TEST_REQUIRE(WriteParameterFile(wfp, meta_out) != FAIL);
+  std::fclose(wfp);
+
+  FILE *cfp = std::fopen(path, "r");
+  ENZO_TEST_REQUIRE(cfp != nullptr);
+  std::fseek(cfp, 0, SEEK_END);
+  const long sz = std::ftell(cfp);
+  std::fseek(cfp, 0, SEEK_SET);
+  std::string dumped(static_cast<std::size_t>(sz > 0 ? sz : 0), '\0');
+  if (sz > 0) {
+    const std::size_t nread = std::fread(&dumped[0], 1, dumped.size(), cfp);
+    ENZO_TEST_REQUIRE(nread == dumped.size());
+  }
+  std::fclose(cfp);
+  ENZO_TEST_REQUIRE(dumped.find("(null)") == std::string::npos);
+
+  TopGridData meta_in;
+  SetDefaultGlobalValues(meta_in);
+  UsePhysicalUnit = 1;
+  GlobalDensityUnits = Real(1.0);
+  GlobalLengthUnits = Real(1.0);
+  GlobalTimeUnits = Real(1.0);
+  Real init_dt = Real(0.0);
+  FILE *rfp = std::fopen(path, "r");
+  ENZO_TEST_REQUIRE(rfp != nullptr);
+  ENZO_TEST_REQUIRE(ReadParameterFile(rfp, meta_in, &init_dt) != FAIL);
+  std::fclose(rfp);
+  std::remove(path);
+
+  ENZO_TEST_REQUIRE(WriteAcceleration == 1);
+  ENZO_TEST_NEAR(RandomForcingMachNumber, Real(2.5), 10);
+  ENZO_TEST_NEAR(SGScoeffSSu, Real(0.125), 10);
+  ENZO_TEST_NEAR(SGScoeffSSb, Real(0.25), 10);
+  ENZO_TEST_NEAR(SGScoeffSSemf, Real(0.375), 10);
+  ENZO_TEST_REQUIRE(RateData.CaseBRecombination == 1);
+  ENZO_TEST_NEAR(StringKick, Real(1.5), 10);
+  ENZO_TEST_REQUIRE(StringKickDimension == 2);
+  ENZO_TEST_REQUIRE(ExtraOutputs[0] == 3);
+  ENZO_TEST_REQUIRE(ExtraOutputs[1] == 7);
+  ENZO_TEST_REQUIRE(MHDLabel[0] != nullptr && std::strcmp(MHDLabel[0], "Bx_test") == 0);
+  ENZO_TEST_REQUIRE(CellFlaggingMethod[8] == 4);
+  ENZO_TEST_NEAR(MinimumOverDensityForRefinement[8], Real(12.5), 10);
+  ENZO_TEST_REQUIRE(MinimumMassForRefinement[8] == FLOAT_UNDEFINED);
+
+  delete[] MHDLabel[0];
+  MHDLabel[0] = NULL;
+  SetDefaultGlobalValues(meta_in);
+  std::printf("  [PASS] test_param_file_roundtrip\n");
+}
+
+void test_cic_primitives() {
+  Eint idx = 0;
+  Real w = Real(0.0);
+  // refine > 1 (cloudsize < cellsize): w must stay clamped to [0, 1].
+  enzo::cic::cic_index_and_weight(FLOAT(1.1), FLOAT(0.25), FLOAT(2.0), 4, idx, w);
+  ENZO_TEST_REQUIRE(w >= Real(0.0) && w <= Real(1.0));
+  enzo::cic::cic_index_and_weight(FLOAT(1.99), FLOAT(0.25), FLOAT(2.0), 4, idx, w);
+  ENZO_TEST_REQUIRE(w >= Real(0.0) && w <= Real(1.0));
+
+  const Eint dims[3] = {4, 4, 4};
+  const FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT dx = FLOAT(0.25);
+  FLOAT px_arr[1] = {FLOAT(0.30)};
+  FLOAT py_arr[1] = {FLOAT(0.30)};
+  FLOAT pz_arr[1] = {FLOAT(0.30)};
+  const FLOAT *pos[3] = {px_arr, py_arr, pz_arr};
+  Real mass[1] = {Real(2.0)};
+
+  std::vector<Real> ngp_field(64, Real(0.0));
+  enzo::cic::ngp_deposit_nd(pos, 3, 1, mass, ngp_field.data(), left, dims, dx);
+  Real ngp_sum = Real(0.0);
+  for (Real v : ngp_field) {
+    ENZO_TEST_REQUIRE(v >= Real(0.0));
+    ngp_sum += v;
+  }
+  ENZO_TEST_NEAR(ngp_sum, Real(2.0), 10);
+
+  std::vector<Real> smooth_field(64, Real(0.0));
+  ENZO_TEST_REQUIRE(enzo::cic::smooth_deposit_3d(pos, 3, 1, mass, smooth_field.data(), left, dims,
+                                                 dx, Real(0.5)) == SUCCESS);
+  Real smooth_sum = Real(0.0);
+  for (Real v : smooth_field) {
+    ENZO_TEST_REQUIRE(v >= Real(0.0));
+    smooth_sum += v;
+  }
+  ENZO_TEST_REQUIRE(smooth_sum > Real(0.0));
+
+  Eint irefflag[1] = {1};
+  std::vector<Eint> ffield(64, 0);
+  enzo::cic::cic_flag_nd(irefflag, pos, 3, 1, ffield.data(), left, dims, dx, 1);
+  Eint flagged = 0;
+  for (Eint f : ffield) {
+    flagged += (f != 0) ? 1 : 0;
+  }
+  ENZO_TEST_REQUIRE(flagged > 0);
+
+  std::vector<Real> interp_field(64, Real(3.5));
+  Real out_sum[1] = {Real(0.0)};
+  enzo::cic::cic_interp_nd(pos, 3, 1, out_sum, interp_field.data(), left, dims, dx);
+  ENZO_TEST_NEAR(out_sum[0], Real(3.5), 10);
+  std::printf("  [PASS] test_cic_primitives\n");
+}
+
+void test_eos_riemann_and_ppm_idiff() {
+  // EnzoEOS::magnetic_specific with bz == 0
+  const Real rho = Real(2.0);
+  const Real bx = Real(3.0);
+  const Real by = Real(4.0);
+  const Real emag = enzo::eos::magnetic_specific(rho, bx, by, Real(0.0), true);
+  ENZO_TEST_NEAR(emag, Real(6.25), 10);
+  ENZO_TEST_REQUIRE(enzo::eos::magnetic_specific(rho, bx, by, Real(0.0), false) == Real(0.0));
+
+  // HydroMHDRiemannCommon with EOSType > 0 (isothermal EOS)
+  TopGridData meta;
+  SetDefaultGlobalValues(meta);
+  EOSType = 3;
+  EOSSoundSpeed = Real(1.5);
+  DualEnergyFormalism = 0;
+  Real prim_rows[5][1] = {{Real(2.0)}, {Real(999.0)}, {Real(0.5)}, {Real(0.0)}, {Real(0.0)}};
+  Real *prim[5] = {prim_rows[0], prim_rows[1], prim_rows[2], prim_rows[3], prim_rows[4]};
+  Real U[16] = {};
+  Real F[16] = {};
+  const enzo::rk::HydroSideState hs = enzo::rk::BuildHydroSideState(prim, 0, U, F);
+  ENZO_TEST_NEAR(hs.cs, Real(1.5), 10);
+  ENZO_TEST_NEAR(hs.p, Real(2.0) * Real(1.5) * Real(1.5), 10);
+  EOSType = 0;
+
+  // PPM_DE idiff == 2: s = -fortran_sign(1.0, dp1) == -1.0 when dp1 > 0.
+  const Real p_m2 = Real(1.0), p_m1 = Real(1.0), p_p1 = Real(3.0), p_p2 = Real(3.0);
+  const Real d_m2 = Real(1.0), d_p2 = Real(1.0), d_ism = Real(1.0), d_isp = Real(1.0);
+  const Real p_is = Real(1.0), p_isp = Real(3.0);
+  const Real e_m2 = Real(1.5), e_m1 = Real(1.5), e_p1 = Real(4.5), e_p2 = Real(4.5);
+  const Real u_m1 = Real(0.0), u_p1 = Real(0.0), u_ism = Real(0.0), u_isp = Real(0.0);
+  const Real gamma = Real(5.0 / 3.0);
+  const Real tiny_v = Real(1.0e-20);
+  const auto ft = enzo::ppm::ppm_calcdiss_flattemp_cell(
+      d_m2, d_p2, d_ism, d_isp, p_m2, p_m1, p_p1, p_p2, p_is, p_isp, e_m2, e_m1, e_p1, e_p2, u_m1,
+      u_p1, u_ism, u_isp, gamma, tiny_v, 0, 2);
+
+  const Real Z =
+      std::sqrt((std::max(p_p2, p_m2) + Real(0.5) * (p_p2 + p_m2) * (gamma - Real(1.0))) /
+                std::max(Real(1.0) / d_p2, Real(1.0) / d_m2));
+  const Real s_expected = Real(-1.0);
+  const Real ZE_neg = s_expected * Z / d_ism + u_ism + tiny_v;
+  const Real cj2s = std::sqrt(gamma * p_isp / d_isp);
+  const Real kt_neg = std::abs((ZE_neg - u_isp + s_expected * cj2s) / ZE_neg);
+  const Real kap_neg = std::max(Real(0.0), (kt_neg - Real(2.0)) / (kt_neg + Real(0.01)));
+  ENZO_TEST_NEAR(ft.kappa, kap_neg, 20);
+  std::printf("  [PASS] test_eos_riemann_and_ppm_idiff\n");
+}
+
+void test_jhw_metal_cooling_parity_and_edge_cases() {
+  TopGridData meta;
+  SetDefaultGlobalValues(meta);
+  ComovingCoordinates = 0;
+  RadiationFieldRedshift = Real(-1.0);
+
+  const Eint nratec = 5;
+  const Eint n_xe = 4;
+  CoolData.NumberOfTemperatureBins = nratec;
+  CoolData.TemperatureStart = Real(10.0);
+  CoolData.TemperatureEnd = Real(1.0e6);
+  CoolData.NumberOfElectronFracBins = n_xe;
+  CoolData.ElectronFracStart = Real(1.0e-4);
+  CoolData.ElectronFracEnd = Real(1.0e-1);
+  CoolData.HydrogenFractionByMass = Real(0.76);
+  CoolData.SolarMetalFractionByMass = Real(0.02041);
+  CoolData.comp = Real(0.0);
+  CoolData.comp_xray = Real(0.0);
+  CoolData.temp_xray = Real(0.0);
+  CoolData.gammah = Real(0.0);
+  CoolData.piHI = Real(0.0);
+  CoolData.piHeI = Real(0.0);
+  CoolData.piHeII = Real(0.0);
+
+  RateData.NumberOfTemperatureBins = nratec;
+  RateData.TemperatureStart = Real(10.0);
+  RateData.TemperatureEnd = Real(1.0e6);
+  RateData.NumberOfDustTemperatureBins = 2;
+  RateData.DustTemperatureStart = Real(1.0);
+  RateData.DustTemperatureEnd = Real(1500.0);
+  RateData.k24 = Real(0.0);
+  RateData.k25 = Real(0.0);
+  RateData.k26 = Real(0.0);
+
+  std::vector<Real> zeros(nratec, Real(0.0));
+  std::vector<Real> metal_tab(nratec * n_xe, Real(0.0));
+  for (Eint jx = 0; jx < n_xe; ++jx) {
+    for (Eint it = 0; it < nratec; ++it) {
+      metal_tab[jx * nratec + it] = Real(1.0) + Real(0.35) * static_cast<Real>(it) +
+                                    Real(2.9) * static_cast<Real>(jx) +
+                                    Real(0.17) * static_cast<Real>(it * jx);
+    }
+  }
+  CoolData.ceHI = zeros.data();
+  CoolData.ceHeI = zeros.data();
+  CoolData.ceHeII = zeros.data();
+  CoolData.ciHI = zeros.data();
+  CoolData.ciHeI = zeros.data();
+  CoolData.ciHeIS = zeros.data();
+  CoolData.ciHeII = zeros.data();
+  CoolData.reHII = zeros.data();
+  CoolData.reHeII1 = zeros.data();
+  CoolData.reHeII2 = zeros.data();
+  CoolData.reHeIII = zeros.data();
+  CoolData.brem = zeros.data();
+  CoolData.metals = metal_tab.data();
+
+  const Eint dims[3] = {1, 1, 1};
+  const Eint start[3] = {0, 0, 0};
+  const Eint end[3] = {0, 0, 0};
+  const enzo::cooling::RateCoolParams p = enzo::cooling::build_rate_cool_params(
+      dims, start, end, 3, Real(0.01), Real(1.0), Real(1.0), Real(1.0), Real(1.0), Real(1.0),
+      Real(1.0), Real(1.0), 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, Real(0.0), Real(0.0), Real(0.0), 1);
+
+  // comp2 < temstart -> clamped logtcmb (tcmb_idx == 0, dlogTcmb == 0)
+  ENZO_TEST_REQUIRE(p.comp2 < p.temstart);
+  ENZO_TEST_REQUIRE(p.tcmb_idx == 0);
+  ENZO_TEST_NEAR(p.dlogTcmb, Real(0.0), 10);
+
+  enzo::cooling::RateCoolTableView tv{};
+  tv.ceHI = zeros.data();
+  tv.ceHeI = zeros.data();
+  tv.ceHeII = zeros.data();
+  tv.ciHI = zeros.data();
+  tv.ciHeI = zeros.data();
+  tv.ciHeIS = zeros.data();
+  tv.ciHeII = zeros.data();
+  tv.reHII = zeros.data();
+  tv.reHeII1 = zeros.data();
+  tv.reHeII2 = zeros.data();
+  tv.reHeIII = zeros.data();
+  tv.brem = zeros.data();
+  tv.metals = metal_tab.data();
+
+  // Pick tgas so (ln(tgas)-logtem0)/dlogtem = 2.7 (idx=2, tdef=0.7) and logtem > 9.7859,
+  // and xe = de/d so (ln(xe)-logxe0)/dlogxea = 1.3 (xe_idx=1, dlogxe=0.3).
+  const Real d_val = Real(1.0);
+  const Real xe_target = CoolData.ElectronFracStart * std::exp(Real(1.3) * p.dlogxea);
+  const Real de_val = d_val * xe_target;
+  const Real hi_val = Real(0.76) * d_val - de_val;
+  const Real hii_val = de_val;
+  const Real hei_val = Real(0.24) * d_val;
+  const Real heii_val = Real(0.0);
+  const Real heiii_val = Real(0.0);
+  const Real metal_val = Real(0.02) * d_val;
+  const Real n_tot = Real(0.25) * hei_val + hi_val + hii_val + de_val + metal_val / Real(16.0);
+  const Real tgas_target = p.temstart * std::exp(Real(2.7) * p.dlogtem);
+  const Real ge_val = (n_tot * tgas_target) / (p.utem * (p.gamma - Real(1.0)) * d_val);
+  const Real e_val = ge_val;
+
+  const auto cpp_out = enzo::cooling::rc_eval_cool_multi_cell(
+      tv, p, d_val, e_val, ge_val, Real(0.0), de_val, hi_val, hii_val, hei_val, heii_val, heiii_val,
+      Real(0.0), Real(0.0), Real(0.0), Real(0.0), metal_val, Real(0.0), 0.0, Real(0.0), 1);
+
+  Real f_d = d_val, f_e = e_val, f_ge = ge_val, f_u = Real(0.0), f_v = Real(0.0), f_w = Real(0.0);
+  Real f_de = de_val, f_hi = hi_val, f_hii = hii_val, f_hei = hei_val, f_heii = heii_val;
+  Real f_heiii = heiii_val, f_hm = Real(0.0), f_h2i = Real(0.0), f_h2ii = Real(0.0);
+  Real f_di = Real(0.0), f_dii = Real(0.0), f_hdi = Real(0.0), f_metal = metal_val;
+  Eint in = 1, jn = 1, kn = 1, f_nratec = nratec, idual = 1, iexpand = 0, ispecies = 1;
+  Eint imetal = 1, imcool = 1, idust = 0, idim = 3, is = 0, ie = 0, jj = 1, kk = 1;
+  Eint ih2co = 0, ipiht = 0, iter = 1, igammah = 0, n_xe_f = n_xe, iradtype = 0, nfreq = 1;
+  Eint imetalregen = 0, iradshield = 0, iradtrans = 0, ih2optical = 0, iciecool = 0;
+  Eint icmbTfloor = 0, iClHeat = 0, clGridRank = 0, clDataSize = 1;
+  Eint clGridDim[5] = {1, 1, 1, 1, 1};
+  hydro_method imethod = PPM_DirectEuler;
+  Real aye = Real(1.0), redshift = Real(0.0), temstart = p.temstart, temend = p.temend;
+  Real z_solar = p.z_solar, utem = p.utem, uxyz = Real(1.0), uaye = Real(1.0), urho = Real(1.0);
+  Real utim = Real(1.0), eta1 = Real(0.0), eta2 = Real(0.0), gamma = p.gamma;
+  Real compa = Real(0.0), gammaha = Real(0.0), comp_xraya = Real(0.0), comp_temp = Real(0.0);
+  Real piHI = Real(0.0), piHeI = Real(0.0), piHeII = Real(0.0), comp1 = p.comp1, comp2 = p.comp2;
+  Real xe_start = CoolData.ElectronFracStart, xe_end = CoolData.ElectronFracEnd;
+  Real avgsighp = Real(0.0), avgsighep = Real(0.0), avgsighe2p = Real(0.0), photogamma = Real(0.0);
+  Real inutot = Real(0.0), clEleFra = Real(0.0), clP1 = Real(0.0), clP2 = Real(0.0);
+  Real clP3 = Real(0.0), clP4 = Real(0.0), clP5 = Real(0.0), clCool = Real(0.0), clHeat = Real(0.0);
+  Real s1[1] = {Real(0.0)};
+  double ce8[1] = {0.0};
+  double f_edot[1] = {0.0}, f_cieco[1] = {0.0};
+  Eint indixe[1] = {0}, itmask[1] = {TRUE};
+  Real t1[1] = {}, t2[1] = {}, logtem[1] = {}, tdef[1] = {}, tgas[1] = {}, tgasold[1] = {};
+  Real p2d[1] = {}, tdust[1] = {}, met_arr[1] = {}, rhoH[1] = {};
+
+  FORTRAN_NAME(cool1d_multi)(
+      &f_d, &f_e, &f_ge, &f_u, &f_v, &f_w, &f_de, &f_hi, &f_hii, &f_hei, &f_heii, &f_heiii, &in,
+      &jn, &kn, &f_nratec, &idual, &imethod, &iexpand, &ispecies, &imetal, &imcool, &idust, &idim,
+      &is, &ie, &jj, &kk, &ih2co, &ipiht, &iter, &igammah, &aye, &redshift, &temstart, &temend,
+      &z_solar, &utem, &uxyz, &uaye, &urho, &utim, &eta1, &eta2, &gamma, zeros.data(), zeros.data(),
+      zeros.data(), zeros.data(), zeros.data(), zeros.data(), zeros.data(), zeros.data(),
+      zeros.data(), zeros.data(), zeros.data(), zeros.data(), &compa, &gammaha, &comp_xraya,
+      &comp_temp, &piHI, &piHeI, &piHeII, &comp1, &comp2, &f_hm, &f_h2i, &f_h2ii, &f_di, &f_dii,
+      &f_hdi, &f_metal, zeros.data(), zeros.data(), zeros.data(), zeros.data(), zeros.data(), s1,
+      s1, s1, s1, s1, zeros.data(), zeros.data(), s1, s1, zeros.data(), zeros.data(), s1, s1,
+      zeros.data(), zeros.data(), zeros.data(), zeros.data(), zeros.data(), zeros.data(),
+      metal_tab.data(), &n_xe_f, &xe_start, &xe_end, ce8, ce8, ce8, ce8, ce8, ce8, ce8, ce8, ce8,
+      ce8, ce8, ce8, indixe, t1, t2, logtem, tdef, f_edot, tgas, tgasold, p2d, tdust, met_arr, rhoH,
+      &inutot, &iradtype, &nfreq, &imetalregen, &iradshield, &avgsighp, &avgsighep, &avgsighe2p,
+      &iradtrans, &photogamma, &ih2optical, &iciecool, zeros.data(), f_cieco, &icmbTfloor, &iClHeat,
+      &clEleFra, &clGridRank, clGridDim, &clP1, &clP2, &clP3, &clP4, &clP5, &clDataSize, &clCool,
+      &clHeat, itmask);
+
+  ENZO_TEST_REQUIRE(cpp_out.edot != 0.0 && std::isfinite(cpp_out.edot));
+  ENZO_TEST_NEAR(static_cast<Real>(cpp_out.edot), static_cast<Real>(f_edot[0]), Real(50));
+
+  // RateCoolKernels edge cases: (a) dt == 0, (b) tgas > temend 3-body H2, (c) Z == 0 Cloudy.
+  CoolData.ceHI = CoolData.ceHeI = CoolData.ceHeII = CoolData.ciHI = CoolData.ciHeI = NULL;
+  CoolData.ciHeIS = CoolData.ciHeII = CoolData.reHII = CoolData.reHeII1 = NULL;
+  CoolData.reHeII2 = CoolData.reHeIII = CoolData.brem = CoolData.metals = NULL;
+
+  std::vector<Real> ones(nratec, Real(1.0e-12));
+  enzo::cooling::RateCoolTableView tv2 = tv;
+  tv2.k1 = ones.data();
+  tv2.k2 = ones.data();
+  tv2.k3 = ones.data();
+  tv2.k4 = ones.data();
+  tv2.k5 = ones.data();
+  tv2.k6 = ones.data();
+  tv2.k7 = ones.data();
+  tv2.k8 = ones.data();
+  tv2.k9 = ones.data();
+  tv2.k10 = ones.data();
+  tv2.k11 = ones.data();
+  tv2.k12 = ones.data();
+  tv2.k13 = ones.data();
+  tv2.k14 = ones.data();
+  tv2.k15 = ones.data();
+  tv2.k16 = ones.data();
+  tv2.k17 = ones.data();
+  tv2.k18 = ones.data();
+  tv2.k19 = ones.data();
+  tv2.k22 = ones.data();
+  std::vector<Real> k13dd_buf(nratec * 7, Real(1.0e-12));
+  tv2.k13dd = k13dd_buf.data();
+  tv2.ncrn = ones.data();
+  tv2.ncrd1 = ones.data();
+  tv2.ncrd2 = ones.data();
+  tv2.gaHI = ones.data();
+  tv2.gaH2 = ones.data();
+  tv2.gaHe = ones.data();
+  tv2.gaHp = ones.data();
+  tv2.gael = ones.data();
+  tv2.gphdl = ones.data();
+  tv2.cieco = ones.data();
+  tv2.hdlte = ones.data();
+  tv2.hdlow = ones.data();
+  tv2.gasgr = ones.data();
+
+  enzo::cooling::RateCoolParams p_zero_dt = p;
+  p_zero_dt.dt = Real(0.0);
+  p_zero_dt.imcool = 0;
+  p_zero_dt.imetal = 0;
+  enzo::cooling::StiffCellWorkItem st{};
+  st.d = Real(1.0);
+  st.ge = Real(1.0);
+  st.e = Real(1.0);
+  st.de = Real(0.1);
+  st.HI = Real(0.66);
+  st.HII = Real(0.1);
+  st.HeI = Real(0.24);
+  st.HeII = Real(1.0e-6);
+  st.HeIII = Real(1.0e-8);
+  ENZO_TEST_REQUIRE(enzo::cooling::rc_advance_rate_cool_cell(
+                        tv2, p_zero_dt, st, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+                        Real(0.0), 0.0, Real(0.0), 1, 10) == true);
+  ENZO_TEST_REQUIRE(std::isfinite(st.e) && std::isfinite(st.HI) && std::isfinite(st.de));
+
+  enzo::cooling::RateCoolParams p_3b = p;
+  p_3b.dt = Real(1.0e-4);
+  p_3b.ispecies = 2;
+  p_3b.ithreebody = 0;
+  p_3b.imcool = 0;
+  p_3b.imetal = 0;
+  p_3b.dom = Real(2.0e8);
+  p_3b.ipiht = 1;
+  p_3b.piHI = Real(1.0e-8);
+  p_3b.coolunit = Real(1.0);
+  enzo::cooling::StiffCellWorkItem st3b{};
+  st3b.d = Real(1.0);
+  st3b.HI = Real(0.6);
+  st3b.HII = Real(0.05);
+  st3b.de = Real(0.05);
+  st3b.HeI = Real(0.24);
+  st3b.HeII = Real(1.0e-6);
+  st3b.HeIII = Real(1.0e-8);
+  st3b.HM = Real(1.0e-6);
+  st3b.H2I = Real(0.11);
+  st3b.H2II = Real(1.0e-6);
+  st3b.ge = (Real(2.0) * p_3b.temend) / (p_3b.utem * (p_3b.gamma - Real(1.0)));
+  st3b.e = st3b.ge;
+  enzo::cooling::rc_advance_rate_cool_cell(tv2, p_3b, st3b, Real(0.0), Real(0.0), Real(0.0),
+                                           Real(0.0), Real(0.0), Real(0.0), 0.0, Real(0.0), 1, 10);
+  ENZO_TEST_REQUIRE(std::isfinite(st3b.e) && std::isfinite(st3b.dtit) && std::isfinite(st3b.HI) &&
+                    std::isfinite(st3b.H2I));
+
+  // Cloudy Z == 0 safety
+  Real cl_p0[2] = {Real(1.0), Real(8.0)};
+  Real cl_p1[2] = {Real(-4.0), Real(4.0)};
+  Real cl_p2[2] = {Real(-4.0), Real(0.0)};
+  Real cl_cool[8] = {Real(-22.0), Real(-21.5), Real(-22.0), Real(-21.5),
+                     Real(-21.0), Real(-20.5), Real(-21.0), Real(-20.5)};
+  enzo::cooling::RateCoolTableView tv_cl{};
+  tv_cl.cl_rank = 3;
+  tv_cl.cl_dim[0] = 2;
+  tv_cl.cl_dim[1] = 2;
+  tv_cl.cl_dim[2] = 2;
+  tv_cl.cl_dpar[0] = Real(7.0);
+  tv_cl.cl_dpar[1] = Real(8.0);
+  tv_cl.cl_dpar[2] = Real(4.0);
+  tv_cl.cl_par[0] = cl_p0;
+  tv_cl.cl_par[1] = cl_p1;
+  tv_cl.cl_par[2] = cl_p2;
+  tv_cl.cl_cooling = cl_cool;
+  tv_cl.cl_data_size = 8;
+  const Real edot_z0 = enzo::cooling::rc_cloudy_edot(tv_cl, p, Real(1.0), Real(0.1), Real(0.76),
+                                                     Real(0.0), Real(10.0));
+  ENZO_TEST_REQUIRE(std::isfinite(edot_z0));
+  SetDefaultGlobalValues(meta);
+  std::printf("  [PASS] test_jhw_metal_cooling_parity_and_edge_cases\n");
+}
+
+void test_omp_parallel_exception_guard() {
+  enzo_omp::ParallelExceptionGuard guard;
+#ifdef _OPENMP
+#pragma omp parallel num_threads(2)
+#endif
+  {
+    guard.run([&]() -> Eint {
+      ENZO_FAIL("simulated failure inside parallel region");
+      return SUCCESS;
+    });
+  }
+  ENZO_TEST_REQUIRE(guard.failed());
+  bool caught = false;
+  try {
+    guard.check_or_rethrow();
+  } catch (const EnzoFatalException &) {
+    caught = true;
+  }
+  ENZO_TEST_REQUIRE(caught);
+  std::printf("  [PASS] test_omp_parallel_exception_guard\n");
+}
+
 }  // namespace
 
 int main() {
@@ -330,6 +843,11 @@ int main() {
   test_c5_cloudy_5d_axis4_bisection();
   test_c7_c26_cosmology_table();
   test_c24_device_pool_concurrent_pin_free();
+  test_param_file_roundtrip();
+  test_cic_primitives();
+  test_eos_riemann_and_ppm_idiff();
+  test_jhw_metal_cooling_parity_and_edge_cases();
+  test_omp_parallel_exception_guard();
   std::printf("ALL test_code_review_regressions PASSED!\n");
   return 0;
 }

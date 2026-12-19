@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -33,6 +34,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 // Function prototypes
@@ -96,6 +98,17 @@ Eint grid::RotatingSphereInitializeGrid(
     Real RotatingSphereSpinParameter, Real RotatingSphereAngularMomentumExponent,
     Eint RotatingSphereUseTurbulence, Real RotatingSphereTurbulenceRMS,
     Real RotatingSphereRedshift) {
+  std::string turbulence_text;
+  if (RotatingSphereUseTurbulence) {
+    if (!enzo::read_text_file_rank0_bcast("turbulence.in", turbulence_text)) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print("Could not open file 'turbulence.in', which is needed for turbulence.\n");
+        enzo::print("If it is not here, try running the file 'turbulence_generator.py'.\n");
+      }
+      ENZO_FAIL("Could not open file 'turbulence.in'.\n");
+    }
+  }
+
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -273,33 +286,19 @@ Eint grid::RotatingSphereInitializeGrid(
   Real ***turbulence_field_vz = NULL;
 
   if (RotatingSphereUseTurbulence) {
-    FILE *inf;
-    inf = fopen("turbulence.in", "r");
-
-    if (inf == NULL) {
-      enzo::print("Could not open file 'turbulence.in', which is needed for turbulence.\n");
-      enzo::print("If it is not here, try running the file 'turbulence_generator.py'.\n");
-      exit(1);
-    }
+    enzo::MemoryLineReader reader(turbulence_text);
 
     // Read in comments and the first two lines (the dimension and the grid size)
     Eint lines_read = 0;
-    size_t line_length = 80;
-
     Eint pert_dim = 0;
+    char line[MAX_LINE_LENGTH];
 
-    char *line = NULL;
-
-    while (lines_read < 2) {
-      getline(&line, &line_length, inf);
-
+    while (lines_read < 2 && reader.getline(line, sizeof(line))) {
       if (line[0] != '#') {
         if (lines_read == 0) {
           enzo::scan_values(line, pert_dim);
           lines_read++;
-        }
-
-        else {
+        } else {
           enzo::scan_values(line, pert_size_x, pert_size_y, pert_size_z);
           lines_read++;
         }
@@ -335,7 +334,10 @@ Eint grid::RotatingSphereInitializeGrid(
         }
 
     // Read in the turbulence.
-    while (getline(&line, &line_length, inf) != -1) {
+    while (reader.getline(line, sizeof(line))) {
+      if (line[0] == '#' || line[0] == '\n' || line[0] == '\r' || line[0] == '\0') {
+        continue;
+      }
       Eint x = 0, y = 0, z = 0;
       Real vx = 0.0, vy = 0.0, vz = 0.0;
 

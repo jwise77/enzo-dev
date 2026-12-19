@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <type_traits>
 
@@ -59,8 +61,17 @@ inline MPI_Datatype mpi_type() noexcept {
 
 template <typename T>
 inline int mpi_count(T n) noexcept {
-  assert(n >= 0 && static_cast<std::uint64_t>(n) <=
-                       static_cast<std::uint64_t>(std::numeric_limits<int>::max()));
+  if constexpr (std::is_signed_v<T>) {
+    if (n < T(0)) {
+      std::fprintf(stderr, "enzo::mpi_count: negative count %lld\n", static_cast<long long>(n));
+      std::abort();
+    }
+  }
+  if (static_cast<std::uint64_t>(n) > static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+    std::fprintf(stderr, "enzo::mpi_count: count %llu exceeds INT_MAX\n",
+                 static_cast<unsigned long long>(n));
+    std::abort();
+  }
   return static_cast<int>(n);
 }
 #endif  // USE_MPI

@@ -369,6 +369,8 @@ class enzo_timer {
 };
 
 inline void start(enzo_timer *timer, const char *name) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif
@@ -376,6 +378,8 @@ inline void start(enzo_timer *timer, const char *name) {
 }
 
 inline void stop(enzo_timer *timer, const char *name) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif
@@ -383,6 +387,8 @@ inline void stop(enzo_timer *timer, const char *name) {
 }
 
 inline void write_out(enzo_timer *timer, int cycle) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif
@@ -390,6 +396,8 @@ inline void write_out(enzo_timer *timer, int cycle) {
 }
 
 inline void create(enzo_timer *timer, const char *name) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif
@@ -397,6 +405,8 @@ inline void create(enzo_timer *timer, const char *name) {
 }
 
 inline void add_cells_to_level(enzo_timer *timer, int level, double cells) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif
@@ -404,6 +414,8 @@ inline void add_cells_to_level(enzo_timer *timer, int level, double cells) {
 }
 
 inline void add_grids_to_level(enzo_timer *timer, int level, long int grids) {
+  if (timer == NULL)
+    return;
 #ifdef _OPENMP
 #pragma omp masked
 #endif

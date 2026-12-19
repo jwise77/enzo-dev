@@ -45,9 +45,9 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
   Real *cr, *Bx, *By, *Bz, B2 = 0.0, crOld, dCRdt, dCRdt_tan, kappa;
   Real dEcrdy_x = 0.0, dEcrdz_x = 0.0, dEcrdx_y = 0.0, dEcrdz_y = 0.0, dEcrdx_z = 0.0,
        dEcrdy_z = 0.0;
-  Real bx_xface, by_xface, bz_xface;
-  Real bx_yface, by_yface, bz_yface;
-  Real bx_zface, by_zface, bz_zface;
+  Real bx_xface = 0.0, by_xface = 0.0, bz_xface = 0.0;
+  Real bx_yface = 0.0, by_yface = 0.0, bz_yface = 0.0;
+  Real bx_zface = 0.0, by_zface = 0.0, bz_zface = 0.0;
 
   Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
                             (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
@@ -67,8 +67,12 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
   Real *dEcrdx = scratch.alloc_zeroed<Real>(n_cells);
   Real *dEcrdy = scratch.alloc_zeroed<Real>(n_cells);
   Real *dEcrdz = scratch.alloc_zeroed<Real>(n_cells);
-  Real *BdotDelEcr = scratch.alloc_zeroed<Real>(n_cells);
-  Real *BdotDelEcr_tan = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fx = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fy = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fz = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fx_tan = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fy_tan = scratch.alloc_zeroed<Real>(n_cells);
+  Real *Fz_tan = scratch.alloc_zeroed<Real>(n_cells);
   Real *bx = scratch.alloc_zeroed<Real>(n_cells);
   Real *by = scratch.alloc_zeroed<Real>(n_cells);
   Real *bz = scratch.alloc_zeroed<Real>(n_cells);
@@ -89,28 +93,29 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
   }
+  for (idx = 0; idx < size; idx++) {
+    B2 = Bx[idx] * Bx[idx] + By[idx] * By[idx] + Bz[idx] * Bz[idx];
+    if (B2 > tiny_number) {
+      const Real b_inv = Real(1.0) / enzo::sqrt(B2);
+      bx[idx] = Bx[idx] * b_inv;
+      by[idx] = By[idx] * b_inv;
+      bz[idx] = Bz[idx] * b_inv;
+    } else {
+      bx[idx] = Real(0.0);
+      by[idx] = Real(0.0);
+      bz[idx] = Real(0.0);
+    }
+  }
+
   /* Compute CR fluxes at each cell face. */
   for (k = GridStart[2]; k <= GridEnd[2]; k++)
     for (j = GridStart[1]; j <= GridEnd[1]; j++)
       for (i = GridStart[0]; i <= GridEnd[0]; i++) {
         idx = ELT(i, j, k);
 
-        B2 = Bx[idx] * Bx[idx] + By[idx] * By[idx] + Bz[idx] * Bz[idx];
-        bx[idx] = Bx[idx] / sqrt(B2);
-        by[idx] = By[idx] / sqrt(B2);
-        bz[idx] = Bz[idx] / sqrt(B2);
-
         bx_xface = 0.5 * (bx[idx] + bx[ELT(i - 1, j, k)]);
         by_xface = 0.5 * (by[idx] + by[ELT(i - 1, j, k)]);
         bz_xface = 0.5 * (bz[idx] + bz[ELT(i - 1, j, k)]);
-
-        bx_yface = 0.5 * (bx[idx] + bx[ELT(i, j - 1, k)]);
-        by_yface = 0.5 * (by[idx] + by[ELT(i, j - 1, k)]);
-        bz_yface = 0.5 * (bz[idx] + bz[ELT(i, j - 1, k)]);
-
-        bx_zface = 0.5 * (bx[idx] + bx[ELT(i, j, k - 1)]);
-        by_zface = 0.5 * (by[idx] + by[ELT(i, j, k - 1)]);
-        bz_zface = 0.5 * (bz[idx] + bz[ELT(i, j, k - 1)]);
 
         // CR flux through x-face
         dEcrdx[idx] = (cr[ELT(i, j, k)] - cr[ELT(i - 1, j, k)]) / dx[0];
@@ -128,11 +133,14 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
                   cr[ELT(i - 1, j, k)] - cr[ELT(i - 1, j, k - 1)]));
           dEcrdz_x /= dx[2];
         }
-        BdotDelEcr[idx] = bx_xface * dEcrdx[idx];
-        BdotDelEcr_tan[idx] = by_xface * dEcrdy_x + bz_xface * dEcrdz_x;
+        Fx[idx] = bx_xface * bx_xface * dEcrdx[idx];
+        Fx_tan[idx] = bx_xface * (by_xface * dEcrdy_x + bz_xface * dEcrdz_x);
 
         // CR flux through y-face
         if (GridRank > 1) {
+          bx_yface = 0.5 * (bx[idx] + bx[ELT(i, j - 1, k)]);
+          by_yface = 0.5 * (by[idx] + by[ELT(i, j - 1, k)]);
+          bz_yface = 0.5 * (bz[idx] + bz[ELT(i, j - 1, k)]);
           dEcrdy[idx] = (cr[ELT(i, j, k)] - cr[ELT(i, j - 1, k)]) / dx[1];
           dEcrdx_y = mcd(
               mcd(cr[ELT(i + 1, j, k)] - cr[ELT(i, j, k)], cr[ELT(i, j, k)] - cr[ELT(i - 1, j, k)]),
@@ -147,12 +155,15 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
                                cr[ELT(i, j - 1, k)] - cr[ELT(i, j - 1, k - 1)]));
             dEcrdz_y /= dx[2];
           }
-          BdotDelEcr[idx] += by_yface * dEcrdy[idx];
-          BdotDelEcr_tan[idx] += (bx_yface * dEcrdx_y + bz_yface * dEcrdz_y);
+          Fy[idx] = by_yface * by_yface * dEcrdy[idx];
+          Fy_tan[idx] = by_yface * (bx_yface * dEcrdx_y + bz_yface * dEcrdz_y);
         }
 
         // CR flux through z-face
         if (GridRank > 2) {
+          bx_zface = 0.5 * (bx[idx] + bx[ELT(i, j, k - 1)]);
+          by_zface = 0.5 * (by[idx] + by[ELT(i, j, k - 1)]);
+          bz_zface = 0.5 * (bz[idx] + bz[ELT(i, j, k - 1)]);
           dEcrdz[idx] = (cr[ELT(i, j, k)] - cr[ELT(i, j, k - 1)]) / dx[2];
           dEcrdx_z = mcd(
               mcd(cr[ELT(i + 1, j, k)] - cr[ELT(i, j, k)], cr[ELT(i, j, k)] - cr[ELT(i - 1, j, k)]),
@@ -166,8 +177,8 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
                   cr[ELT(i, j, k - 1)] - cr[ELT(i, j - 1, k - 1)]));
           dEcrdy_z /= dx[1];
 
-          BdotDelEcr[idx] += bz_zface * dEcrdz[idx];
-          BdotDelEcr_tan[idx] += (bx_zface * dEcrdx_z + by_zface * dEcrdy_z);
+          Fz[idx] = bz_zface * bz_zface * dEcrdz[idx];
+          Fz_tan[idx] = bz_zface * (bx_zface * dEcrdx_z + by_zface * dEcrdy_z);
         }
 
       }  // end triple for
@@ -194,34 +205,22 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
 
         // else, do anisotropic diffusion
         else {
-          dCRdt =
-              (bx[ELT(i + 1, j, k)] * BdotDelEcr[ELT(i + 1, j, k)] - bx[idx] * BdotDelEcr[idx]) /
-              dx[0];
+          dCRdt = (Fx[ELT(i + 1, j, k)] - Fx[idx]) / dx[0];
           if (GridRank > 1)
-            dCRdt +=
-                (by[ELT(i, j + 1, k)] * BdotDelEcr[ELT(i, j + 1, k)] - by[idx] * BdotDelEcr[idx]) /
-                dx[1];
+            dCRdt += (Fy[ELT(i, j + 1, k)] - Fy[idx]) / dx[1];
           if (GridRank > 2)
-            dCRdt +=
-                (bz[ELT(i, j, k + 1)] * BdotDelEcr[ELT(i, j, k + 1)] - bz[idx] * BdotDelEcr[idx]) /
-                dx[2];
+            dCRdt += (Fz[ELT(i, j, k + 1)] - Fz[idx]) / dx[2];
         }
 
         BaryonField[CRNum][idx] += kappa * dCRdt * dtFixed;
 
         // if traditional anisotropic diffusion approach gives unphysical flux, then apply tangential component
         if (BaryonField[CRNum][idx] < 0) {
-          dCRdt_tan = (bx[ELT(i + 1, j, k)] * BdotDelEcr_tan[ELT(i + 1, j, k)] -
-                       bx[idx] * BdotDelEcr_tan[idx]) /
-                      dx[0];
+          dCRdt_tan = (Fx_tan[ELT(i + 1, j, k)] - Fx_tan[idx]) / dx[0];
           if (GridRank > 1)
-            dCRdt_tan += (by[ELT(i, j + 1, k)] * BdotDelEcr_tan[ELT(i, j + 1, k)] -
-                          by[idx] * BdotDelEcr_tan[idx]) /
-                         dx[1];
+            dCRdt_tan += (Fy_tan[ELT(i, j + 1, k)] - Fy_tan[idx]) / dx[1];
           if (GridRank > 2)
-            dCRdt_tan += (bz[ELT(i, j, k + 1)] * BdotDelEcr_tan[ELT(i, j, k + 1)] -
-                          bz[idx] * BdotDelEcr_tan[idx]) /
-                         dx[2];
+            dCRdt_tan += (Fz_tan[ELT(i, j, k + 1)] - Fz_tan[idx]) / dx[2];
           BaryonField[CRNum][idx] += kappa * dCRdt_tan * dtFixed;
         }
 

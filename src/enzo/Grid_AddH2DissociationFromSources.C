@@ -368,11 +368,10 @@ static double CalculateH2IICrossSection(Real Energy) {
   return a * pow(10.0, -b * X * X) * exp(-c * X) * 1e-18;
 }
 static double CalculateIRCrossSection(Real Energy) {
-  Real X = 0.0;
   Real A = 3.486e-16;
   /* Fit taken from Tegmark et al. (1997) */
-  X = Energy / 0.74;
-  return (A * pow((X - 1), 1.5) / pow(X, 3.11));
+  Real X = Energy / 0.74;
+  return (X > 1.0) ? (A * pow((X - 1.0), 1.5) / pow(X, 3.11)) : 0.0;
 }
 
 /*
@@ -424,7 +423,8 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   const bool use_tree =
       (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
   if (!enzo::target::gpu_active() || use_tree || ProblemType == 50 ||
-      EnabledActiveParticlesCount > 0) {
+      EnabledActiveParticlesCount > 0 || RadiativeTransferH2ShieldType > 0 ||
+      RadiativeTransferH2IIDiss == TRUE) {
     for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL)
         Grids[gi]->AddH2Dissociation(AllStars, NumberOfSources);

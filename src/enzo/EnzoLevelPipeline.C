@@ -122,15 +122,20 @@ void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], Eint Numbe
                                              Eint level, [[maybe_unused]] bool thread_grid_loop) {
   [[maybe_unused]] const bool use_gpu_clear = enzo::target::gpu_active();
   enzo::device_pool::ScopedBatchZero batch_zero_fluxes;
+  enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (thread_grid_loop && !use_gpu_clear) schedule(dynamic)
 #endif
   for (Eint grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-    Grids[grid1]->GridData->ClearBoundaryFluxes();
-    if (level > 0) {
-      Grids[grid1]->GridData->ClearAvgElectricField();
-    }
+    exc_guard.run([&]() -> Eint {
+      Grids[grid1]->GridData->ClearBoundaryFluxes();
+      if (level > 0) {
+        Grids[grid1]->GridData->ClearAvgElectricField();
+      }
+      return SUCCESS;
+    });
   }
+  exc_guard.check_or_rethrow();
   batch_zero_fluxes.flush();
 }
 
@@ -210,7 +215,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   const bool use_ss_ppm = !enzo::ppm::ForceLegacyFortranPPM();
   const bool ppm_flat_eligible =
       ((use_gpu_ppm || max_t > 1) && local_grids >= 1 && UseHydro &&
-       HydroMethod == PPM_DirectEuler && !UseMHDCT && !UseCUDA && ReconstructionMethod == PPM &&
+       HydroMethod == PPM_DirectEuler && !UseMHDCT && ReconstructionMethod == PPM &&
        QuantumPressure == 0 && !UseMagneticSupernovaFeedback &&
        TestProblemData.GloverChemistryModel == 0 && OutputOnDensity == 0 &&
        StopFirstTimeAtDensity <= 0.0 && StopFirstTimeAtMetalEnrichedDensity <= 0.0 &&
@@ -392,7 +397,10 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
                                       fg.MinimumSupportEnergyCoefficient) == FAIL) {
         return false;
       }
-      fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure, fg.MinimumSupportEnergyCoefficient);
+      if (fg.g->ComputePressure(fg.g->ReturnTime(), fg.Pressure,
+                                fg.MinimumSupportEnergyCoefficient) == FAIL) {
+        return false;
+      }
       return true;
     };
 
@@ -443,6 +451,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 
     if (!prep_fail) {
       enzo_omp::ScopedNestedGuard flat_guard(max_t, 1);
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel num_threads(max_t)
 #endif
@@ -456,7 +465,9 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
             if (fg.prepped) {
               continue;
             }
-            if (!prep_host_ppm_grid(fg)) {
+            const Eint rc =
+                exc_guard.run([&]() -> Eint { return prep_host_ppm_grid(fg) ? SUCCESS : FAIL; });
+            if (rc == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -465,7 +476,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
           }
         }
 
-        if (!prep_fail) {
+        if (!prep_fail && !exc_guard.failed()) {
           for (Eint step = 0; step < 3; ++step) {
             const Eint dir = (ixyz + step) % 3;
             const Eint nt = static_cast<Eint>(tasks[dir].size());
@@ -474,29 +485,41 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 #pragma omp for schedule(static)
 #endif
               for (Eint ti = 0; ti < nt; ++ti) {
-                run_sweep_slice(dir, ti);
+                exc_guard.run([&]() -> Eint {
+                  run_sweep_slice(dir, ti);
+                  return SUCCESS;
+                });
               }
             } else {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
               for (Eint ti = 0; ti < nt; ++ti) {
-                run_sweep_slice(dir, ti);
+                exc_guard.run([&]() -> Eint {
+                  run_sweep_slice(dir, ti);
+                  return SUCCESS;
+                });
               }
             }
-            if (failed_dir >= 0) {
+            if (failed_dir >= 0 || exc_guard.failed()) {
               break;
             }
           }
-          if (EOSType > 0 && failed_dir < 0) {
+          if (EOSType > 0 && failed_dir < 0 && !exc_guard.failed()) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
             for (Eint li = 0; li < n_flat_grids; ++li) {
-              fgrids[li].g->ComputePressure(fgrids[li].g->ReturnTime(), fgrids[li].Pressure);
+              exc_guard.run([&]() -> Eint {
+                return fgrids[li].g->ComputePressure(fgrids[li].g->ReturnTime(),
+                                                     fgrids[li].Pressure);
+              });
             }
           }
         }
+      }
+      if (exc_guard.check_or_rethrow() == FAIL && !prep_fail && failed_dir < 0) {
+        ENZO_FAIL("Error in ComputePressure in AdvanceLevelFlatPPM.\n");
       }
     }
   }

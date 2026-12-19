@@ -98,8 +98,8 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
 #endif
                   FLOAT WriteTime = -1) {
 
-  char id[MAX_CYCLE_TAG_SIZE], *cptr, name[MAX_LINE_LENGTH];
-  char dumpdirname[MAX_LINE_LENGTH];
+  char id[MAX_CYCLE_TAG_SIZE], *cptr, name[MAX_LINE_LENGTH] = "";
+  char dumpdirname[MAX_LINE_LENGTH] = "";
   char dumpdirroot[MAX_LINE_LENGTH];
   char unixcommand[MAX_LINE_LENGTH];
   char gridbasename[MAX_LINE_LENGTH];
@@ -168,16 +168,18 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
 
   // Create main name
 
-  if (ComovingCoordinates && (cptr = strstr(name, "RRRR"))) {
+#ifdef USE_MPI
+  enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
+#endif /* USE_MPI */
+
+  if (ComovingCoordinates && basename != NULL && strstr(basename, "RRRR") != NULL) {
+    enzo::copy_str(name, basename);
+    cptr = strstr(name, "RRRR");
     FLOAT a, dadt;
     CosmologyComputeExpansionFactor(MetaData.Time, &a, &dadt);
     enzo::format_to_buf(cptr, 5, "{:04d}", enzo::nint(100 * ((1 + InitialRedshift) / a - 1)));
   } else {
     enzo::format_to_buf(id, "{:04d}", filenumber);
-
-#ifdef USE_MPI
-    enzo::format_to_buf(pid, "{:04d}", MyProcessorNumber);
-#endif /* USE_MPI */
 
     if ((cptr = strstr(basename, MetaData.DataDumpName))) {
       if (MetaData.DataDumpDir != NULL) {
@@ -291,6 +293,9 @@ Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopG
       enzo::print(stderr, "REDSHIFT dump: {}\n", name);
 
     }  // if RedshiftDumpName
+
+    if (name[0] == '\0' && basename != NULL)
+      enzo::copy_str(name, basename);
 
     if (filenumber >= 0)
       enzo::append_str(name, id);

@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -140,17 +141,17 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
     errno = 0;
     if constexpr (std::is_same_v<T, float>) {
       float tmp = std::strtof(p, &endptr);
-      if (endptr == p)
+      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0f))
         return false;
       out = tmp;
     } else if constexpr (std::is_same_v<T, double>) {
       double tmp = std::strtod(p, &endptr);
-      if (endptr == p)
+      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0))
         return false;
       out = tmp;
     } else {
       long double tmp = std::strtold(p, &endptr);
-      if (endptr == p)
+      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0L))
         return false;
       out = tmp;
     }
@@ -202,9 +203,11 @@ inline bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
     return false;
   }
   const std::size_t len = static_cast<std::size_t>(end - p);
-  const std::size_t copy_len = (len < buf_size - 1) ? len : (buf_size - 1);
-  std::memcpy(buf, p, copy_len);
-  buf[copy_len] = '\0';
+  if (len >= buf_size) {
+    return false;
+  }
+  std::memcpy(buf, p, len);
+  buf[len] = '\0';
   next_out = end;
   return true;
 }

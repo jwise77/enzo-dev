@@ -34,7 +34,7 @@ class ScratchPool {
   ScratchPool &operator=(const ScratchPool &) = delete;
 
   void *acquire_bytes(std::size_t bytes) {
-    const std::size_t idx = active_count_++;
+    const std::size_t idx = active_count_;
     if (idx == slabs_.size()) {
       slabs_.emplace_back();
     }
@@ -43,6 +43,7 @@ class ScratchPool {
       slab.grow(bytes);
       ++grow_events_;
     }
+    active_count_ = idx + 1;
     return slab.ptr;
   }
 

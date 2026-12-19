@@ -30,10 +30,8 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl
     return SUCCESS;
   }
 
-  Eint index, dim;
-  for (dim = 0; dim < GridRank; dim++)
-
-    this->AllocateGrids();
+  Eint index;
+  this->AllocateGrids();
 
   /* transform pressure to total energy */
   Real etotl, etotr, v2;
@@ -115,10 +113,8 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor,
     return SUCCESS;
   }
 
-  Eint dim, index;
-  for (dim = 0; dim < GridRank; dim++)
-
-    this->AllocateGrids();
+  Eint index;
+  this->AllocateGrids();
 
   /* transform pressure to total energy */
   Real etotl, etotr, etotc, v2;

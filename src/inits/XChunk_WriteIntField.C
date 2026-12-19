@@ -187,19 +187,22 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
     enzo::print(stderr, "3D Chunk by planes of Y*Z\n");
   }
 
-  // If Rank = 2, what?
-
   if (Rank == 2) {
-    enzo::print(stderr, "Fix this for 2D!\n");
+    numchunks = out_dims[0];
+    bsize = out_dims[1];
+    enzo::print(stderr, "2D Chunk by rows of Y\n");
   }
 
   // If Rank = 1, chunk according to size
 
   if (Rank == 1) {
     numchunks = enzo::nint(enzo::pow(((double)dimm), (1.0 / 3.0)));
+    if (numchunks < 1)
+      numchunks = 1;
     bsize = dimm / numchunks;
-    if (dimm % bsize > 0)
-      numchunks = numchunks + 1;
+    if (bsize < 1)
+      bsize = 1;
+    numchunks = (dimm + bsize - 1) / bsize;
     enzo::print(stderr, "1D Chunk by N^(1/3)\n");
   }
 
@@ -452,16 +455,16 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
   // numchunks = out_dims[0];
 
   for (chunk = 0; chunk < numchunks; chunk++) {
-    //  fprintf(stderr, "CHUNK %d\n", chunk);
-
     // Data in memory is considered 1D, stride 1, with zero offset
+    hsize_t this_chunk_size = bsize;
+    if (Rank == 1 && chunk == numchunks - 1) {
+      const hsize_t offset = static_cast<hsize_t>(chunk) * bsize;
+      this_chunk_size = dimm - offset;
+    }
 
-    mem_stride = 1;     // contiguous elements
-    mem_count = bsize;  // number of elements in chunk
-    mem_offset = 0;     // zero offset in buffer
-
-    if ((dimm % bsize) != 0)
-      bsize = (dimm % bsize);
+    mem_stride = 1;               // contiguous elements
+    mem_count = this_chunk_size;  // number of elements in chunk
+    mem_offset = 0;               // zero offset in buffer
 
     // 1D memory model
 
@@ -480,12 +483,26 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
       file_count[0] = 1;      // one component per call
       file_offset[0] = Part;  // component Part of Npart
 
-      file_stride[1] = 1;              // contiguous elements
-      file_count[1] = bsize;           // field dimensions
-      file_offset[1] = chunk * bsize;  // complete field, no offset
+      file_stride[1] = 1;               // contiguous elements
+      file_count[1] = this_chunk_size;  // field dimensions
+      file_offset[1] = static_cast<hssize_t>(chunk) * static_cast<hssize_t>(bsize);
     }
 
-    if (Rank > 1) {
+    if (Rank == 2) {
+      file_stride[0] = 1;     // contiguous elements
+      file_count[0] = 1;      // one component per call
+      file_offset[0] = Part;  // component Part of Npart
+
+      file_stride[1] = 1;      // contiguous elements
+      file_count[1] = 1;       // field dimensions
+      file_offset[1] = chunk;  // complete field, no offset
+
+      file_stride[2] = 1;           // contiguous elements
+      file_count[2] = out_dims[1];  // field dimensions
+      file_offset[2] = 0;           // complete field, no offset
+    }
+
+    if (Rank == 3) {
       file_stride[0] = 1;     // contiguous elements
       file_count[0] = 1;      // one component per call
       file_offset[0] = Part;  // component Part of Npart
@@ -509,7 +526,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
       enzo::print(log, "H5Sselect file slab: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);
     h5_status = H5Dwrite(dset_id, int_mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
-                         &Field[chunk * bsize]);
+                         &Field[static_cast<std::size_t>(chunk) * bsize]);
     if (io_log)
       enzo::print(log, "H5Dwrite: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);

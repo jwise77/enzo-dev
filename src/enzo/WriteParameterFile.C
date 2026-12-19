@@ -115,7 +115,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "StopSteps", MetaData.StopSteps);
   enzo::write_param(fptr, "StopCPUTime", MetaData.StopCPUTime);
   enzo::write_param(fptr, "ResubmitOn", MetaData.ResubmitOn);
-  enzo::write_param(fptr, "ResubmitCommand", MetaData.ResubmitCommand);
+  enzo::write_param_if_set(fptr, "ResubmitCommand", MetaData.ResubmitCommand);
   std::fputc('\n', fptr);
 
   enzo::write_param(fptr, "MaximumTopGridTimeStep", MetaData.MaximumTopGridTimeStep);
@@ -148,7 +148,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param_array(fptr, "MovieDataField", MovieDataField,
                           static_cast<std::size_t>(MAX_MOVIE_FIELDS));
   enzo::write_param(fptr, "NewMovieDumpNumber", NewMovieDumpNumber);
-  enzo::write_param(fptr, "NewMovieName", NewMovieName);
+  enzo::write_param_if_set(fptr, "NewMovieName", NewMovieName);
   enzo::write_param(fptr, "MovieTimestepCounter", MetaData.MovieTimestepCounter);
   std::fputc('\n', fptr);
 
@@ -213,11 +213,11 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
   enzo::write_param(fptr, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
-  enzo::write_param(fptr, "RestartDumpName", MetaData.RestartDumpName);
-  enzo::write_param(fptr, "DataDumpName", MetaData.DataDumpName);
-  enzo::write_param(fptr, "HistoryDumpName", MetaData.HistoryDumpName);
-  enzo::write_param(fptr, "TracerParticleDumpName", MetaData.TracerParticleDumpName);
-  enzo::write_param(fptr, "RedshiftDumpName", MetaData.RedshiftDumpName);
+  enzo::write_param_if_set(fptr, "RestartDumpName", MetaData.RestartDumpName);
+  enzo::write_param_if_set(fptr, "DataDumpName", MetaData.DataDumpName);
+  enzo::write_param_if_set(fptr, "HistoryDumpName", MetaData.HistoryDumpName);
+  enzo::write_param_if_set(fptr, "TracerParticleDumpName", MetaData.TracerParticleDumpName);
+  enzo::write_param_if_set(fptr, "RedshiftDumpName", MetaData.RedshiftDumpName);
   std::fputc('\n', fptr);
 
   enzo::write_param_if_set(fptr, "RestartDumpDir", MetaData.RestartDumpDir);
@@ -294,7 +294,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   enzo::write_param(fptr, "ProblemType", ProblemType);
 #ifdef NEW_PROBLEM_TYPES
-  enzo::write_param(fptr, "ProblemTypeName", ProblemTypeName);
+  enzo::write_param_if_set(fptr, "ProblemTypeName", ProblemTypeName);
 #endif
   enzo::write_param(fptr, "HydroMethod", HydroMethod);
   enzo::write_param(fptr, "huge_number", huge_number);
@@ -464,6 +464,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "PotentialIterations", PotentialIterations);
   enzo::write_param(fptr, "WritePotential", WritePotential);
   enzo::write_param(fptr, "ParticleSubgridDepositMode", ParticleSubgridDepositMode);
+  enzo::write_param(fptr, "WriteAcceleration", WriteAcceleration);
 
   enzo::write_param(fptr, "InlineHaloFinder", InlineHaloFinder);
   enzo::write_param(fptr, "HaloFinderSubfind", HaloFinderSubfind);
@@ -498,6 +499,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   std::fputc('\n', fptr);
   enzo::write_param(fptr, "RandomForcing", RandomForcing);
   enzo::write_param_full(fptr, "RandomForcingEdot", RandomForcingEdot);
+  enzo::write_param(fptr, "RandomForcingMachNumber", RandomForcingMachNumber);
   enzo::write_param(fptr, "DrivenFlowProfile", DrivenFlowProfile);
   if (DrivenFlowProfile)
     Forcing.WriteParameters(fptr);
@@ -512,6 +514,9 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "SGScoeffNLu", SGScoeffNLu);
   enzo::write_param(fptr, "SGScoeffNLuNormedEnS2Star", SGScoeffNLuNormedEnS2Star);
   enzo::write_param(fptr, "SGScoeffNLb", SGScoeffNLb);
+  enzo::write_param(fptr, "SGScoeffSSu", SGScoeffSSu);
+  enzo::write_param(fptr, "SGScoeffSSb", SGScoeffSSb);
+  enzo::write_param(fptr, "SGScoeffSSemf", SGScoeffSSemf);
   enzo::write_param(fptr, "use_grackle", use_grackle);
   enzo::write_param(fptr, "RadiativeCooling", RadiativeCooling);
   enzo::write_param(fptr, "RadiativeCoolingModel", RadiativeCoolingModel);
@@ -527,7 +532,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "CloudyElectronFractionFactor",
                     CloudyCoolingData.CloudyElectronFractionFactor);
   enzo::write_param(fptr, "MetalCooling", MetalCooling);
-  enzo::write_param(fptr, "MetalCoolingTable", MetalCoolingTable);
+  enzo::write_param_if_set(fptr, "MetalCoolingTable", MetalCoolingTable);
   enzo::write_param(fptr, "RadiativeTransfer", RadiativeTransfer);
   enzo::write_param(fptr, "RadiationXRaySecondaryIon", RadiationXRaySecondaryIon);
   enzo::write_param(fptr, "RadiationXRayComptonHeating", RadiationXRayComptonHeating);
@@ -574,6 +579,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "TemperatureEnd", CoolData.TemperatureEnd);
   enzo::write_param(fptr, "CoolDataCompXray", CoolData.comp_xray);
   enzo::write_param(fptr, "CoolDataTempXray", CoolData.temp_xray);
+  enzo::write_param(fptr, "RateDataCaseBRecombination", RateData.CaseBRecombination);
   enzo::write_param(fptr, "NumberOfDustTemperatureBins", RateData.NumberOfDustTemperatureBins);
   enzo::write_param(fptr, "DustTemperatureStart", RateData.DustTemperatureStart);
   enzo::write_param(fptr, "DustTemperatureEnd", RateData.DustTemperatureEnd);
@@ -638,7 +644,8 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
                                     static_cast<std::size_t>(MAX_SPLIT_ITERATIONS));
   }
   enzo::write_param(fptr, "ParticleSplitterMustRefine", ParticleSplitterMustRefine);
-  enzo::write_param(fptr, "ParticleSplitterMustRefineIDFile", ParticleSplitterMustRefineIDFile);
+  enzo::write_param_if_set(fptr, "ParticleSplitterMustRefineIDFile",
+                           ParticleSplitterMustRefineIDFile);
   enzo::write_param(fptr, "ParticleSplitterMustRefineOnly", ParticleSplitterMustRefineOnly);
   enzo::write_param(fptr, "ResetMagneticField", ResetMagneticField);
   enzo::write_param_array(fptr, "ResetMagneticFieldAmplitude", ResetMagneticFieldAmplitude, 3);
@@ -744,30 +751,36 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
 #endif
 
-  enzo::write_param_array(fptr, "SlopeFlaggingFields", SlopeFlaggingFields, 7);
+  enzo::write_param_array(fptr, "SlopeFlaggingFields", SlopeFlaggingFields,
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
-  enzo::write_param_array(fptr, "MinimumSlopeForRefinement", MinimumSlopeForRefinement, 7);
+  enzo::write_param_array(fptr, "MinimumSlopeForRefinement", MinimumSlopeForRefinement,
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
   enzo::write_param_array(fptr, "SecondDerivativeFlaggingFields", SecondDerivativeFlaggingFields,
-                          7);
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
   enzo::write_param_array(fptr, "MinimumSecondDerivativeForRefinement",
-                          MinimumSecondDerivativeForRefinement, 7);
+                          MinimumSecondDerivativeForRefinement,
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
   enzo::write_param(fptr, "SecondDerivativeEpsilon", SecondDerivativeEpsilon);
 
   enzo::write_param_array(fptr, "MinimumOverDensityForRefinement", MinimumOverDensityForRefinement,
-                          7);
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
   {
     double scaled_min_mass[MAX_FLAGGING_METHODS];
     for (Eint k = 0; k < MAX_FLAGGING_METHODS; k++)
-      scaled_min_mass[k] = MinimumMassForRefinement[k] * massu;
+      scaled_min_mass[k] = (MinimumMassForRefinement[k] != FLOAT_UNDEFINED)
+                               ? MinimumMassForRefinement[k] * massu
+                               : FLOAT_UNDEFINED;
     enzo::write_param_array(fptr, "MinimumMassForRefinement", scaled_min_mass);
   }
 
   enzo::write_param_array(fptr, "MinimumMassForRefinementLevelExponent",
-                          MinimumMassForRefinementLevelExponent, 7);
+                          MinimumMassForRefinementLevelExponent,
+                          static_cast<std::size_t>(MAX_FLAGGING_METHODS));
 
   enzo::write_param(fptr, "MinimumShearForRefinement", MinimumShearForRefinement);
   enzo::write_param(fptr, "OldShearMethod", OldShearMethod);
@@ -996,9 +1009,8 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "UseDrivingField", UseDrivingField);
   enzo::write_param(fptr, "DrivingEfficiency", DrivingEfficiency);
   enzo::write_param(fptr, "MixSpeciesAndColors", MixSpeciesAndColors);
-#ifdef ECUDA
-  enzo::write_param(fptr, "UseCUDA", UseCUDA);
-#endif
+  enzo::write_param(fptr, "StringKick", StringKick);
+  enzo::write_param(fptr, "StringKickDimension", StringKickDimension);
 
   /* Poisson Solver */
 
@@ -1114,11 +1126,23 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "MHD_ProjectB", MHD_ProjectB);
   enzo::write_param(fptr, "MHD_ProjectE", MHD_ProjectE);
   enzo::write_param(fptr, "EquationOfState", EquationOfState);
+  for (dim = 0; dim < 3; dim++) {
+    if (MHDLabel[dim] != NULL)
+      enzo::write_param_indexed(fptr, "MHDLabel", dim, MHDLabel[dim]);
+    if (MHDUnits[dim] != NULL)
+      enzo::write_param_indexed(fptr, "MHDUnits", dim, MHDUnits[dim]);
+    if (MHDeLabel[dim] != NULL)
+      enzo::write_param_indexed(fptr, "MHDeLabel", dim, MHDeLabel[dim]);
+    if (MHDeUnits[dim] != NULL)
+      enzo::write_param_indexed(fptr, "MHDeUnits", dim, MHDeUnits[dim]);
+  }
+  enzo::write_param_array(fptr, "ExtraOutputs", ExtraOutputs,
+                          static_cast<std::size_t>(MAX_EXTRA_OUTPUTS));
 
   enzo::write_param(fptr, "CorrectParentBoundaryFlux", CorrectParentBoundaryFlux);
 
   enzo::write_param(fptr, "StoreDomainBoundaryMassFlux", StoreDomainBoundaryMassFlux);
-  enzo::write_param(fptr, "BoundaryMassFluxFilename", BoundaryMassFluxFilename);
+  enzo::write_param_if_set(fptr, "BoundaryMassFluxFilename", BoundaryMassFluxFilename);
   for (dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (BoundaryMassFluxFieldNumbers[dim] >= 0) {
       enzo::write_param_indexed(fptr, "BoundaryMassFluxFieldNumbers", dim,
@@ -1145,7 +1169,7 @@ Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   /* If the simulation was given a name, write that. */
   enzo::write_param_if_set(fptr, "MetaDataIdentifier", MetaData.MetaDataIdentifier);
   /* Write unique simulation identifier. */
-  enzo::write_param(fptr, "MetaDataSimulationUUID", MetaData.SimulationUUID);
+  enzo::write_param_if_set(fptr, "MetaDataSimulationUUID", MetaData.SimulationUUID);
 #ifdef USE_UUID
   /* Give this dataset a unique identifier. */
   char dset_uuid[MAX_LINE_LENGTH];

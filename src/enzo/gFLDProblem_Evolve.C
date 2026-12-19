@@ -154,7 +154,9 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
       rhochem = nHI[i] + nHII[i];
 
       // update HI as appropriate fraction of 'true' density
-      nHI[i] *= rho[i] * HFrac / rhochem;
+      if (rhochem > 0.0) {
+        nHI[i] *= rho[i] * HFrac / rhochem;
+      }
 
       // correct if precision isn't good enough, and all rho is HI
       nHI[i] = enzo::min(nHI[i], rho[i] * HFrac);
@@ -175,8 +177,10 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
       rhochem = nHeI[i] + nHeII[i] + nHeIII[i];
 
       // update HeI, HeII as appropriate fractions of 'true' density
-      nHeI[i] *= rho[i] * (1.0 - HFrac) / rhochem;
-      nHeII[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+      if (rhochem > 0.0) {
+        nHeI[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+        nHeII[i] *= rho[i] * (1.0 - HFrac) / rhochem;
+      }
       nHeIII[i] = enzo::max(0.0, rho[i] * (1.0 - HFrac) - nHeI[i] - nHeII[i]);
     }
   }

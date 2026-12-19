@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 #ifdef USE_HDF4
 #include <df.h>
 #endif /* USE_HDF4 */
@@ -48,6 +49,24 @@
 #undef DEFINE_STORAGE
 
 #define MAX_BINS 200
+
+static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], Eint start_col, Eint num_cols) {
+  std::vector<FLOAT> buf(static_cast<std::size_t>(MAX_BINS) * static_cast<std::size_t>(num_cols));
+  for (Eint bin = 0; bin < MAX_BINS; bin++) {
+    for (Eint col = 0; col < num_cols; col++) {
+      buf[static_cast<std::size_t>(bin) * static_cast<std::size_t>(num_cols) +
+          static_cast<std::size_t>(col)] = arr[bin][start_col + col];
+    }
+  }
+  CommunicationSumValues(buf.data(), MAX_BINS * num_cols);
+  for (Eint bin = 0; bin < MAX_BINS; bin++) {
+    for (Eint col = 0; col < num_cols; col++) {
+      arr[bin][start_col + col] =
+          buf[static_cast<std::size_t>(bin) * static_cast<std::size_t>(num_cols) +
+              static_cast<std::size_t>(col)];
+    }
+  }
+}
 
 /* function prototypes */
 Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
@@ -803,8 +822,8 @@ int main(int argc, char *argv[]) {
           Temp = Temp->NextGridThisLevel;
         }
       }
-      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS * 6);
-      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS * 6);
+      SumProfileSlice(ProfileValue, 100, 6);
+      SumProfileSlice(ProfileWeight, 100, 6);
       for (j = 0; j < nimages; j++)
         CommunicationSumValues(DiskImage[j], image_size);
 
@@ -887,8 +906,8 @@ int main(int argc, char *argv[]) {
           Temp = Temp->NextGridThisLevel;
         }
       }
-      CommunicationSumValues(&ProfileValue[0][100], MAX_BINS * 6);
-      CommunicationSumValues(&ProfileWeight[0][100], MAX_BINS * 6);
+      SumProfileSlice(ProfileValue, 150, 6);
+      SumProfileSlice(ProfileWeight, 150, 6);
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         /* If the RvirWeight is < 0, it is replaced by the slab edge-on area */

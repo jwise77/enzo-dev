@@ -286,6 +286,8 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
 
     if (ReadEverything == TRUE) {
       old_fields = H5Gopen(group_id, "OldFields");
+      if (old_fields == h5_error)
+        ENZO_FAIL("Error opening OldFields group");
       FLOAT dtFixedCopy;
       readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "Time", &this->Time, TRUE);
       readAttribute(old_fields, enzo::hdf5_mem_type<Coord>(), "OldTime", &this->OldTime, TRUE);
@@ -325,11 +327,18 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
                            enzo::hdf5_mem_type<Real>(), BaryonField[field], FALSE, NULL, NULL);
 
         if (ReadEverything == TRUE)
-          this->read_dataset(GridRank, OutDims, DataLabel[field], old_fields,
+          this->read_dataset(GridRank, FullOutDims, DataLabel[field], old_fields,
                              enzo::hdf5_mem_type<Real>(), OldBaryonField[field], FALSE, NULL, NULL);
       }
 
     }  // end: loop over fields
+
+    if (ReadEverything == TRUE) {
+      h5_status = H5Gclose(old_fields);
+      if (h5_status == h5_error) {
+        ENZO_FAIL("Error closing OldFields group");
+      }
+    }
 
     if (UseMHDCT) {
       //
@@ -555,6 +564,9 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
     /* Open the active particles group */
 
     hid_t ActiveParticleGroupID = H5Gopen(group_id, "Active Particles");
+    if (ActiveParticleGroupID == h5_error) {
+      ENZO_FAIL("Error opening Active Particles group");
+    }
 
     /* Loop over enabled active particle types */
 
@@ -571,6 +583,11 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
                                                   ActiveParticleGroupID);
 
     }  // end: for EnabledActiveParticlesCount
+
+    h5_status = H5Gclose(ActiveParticleGroupID);
+    if (h5_status == h5_error) {
+      ENZO_FAIL("Error closing Active Particles group");
+    }
 
     /* Assign the active particle buffer to this grid. */
 
@@ -626,16 +643,16 @@ Eint grid::read_dataset(Eint ndims, hsize_t *dims, const char *name, hid_t group
   if (dset_id == h5_error)
     ENZO_VFAIL("Error opening {}", name)
 
-  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)read_to);
-  if (dset_id == h5_error)
+  herr_t h5_status = H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)read_to);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error reading {}", name)
 
-  H5Sclose(file_dsp_id);
-  if (dset_id == h5_error)
+  h5_status = H5Sclose(file_dsp_id);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error closing dataspace {}", name)
 
-  H5Dclose(dset_id);
-  if (dset_id == h5_error)
+  h5_status = H5Dclose(dset_id);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error closing {}", name)
 
   if (copy_back_active == TRUE) {

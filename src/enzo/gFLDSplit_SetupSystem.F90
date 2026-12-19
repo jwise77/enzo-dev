@@ -33,7 +33,11 @@ function gFLD_limiter(E1, E2, k1, k2, nUn, lUn, dxi) result(Dlim)
 
   ! compute limiter
   Eavg = max((E1 + E2)*0.5e0_real64, Emin)
-  kap = 2.0e0_real64*k1*k2/(k1 + k2)*nUn  ! harmonic mean
+  if (k1 + k2 > 0.0_real64) then
+    kap = 2.0e0_real64*k1*k2/(k1 + k2)*nUn  ! harmonic mean
+  else
+    kap = 0.0_real64
+  end if
   R = max(dxi*abs(E1 - E2)/Eavg, Rmin)
   Dlim = min(c_light/sqrt(9.0e0_real64*kap*kap + R*R), Dmax)
 

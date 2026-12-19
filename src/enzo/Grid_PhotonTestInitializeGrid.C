@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,6 +29,7 @@
 #include "RadiationSource.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 /********************* PROTOTYPES *********************/
@@ -106,12 +108,67 @@ Eint grid::PhotonTestInitializeGrid(
   Eint ReadData =
       (ParallelRootGridIO == FALSE || (ParallelRootGridIO == TRUE && TotalRefinement < 0));
 
+  active_size = 1;
+  Eint ActiveDims[MAX_DIMENSION];
+  for (dim = 0; dim < GridRank; dim++) {
+    ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+    active_size *= ActiveDims[dim];
+  }
+
+  std::vector<Real> density_vec, HII_vec, HeII_vec, HeIII_vec, Temperature_vec;
+  if (ReadData && DensityFilename != NULL) {
+    hsize_t OutDims[MAX_DIMENSION];
+    for (dim = 0; dim < MAX_DIMENSION; dim++)
+      OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+
+    auto read_profile_hdf5 = [&](const char *filename, std::vector<Real> &out_vec,
+                                 const char *label) {
+      if (filename == NULL)
+        return;
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        char buf[MAX_LINE_LENGTH];
+        std::snprintf(buf, sizeof(buf), "%s", filename);
+        char *saveptr = NULL;
+        char *data_filename = strtok_r(buf, "/", &saveptr);
+        char *dataset_name = strtok_r(NULL, "/", &saveptr);
+        if (data_filename == NULL || dataset_name == NULL) {
+          ENZO_VFAIL("Invalid {} profile specification '{}'.\n", label, filename);
+        }
+        hid_t file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
+        if (file_id == -1) {
+          ENZO_VFAIL("Error opening {} field.", label);
+        }
+        out_vec.resize(static_cast<std::size_t>(active_size));
+        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
+                           out_vec.data(), FALSE, NULL, NULL);
+        if (H5Fclose(file_id) == -1) {
+          ENZO_VFAIL("Error closing {} field.", label);
+        }
+      }
+      if (NumberOfProcessors > 1) {
+        enzo::bcast_vector(out_vec);
+      }
+    };
+
+    read_profile_hdf5(DensityFilename, density_vec, "density");
+    read_profile_hdf5(HIIFractionFilename, HII_vec, "HII");
+    read_profile_hdf5(HeIIFractionFilename, HeII_vec, "HeII");
+    read_profile_hdf5(HeIIIFractionFilename, HeIII_vec, "HeIII");
+    read_profile_hdf5(TemperatureFilename, Temperature_vec, "temperature");
+  }
+
   if (ProcessorNumber != MyProcessorNumber || !ReadData) {
     NumberOfParticles = (SphereUseParticles > 0) ? 1 : 0;
     for (dim = 0; dim < GridRank; dim++)
       NumberOfParticles *= (GridEndIndex[dim] - GridStartIndex[dim] + 1);
     return SUCCESS;
   }
+
+  density_field = density_vec.empty() ? NULL : density_vec.data();
+  HII_field = HII_vec.empty() ? NULL : HII_vec.data();
+  HeII_field = HeII_vec.empty() ? NULL : HeII_vec.data();
+  HeIII_field = HeIII_vec.empty() ? NULL : HeIII_vec.data();
+  Temperature_field = Temperature_vec.empty() ? NULL : Temperature_vec.data();
 
   /* Set various units. */
 
@@ -143,7 +200,10 @@ Eint grid::PhotonTestInitializeGrid(
   sphere = 0;
   m200 = 0;
   NFWPressure[0] = 1.0 * kboltz * InitialTemperature / (mu * mh);
-  FILE *fptr = fopen("NFWProfile.out", "w");
+  FILE *fptr = NULL;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    fptr = fopen("NFWProfile.out", "w");
+  }
   for (i = 0; i < NFW_POINTS; i++) {
     NFWRadius[i] = SphereRadius[sphere] * pow(10, -3 * (Real(i) / NFW_POINTS));
     x1 = NFWRadius[i] / SphereCoreRadius[sphere];
@@ -162,14 +222,18 @@ Eint grid::PhotonTestInitializeGrid(
     NFWSigma[i] = sqrt(kboltz * NFWTemp[i] / (mu * mh));               // in cm/s
     Real mean_overdensity =
         3.0 * SphereDensity[sphere] / (x1 * x1 * x1) * (log(1.0 + x1) - x1 / (x1 + 1.0));
-    enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]),
-                NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
-                mean_overdensity);
+    if (fptr != NULL) {
+      enzo::print(fptr, "{} {} {:g} {:g} {:g} {:g} {:g} {:g}\n", i, enzo::full_prec(NFWRadius[i]),
+                  NFWDensity[i], NFWMass[i], NFWPressure[i], NFWTemp[i], NFWSigma[i],
+                  mean_overdensity);
+    }
     if (mean_overdensity > 200 && m200 == 0)
       m200 = NFWMass[i];
   }
-  enzo::print(fptr, "#m200 = {:g}\n", m200);
-  fclose(fptr);
+  if (fptr != NULL) {
+    enzo::print(fptr, "#m200 = {:g}\n", m200);
+    fclose(fptr);
+  }
 
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
@@ -198,15 +262,6 @@ Eint grid::PhotonTestInitializeGrid(
       /* Particle values will be set below. */
     }  // end: particle initialization
 
-    /* Set up the baryon field. */
-    /* compute size of fields */
-    active_size = 1;
-    Eint ActiveDims[MAX_DIMENSION];
-    for (dim = 0; dim < GridRank; dim++) {
-      ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      active_size *= ActiveDims[dim];
-    }
-
     /* allocate fields */
     if (SetupLoopCount == 0) {
       this->AllocateGrids();
@@ -217,99 +272,6 @@ Eint grid::PhotonTestInitializeGrid(
     if (this->InitializeRadiativeTransferFields() == FAIL) {
       ENZO_FAIL("\nError in InitializeRadiativeTransferFields.\n");
     }
-
-    /* Read density field, if given */
-
-    if (DensityFilename != NULL) {
-      char *data_filename, *dataset_name;
-      hsize_t OutDims[MAX_DIMENSION];
-      herr_t h5error;
-      hid_t file_id;
-
-      // Parse DensityFilename into filename and dataset name
-      const char *delim = "/";
-      data_filename = strtok(DensityFilename, delim);
-      dataset_name = strtok(NULL, delim);
-
-      file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-      if (file_id == -1)
-        ENZO_FAIL("Error opening density field.");
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-        OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-      density_field = new Real[active_size];
-      this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
-                         density_field, FALSE, NULL, NULL);
-      h5error = H5Fclose(file_id);
-      if (h5error == -1)
-        ENZO_FAIL("Error closing density field.");
-
-      /* HII, HeI, HeII, HeIII density fields */
-
-      if (HIIFractionFilename != NULL) {
-        data_filename = strtok(HIIFractionFilename, delim);
-        dataset_name = strtok(NULL, delim);
-        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-        if (file_id == -1)
-          ENZO_FAIL("Error opening HII field.");
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-        HII_field = new Real[active_size];
-        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
-                           HII_field, FALSE, NULL, NULL);
-        h5error = H5Fclose(file_id);
-        if (h5error == -1)
-          ENZO_FAIL("Error closing HII field.");
-      }
-
-      if (HeIIFractionFilename != NULL) {
-        data_filename = strtok(HeIIFractionFilename, delim);
-        dataset_name = strtok(NULL, delim);
-        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-        if (file_id == -1)
-          ENZO_FAIL("Error opening HeII field.");
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-        HeII_field = new Real[active_size];
-        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
-                           HeII_field, FALSE, NULL, NULL);
-        h5error = H5Fclose(file_id);
-        if (h5error == -1)
-          ENZO_FAIL("Error closing HeII field.");
-      }
-
-      if (HeIIIFractionFilename != NULL) {
-        data_filename = strtok(HeIIIFractionFilename, delim);
-        dataset_name = strtok(NULL, delim);
-        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-        if (file_id == -1)
-          ENZO_FAIL("Error opening HeIII field.");
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-        HeIII_field = new Real[active_size];
-        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
-                           HeIII_field, FALSE, NULL, NULL);
-        h5error = H5Fclose(file_id);
-        if (h5error == -1)
-          ENZO_FAIL("Error closing HeIII field.");
-      }
-
-      if (TemperatureFilename != NULL) {
-        data_filename = strtok(TemperatureFilename, delim);
-        dataset_name = strtok(NULL, delim);
-        file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
-        if (file_id == -1)
-          ENZO_FAIL("Error opening temperature field.");
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-        Temperature_field = new Real[active_size];
-        this->read_dataset(GridRank, OutDims, dataset_name, file_id, enzo::hdf5_mem_type<Real>(),
-                           Temperature_field, FALSE, NULL, NULL);
-        h5error = H5Fclose(file_id);
-        if (h5error == -1)
-          ENZO_FAIL("Error closing temperature field.");
-      }
-
-    }  // ENDIF DensityFilename
 
     /* Loop over the mesh. */
     Real density = 1.0, dens1 = 0.0, Velocity[MAX_DIMENSION], temperature = InitialTemperature,
@@ -842,12 +804,6 @@ Eint grid::PhotonTestInitializeGrid(
 
   if (SphereUseParticles && debug)
     enzo::print("PhotonTestInitialize: DM NumberOfParticles = {}\n", NumberOfParticles);
-
-  delete[] density_field;
-  delete[] HII_field;
-  delete[] HeII_field;
-  delete[] HeIII_field;
-  delete[] Temperature_field;
 
   return SUCCESS;
 }

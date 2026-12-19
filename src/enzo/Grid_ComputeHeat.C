@@ -51,7 +51,7 @@ Eint grid::ComputeHeat(Real dedt[]) {
 
   // Some locals
   Real *rho = NULL, *Bx = NULL, *By = NULL, *Bz = NULL;
-  double kappa_star = 6.0e-7;
+  double kappa_star = enzo::phys::spitzer_kappa;
   Real Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
   Real dTx, dTy, dTz;
   Eint x_offset = 0, y_offset = 0, z_offset = 0;
@@ -96,7 +96,8 @@ Eint grid::ComputeHeat(Real dedt[]) {
                  ctx.units.DensityUnits;
 
   // for conduction saturation
-  double saturation_factor = 4.874e-20 / (ctx.units.DensityUnits * ctx.units.LengthUnits * dx);
+  double saturation_factor = enzo::phys::conduction_saturation_factor /
+                             (ctx.units.DensityUnits * ctx.units.LengthUnits * dx);
   // 4.2 * lambda_e * mH
   // lambda_e from Jubelgas ea 2004
   // mH for converting rho into n_e

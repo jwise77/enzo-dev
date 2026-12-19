@@ -64,7 +64,7 @@ Eint Star::Accrete(void) {
 
   double ratio1, ratio2;
 
-  if (type != MBH || type != BlackHole) {
+  if (type != MBH && type != BlackHole) {
     ratio2 = DeltaMass / Mass;
     ratio1 = 1.0 - ratio2;
     Metallicity = ratio1 * Metallicity + ratio2 * deltaZ;
@@ -102,8 +102,8 @@ Eint Star::Accrete(void) {
               "star::Accrete:  last_accretion_rate = {} SolarMass/yr, time = {}, accretion_time[0] "
               "= {}, this_dt = {}, DeltaMass = {}, Mass = {:f}\n",
               enzo::full_prec(last_accretion_rate * yr_s), enzo::full_prec(time),
-              enzo::full_prec(accretion_time[0]), enzo::full_prec(this_dt),
-              enzo::full_prec(DeltaMass), Mass);
+              enzo::full_prec(accretion_time != NULL ? accretion_time[0] : FLOAT(0.0)),
+              enzo::full_prec(this_dt), enzo::full_prec(DeltaMass), Mass);
 
   /* Remove these entries in the accretion table */
 
@@ -113,7 +113,7 @@ Eint Star::Accrete(void) {
     FLOAT *temp_time = new FLOAT[naccretions];
     Real *temp_rate = new Real[naccretions];
     for (i = 0; i < naccretions + n; i++)
-      if (accretion_time[i] <= time + dt) {
+      if (accretion_time[i] > time + dt && count < naccretions) {
         temp_rate[count] = accretion_rate[i];
         temp_time[count] = accretion_time[i];
         count++;
@@ -125,6 +125,8 @@ Eint Star::Accrete(void) {
     accretion_time = temp_time;
   } else {
     // No more accretion data
+    delete[] accretion_rate;
+    delete[] accretion_time;
     accretion_rate = NULL;
     accretion_time = NULL;
   }

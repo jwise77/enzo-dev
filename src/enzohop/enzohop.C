@@ -119,12 +119,14 @@ int main(int argc, char *argv[]) {
 
     xpositions[i] = ypositions[i] = zpositions[i] = particlemasses[i] = particlecrtime[i] =
         particledyntime[i] = particlemetalfrac[i] = -1.0;
+    particleID[i] = -1;
   }
 
   if (nostars) {
     for (i = 0; i < total_number_dm_particles; i++) {
       dmxpositions[i] = dmypositions[i] = dmzpositions[i] = dmparticlemasses[i] =
           dmparticlecrtime[i] = dmparticledyntime[i] = dmparticlemetalfrac[i] = -1.0;
+      dmparticleID[i] = -1;
     }
   }
 
@@ -516,7 +518,9 @@ int NumberOfGrids(char *hierfilename) {
     }
 
     if (strncmp(line, "NumberOfStarParticles", 21) == 0) {
-      enzo::read_param(line, "NumberOfStarParticles", starparttemp);
+      int starpart_this_grid = 0;
+      if (enzo::read_param(line, "NumberOfStarParticles", starpart_this_grid) == 1)
+        starparttemp += starpart_this_grid;
     }
   }
 
@@ -654,7 +658,6 @@ int AddParticlesToArrays(int gridnum) {
 
   /* we only need one of all of the following */
   hid_t file_id;
-  hid_t mem_type_id;
   hid_t mem_dsp_id, file_dsp_id;
   hid_t dsp_id;
   hid_t typ_id;
@@ -768,33 +771,29 @@ int AddParticlesToArrays(int gridnum) {
   particle_ID_buffer = new long[(int)size];
 
   /* read particle position x field into an array */
-  mem_type_id = H5Dget_type(pposx_dset_id);
-  h5_status = H5Dread(pposx_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pposx_dset_id, H5T_NATIVE_DOUBLE, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_posx_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos x field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle position y field into an array */
-  mem_type_id = H5Dget_type(pposy_dset_id);
-  h5_status = H5Dread(pposy_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pposy_dset_id, H5T_NATIVE_DOUBLE, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_posy_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos y field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle position z field into an array */
-  mem_type_id = H5Dget_type(pposz_dset_id);
-  h5_status = H5Dread(pposz_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pposz_dset_id, H5T_NATIVE_DOUBLE, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_posz_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle pos z field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle ID field into an array */
-  mem_type_id = H5Dget_type(pID_dset_id);
-  h5_status =
-      H5Dread(pID_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT, particle_ID_buffer);
+  h5_status = H5Dread(pID_dset_id, H5T_NATIVE_LONG, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+                      particle_ID_buffer);
   if (debug)
     enzo::print(stderr, "int read status {} for particle index field\n", (int)h5_status);
   assert(h5_status != h5_error);
@@ -831,13 +830,13 @@ int AddParticlesToArrays(int gridnum) {
   assert(pmass_dset_id != h5_error);
 
   pcrtime_dset_id = H5Dopen(group_id, "creation_time");
-  assert(pmass_dset_id != h5_error);
+  assert(pcrtime_dset_id != h5_error);
 
   pdyntime_dset_id = H5Dopen(group_id, "dynamical_time");
-  assert(pmass_dset_id != h5_error);
+  assert(pdyntime_dset_id != h5_error);
 
   pmfrac_dset_id = H5Dopen(group_id, "metallicity_fraction");
-  assert(pmass_dset_id != h5_error);
+  assert(pmfrac_dset_id != h5_error);
 
   /* open particle mass dataspace (to get dimensions) */
   /* only once! */
@@ -877,32 +876,28 @@ int AddParticlesToArrays(int gridnum) {
   particle_mfrac_buffer = new float[(int)size];
 
   /* read particle mass field into an array */
-  mem_type_id = H5Dget_type(pmass_dset_id);
-  h5_status = H5Dread(pmass_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pmass_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_mass_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle mass field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle crtime field into an array */
-  mem_type_id = H5Dget_type(pcrtime_dset_id);
-  h5_status = H5Dread(pcrtime_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pcrtime_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_crtime_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle crtime field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle dyntime field into an array */
-  mem_type_id = H5Dget_type(pdyntime_dset_id);
-  h5_status = H5Dread(pdyntime_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pdyntime_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_dyntime_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle dyntime field\n", (int)h5_status);
   assert(h5_status != h5_error);
 
   /* read particle mfrac field into an array */
-  mem_type_id = H5Dget_type(pmfrac_dset_id);
-  h5_status = H5Dread(pmfrac_dset_id, mem_type_id, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
+  h5_status = H5Dread(pmfrac_dset_id, H5T_NATIVE_FLOAT, mem_dsp_id, file_dsp_id, H5P_DEFAULT,
                       particle_mfrac_buffer);
   if (debug)
     enzo::print(stderr, "float read status {} for particle mfrac field\n", (int)h5_status);

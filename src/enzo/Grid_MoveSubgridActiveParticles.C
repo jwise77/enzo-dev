@@ -17,6 +17,7 @@
 #endif
 
 #include "preincludes.h"
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,7 +33,7 @@
 Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLocal) {
   /* If there are no stars to move, we're done. */
 
-  if (NumberOfActiveParticles == 0 || NumberOfSubgrids == 0)
+  if ((NumberOfActiveParticles == 0 && AllLocal == TRUE) || NumberOfSubgrids == 0)
     return SUCCESS;
 
   Eint i, dim, index;
@@ -45,18 +46,22 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
 
   /* Error check. */
 
-  if (BaryonField[NumberOfBaryonFields] == NULL && MyProcessorNumber == ProcessorNumber) {
+  if (BaryonField[NumberOfBaryonFields] == NULL && MyProcessorNumber == ProcessorNumber &&
+      NumberOfActiveParticles > 0) {
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
-  Eint *subgrid = new Eint[NumberOfActiveParticles];
+  Eint *subgrid = NULL;
+  std::vector<ActiveParticleList<ActiveParticleType>> remote_lists(
+      static_cast<std::size_t>(NumberOfSubgrids));
 
   /* Loop over particles and count the number in each subgrid. */
 
   Eint i0 = 0, j0 = 0, k0 = 0;
-  ActiveParticleType *np;
+  ActiveParticleType *np = NULL;
 
-  if (MyProcessorNumber == ProcessorNumber) {
+  if (MyProcessorNumber == ProcessorNumber && NumberOfActiveParticles > 0) {
+    subgrid = new Eint[NumberOfActiveParticles];
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     for (i = 0; i < NumberOfActiveParticles; i++) {
       /* Compute index of particle position. */
@@ -89,23 +94,25 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
     for (dim = 0; dim < GridRank; dim++)
       MassIncrease *= RefinementFactors[dim];
 
-    index = 0;
     for (i = NumberOfActiveParticles - 1; i >= 0; i--) {
       if (subgrid[i] >= 0) {
+        const Eint sg = subgrid[i];
         np = this->ActiveParticles[i]->clone();
         this->ActiveParticles.erase(i);
+        this->NumberOfActiveParticles--;
 
-        np->CurrentGrid = ToGrids[subgrid[i]];
+        np->CurrentGrid = ToGrids[sg];
         np->IncreaseLevel();
         np->AdjustMassByFactor(MassIncrease);
-        np->GridID = ToGrids[subgrid[i]]->ID;
+        np->GridID = ToGrids[sg]->ID;
 
-        ToGrids[subgrid[i]]->AddActiveParticle(np);
+        if (ToGrids[sg]->ProcessorNumber == MyProcessorNumber) {
+          ToGrids[sg]->AddActiveParticle(np);
+        } else {
+          remote_lists[static_cast<std::size_t>(sg)].copy_and_insert(*np);
+        }
         delete np;
-
-        this->NumberOfActiveParticles--;
-        ToGrids[subgrid[i]]->NumberOfActiveParticles++;
-        NumberToMove[subgrid[i]]++;
+        NumberToMove[sg]++;
 
       }  // end: if (subgrid[i] >= 0)
 
@@ -120,19 +127,28 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
     CommunicationAllReduceValues(NumberToMove, NumberOfSubgrids, MPI_MAX);
 #endif
 
-  /* Transfer stars to other processors (and clean up). */
+  /* Transfer active particles to remote subgrid processors cleanly without premature erasure. */
 
-  Eint sg;
-  for (sg = 0; sg < NumberOfSubgrids; sg++)
+  for (Eint sg = 0; sg < NumberOfSubgrids; sg++) {
     if ((MyProcessorNumber == ProcessorNumber ||
          MyProcessorNumber == ToGrids[sg]->ProcessorNumber) &&
-        ProcessorNumber != ToGrids[sg]->ProcessorNumber)
-      if (NumberToMove[sg] > 0) {
-        if (this->CommunicationSendActiveParticles(ToGrids[sg], ToGrids[sg]->ProcessorNumber) ==
-            FAIL) {
-          ENZO_FAIL("Error in grid->CommunicationSendStars.\n");
-        }
+        ProcessorNumber != ToGrids[sg]->ProcessorNumber && NumberToMove[sg] > 0) {
+      grid send_grid;
+      send_grid.SetProcessorNumber(this->ProcessorNumber);
+      if (MyProcessorNumber == ProcessorNumber) {
+        auto &rlist = remote_lists[static_cast<std::size_t>(sg)];
+        send_grid.AddActiveParticles(rlist, 0, rlist.size());
+        rlist.clear();
+      } else {
+        send_grid.SetNumberOfActiveParticles(NumberToMove[sg]);
       }
+      if (send_grid.CommunicationSendActiveParticles(ToGrids[sg], ToGrids[sg]->ProcessorNumber) ==
+          FAIL) {
+        ENZO_FAIL("Error in grid->CommunicationSendActiveParticles.\n");
+      }
+      send_grid.SetNumberOfActiveParticles(0);
+    }
+  }
 
   delete[] NumberToMove;
   delete[] subgrid;

@@ -139,13 +139,13 @@ inline constexpr bool unified_memory_compiled() noexcept {
 namespace detail {
 
 struct RuntimeState {
-  bool initialized = false;
-  bool gpu_active = false;
-  DeviceMode mode = DeviceMode::kAuto;
-  int local_rank = 0;
-  int num_devices = 0;
-  int host_device = 0;
-  int target_device = 0;
+  std::atomic<bool> initialized{false};
+  std::atomic<bool> gpu_active{false};
+  std::atomic<DeviceMode> mode{DeviceMode::kAuto};
+  std::atomic<int> local_rank{0};
+  std::atomic<int> num_devices{0};
+  std::atomic<int> host_device{0};
+  std::atomic<int> target_device{0};
 };
 
 inline RuntimeState &runtime_state() noexcept {
@@ -199,59 +199,64 @@ inline std::atomic<bool> &runtime_initialized_flag() noexcept {
 }
 
 inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_rank) noexcept {
-  st.initialized = true;
-  st.mode = mode;
-  st.local_rank = (local_mpi_rank >= 0) ? local_mpi_rank : 0;
+  st.initialized.store(true, std::memory_order_release);
+  st.mode.store(mode, std::memory_order_release);
+  const int safe_rank = (local_mpi_rank >= 0) ? local_mpi_rank : 0;
+  st.local_rank.store(safe_rank, std::memory_order_release);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  st.host_device = omp_get_initial_device();
-  st.num_devices = omp_get_num_devices();
-  st.target_device = st.host_device;
-  st.gpu_active = false;
+  const int host_dev = omp_get_initial_device();
+  const int n_dev = omp_get_num_devices();
+  int tgt_dev = host_dev;
+  bool active = false;
 
   switch (mode) {
     case DeviceMode::kCpu:
-      st.gpu_active = false;
-      st.target_device = st.host_device;
-      omp_set_default_device(st.host_device);
+      active = false;
+      tgt_dev = host_dev;
+      omp_set_default_device(host_dev);
       break;
     case DeviceMode::kHostTargetTest:
-      st.gpu_active = true;
-      st.target_device = st.host_device;
-      omp_set_default_device(st.host_device);
+      active = true;
+      tgt_dev = host_dev;
+      omp_set_default_device(host_dev);
       break;
     case DeviceMode::kGpu:
-      if (st.num_devices > 0) {
-        st.gpu_active = true;
-        st.target_device = st.local_rank % st.num_devices;
-        omp_set_default_device(st.target_device);
+      if (n_dev > 0) {
+        active = true;
+        tgt_dev = safe_rank % n_dev;
+        omp_set_default_device(tgt_dev);
       } else {
         std::fprintf(stderr,
                      "Warning: ENZO_DEVICE_MODE=gpu requested but omp_get_num_devices() == 0; "
                      "falling back to native CPU OpenMP execution.\n");
-        st.gpu_active = false;
-        st.target_device = st.host_device;
-        omp_set_default_device(st.host_device);
+        active = false;
+        tgt_dev = host_dev;
+        omp_set_default_device(host_dev);
       }
       break;
     case DeviceMode::kAuto:
     default:
-      if (st.num_devices > 0) {
-        st.gpu_active = true;
-        st.target_device = st.local_rank % st.num_devices;
-        omp_set_default_device(st.target_device);
+      if (n_dev > 0) {
+        active = true;
+        tgt_dev = safe_rank % n_dev;
+        omp_set_default_device(tgt_dev);
       } else {
-        st.gpu_active = false;
-        st.target_device = st.host_device;
-        omp_set_default_device(st.host_device);
+        active = false;
+        tgt_dev = host_dev;
+        omp_set_default_device(host_dev);
       }
       break;
   }
+  st.host_device.store(host_dev, std::memory_order_release);
+  st.num_devices.store(n_dev, std::memory_order_release);
+  st.target_device.store(tgt_dev, std::memory_order_release);
+  st.gpu_active.store(active, std::memory_order_release);
 #else
-  st.host_device = 0;
-  st.num_devices = 0;
-  st.target_device = 0;
-  st.gpu_active = false;
+  st.host_device.store(0, std::memory_order_release);
+  st.num_devices.store(0, std::memory_order_release);
+  st.target_device.store(0, std::memory_order_release);
+  st.gpu_active.store(false, std::memory_order_release);
 #endif
   runtime_initialized_flag().store(true, std::memory_order_release);
 }
@@ -276,13 +281,14 @@ inline void initialize_device_runtime(int local_mpi_rank = 0) noexcept {
 inline void set_device_mode(DeviceMode mode, int local_mpi_rank = -1) noexcept {
   std::lock_guard<std::mutex> lock(detail::runtime_state_mutex());
   detail::RuntimeState &st = detail::runtime_state();
-  const int rank = (local_mpi_rank >= 0) ? local_mpi_rank : st.local_rank;
+  const int rank =
+      (local_mpi_rank >= 0) ? local_mpi_rank : st.local_rank.load(std::memory_order_relaxed);
   detail::apply_runtime_mode(st, mode, rank);
 }
 
 inline DeviceMode device_mode() noexcept {
   detail::ensure_initialized();
-  return detail::runtime_state().mode;
+  return detail::runtime_state().mode.load(std::memory_order_acquire);
 }
 
 inline const char *device_mode_name(DeviceMode mode) noexcept {
@@ -306,7 +312,7 @@ inline const char *device_mode_name() noexcept {
 inline bool gpu_active() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
-  return detail::runtime_state().gpu_active;
+  return detail::runtime_state().gpu_active.load(std::memory_order_acquire);
 #else
   return false;
 #endif
@@ -315,7 +321,7 @@ inline bool gpu_active() noexcept {
 inline int num_devices() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
-  return detail::runtime_state().num_devices;
+  return detail::runtime_state().num_devices.load(std::memory_order_acquire);
 #else
   return 0;
 #endif
@@ -324,7 +330,7 @@ inline int num_devices() noexcept {
 inline int host_device() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
-  return detail::runtime_state().host_device;
+  return detail::runtime_state().host_device.load(std::memory_order_acquire);
 #else
   return 0;
 #endif
@@ -333,7 +339,7 @@ inline int host_device() noexcept {
 inline int target_device() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   detail::ensure_initialized();
-  return detail::runtime_state().target_device;
+  return detail::runtime_state().target_device.load(std::memory_order_acquire);
 #else
   return 0;
 #endif

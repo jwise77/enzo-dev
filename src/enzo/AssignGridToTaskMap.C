@@ -150,7 +150,8 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
   if (nnr != 0)
     nn = nnx + 1;
 
-  for (i = nn * MAX_TASKS_PER_NODE; i < (nn + 1) * MAX_TASKS_PER_NODE; i++) {
+  const Eint task_end = enzo::min((nn + 1) * MAX_TASKS_PER_NODE, Eint(MAX_NUMBER_OF_TASKS));
+  for (i = nn * MAX_TASKS_PER_NODE; i < task_end; i++) {
     task_node[i] = nn;
   }
 
@@ -261,7 +262,7 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
   // assign grid[i] to task[j] on node[m]
 
   for (i = 0; i < nt; i++) {
-    maxmem = 0.0;
+    maxmem = -1.0e30;
     mnode = -1;
 
     for (n = 0; n < nn; n++) {
@@ -270,6 +271,17 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
           maxmem = freemem[n];
           mnode = n;
         }
+      }
+    }
+    if (mnode < 0) {
+      for (n = 0; n < nn; n++) {
+        if (freecpu[n] > 0) {
+          mnode = n;
+          break;
+        }
+      }
+      if (mnode < 0) {
+        mnode = 0;
       }
     }
 
@@ -360,6 +372,8 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
   delete[] freecpu;
   delete[] actual_node;
   delete[] node_input;
+  delete[] actual_free;
+  delete[] free_input;
   delete[] tasks_per_node;
   delete[] nodemem;
 

@@ -33,6 +33,7 @@
 #include "fortran.def"
 #include "EnzoScratchPool.h"
 #include "EnzoHydroStageCommon.h"
+#include "phys_constants.h"
 
 /* function prototypes */
 
@@ -62,7 +63,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
   if (NumberOfBaryonFields > 0) {
     const bool use_gpu_ppm = enzo::target::gpu_active() && (HydroMethod == PPM_DirectEuler) &&
-                             !UseMHDCT && (UseCUDA == 0) && (ReconstructionMethod == PPM) &&
+                             !UseMHDCT && (ReconstructionMethod == PPM) &&
                              !enzo::ppm::ForceLegacyFortranPPM();
     if (!use_gpu_ppm) {
       this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons |
@@ -148,6 +149,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
         //   HDIDensity
         if ((ColourNum = FindField(HDIDensity, FieldType, NumberOfBaryonFields)) >= 0)
           colnum[++NumberOfColours] = ColourNum;
+        NumberOfColours++;
       }
     }
 
@@ -253,14 +255,6 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Add shock variables as a colour variable. */
 
-    if (CRModel) {
-      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
-      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
-                                           CRNum) == FAIL)
-        return FAIL;
-      colnum[NumberOfColours++] = CRNum;
-    }
-
     if (ShockMethod) {
       Eint MachNum, PSTempNum, PSDenNum;
 
@@ -361,6 +355,9 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     //Some setup for MHDCT
 
+#ifdef BIERMANN
+    Real speedoflight = 1, hydrogenmass = 1, electroncharge = 1, chi = 1;
+#endif  //BIERMANN
     Real *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
     if (UseMHDCT) {
       MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
@@ -381,22 +378,20 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
       /* Compute Units. */
 
       Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-           VelocityUnits = 1, BFieldUnits = 1;
+           VelocityUnits = 1;
 
-      if (ComovingCoordinates) {
-        if (MHDCosmologyGetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits,
-                                 &VelocityUnits, Time, &BFieldUnits) == FAIL) {
-          enzo::print(stderr, "Error in MHD CosmologyGetUnits.\n");
-          return FAIL;
-        }
-        /* Transform speed of light, hydrogen mass and electron change in units of ENZO */
-        // Biermann battery constants in cgs units, convert to enzo units later
-        Real speedoflight = clight / VelocityUnits;
-        Real hydrogenmass = mh / DensityUnits * enzo::pow(LengthUnits, 3);
-        Real electroncharge = 4.803e-10 * TimeUnits * BFieldUnits /
-                              (speedoflight * DensityUnits * enzo::pow(LengthUnits, 3));
-        Real chi = 1.0;
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   Time) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
       }
+      const Real BFieldUnits =
+          enzo::sqrt(Real(4.0) * Real(enzo::phys::pi) * DensityUnits) * VelocityUnits;
+      /* Transform speed of light, hydrogen mass and electron charge in units of ENZO */
+      speedoflight = clight / VelocityUnits;
+      hydrogenmass = mh / DensityUnits * enzo::pow(LengthUnits, 3);
+      electroncharge = enzo::phys::e_charge * TimeUnits * BFieldUnits /
+                       (speedoflight * DensityUnits * enzo::pow(LengthUnits, 3));
+      chi = 1.0;
 #endif  //BIERMANN
     }  //UseMHDCT
 
@@ -616,7 +611,7 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;
 
-  const bool prefer_device_fluxes = enzo::target::gpu_active() && !UseMHDCT && (UseCUDA == 0) &&
+  const bool prefer_device_fluxes = enzo::target::gpu_active() && !UseMHDCT &&
                                     (ReconstructionMethod == PPM) &&
                                     !enzo::ppm::ForceLegacyFortranPPM();
   for (i = 0; i < NumberOfSubgrids; i++) {

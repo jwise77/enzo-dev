@@ -27,6 +27,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 
 // function prototypes
 Eint InitializeRateData(FLOAT Time);
@@ -50,16 +51,16 @@ Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];
   if (MetaData.RadHydroParameterFname != NULL) {
-    FILE *RHfptr;
-    if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
-      while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         // read relevant problem parameters
         enzo::read_param(line, "RadHydroDensity", RadHydroDensity);
         enzo::read_param(line, "RadHydroGasEnergy", RadHydroGasEnergy);
         enzo::read_param(line, "RadHydroRadEnergy", RadHydroRadEnergy);
         enzo::read_param(line, "GreyMarshDir", GreyMarshDir);
       }  // end input from parameter file
-      fclose(RHfptr);
     }
   }
 

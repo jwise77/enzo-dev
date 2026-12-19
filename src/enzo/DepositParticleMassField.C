@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -47,12 +48,20 @@ Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
     /* Initialize the gravitating mass field parameters (if necessary). */
 
     if (Grid->GridData->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->InitializeGravitatingMassFieldParticles.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->InitializeGravitatingMassFieldParticles.\n");
     }
 
     /* Clear the GravitatingMassFieldParticles. */
 
     if (Grid->GridData->ClearGravitatingMassFieldParticles() == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->ClearGravitatingMassFieldParticles.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->ClearGravitatingMassFieldParticles.\n");
     }
 
@@ -66,6 +75,10 @@ Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
 
   if (Grid->GridData->DepositParticlePositions(Grid->GridData, TimeMidStep,
                                                GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "Error in grid->DepositParticlePositions.\n");
+      return FAIL;
+    }
     ENZO_FAIL("Error in grid->DepositParticlePositions.\n");
   }
 
@@ -75,6 +88,10 @@ Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT TimeMidStep) {
 
   if (Grid->NextGridNextLevel != NULL)
     if (DepositParticleMassFieldChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in DepositParticleMassFieldChildren.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in DepositParticleMassFieldChildren.\n");
     }
 
@@ -89,6 +106,10 @@ Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntr
 
   if (Grid->GridData->DepositParticlePositions(DepositGrid->GridData, DepositTime,
                                                GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "Error in grid->DepositParticlePositions.\n");
+      return FAIL;
+    }
     ENZO_FAIL("Error in grid->DepositParticlePositions.\n");
   }
 
@@ -99,6 +120,10 @@ Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntr
   if (Grid->NextGridThisLevel != NULL)
     if (DepositParticleMassFieldChildren(DepositGrid, Grid->NextGridThisLevel, DepositTime) ==
         FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in DepositParticleMassFieldChildren(1).\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in DepositParticleMassFieldChildren(1).\n");
     }
 
@@ -107,6 +132,10 @@ Eint DepositParticleMassFieldChildren(HierarchyEntry *DepositGrid, HierarchyEntr
   if (Grid->NextGridNextLevel != NULL)
     if (DepositParticleMassFieldChildren(DepositGrid, Grid->NextGridNextLevel, DepositTime) ==
         FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in DepositParticleMassFieldChildren(2).\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in DepositParticleMassFieldChildren(2).\n");
     }
 

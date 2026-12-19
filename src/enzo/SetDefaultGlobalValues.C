@@ -185,7 +185,10 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   CheckpointRestart = 0;
 
   // Debug flag set in main
-  ProblemType = 0;                // None
+  ProblemType = 0;  // None
+#ifdef NEW_PROBLEM_TYPES
+  ProblemTypeName = NULL;
+#endif
   HydroMethod = PPM_DirectEuler;  //
   Gamma = 5.0 / 3.0;              // 5/3
   PressureFree = FALSE;           // use pressure (duh)
@@ -453,6 +456,9 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   SGScoeffNLu = 0.0;                // off
   SGScoeffNLuNormedEnS2Star = 0.0;  // off
   SGScoeffNLb = 0.0;                // off
+  SGScoeffSSu = 0.0;
+  SGScoeffSSb = 0.0;
+  SGScoeffSSemf = 0.0;
 
   RadiativeCooling = FALSE;          // off
   RadiativeCoolingModel = 1;         //1=cool_rates.in table lookup
@@ -460,9 +466,12 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   GadgetEquilibriumCooling = FALSE;  // off
   RadiativeTransfer = 0;             // off
   RadiativeTransferFLD = 0;          // off
-  ImplicitProblem = 0;               // off
-  StarMakerEmissivityField = 0;      // off
-  uv_param = 1.1e-5;                 // consistent with Razoumov Norman 2002
+#ifdef TRANSFER
+  RadiativeTransferTraceSpectrumTable = const_cast<char *>("spectrum_table.dat");
+#endif
+  ImplicitProblem = 0;           // off
+  StarMakerEmissivityField = 0;  // off
+  uv_param = 1.1e-5;             // consistent with Razoumov Norman 2002
 
   MultiSpecies = FALSE;             // off
   NoMultiSpeciesButColors = FALSE;  // off
@@ -817,7 +826,6 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   EOSGamma = 1.667;
   Mu = 0.6;
   DivBDampingLength = 1.;
-  UseCUDA = 0;
   UseFloor = 0;
   UseViscosity = 0;
   ViscosityCoefficient = 0.;
@@ -1015,6 +1023,12 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   MHD_ProjectE = TRUE;
   UseMHDCT = FALSE;
   EquationOfState = 0;
+  for (i = 0; i < 3; i++) {
+    MHDLabel[i] = NULL;
+    MHDUnits[i] = NULL;
+    MHDeLabel[i] = NULL;
+    MHDeUnits[i] = NULL;
+  }
   for (Eint dccdbg = 0; dccdbg < MAX_EXTRA_OUTPUTS; dccdbg++)
     ExtraOutputs[dccdbg] = INT_UNDEFINED;
   WriteAcceleration = FALSE;
@@ -1022,8 +1036,6 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   CorrectParentBoundaryFlux =
       FALSE;  //Corrects (or doesn't) parent flux when subgrid shares an exposed face with parent.
 
-  for (Eint dccdbg = 0; dccdbg < MAX_EXTRA_OUTPUTS; dccdbg++)
-    ExtraOutputs[dccdbg] = INT_UNDEFINED;
   MoveParticlesBetweenSiblings = TRUE;
 
   /* Particle Splitter */

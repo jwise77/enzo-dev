@@ -408,7 +408,6 @@ enzo::set_libyt_user_param("MSStellarWindTurnOnMass", 1, &MSStellarWindTurnOnMas
 enzo::set_libyt_user_param("NBodyDirectSummation", 1, &NBodyDirectSummation);
 enzo::set_libyt_user_param("UseDrivingField", 1, &UseDrivingField);
 enzo::set_libyt_user_param("DrivingEfficiency", 1, &DrivingEfficiency);
-enzo::set_libyt_user_param("UseCUDA", 1, &UseCUDA);
 enzo::set_libyt_user_param("ran1_init", 1, &ran1_init);
 enzo::set_libyt_user_param("rand_init", 1, &rand_init);
 enzo::set_libyt_user_param("NumberOfPythonCalls", 1, &NumberOfPythonCalls);

@@ -28,6 +28,7 @@
 #ifndef FLD_SPLIT_PROBLEM_DEFINED__
 #define FLD_SPLIT_PROBLEM_DEFINED__
 
+#include <vector>
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -202,6 +203,13 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Real *Temperature0;           // gas 'Temperature' (old time)
   Real *FluidEnergyCorrection;  // gas energy correction
   Real *OpacityE;               // Energy mean opacity
+
+  // CGS-rescaled private copies of CoolData/RateData tables (never mutate globals)
+  std::vector<Real> cgs_k1, cgs_k2, cgs_k3, cgs_k4, cgs_k5, cgs_k6;
+  std::vector<Real> cgs_ceHI, cgs_ceHeI, cgs_ceHeII;
+  std::vector<Real> cgs_ciHI, cgs_ciHeI, cgs_ciHeIS, cgs_ciHeII;
+  std::vector<Real> cgs_reHII, cgs_reHeII1, cgs_reHeII2, cgs_reHeIII, cgs_brem;
+  Real cgs_comp = Real(0.0);
 
   // private computation routines
   Eint EnforceBoundary(EnzoVector *u);

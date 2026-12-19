@@ -63,7 +63,7 @@ Eint ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in
                             Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
                             Real dt, Real ds[], Real *f1, Eint /*bottom*/, Eint nsubgrids,
                             std::int64_t GridGlobalStart[], fluxes *SubgridFluxes[], Eint DensNum,
-                            Eint /*TENum*/, Eint /*Vel1Num*/, Eint /*Vel2Num*/, Eint /*Vel3Num*/,
+                            Eint TENum, Eint /*Vel1Num*/, Eint /*Vel2Num*/, Eint /*Vel3Num*/,
                             Real *BaryonField[], Eint ncolor, Eint colnum[]) {
   constexpr Eint idim = enzo::axis::kFaceTransverseAxes[Axis][0];
   constexpr Eint jdim = enzo::axis::kFaceTransverseAxes[Axis][1];
@@ -91,12 +91,23 @@ Eint ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in
     return enzo::axis::cell_index_3d(coord[0], coord[1], coord[2], in, jn);
   };
 
-  const Eint ijk = MAX_ANY_SINGLE_DIRECTION;
-  Real f_s[ijk], f_t1[ijk], f_t2[ijk], f5[ijk];
-  Real dstar[ijk], estar[ijk], vs_star[ijk], vt1_star[ijk], vt2_star[ijk];
-  Real uavg_s[ijk], uavg_t1[ijk], uavg_t2[ijk], ueff[ijk];
-
   enzo::ScratchScope scratch;
+  const std::size_t stride_n = static_cast<std::size_t>(n0);
+  Real *line_buf = scratch.alloc<Real>(13 * stride_n);
+  Real *f_s = line_buf + 0 * stride_n;
+  Real *f_t1 = line_buf + 1 * stride_n;
+  Real *f_t2 = line_buf + 2 * stride_n;
+  Real *f5 = line_buf + 3 * stride_n;
+  Real *dstar = line_buf + 4 * stride_n;
+  Real *estar = line_buf + 5 * stride_n;
+  Real *vs_star = line_buf + 6 * stride_n;
+  Real *vt1_star = line_buf + 7 * stride_n;
+  Real *vt2_star = line_buf + 8 * stride_n;
+  Real *uavg_s = line_buf + 9 * stride_n;
+  Real *uavg_t1 = line_buf + 10 * stride_n;
+  Real *uavg_t2 = line_buf + 11 * stride_n;
+  Real *ueff = line_buf + 12 * stride_n;
+
   Real *colstar[MAX_COLOR];
   Real *colstar_buf =
       (ncolor > 0)
@@ -291,9 +302,13 @@ Eint ZeusTransportDirection(Real *d, Real *e, Real *u, Real *v, Real *w, Eint in
               f1[idx_sc(lface, c1, c2)] * dt / ds[lface];
           SubgridFluxes[n]->RightFluxes[DensNum][Axis][offset] =
               f1[idx_sc(rface, c1, c2)] * dt / ds[rface];
+          SubgridFluxes[n]->LeftFluxes[TENum][Axis][offset] = f5[lface] * dt / ds[lface];
+          SubgridFluxes[n]->RightFluxes[TENum][Axis][offset] = f5[rface] * dt / ds[rface];
           for (Eint ic = 0; ic < ncolor; ++ic) {
-            SubgridFluxes[n]->LeftFluxes[colnum[ic]][Axis][offset] = colstar[ic][lface] * dt;
-            SubgridFluxes[n]->RightFluxes[colnum[ic]][Axis][offset] = colstar[ic][rface] * dt;
+            SubgridFluxes[n]->LeftFluxes[colnum[ic]][Axis][offset] =
+                colstar[ic][lface] * dt / ds[lface];
+            SubgridFluxes[n]->RightFluxes[colnum[ic]][Axis][offset] =
+                colstar[ic][rface] * dt / ds[rface];
           }
         }
       }

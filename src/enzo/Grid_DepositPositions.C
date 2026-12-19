@@ -27,18 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-
-/* function prototypes */
-
-extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                           Eint *npositions, Real *densfield, Real *field,
-                                           FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                           Real *cellsize, Real *cloudsize);
-
-extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                              Eint *npositions, Real *densfield, Real *field,
-                                              FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                              Real *cellsize, Real *rsmooth);
+#include "EnzoCICPrimitives.h"
 
 Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint DepositField) {
   if (MyProcessorNumber == ProcessorNumber) {
@@ -152,9 +141,10 @@ Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint Dep
         const Eint p1 = enzo::min(Number, p0 + chunk);
         Eint cnt = p1 - p0;
         if (cnt > 0) {
-          PFORTRAN_NAME(cic_deposit)
-          (Position[0] + p0, Position[1] + p0, Position[2] + p0, &GridRank, &cnt, Mass + p0, lbuf,
-           LeftEdge, Dimension, Dimension + 1, Dimension + 2, &CellSize, &CloudSize);
+          const FLOAT *pos_ptrs[3] = {Position[0] + p0, Position[1] + p0, Position[2] + p0};
+          enzo::cic::deposit_positions_nd(pos_ptrs, GridRank, cnt, Mass + p0, lbuf, LeftEdge,
+                                          Dimension, static_cast<FLOAT>(CellSize),
+                                          static_cast<FLOAT>(CloudSize));
         }
 #ifdef _OPENMP
 #pragma omp barrier
@@ -168,19 +158,18 @@ Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint Dep
         }
       }
     } else {
-      PFORTRAN_NAME(cic_deposit)(Position[0], Position[1], Position[2], &GridRank, &Number, Mass,
-                                 DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                 Dimension + 2, &CellSize, &CloudSize);
+      const FLOAT *pos_ptrs[3] = {Position[0], Position[1], Position[2]};
+      enzo::cic::deposit_positions_nd(pos_ptrs, GridRank, Number, Mass, DepositFieldPointer,
+                                      LeftEdge, Dimension, static_cast<FLOAT>(CellSize),
+                                      static_cast<FLOAT>(CloudSize));
     }
   } else {
     /* Deposit to field using large-spherical CIC, with radius of
        DepositPositionsParticleSmoothRadius */
-
-    //  fprintf(stderr, "------DP Call Fortran smooth_deposit with DPPSmoothRadius = %" GSYM"\n", DepositPositionsParticleSmoothRadius);
-
-    PFORTRAN_NAME(smooth_deposit)(Position[0], Position[1], Position[2], &GridRank, &Number, Mass,
-                                  DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                  Dimension + 2, &CellSize, &DepositPositionsParticleSmoothRadius);
+    const FLOAT *pos_ptrs[3] = {Position[0], Position[1], Position[2]};
+    enzo::cic::smooth_deposit_3d(pos_ptrs, GridRank, Number, Mass, DepositFieldPointer, LeftEdge,
+                                 Dimension, static_cast<FLOAT>(CellSize),
+                                 DepositPositionsParticleSmoothRadius);
   }
 
   return SUCCESS;

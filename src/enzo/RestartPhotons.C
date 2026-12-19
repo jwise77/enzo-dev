@@ -163,11 +163,15 @@ Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Ei
         grid::AddH2DissociationBatch(lw_grids.data(), static_cast<Eint>(lw_grids.size()), AllStars,
                                      NumberOfSources);
       }
+      for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+        for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
+          Temp->GridData->FinalizeTemperatureFieldForH2Shield();
     } else {
       for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
         for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
           Temp->GridData->InitializeTemperatureFieldForH2Shield();
           Temp->GridData->AddH2Dissociation(AllStars, NumberOfSources);
+          Temp->GridData->FinalizeTemperatureFieldForH2Shield();
         }
     }
   }

@@ -56,7 +56,7 @@ Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, char *Parameter
           // Unknown
 
         default:
-          enzo::print(stderr, "{}: unknown command-line option: -{}.\n", myname, &c);
+          enzo::print(stderr, "{}: unknown command-line option: -{}.\n", myname, c);
           return FAIL;
 
       }  // end of switch(c)

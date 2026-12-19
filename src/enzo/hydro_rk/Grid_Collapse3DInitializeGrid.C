@@ -88,14 +88,14 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  constexpr Eint n_bin = 6401;
-  Real radius[n_bin];
-  Real rho_be[n_bin];
+  constexpr Eint kBeBins = 6401;
+  Real radius[kBeBins];
+  Real rho_be[kBeBins];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -178,7 +178,7 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
               // find the position of r_be in rho_be
               FLOAT dis_old = 1e10, dis;
               Eint n;
-              for (n = 0; n < n_bin; n++) {
+              for (n = 0; n < kBeBins; n++) {
                 dis = fabs(radius[n] - r_be);
                 if (dis > dis_old) {
                   break;
@@ -186,8 +186,8 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
                   dis_old = dis;
                 }
               }
-              if (n == n_bin) {
-                n = n_bin - 1;
+              if (n == kBeBins) {
+                n = kBeBins - 1;
               }
               rho = rho_sphere[sphere] * rho_be[n];
               eint = pow(cs_sphere[sphere], 2) / (Gamma - 1.0);

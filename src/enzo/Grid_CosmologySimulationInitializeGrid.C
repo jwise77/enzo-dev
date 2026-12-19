@@ -43,6 +43,7 @@
 #include "error.h"
 #include "CommunicationUtilities.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 #include "InitsReadFile.h"
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
@@ -314,34 +315,51 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           " for nested cosmology run.");
     }
 
-    hid_t file_id = H5Fopen(meta_fname, H5F_ACC_RDONLY, H5P_DEFAULT);
-    if (io_log)
-      enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
-    if (file_id == h5_error) {
-      ENZO_FAIL("IO Problem");
-    }
-
-    hid_t dset_id = H5Dopen(file_id, meta_fname);
-    if (io_log)
-      enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
-    if (dset_id == h5_error) {
-      ENZO_FAIL("IO Problem");
-    }
-
-    Eint field_rank_attr = 0;
     Eint field_dims_attr[3] = {0, 0, 0};
     Eint TopGridStart[3] = {0, 0, 0};
     Eint TopGridEnd[3] = {0, 0, 0};
     Eint TopGridDims[3] = {0, 0, 0};
 
-    ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
-    ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
-    ReadAttribute(dset_id, TopGridStart, "TopGridStart", log_fptr, io_log);
-    ReadAttribute(dset_id, TopGridEnd, "TopGridEnd", log_fptr, io_log);
-    ReadAttribute(dset_id, TopGridDims, "TopGridDims", log_fptr, io_log);
+    Eint meta_attrs[12] = {0};
+    if (enzo::is_mpi_root()) {
+      hid_t file_id = H5Fopen(meta_fname, H5F_ACC_RDONLY, H5P_DEFAULT);
+      if (io_log)
+        enzo::print(log_fptr, "H5Fopen id: {}\n", file_id);
+      if (file_id == h5_error) {
+        ENZO_FAIL("IO Problem");
+      }
 
-    if (H5Dclose(dset_id) == h5_error || H5Fclose(file_id) == h5_error) {
-      ENZO_FAIL("IO Problem");
+      hid_t dset_id = H5Dopen(file_id, meta_fname);
+      if (io_log)
+        enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
+      if (dset_id == h5_error) {
+        ENZO_FAIL("IO Problem");
+      }
+
+      Eint field_rank_attr = 0;
+      ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
+      ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
+      ReadAttribute(dset_id, TopGridStart, "TopGridStart", log_fptr, io_log);
+      ReadAttribute(dset_id, TopGridEnd, "TopGridEnd", log_fptr, io_log);
+      ReadAttribute(dset_id, TopGridDims, "TopGridDims", log_fptr, io_log);
+
+      if (H5Dclose(dset_id) == h5_error || H5Fclose(file_id) == h5_error) {
+        ENZO_FAIL("IO Problem");
+      }
+
+      for (dim = 0; dim < 3; dim++) {
+        meta_attrs[dim] = field_dims_attr[dim];
+        meta_attrs[3 + dim] = TopGridStart[dim];
+        meta_attrs[6 + dim] = TopGridEnd[dim];
+        meta_attrs[9 + dim] = TopGridDims[dim];
+      }
+    }
+    enzo::bcast_array(meta_attrs, 12);
+    for (dim = 0; dim < 3; dim++) {
+      field_dims_attr[dim] = meta_attrs[dim];
+      TopGridStart[dim] = meta_attrs[3 + dim];
+      TopGridEnd[dim] = meta_attrs[6 + dim];
+      TopGridDims[dim] = meta_attrs[9 + dim];
     }
 
     for (dim = 0; dim < GridRank; dim++) {
@@ -634,46 +652,77 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
+        const bool init_mhd = is_nested ? (HydroMethod == MHD_RK) : (UseMHD != 0);
+        if (init_mhd) {
+          for (i = 0; i < size; i++) {
+            BaryonField[iBx][i] = CosmologySimulationInitialUniformBField[0];
+            BaryonField[iBy][i] = CosmologySimulationInitialUniformBField[1];
+            BaryonField[iBz][i] = CosmologySimulationInitialUniformBField[2];
+            if (HydroMethod == MHD_RK) {
+              BaryonField[iPhi][i] = 0.0;
+            }
+          }
+        } else if (HydroMethod == MHD_RK) {
+          for (i = 0; i < size; i++) {
+            BaryonField[iPhi][i] = 0.0;
+          }
+        }
+
+        if (!is_nested && UseMHDCT) {
+          for (Eint field = 0; field < 3; field++)
+            for (Eint k = 0; k < MagneticDims[field][2]; k++)
+              for (Eint jj = 0; jj < MagneticDims[field][1]; jj++)
+                for (Eint ii = 0; ii < MagneticDims[field][0]; ii++) {
+                  Eint index = ii + MagneticDims[field][0] * (jj + MagneticDims[field][1] * k);
+                  MagneticField[field][index] = CosmologySimulationInitialUniformBField[field];
+                }
+        }
+
         if (CosmologySimulationTotalEnergyName == NULL) {
           for (i = 0; i < size; i++) {
             BaryonField[iTE][i] = CosmologySimulationInitialTemperature / TemperatureUnits /
                                   DEFAULT_MU / (Gamma - 1.0);
           }
-        }
 
-        if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism) {
-          for (i = 0; i < size; i++)
-            BaryonField[iGE][i] = BaryonField[iTE][i];
-        }
-
-        if (CosmologySimulationTotalEnergyName == NULL && HydroMethod != Zeus_Hydro) {
-          for (i = 0; i < size; i++) {
-            for (dim = 0; dim < GridRank; dim++) {
-              BaryonField[iTE][i] += 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
-            }
-            if (is_nested ? (HydroMethod == MHD_RK) : (UseMHD != 0)) {
-              BaryonField[iBx][i] = CosmologySimulationInitialUniformBField[0];
-              BaryonField[iBy][i] = CosmologySimulationInitialUniformBField[1];
-              BaryonField[iBz][i] = CosmologySimulationInitialUniformBField[2];
-              BaryonField[iTE][i] += 0.5 *
-                                     (BaryonField[iBx][i] * BaryonField[iBx][i] +
-                                      BaryonField[iBy][i] * BaryonField[iBy][i] +
-                                      BaryonField[iBz][i] * BaryonField[iBz][i]) /
-                                     BaryonField[iden][i];
-            }
-            if (HydroMethod == MHD_RK) {
-              BaryonField[iPhi][i] = 0.0;
-            }
+          if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism) {
+            for (i = 0; i < size; i++)
+              BaryonField[iGE][i] = BaryonField[iTE][i];
           }
 
-          if (!is_nested && UseMHDCT) {
-            for (Eint field = 0; field < 3; field++)
-              for (Eint k = 0; k < MagneticDims[field][2]; k++)
-                for (Eint jj = 0; jj < MagneticDims[field][1]; jj++)
-                  for (Eint ii = 0; ii < MagneticDims[field][0]; ii++) {
-                    Eint index = ii + MagneticDims[field][0] * (jj + MagneticDims[field][1] * k);
-                    MagneticField[field][index] = CosmologySimulationInitialUniformBField[field];
-                  }
+          if (HydroMethod != Zeus_Hydro) {
+            for (i = 0; i < size; i++) {
+              for (dim = 0; dim < GridRank; dim++) {
+                BaryonField[iTE][i] += 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
+              }
+              if (init_mhd) {
+                BaryonField[iTE][i] += 0.5 *
+                                       (BaryonField[iBx][i] * BaryonField[iBx][i] +
+                                        BaryonField[iBy][i] * BaryonField[iBy][i] +
+                                        BaryonField[iBz][i] * BaryonField[iBz][i]) /
+                                       BaryonField[iden][i];
+              }
+            }
+          }
+        } else if (CosmologySimulationGasEnergyName == NULL && DualEnergyFormalism) {
+          if (HydroMethod == Zeus_Hydro) {
+            for (i = 0; i < size; i++) {
+              BaryonField[iGE][i] = BaryonField[iTE][i];
+            }
+          } else {
+            for (i = 0; i < size; i++) {
+              Real ge = BaryonField[iTE][i];
+              for (dim = 0; dim < GridRank; dim++) {
+                ge -= 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
+              }
+              if (init_mhd) {
+                ge -= 0.5 *
+                      (BaryonField[iBx][i] * BaryonField[iBx][i] +
+                       BaryonField[iBy][i] * BaryonField[iBy][i] +
+                       BaryonField[iBz][i] * BaryonField[iBz][i]) /
+                      BaryonField[iden][i];
+              }
+              BaryonField[iGE][i] = ge;
+            }
           }
         }
       }

@@ -147,11 +147,6 @@ constexpr Real magnetic_specific(Real rho, Real bx, Real by, Real bz, bool is_mh
                 : static_cast<Real>(0);
 }
 
-constexpr Real magnetic_energy_spec(Real bx, Real by, Real bz, Real rho) noexcept {
-  const Real b2 = bx * bx + by * by + bz * bz;
-  return static_cast<Real>(0.5) * b2 / rho;
-}
-
 constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy_field, Real rho,
                                        Real vx, Real vy, Real vz, Real bx, Real by, Real bz,
                                        bool dual_energy, bool is_mhd,
@@ -186,7 +181,7 @@ inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, R
     etot += static_cast<Real>(0.5) * vz * vz;
   }
   if (include_mhd) {
-    etot += magnetic_energy_spec(bx, by, bz, rho);
+    etot += magnetic_specific(rho, bx, by, bz, true);
   }
   return etot;
 }
@@ -464,7 +459,7 @@ inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, R
   const bool is_zeus = (p.hydro_method == static_cast<enzo::Int>(Zeus_Hydro));
   Real eint = etot - kinetic_energy_spec(vx, vy, vz, p.max_vel_index, is_zeus);
   if (p.use_mhd != 0 || p.hydro_method == static_cast<enzo::Int>(MHD_RK) || p.use_mhd_ct != 0) {
-    eint -= magnetic_energy_spec(bx, by, bz, rho);
+    eint -= magnetic_specific(rho, bx, by, bz, true);
   }
   return eint;
 }

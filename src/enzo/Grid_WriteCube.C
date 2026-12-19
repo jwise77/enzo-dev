@@ -1595,11 +1595,13 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[]) {
   if (MyProcessorNumber == ProcessorNumber) {
     if (io_log)
       fclose(log_fptr);
-
-    //  fprintf(stderr, "Call Barrier 4 on task %" ISYM", grid %" ISYM"\n", MyProcessorNumber, grid_id);
-    CommunicationBarrier();
-    //  fprintf(stderr, "Call Barrier 4 on task %" ISYM", grid %" ISYM" complete\n", MyProcessorNumber, grid_id);
   }
+
+  //  fprintf(stderr, "Call Barrier 4 on task %" ISYM", grid %" ISYM"\n",
+  //          MyProcessorNumber, grid_id);
+  CommunicationBarrier();
+  //  fprintf(stderr, "Call Barrier 4 on task %" ISYM", grid %" ISYM" complete\n",
+  //          MyProcessorNumber, grid_id);
 
   //  fprintf(stderr, "Exit Grid_WriteCube on cpu %" ISYM"\n", MyProcessorNumber);
 

@@ -542,10 +542,6 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           my_exit(EXIT_FAILURE);
         }
 
-        if (DataUnits[field] == NULL) {
-          DataUnits[field] = "none";
-        }
-
         WriteStringAttr(dset_id, "Label", "Temperature", log_fptr);
         WriteStringAttr(dset_id, "Units", "K", log_fptr);
         WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
@@ -625,10 +621,6 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
         if (dset_id == h5_error) {
           my_exit(EXIT_FAILURE);
-        }
-
-        if (DataUnits[field] == NULL) {
-          DataUnits[field] = "none";
         }
 
         WriteStringAttr(dset_id, "Label", "Dust_Temperature", log_fptr);
@@ -798,10 +790,6 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
           /* set datafield name and units, etc. */
 
-          if (DataUnits[field] == NULL) {
-            DataUnits[field] = "none";
-          }
-
           WriteStringAttr(dset_id, "Label", DataLabelN[field], log_fptr);
           WriteStringAttr(dset_id, "Units", NULL, log_fptr);
           WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
@@ -898,12 +886,8 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           my_exit(EXIT_FAILURE);
         }
 
-        if (DataUnits[field] == NULL) {
-          DataUnits[field] = "none";
-        }
-
-        WriteStringAttr(dset_id, "Label", "Temperature", log_fptr);
-        WriteStringAttr(dset_id, "Units", "K", log_fptr);
+        WriteStringAttr(dset_id, "Label", "Cooling_Time", log_fptr);
+        WriteStringAttr(dset_id, "Units", "s", log_fptr);
         WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
         WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
 
@@ -983,10 +967,6 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
             enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if (dset_id == h5_error) {
             my_exit(EXIT_FAILURE);
-          }
-
-          if (DataUnits[field] == NULL) {
-            DataUnits[field] = "none";
           }
 
           WriteStringAttr(dset_id, "Label", "Dark_Matter_Density", log_fptr);

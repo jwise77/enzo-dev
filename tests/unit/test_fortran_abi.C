@@ -6,11 +6,7 @@
 
 #include "EnzoTestHelpers.h"
 
-#if defined(CONFIG_PFLOAT_16)
-using FortranCoord = double;
-#else
 using FortranCoord = Coord;
-#endif
 
 extern "C" void FORTRAN_NAME(enzo_abi_probe)(const Eint *i_in, Eint *i_out, const Real *r_in,
                                              Real *r_out, const FortranCoord *p_in,

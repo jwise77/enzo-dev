@@ -2,7 +2,6 @@
 src/enzo/uuid/*
 src/P-GroupFinder/nrsrc/*
 src/mpgrafic/*
-src/enzo/f2c.h
 
 # Uncompiled / generated / Fortran-include files
 src/inits/OO/*

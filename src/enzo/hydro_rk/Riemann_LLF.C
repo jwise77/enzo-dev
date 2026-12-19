@@ -20,8 +20,8 @@ Eint llf(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
       Fl[MAX_NUMBER_OF_BARYON_FIELDS], Fr[MAX_NUMBER_OF_BARYON_FIELDS];
 
   for (Eint n = 0; n < ActiveSize + 1; ++n) {
-    const auto sl = enzo::rk::BuildHydroSideState<true>(priml, n, Ul, Fl);
-    const auto sr = enzo::rk::BuildHydroSideState<true>(primr, n, Ur, Fr);
+    const auto sl = enzo::rk::BuildHydroSideState(priml, n, Ul, Fl);
+    const auto sr = enzo::rk::BuildHydroSideState(primr, n, Ur, Fr);
 
     const Real ap = Max(0, sl.lp, sr.lp);
     const Real am = Max(0, -sl.lm, -sr.lm);

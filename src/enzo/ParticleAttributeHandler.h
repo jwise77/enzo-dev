@@ -78,16 +78,14 @@ class Handler : public ParticleAttributeHandler {
 
   void SetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
-    Type *pb = (Type *)(*buffer);
-    pp->*var = *(pb++);
-    *buffer = (char *)pb;
+    std::memcpy(&(pp->*var), *buffer, sizeof(Type));
+    *buffer += sizeof(Type);
   }
 
   Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
-    Type *pb = (Type *)(*buffer);
-    *(pb++) = pp->*var;
-    *buffer = (char *)pb;
+    std::memcpy(*buffer, &(pp->*var), sizeof(Type));
+    *buffer += sizeof(Type);
     return this->element_size;
   }
 
@@ -118,40 +116,34 @@ class ArrayHandler : public ParticleAttributeHandler {
 
   void SetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
-    Type *pb = (Type *)(*buffer);
 
-    /* For everything except particle_position and particle_velocity 
-	 * we need to loop over the size of the arrays
-	 */
+    /* For everything except particle_position and particle_velocity
+     * we need to copy the full array.
+     */
     const char *_name = this->name.c_str();
 
     if (strncmp(_name, "particle_", 9) == 0) {
-      (pp->*var)[this->offset] = *(pb++);
-      *buffer = (char *)pb;
+      std::memcpy(&(pp->*var)[this->offset], *buffer, sizeof(Type));
+      *buffer += sizeof(Type);
     } else {
-      for (Eint ii = 0; ii < N; ii++) {
-        (pp->*var)[ii] = *(pb++);
-        *(buffer) = (char *)pb;
-      }
+      std::memcpy(pp->*var, *buffer, sizeof(Type) * N);
+      *buffer += sizeof(Type) * N;
     }
   }
 
   Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
-    Type *pb = (Type *)(*buffer);
 
-    /* For everything except particle_position and particle_velocity 
-	 * we need to loop over the size of the arrays
-	 */
+    /* For everything except particle_position and particle_velocity
+     * we need to copy the full array.
+     */
     const char *_name = this->name.c_str();
     if (strncmp(_name, "particle_", 9) == 0) {
-      *(pb++) = (pp->*var)[this->offset];
-      *buffer = (char *)pb;
+      std::memcpy(*buffer, &(pp->*var)[this->offset], sizeof(Type));
+      *buffer += sizeof(Type);
     } else {
-      for (Eint ii = 0; ii < N; ii++) {
-        *(pb++) = (pp->*var)[ii];
-        *(buffer) = (char *)pb;
-      }
+      std::memcpy(*buffer, pp->*var, sizeof(Type) * N);
+      *buffer += sizeof(Type) * N;
     }
     return this->element_size;
   }

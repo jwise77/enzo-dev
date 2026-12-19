@@ -26,8 +26,10 @@ gFLDSplit::~gFLDSplit() {
 
   // delete HYPRE objects
 #ifdef USE_HYPRE
-  HYPRE_StructStencilDestroy(stencil);
-  HYPRE_StructGridDestroy(grid);
+  if (stencil != NULL)
+    HYPRE_StructStencilDestroy(stencil);
+  if (grid != NULL)
+    HYPRE_StructGridDestroy(grid);
 #endif
 
   // delete EnzoVectors and other internal arrays
@@ -39,9 +41,12 @@ gFLDSplit::~gFLDSplit() {
 
   //   arrays require deleting the array
 #ifdef USE_HYPRE
-  HYPRE_StructVectorDestroy(rhsvec);
-  HYPRE_StructVectorDestroy(solvec);
-  HYPRE_StructMatrixDestroy(P);
+  if (rhsvec != NULL)
+    HYPRE_StructVectorDestroy(rhsvec);
+  if (solvec != NULL)
+    HYPRE_StructVectorDestroy(solvec);
+  if (P != NULL)
+    HYPRE_StructMatrixDestroy(P);
 #endif
   delete[] matentries;
   delete[] rhsentries;

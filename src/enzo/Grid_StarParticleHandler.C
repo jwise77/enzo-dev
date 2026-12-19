@@ -47,6 +47,96 @@ std::uint64_t mt_random();
 
 #define NO_STAR1
 
+namespace {
+
+inline void pop3_color_maker_host(Eint nx, Eint ny, Eint nz, const Real *d, const Real *u,
+                                  const Real *v, const Real *w, const Real *r, Real dx, FLOAT t,
+                                  Real d1, [[maybe_unused]] Real x1, Eint nmax, FLOAT xstart,
+                                  FLOAT ystart, FLOAT zstart, Eint ibuff, hydro_method imethod,
+                                  Real odthresh, Eint &np, FLOAT *xp, FLOAT *yp, FLOAT *zp,
+                                  Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Eint *type,
+                                  Eint ctype) {
+  auto idx = [nx, ny](Eint i, Eint j, Eint k) -> Eint { return (k * ny + j) * nx + i; };
+  [[maybe_unused]] const double m1 = static_cast<double>(x1 * dx) * static_cast<double>(x1 * dx) *
+                                     static_cast<double>(x1 * dx) * static_cast<double>(d1) /
+                                     enzo::phys::SolarMass;
+  Eint ii = np;
+  const bool is_zeus = (imethod == Zeus_Hydro);
+  const FLOAT fdx = static_cast<FLOAT>(dx);
+
+  for (Eint k = ibuff; k < nz - ibuff; k++) {
+    for (Eint j = ibuff; j < ny - ibuff; j++) {
+      for (Eint i = ibuff; i < nx - ibuff; i++) {
+        const Eint c = idx(i, j, k);
+        if (r[c] != Real(0))
+          continue;
+        if (d[c] * d1 < odthresh)
+          continue;
+        if (ii >= nmax) {
+          np = ii;
+          return;
+        }
+
+        type[ii] = -ctype;
+        tcp[ii] = static_cast<Real>(t);
+        xp[ii] = xstart + (static_cast<FLOAT>(i) + static_cast<FLOAT>(0.5)) * fdx;
+        yp[ii] = ystart + (static_cast<FLOAT>(j) + static_cast<FLOAT>(0.5)) * fdx;
+        zp[ii] = zstart + (static_cast<FLOAT>(k) + static_cast<FLOAT>(0.5)) * fdx;
+
+        const Eint xm = idx(i - 1, j, k), xp1 = idx(i + 1, j, k);
+        const Eint ym = idx(i, j - 1, k), yp1 = idx(i, j + 1, k);
+        const Eint zm = idx(i, j, k - 1), zp1 = idx(i, j, k + 1);
+        const Real dsum = d[c] + d[xm] + d[xp1] + d[ym] + d[yp1] + d[zm] + d[zp1];
+
+        if (is_zeus) {
+          const Real half = Real(0.5);
+          up[ii] = (half * (u[c] + u[xp1]) * d[c] + half * (u[xm] + u[c]) * d[xm] +
+                    half * (u[xp1] + u[idx(i + 2, j, k)]) * d[xp1] +
+                    half * (u[yp1] + u[idx(i + 1, j + 1, k)]) * d[yp1] +
+                    half * (u[ym] + u[idx(i + 1, j - 1, k)]) * d[ym] +
+                    half * (u[zp1] + u[idx(i + 1, j, k + 1)]) * d[zp1] +
+                    half * (u[zm] + u[idx(i + 1, j, k - 1)]) * d[zm]) /
+                   dsum;
+
+          vp[ii] =
+              (half * (v[c] + v[yp1]) * d[c] + half * (v[xm] + v[idx(i - 1, j + 1, k)]) * d[xm] +
+               half * (v[xp1] + v[idx(i + 1, j + 1, k)]) * d[xp1] +
+               half * (v[yp1] + v[idx(i, j + 2, k)]) * d[yp1] + half * (v[ym] + v[c]) * d[ym] +
+               half * (v[zp1] + v[idx(i, j + 1, k + 1)]) * d[zp1] +
+               half * (v[zm] + v[idx(i, j + 1, k - 1)]) * d[zm]) /
+              dsum;
+
+          wp[ii] =
+              (half * (w[c] + w[zp1]) * d[c] + half * (w[xm] + w[idx(i - 1, j, k + 1)]) * d[xm] +
+               half * (w[xp1] + w[idx(i + 1, j, k + 1)]) * d[xp1] +
+               half * (w[yp1] + w[idx(i, j + 1, k + 1)]) * d[yp1] +
+               half * (w[ym] + w[idx(i, j - 1, k + 1)]) * d[ym] +
+               half * (w[zp1] + w[idx(i, j, k + 2)]) * d[zp1] + half * (w[zm] + w[c]) * d[zm]) /
+              dsum;
+        } else {
+          auto avg_cc = [&](const Real *f) -> Real {
+            return (f[c] * d[c] + f[xm] * d[xm] + f[xp1] * d[xp1] + f[ym] * d[ym] +
+                    f[yp1] * d[yp1] + f[zm] * d[zm] + f[zp1] * d[zp1]) /
+                   dsum;
+          };
+          up[ii] = avg_cc(u);
+          vp[ii] = avg_cc(v);
+          wp[ii] = avg_cc(w);
+        }
+        mp[ii] = tiny_number;
+        ii++;
+        if (ii >= nmax) {
+          np = ii;
+          return;
+        }
+      }
+    }
+  }
+  np = ii;
+}
+
+}  // namespace
+
 extern "C" void FORTRAN_NAME(star_maker2)(
     Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
     Real *h2, Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z,
@@ -250,13 +340,6 @@ extern "C" void FORTRAN_NAME(pop3_maker)(
     Real *metalcrit, Real *odthresh, Real *starmass, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp,
     FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf,
     Eint *type, Eint *ctype, Real *justburn, Eint *iradtrans);
-
-extern "C" void PFORTRAN_NAME(pop3_color_maker)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *u, Real *v, Real *w, Real *dt, Real *r,
-    Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, hydro_method *imethod, Real *odthresh,
-    Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp,
-    Real *tcp, Eint *type, Eint *ctype);
 
 extern "C" void FORTRAN_NAME(cluster_maker)(
     Eint *nx, Eint *ny, Eint *nz, Real *formleft, Real *formright, Real *d, Real *dm, Real *temp,
@@ -947,7 +1030,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
           tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
           tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
-          &StarMakerTypeIaSNe, BaryonField[MetalIaNum], tg->ParticleAttribute[3]);
+          &StarMakerTypeIaSNe, (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL,
+          tg->ParticleAttribute[3]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -964,20 +1048,24 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
+      Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+      Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+      Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
       FORTRAN_NAME(star_maker3mom)(
           GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
           temperature, BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
-          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], BaryonField[MetalNum],
-          BaryonField[MetalNum + 1], BaryonField[MetalNum + 2], &CellWidthTemp, &Time, &zred,
-          &MyProcessorNumber, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
-          &MaximumNumberOfNewParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2],
-          &GhostZones, &MetallicityField, &HydroMethod, &StarMakerMinimumDynamicalTime,
-          &StarMakerOverDensityThreshold, &StarMakerMassEfficiency, &StarMakerMinimumMass, &level,
-          &NumberOfNewParticles, tg->ParticlePosition[0], tg->ParticlePosition[1],
-          tg->ParticlePosition[2], tg->ParticleVelocity[0], tg->ParticleVelocity[1],
-          tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
-          tg->ParticleAttribute[0], tg->ParticleAttribute[2], &StarMakerTypeIaSNe,
-          BaryonField[MetalIaNum], tg->ParticleAttribute[3], &StarMakerExplosionDelayTime);
+          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], metal_arg, zfield1_arg,
+          zfield2_arg, &CellWidthTemp, &Time, &zred, &MyProcessorNumber, &DensityUnits,
+          &LengthUnits, &VelocityUnits, &TimeUnits, &MaximumNumberOfNewParticles, CellLeftEdge[0],
+          CellLeftEdge[1], CellLeftEdge[2], &GhostZones, &MetallicityField, &HydroMethod,
+          &StarMakerMinimumDynamicalTime, &StarMakerOverDensityThreshold, &StarMakerMassEfficiency,
+          &StarMakerMinimumMass, &level, &NumberOfNewParticles, tg->ParticlePosition[0],
+          tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
+          tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
+          tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
+          &StarMakerTypeIaSNe, (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL,
+          tg->ParticleAttribute[3], &StarMakerExplosionDelayTime);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -988,20 +1076,24 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
+      Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+      Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+      Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
       FORTRAN_NAME(star_maker3)(
           GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
           temperature, BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
-          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], BaryonField[MetalNum],
-          BaryonField[MetalNum + 1], BaryonField[MetalNum + 2], &CellWidthTemp, &Time, &zred,
-          &MyProcessorNumber, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
-          &MaximumNumberOfNewParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2],
-          &GhostZones, &MetallicityField, &HydroMethod, &StarMakerMinimumDynamicalTime,
-          &StarMakerOverDensityThreshold, &StarMakerMassEfficiency, &StarMakerMinimumMass, &level,
-          &NumberOfNewParticles, tg->ParticlePosition[0], tg->ParticlePosition[1],
-          tg->ParticlePosition[2], tg->ParticleVelocity[0], tg->ParticleVelocity[1],
-          tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
-          tg->ParticleAttribute[0], tg->ParticleAttribute[2], &StarMakerTypeIaSNe,
-          BaryonField[MetalIaNum], tg->ParticleAttribute[3]);
+          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], metal_arg, zfield1_arg,
+          zfield2_arg, &CellWidthTemp, &Time, &zred, &MyProcessorNumber, &DensityUnits,
+          &LengthUnits, &VelocityUnits, &TimeUnits, &MaximumNumberOfNewParticles, CellLeftEdge[0],
+          CellLeftEdge[1], CellLeftEdge[2], &GhostZones, &MetallicityField, &HydroMethod,
+          &StarMakerMinimumDynamicalTime, &StarMakerOverDensityThreshold, &StarMakerMassEfficiency,
+          &StarMakerMinimumMass, &level, &NumberOfNewParticles, tg->ParticlePosition[0],
+          tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
+          tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
+          tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
+          &StarMakerTypeIaSNe, (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL,
+          tg->ParticleAttribute[3]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -1023,7 +1115,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
           tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
           tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
-          &StarMakerTypeIaSNe, BaryonField[MetalIaNum], tg->ParticleAttribute[3]);
+          &StarMakerTypeIaSNe, (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL,
+          tg->ParticleAttribute[3]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -1054,16 +1147,15 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
-      PFORTRAN_NAME(pop3_color_maker)
-      (GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
-       BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num], &dtFixed,
-       BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred, &MyProcessorNumber,
-       &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits, &MaximumNumberOfNewParticles,
-       CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones, &HydroMethod,
-       &PopIIIColorDensityThreshold, &level, &NumberOfNewParticles, tg->ParticlePosition[0],
-       tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
-       tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[2],
-       tg->ParticleType, &ColorStar);
+      pop3_color_maker_host(
+          GridDimension[0], GridDimension[1], GridDimension[2], BaryonField[DensNum],
+          BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
+          BaryonField[NumberOfBaryonFields], CellWidthTemp, Time, DensityUnits, LengthUnits,
+          MaximumNumberOfNewParticles, CellLeftEdge[0][0], CellLeftEdge[1][0], CellLeftEdge[2][0],
+          GhostZones, HydroMethod, PopIIIColorDensityThreshold, NumberOfNewParticles,
+          tg->ParticlePosition[0], tg->ParticlePosition[1], tg->ParticlePosition[2],
+          tg->ParticleVelocity[0], tg->ParticleVelocity[1], tg->ParticleVelocity[2],
+          tg->ParticleMass, tg->ParticleAttribute[2], tg->ParticleType, ColorStar);
     }
 
     if (STARMAKE_METHOD(STAR_CLUSTER)) {
@@ -1091,8 +1183,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
        tg->ParticlePosition[2], tg->ParticleVelocity[0], tg->ParticleVelocity[1],
        tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
        tg->ParticleAttribute[0], tg->ParticleAttribute[2], tg->ParticleType, &StarClusterType,
-       &justburn, &RadiativeTransfer, &StarMakerTypeIaSNe, BaryonField[MetalIaNum],
-       tg->ParticleAttribute[3]);
+       &justburn, &RadiativeTransfer, &StarMakerTypeIaSNe,
+       (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL, tg->ParticleAttribute[3]);
     }
 
     if (STARMAKE_METHOD(MBH_PARTICLE)) {
@@ -1147,8 +1239,9 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
             tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
             tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
             tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
-            &StarMakerTypeIaSNe, BaryonField[MetalIaNum], tg->ParticleAttribute[3],
-            &StarMakerTypeIISNeMetalField, BaryonField[MetalIINum], tg->ParticleAttribute[metalII],
+            &StarMakerTypeIaSNe, (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL,
+            tg->ParticleAttribute[3], &StarMakerTypeIISNeMetalField,
+            (MetalIINum >= 0) ? BaryonField[MetalIINum] : NULL, tg->ParticleAttribute[metalII],
             &StarMakerMaximumFractionCell);
       }
 
@@ -1183,8 +1276,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
           tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
           ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleType,
-          &MBHParticleType, &MBHTurnOffStarFormation, &StarMakerTypeIaSNe, BaryonField[MetalIaNum],
-          tg->ParticleAttribute[3]);
+          &MBHParticleType, &MBHTurnOffStarFormation, &StarMakerTypeIaSNe,
+          (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL, tg->ParticleAttribute[3]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -1220,8 +1313,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
           tg->ParticleMass, tg->ParticleAttribute[1], tg->ParticleAttribute[0],
           tg->ParticleAttribute[2], &RefineRegionLeftEdge[0], &RefineRegionLeftEdge[1],
           &RefineRegionLeftEdge[2], &RefineRegionRightEdge[0], &RefineRegionRightEdge[1],
-          &RefineRegionRightEdge[2], &StarMakerTypeIaSNe, BaryonField[MetalIaNum],
-          tg->ParticleAttribute[3]);
+          &RefineRegionRightEdge[2], &StarMakerTypeIaSNe,
+          (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL, tg->ParticleAttribute[3]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -1279,19 +1372,22 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
     if (STARMAKE_METHOD(DISTR_FEEDBACK)) {
       NumberOfNewParticlesSoFar = NumberOfNewParticles;
 
+      Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+      Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+      Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
       FORTRAN_NAME(star_maker10)(
           GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
           temperature, BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num],
-          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], BaryonField[MetalNum],
-          BaryonField[MetalNum + 1], BaryonField[MetalNum + 2], &CellWidthTemp, &Time, &zred,
-          &MyProcessorNumber, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
-          &MaximumNumberOfNewParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2],
-          &GhostZones, &MetallicityField, &HydroMethod, &StarMakerMinimumDynamicalTime,
-          &StarMakerOverDensityThreshold, &StarMakerMassEfficiency, &StarMakerMinimumMass, &level,
-          &NumberOfNewParticles, tg->ParticlePosition[0], tg->ParticlePosition[1],
-          tg->ParticlePosition[2], tg->ParticleVelocity[0], tg->ParticleVelocity[1],
-          tg->ParticleVelocity[2], tg->ParticleMass, tg->ParticleAttribute[1],
-          tg->ParticleAttribute[0], tg->ParticleAttribute[2]);
+          cooling_time, &dtFixed, BaryonField[NumberOfBaryonFields], metal_arg, zfield1_arg,
+          zfield2_arg, &CellWidthTemp, &Time, &zred, &MyProcessorNumber, &DensityUnits,
+          &LengthUnits, &VelocityUnits, &TimeUnits, &MaximumNumberOfNewParticles, CellLeftEdge[0],
+          CellLeftEdge[1], CellLeftEdge[2], &GhostZones, &MetallicityField, &HydroMethod,
+          &StarMakerMinimumDynamicalTime, &StarMakerOverDensityThreshold, &StarMakerMassEfficiency,
+          &StarMakerMinimumMass, &level, &NumberOfNewParticles, tg->ParticlePosition[0],
+          tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
+          tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
+          tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2]);
 
       for (i = NumberOfNewParticlesSoFar; i < NumberOfNewParticles; i++)
         tg->ParticleType[i] = NormalStarType;
@@ -1467,15 +1563,15 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     CalcEmiss(GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
               BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
-              BaryonField[Vel3Num], BaryonField[MetalNum], &DualEnergyFormalism, &MetallicityField,
-              &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time,
-              &zred, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
-              &StarEnergyToThermalFeedback, &StarMassEjectionFraction, &StarMetalYield,
-              &NumberOfParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones,
-              ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0],
-              ParticleVelocity[1], ParticleVelocity[2], ParticleMass, ParticleAttribute[1],
-              ParticleAttribute[0], ParticleAttribute[2], &justburn, BaryonField[EtaNum],
-              dtLevelAbove);
+              BaryonField[Vel3Num], (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer,
+              &DualEnergyFormalism, &MetallicityField, &HydroMethod, &dtFixed,
+              BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred, &DensityUnits,
+              &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
+              &StarMassEjectionFraction, &StarMetalYield, &NumberOfParticles, CellLeftEdge[0],
+              CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0],
+              ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1],
+              ParticleVelocity[2], ParticleMass, ParticleAttribute[1], ParticleAttribute[0],
+              ParticleAttribute[2], &justburn, BaryonField[EtaNum], dtLevelAbove);
   }
 #endif
 
@@ -1539,37 +1635,45 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       }
     }
 
+    Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+    Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+    Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
     FORTRAN_NAME(star_feedback3mom)(
         GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], mu_field,
         dmfield, BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
-        BaryonField[Vel3Num], BaryonField[MetalNum], BaryonField[MetalNum + 1],
-        BaryonField[MetalNum + 2], &DualEnergyFormalism, &MetallicityField, &MultiMetals,
-        &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred,
-        &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
-        &StarMassEjectionFraction, &StarMetalYield, &NumberOfParticles, CellLeftEdge[0],
-        CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
-        ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
-        ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &justburn, &StarFeedbackKineticFraction, &StarMakerExplosionDelayTime);
+        BaryonField[Vel3Num], metal_arg, zfield1_arg, zfield2_arg, &DualEnergyFormalism,
+        &MetallicityField, &MultiMetals, &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields],
+        &CellWidthTemp, &Time, &zred, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
+        &StarEnergyToThermalFeedback, &StarMassEjectionFraction, &StarMetalYield,
+        &NumberOfParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones,
+        ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0],
+        ParticleVelocity[1], ParticleVelocity[2], ParticleMass, ParticleAttribute[1],
+        ParticleAttribute[0], ParticleAttribute[2], ParticleType, &justburn,
+        &StarFeedbackKineticFraction, &StarMakerExplosionDelayTime);
 
   }  // end: if UNIGRID_STAR
 
   if (STARFEED_METHOD(UNIGRID_STAR)) {
     //---- UNIGRID (NON-JEANS MASS) VERSION
 
+    Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+    Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+    Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
     FORTRAN_NAME(star_feedback3)(
         GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
         BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
-        BaryonField[Vel3Num], BaryonField[MetalNum], BaryonField[MetalNum + 1],
-        BaryonField[MetalNum + 2], &DualEnergyFormalism, &MetallicityField, &MultiMetals,
-        &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred,
-        &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
-        &StarMassEjectionFraction, &StarMetalYield, &StarFeedbackDistRadius,
-        &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells, &NumberOfParticles, CellLeftEdge[0],
-        CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
-        ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
-        ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &justburn, &CRModel, &CRFeedback, (CRModel ? BaryonField[CRNum] : NULL));
+        BaryonField[Vel3Num], metal_arg, zfield1_arg, zfield2_arg, &DualEnergyFormalism,
+        &MetallicityField, &MultiMetals, &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields],
+        &CellWidthTemp, &Time, &zred, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
+        &StarEnergyToThermalFeedback, &StarMassEjectionFraction, &StarMetalYield,
+        &StarFeedbackDistRadius, &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells,
+        &NumberOfParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones,
+        ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0],
+        ParticleVelocity[1], ParticleVelocity[2], ParticleMass, ParticleAttribute[1],
+        ParticleAttribute[0], ParticleAttribute[2], ParticleType, &justburn, &CRModel, &CRFeedback,
+        (CRModel ? BaryonField[CRNum] : NULL));
 
   }  // end: if UNIGRID_STAR
 
@@ -1694,7 +1798,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
                                  p_delay[5] * x * x * x * x * x;  // in years.
 
                 // Convert the delay time to a progenitor mass.
-                Real td7 = delayTime * 1e7;
+                Real td7 = delayTime * 1e-7;
                 Real progenitor_mass =
                     p_mass[0] + p_mass[1] * td7 + p_mass[2] * td7 * td7 +
                     p_mass[3] * td7 * td7 * td7 + p_mass[4] * td7 * td7 * td7 * td7 +
@@ -1751,9 +1855,10 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1],
         ParticleVelocity[2], ParticleMass, ParticleAttribute[1], ParticleAttribute[0],
         ParticleAttribute[2], ParticleType, explosionFlag, &StarMakerMinimumMass, willExplode,
-        soonestExplosion, &Mu, &TemperatureUnits, BaryonField[MetalIINum],
-        ParticleAttribute[metalII], &StarMakerTypeIISNeMetalField, s49_tot, &MaximumRefinementLevel,
-        &StarFeedbackDistRadius, &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells);
+        soonestExplosion, &Mu, &TemperatureUnits,
+        (MetalIINum >= 0) ? BaryonField[MetalIINum] : NULL, ParticleAttribute[metalII],
+        &StarMakerTypeIISNeMetalField, s49_tot, &MaximumRefinementLevel, &StarFeedbackDistRadius,
+        &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells);
   }
 
   if (STARFEED_METHOD(INSTANT_STAR)) {
@@ -1812,19 +1917,22 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   }  // end: if (StarParticleFeedback == 5)
 
   if (STARFEED_METHOD(DISTR_FEEDBACK)) {
+    Real *metal_arg = (MetalNum >= 0) ? BaryonField[MetalNum] : MetalPointer;
+    Real *zfield1_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 1] : NULL;
+    Real *zfield2_arg = (MultiMetals && MetalNum >= 0) ? BaryonField[MetalNum + 2] : NULL;
+
     FORTRAN_NAME(star_feedback10)(
         GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
         BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
-        BaryonField[Vel3Num], BaryonField[MetalNum], BaryonField[MetalNum + 1],
-        BaryonField[MetalNum + 2], &DualEnergyFormalism, &MetallicityField, &MultiMetals,
-        &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred,
-        &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
-        &StarMassEjectionFraction, &StarMetalYield, &StarFeedbackDistRadius,
-        &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells, &NumberOfParticles, CellLeftEdge[0],
-        CellLeftEdge[1], CellLeftEdge[2], &GhostZones, ParticlePosition[0], ParticlePosition[1],
-        ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
-        ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
-        ParticleType, &justburn);
+        BaryonField[Vel3Num], metal_arg, zfield1_arg, zfield2_arg, &DualEnergyFormalism,
+        &MetallicityField, &MultiMetals, &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields],
+        &CellWidthTemp, &Time, &zred, &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits,
+        &StarEnergyToThermalFeedback, &StarMassEjectionFraction, &StarMetalYield,
+        &StarFeedbackDistRadius, &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells,
+        &NumberOfParticles, CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones,
+        ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], ParticleVelocity[0],
+        ParticleVelocity[1], ParticleVelocity[2], ParticleMass, ParticleAttribute[1],
+        ParticleAttribute[0], ParticleAttribute[2], ParticleType, &justburn);
   }
 
   if (StarMakerTypeIaSNe == 1 || StarMakerPlanetaryNebulae == 1) {
@@ -1840,7 +1948,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         ParticlePosition[2], ParticleVelocity[0], ParticleVelocity[1], ParticleVelocity[2],
         ParticleMass, ParticleAttribute[1], ParticleAttribute[0], ParticleAttribute[2],
         ParticleType, &justburn, &StarMakerPlanetaryNebulae, &StarMakerTypeIaSNe,
-        BaryonField[MetalIaNum]);
+        (MetalIaNum >= 0) ? BaryonField[MetalIaNum] : NULL);
   }
 
   if (justburn != 0.0) {

@@ -210,7 +210,8 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
         ! a nonzero in each direction for MG solver)
         Edir = [(E0(i + 1, j, k) - E0(i - 1, j, k))*0.5e0_real64, &
                 (E0(i, j + 1, k) - E0(i, j - 1, k))*0.5e0_real64, &
-                (E0(i, j, k + 1) - E0(i, j, k - 1))*0.5e0_real64]/abs(E0(i, j, k))
+                (E0(i, j, k + 1) - E0(i, j, k - 1))*0.5e0_real64]/max(abs(E0(i, j, k)), &
+                                                                      1.0e-30_real64)
         Emax = max(maxval(abs(Edir)), eps*1.0e-3_real64)
         Edir(1) = sign(max(abs(Edir(1)), eps*Emax), Edir(1))
         Edir(2) = sign(max(abs(Edir(2)), eps*Emax), Edir(2))
@@ -516,7 +517,8 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
       ! correcting for case of zero gradients (need at least
       ! a bit of diffusion in each direction for MG solver)
       Edir = [(E0(i + 1, j) - E0(i - 1, j))*0.5e0_real64*dxi, &
-              (E0(i, j + 1) - E0(i, j - 1))*0.5e0_real64*dyi]/abs(E0(i, j))
+              (E0(i, j + 1) - E0(i, j - 1))*0.5e0_real64*dyi]/max(abs(E0(i, j)), &
+                                                                  1.0e-30_real64)
       Emax = max(maxval(abs(Edir)), eps*1.0e-3_real64)
       Edir(1) = sign(max(abs(Edir(1)), eps*Emax), Edir(1))
       Edir(2) = sign(max(abs(Edir(2)), eps*Emax), Edir(2))
@@ -730,7 +732,7 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
     ! compute direction of radiation propagation,
     ! correcting for case of zero gradients (need at least
     ! a bit of diffusion in each direction for MG solver)
-    Edir = (E0(i + 1) - E0(i - 1))*0.5e0_real64*dxi/abs(E0(i))
+    Edir = (E0(i + 1) - E0(i - 1))*0.5e0_real64*dxi/max(abs(E0(i)), 1.0e-30_real64)
     Edir = sign(ONE, Edir)
 
     ! compute the cell-centered opacity

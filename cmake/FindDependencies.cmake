@@ -17,7 +17,7 @@ endif()
 
 # OpenMP Dependency
 if (ENZO_USE_OPENMP)
-    if (NOT ENZO_OMP_OFFLOAD AND CMAKE_Fortran_COMPILER_ID STREQUAL CMAKE_CXX_COMPILER_ID)
+    if (CMAKE_Fortran_COMPILER_ID STREQUAL CMAKE_CXX_COMPILER_ID)
         find_package(OpenMP REQUIRED COMPONENTS C CXX Fortran)
     else()
         find_package(OpenMP REQUIRED COMPONENTS C CXX)

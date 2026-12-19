@@ -22,15 +22,12 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoCICPrimitives.h"
 
 /* function prototypes */
 
-extern "C" void PFORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                          Eint *npositions, Real *sumfield, Real *field,
-                                          FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                          FLOAT *cellsize);
-
-Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint Number) {
+Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint Number,
+                                FLOAT LeftEdgeOffset) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kAccel | enzo::target::kPotential,
                         enzo::target::AccessMode::kReadWrite);
@@ -38,11 +35,13 @@ Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint N
   if (Number == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
+  if (dim < 0 || dim > GridRank) {
+    ENZO_VFAIL("Invalid dimension {} in InterpolatePositions.\n", dim)
+  }
+
   /* Set the pointer to the AccelerationField or the PotentialField. */
 
-  Real *InterpolationField = AccelerationField[dim];
-  if (dim == GridRank)
-    InterpolationField = PotentialField;
+  Real *InterpolationField = (dim == GridRank) ? PotentialField : AccelerationField[dim];
 
   /* Error check. */
 
@@ -54,18 +53,31 @@ Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint N
     ENZO_FAIL("GravitatingMassFieldCellSize undefined.\n");
   }
 
-  /* Set the left edge of the field. */
+  /* Set the left edge and dimensions of the field. */
 
   FLOAT LeftEdge[MAX_DIMENSION];
-  for (Eint i = 0; i < GridRank; i++)
-    LeftEdge[i] = CellLeftEdge[i][0];
-  //    LeftEdge[i] = CellLeftEdge[i][0] - ((dim == i)? (0.5*CellWidth[i][0]) : 0);
+  Eint InterpDim[MAX_DIMENSION];
+  for (Eint i = 0; i < MAX_DIMENSION; i++) {
+    if (i < GridRank) {
+      if (dim == GridRank) {
+        LeftEdge[i] = GravitatingMassFieldLeftEdge[i];
+        InterpDim[i] = GravitatingMassFieldDimension[i];
+      } else {
+        LeftEdge[i] = CellLeftEdge[i][0] + ((i == dim) ? LeftEdgeOffset : FLOAT(0.0));
+        InterpDim[i] = GridDimension[i];
+      }
+    } else {
+      LeftEdge[i] = FLOAT(0.0);
+      InterpDim[i] = 1;
+    }
+  }
 
   /* Interpolate from field. */
 
-  PFORTRAN_NAME(cic_interp)(Position[0], Position[1], Position[2], &GridRank, &Number, Field,
-                            InterpolationField, LeftEdge, GridDimension, GridDimension + 1,
-                            GridDimension + 2, &GravitatingMassFieldCellSize);
+  const FLOAT *pos_ptrs[3] = {Position[0], (GridRank > 1) ? Position[1] : nullptr,
+                              (GridRank > 2) ? Position[2] : nullptr};
+  enzo::cic::cic_interp_nd(pos_ptrs, GridRank, Number, Field, InterpolationField, LeftEdge,
+                           InterpDim, GravitatingMassFieldCellSize);
 
   return SUCCESS;
 }

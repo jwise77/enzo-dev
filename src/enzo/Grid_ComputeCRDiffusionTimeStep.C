@@ -55,6 +55,9 @@ Eint grid::ComputeCRDiffusionTimeStep(Real &dt) {
   double units = ((double)LengthUnits) * LengthUnits / TimeUnits;
 
   FLOAT dx = CellWidth[0][0];
+  for (Eint dim = 1; dim < GridRank; ++dim) {
+    dx = enzo::min(dx, CellWidth[dim][0]);
+  }
 
   // Find shortest time scale on the grid patch
   Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};

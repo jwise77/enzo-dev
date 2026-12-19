@@ -5,7 +5,6 @@ c
       subroutine cic_flag(irefflag, posx, posy, posz, ndim, npositions,
      &                    ffield, leftedge,
      &                    dim1, dim2, dim3, cellsize, buffersize)
-#ifndef CONFIG_PFLOAT_16
 c
 c  PERFORMS 1/2/3D CLOUD-IN-CELL MARKING OF FLAGGING FIELD
 c
@@ -55,7 +54,7 @@ c  locals
 c
         INTG_PREC i1, j1, k1, n, ii, jj, kk
         INTG_PREC istart, iend, jstart, jend, kstart, kend
-        R_PREC    xpos, ypos, zpos
+        P_PREC    xpos, ypos, zpos
         P_PREC edge1, edge2, edge3, half, fact
         parameter (half = 0.5001_PKIND)
 c
@@ -83,7 +82,8 @@ c
 c
 c             Convert this into an INTG_PREC index
 c
-              i1  = int(xpos + 0.5_RKIND,IKIND)
+              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim1 - 1_IKIND))
 c
 c             set flagging field
 c
@@ -122,8 +122,10 @@ c
 c
 c             Convert this into an INTG_PREC index
 c
-              i1  = int(xpos + 0.5_RKIND,IKIND)
-              j1  = int(ypos + 0.5_RKIND,IKIND)
+              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim1 - 1_IKIND))
+              j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim2 - 1_IKIND))
 c
 c             Interpolate from field into sumfield
 c
@@ -169,9 +171,12 @@ c
 c
 c             Convert this into an INTG_PREC index
 c
-              i1  = int(xpos + 0.5_RKIND,IKIND)
-              j1  = int(ypos + 0.5_RKIND,IKIND)
-              k1  = int(zpos + 0.5_RKIND,IKIND)
+              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim1 - 1_IKIND))
+              j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim2 - 1_IKIND))
+              k1 = min(max(int(zpos + 0.5_PKIND, IKIND), 1_IKIND),
+     &                 max(1_IKIND, dim3 - 1_IKIND))
 c
 c             Set flagging field
 c
@@ -209,5 +214,4 @@ c
         endif
 c
         return
-#endif
       end

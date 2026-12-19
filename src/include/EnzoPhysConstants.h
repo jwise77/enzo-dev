@@ -29,6 +29,12 @@ inline constexpr double clight = 2.99792458e10;       // Speed of light [cm s^-1
 inline constexpr double avogadro = 6.02214179e23;     // Avogadro's number [mol^-1]
 inline constexpr double rad_const = 4.0 * sigma_sb / clight;  // Radiation constant [erg cm^-3 K^-4]
 inline constexpr double gas_const = avogadro * kboltz;  // Molar gas constant [erg mol^-1 K^-1]
+inline constexpr double e_charge = 4.80320427e-10;      // Elementary charge [statC / esu]
+inline constexpr double spitzer_kappa = 6.0e-7;         // Spitzer thermal conduction coeff
+inline constexpr double conduction_saturation_factor =
+    4.874e-20;  // Jubelgas et al. (2004) conduction saturation factor
+inline constexpr double isothermal_sound_speed_const =
+    1.3095e8;  // k_B / (0.6 * m_H) [erg g^-1 K^-1]
 
 // Astronomical & unit conversion constants
 inline constexpr double GravConst = 6.67428e-8;    // Gravitational constant [cm^3 g^-1 s^-2]

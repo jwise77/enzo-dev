@@ -56,7 +56,7 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
   enzo::print("In WriteGrid**");
 
   Eint i, j, k, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
-  Real *temperature, *dust_temperature, *cooling_time;
+  Real *temperature = NULL, *dust_temperature = NULL, *cooling_time = NULL;
 
   io_type *temp;
 
@@ -846,7 +846,7 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
           }
 
           if (io_log)
-            enzo::print(log_fptr, "H5Dcreate with Name = Cooling_Time\n");
+            enzo::print(log_fptr, "H5Dcreate with Name = Dark_Matter_Density\n");
 
           dset_id =
               H5Dcreate(file_id, "Dark_Matter_Density", file_type_id, file_dsp_id, H5P_DEFAULT);
@@ -856,8 +856,8 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
             my_exit(EXIT_FAILURE);
           }
 
-          WriteStringAttr(dset_id, "Label", "Cooling_Time", log_fptr);
-          WriteStringAttr(dset_id, "Units", "s", log_fptr);
+          WriteStringAttr(dset_id, "Label", "Dark_Matter_Density", log_fptr);
+          WriteStringAttr(dset_id, "Units", "", log_fptr);
           WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
           WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
 

@@ -1255,7 +1255,8 @@ RateCoolParams build_rate_cool_params(const Eint dims[3], const Eint start[3], c
     p.logxe0 = enzo::log(CoolData.ElectronFracStart);
     p.logxe1 = enzo::log(CoolData.ElectronFracEnd);
     p.dlogxea = (p.logxe1 - p.logxe0) / static_cast<Real>(p.n_xe - 1);
-    p.logtcmb = enzo::log(enzo::max(p.comp2, tiny_number));
+    p.logtcmb =
+        enzo::min(enzo::max(enzo::log(enzo::max(p.comp2, tiny_number)), p.logtem0), p.logtem9);
     Eint tidx = static_cast<Eint>((p.logtcmb - p.logtem0) / p.dlogtem);
     if (tidx < 0)
       tidx = 0;

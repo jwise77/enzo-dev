@@ -30,11 +30,13 @@ c     minsupecoef - coefficient for minimum pressure support
 c
 ************************************************************************/
 
+#include <cstddef>
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
@@ -43,12 +45,14 @@ Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
                 Eint ke, Real C1, Real C2, Eint ipresfree, Real *gamma, Real dt, Real pmin,
                 Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc, Real *gr_yacc,
                 Real *gr_zacc, Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma) {
-  constexpr Eint ijk = MAX_ANY_SINGLE_DIRECTION;
-
   /* Local declarations */
 
   Eint i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
-  Real alpha, q[ijk], div[ijk], deltav, e1, gamma1, dt1, CRalpha;
+  Real alpha, deltav, e1, gamma1, dt1, CRalpha;
+  const Eint max_dim = enzo::max(in, enzo::max(jn, kn));
+  enzo::ScratchScope scratch;
+  Real *q = scratch.alloc<Real>(static_cast<std::size_t>(max_dim));
+  Real *div = scratch.alloc<Real>(static_cast<std::size_t>(in));
 
   /* ======================================================================= */
 

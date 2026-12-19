@@ -83,8 +83,8 @@ Eint grid::ComputeCRStreaming() {
 
         rho = BaryonField[DensNum][idx];
         dCRdx = (cr[idx] - cr[ELT(i - 1, j, k)]) / dx[0];
-        dCRdy = (cr[idx] - cr[ELT(i, j - 1, k)]) / dx[1];
-        dCRdz = (cr[idx] - cr[ELT(i, j, k - 1)]) / dx[2];
+        dCRdy = (GridRank > 1) ? ((cr[idx] - cr[ELT(i, j - 1, k)]) / dx[1]) : Real(0.0);
+        dCRdz = (GridRank > 2) ? ((cr[idx] - cr[ELT(i, j, k - 1)]) / dx[2]) : Real(0.0);
 
         // CRs stream with a velocity proportional to the Alfven velocity
         inv_sqrt_rho = 1.0 / sqrt(rho);

@@ -100,7 +100,6 @@ option(ENZO_USE_FAST_LINKER "Use mold/lld/gold linker when available" ON)
 set(ENZO_CCACHE_ACTIVE OFF)
 if (ENZO_USE_CCACHE
     AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER
-    AND NOT ENZO_USE_CUDA
     AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc|hipcc")
     find_program(ENZO_CCACHE_PROGRAM NAMES ccache sccache)
     if (ENZO_CCACHE_PROGRAM)

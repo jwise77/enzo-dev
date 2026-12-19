@@ -48,19 +48,6 @@ Eint grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, E
   Real *Prim[MAX_NUMBER_OF_BARYON_FIELDS];
   this->ReturnHydroRKPointers(Prim, false);
 
-#ifdef ECUDA
-  if (UseCUDA == 1) {
-    FLOAT dtdx = dtFixed / CellWidth[0][0];
-    double time2 = ReturnWallTime();
-    if (HydroTimeUpdate_CUDA(Prim, GridDimension, GridStartIndex, GridEndIndex, GridRank, dtdx,
-                             dtFixed) == FAIL) {
-      enzo::print("RK1: HydroTimeUpdate_CUDA failed.\n");
-      return FAIL;
-    }
-    return SUCCESS;
-  }
-#endif
-
   return enzo::rk::RunRK2StageCPU<false, false>(
       this, BaryonField, FieldType, NumberOfBaryonFields, GridRank, GridDimension, dtFixed,
       SubgridFluxes, NumberOfSubgrids, level, Prim, "Grid_RungeKutta2_1stStep");

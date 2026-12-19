@@ -21,8 +21,8 @@ Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
   const Real Zero = 0.0;
 
   for (Eint n = 0; n < ActiveSize + 1; ++n) {
-    const auto sl = enzo::rk::BuildHydroSideState<true>(priml, n, Ul, Fl);
-    const auto sr = enzo::rk::BuildHydroSideState<true>(primr, n, Ur, Fr);
+    const auto sl = enzo::rk::BuildHydroSideState(priml, n, Ul, Fl);
+    const auto sr = enzo::rk::BuildHydroSideState(primr, n, Ur, Fr);
 
     const Real ap = Max(Zero, sl.lp, sr.lp);
     const Real am = Max(Zero, -sl.lm, -sr.lm);

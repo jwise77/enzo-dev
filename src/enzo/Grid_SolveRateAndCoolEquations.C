@@ -83,7 +83,12 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   this->DebugCheck("SolveRadiativeCooling");
 
-  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
+  Real dtCool = dtFixed;
+#ifdef TRANSFER
+  dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
+#endif
+
+  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling(dtCool));
   enzo::ScratchScope scratch;
   const Eint size = ctx.size;
 
@@ -108,7 +113,7 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   /* Calculate the rates due to the radiation field. */
 
   if (!GadgetEquilibriumCooling) {
-    if (RadiationFieldCalculateRates(Time + 0.5 * dtFixed) == FAIL) {
+    if (RadiationFieldCalculateRates(Time + 0.5 * dtCool) == FAIL) {
       ENZO_FAIL("Error in RadiationFieldCalculateRates.");
     }
   }
@@ -122,11 +127,6 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
                          double(ctx.units.LengthUnits) * CellWidth[0][0];
   Real HeIIShieldFactor = RadiationData.HeIIAveragePhotoHeatingCrossSection *
                           double(ctx.units.LengthUnits) * CellWidth[0][0];
-
-  Real dtCool = dtFixed;
-#ifdef TRANSFER
-  dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
-#endif
 
   /* Call the solver to solve cooling equations. */
 
@@ -338,11 +338,15 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
 
     const FLOAT gtime = g->ReturnTime();
     const Real gdt = g->ReturnTimeStep();
-    if (!have_time_cache || gtime != cached_time || gdt != cached_dt) {
+    Real dtCool = gdt;
+#ifdef TRANSFER
+    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : gdt;
+#endif
+    if (!have_time_cache || gtime != cached_time || dtCool != cached_dt) {
       FLOAT a = 1.0, dadt = 0.0;
       aUnits = Real(1.0);
       if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(gtime + 0.5 * gdt, &a, &dadt) == FAIL) {
+        if (CosmologyComputeExpansionFactor(gtime + 0.5 * dtCool, &a, &dadt) == FAIL) {
           ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
         }
         aUnits = Real(1.0) / Real(1.0 + InitialRedshift);
@@ -353,12 +357,12 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
         ENZO_FAIL("Error in GetUnits.");
       }
       if (!GadgetEquilibriumCooling) {
-        if (RadiationFieldCalculateRates(gtime + 0.5 * gdt) == FAIL) {
+        if (RadiationFieldCalculateRates(gtime + 0.5 * dtCool) == FAIL) {
           ENZO_FAIL("Error in RadiationFieldCalculateRates.");
         }
       }
       cached_time = gtime;
-      cached_dt = gdt;
+      cached_dt = dtCool;
       have_time_cache = true;
     }
 
@@ -401,11 +405,6 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
         RadiationData.HeIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
     const Real HeIIShieldFactor =
         RadiationData.HeIIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
-
-    Real dtCool = gdt;
-#ifdef TRANSFER
-    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : gdt;
-#endif
 
     enzo::cooling::RateCoolFieldIdx fidx{};
     fidx.dens = DensNum;

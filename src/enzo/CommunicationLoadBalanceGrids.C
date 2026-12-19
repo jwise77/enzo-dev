@@ -94,11 +94,16 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
       EndProc = NumberOfProcessors;
       break;
     case 2:  // block scheduling (ranger)
-      StartProc = CoresPerNode * (MyProcessorNumber / CoresPerNode);
-      EndProc = StartProc + CoresPerNode;
+      if (CoresPerNode >= 1) {
+        StartProc = CoresPerNode * (MyProcessorNumber / CoresPerNode);
+        EndProc = enzo::min(StartProc + CoresPerNode, NumberOfProcessors);
+      } else {
+        StartProc = 0;
+        EndProc = NumberOfProcessors;
+      }
       break;
     case 3:  // round-robin scheduling
-      dproc = NumberOfProcessors / CoresPerNode;
+      dproc = enzo::max(Eint(1), NumberOfProcessors / enzo::max(Eint(1), CoresPerNode));
       proc0 = MyProcessorNumber % dproc;
       break;
     default:

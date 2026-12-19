@@ -18,13 +18,14 @@
         parameter (npu=8)
         R_PREC  u(ndx,9), u0(nu,ndx),fluxB(ndx), t
         R_PREC  uc(ndx,numberofcolours), fluxColour(ndx,numberofcolours)
-        P_PREC  dx
+        R_PREC  dx
         R_PREC  dt
         R_PREC fluxph(ndx,8), w(ndx,8), ux(ndx,8), ur(ndx,8), ul(ndx,8)
         R_PREC pre(ndx), ein(ndx), fluxE(ndx), entropy(ndx),
      $         diffu(ndx,8),  ekin(ndx),diffcoef(ndx)
         INTG_PREC gravityon, extraCounter
-        P_PREC acc(ndx),a(0:3)
+        R_PREC acc(ndx)
+        P_PREC a(0:3)
         INTG_PREC hack
 
 c----------------------------------------------------------
@@ -216,6 +217,11 @@ c...  calculate the flux at interface in x-direction
             wce(iu) = wcl(ixp1,iu) ! left	[BH]
           end do !				[BH]
 
+          cmax = 0._RKIND
+          do iu = 1, numberofcolours
+            fluxc(iu) = 0._RKIND
+          enddo
+
           if( EquationOfState .eq. 0 ) then
             if ( RiemannSolver .eq. 6 ) then
               call hllds(we,ww,flux,gamma
@@ -224,6 +230,13 @@ c...  calculate the flux at interface in x-direction
             else
               call calc_fluxai_mhd(gamma,we,ww,flux,cmax,1_IKIND,
      $               RiemannSolver, csmin)
+              do iu = 1, numberofcolours
+                if (flux(1) .ge. 0._RKIND) then
+                  fluxc(iu) = flux(1)*wce(iu)/max(we(1), rhomin)
+                else
+                  fluxc(iu) = flux(1)*wcw(iu)/max(ww(1), rhomin)
+                endif
+              enddo
             endif
           else
             if( RiemannSolver .eq. 6 ) then
@@ -237,7 +250,22 @@ c...  calculate the flux at interface in x-direction
                 ww(extraCounter) = ww(extraCounter)/ww(1)
                 we(extraCounter) = we(extraCounter)/we(1)
               enddo
+              cmax = max(abs(we(2)) + sqrt(SoundSpeed**2 +
+     $               (we(5)**2 + we(6)**2 + we(7)**2)/max(we(1),
+     $               rhomin)), abs(ww(2)) + sqrt(SoundSpeed**2 +
+     $               (ww(5)**2 + ww(6)**2 + ww(7)**2)/max(ww(1),
+     $               rhomin)))
+            else
+              call calc_fluxai_mhd(1._RKIND,we,ww,flux,cmax,1_IKIND,
+     $               1_IKIND, csmin)
             endif
+            do iu = 1, numberofcolours
+              if (flux(1) .ge. 0._RKIND) then
+                fluxc(iu) = flux(1)*wce(iu)/max(we(1), rhomin)
+              else
+                fluxc(iu) = flux(1)*wcw(iu)/max(ww(1), rhomin)
+              endif
+            enddo
           endif
 c------------------------------------------------------
 c   HD algorithm

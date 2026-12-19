@@ -29,10 +29,10 @@
 Eint SetParameterDefaults(parmstruct *Parameters) {
   Eint dim;
 
-  char ppos_name[] = "ParticlePositions";
-  char pvel_name[] = "ParticleVelocities";
-  char gden_name[] = "GridDensity";
-  char gvel_name[] = "GridVelocity";
+  static char ppos_name[] = "ParticlePositions";
+  static char pvel_name[] = "ParticleVelocities";
+  static char gden_name[] = "GridDensity";
+  static char gvel_name[] = "GridVelocity";
 
   // Set Defaults
 

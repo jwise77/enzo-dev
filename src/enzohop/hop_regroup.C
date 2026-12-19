@@ -22,8 +22,8 @@ that MINDENS*2.0 is referenced in the code and so must be properly
 represented by the machine.  There's no reason for this to be close to
 the actual minimum of the density. */
 
-#define INFORM(pstr) \
-  printf(pstr);      \
+#define INFORM(pstr)    \
+  printf("%s", (pstr)); \
   fflush(stdout)
 /* Used for messages, e.g. INFORM("Doing this"); */
 

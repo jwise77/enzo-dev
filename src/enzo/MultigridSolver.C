@@ -330,6 +330,9 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int
                                             om_dz);
 }
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
+
 ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
                                                      Eint ipass, Eint c, Real coef3) noexcept {
   const Eint d1 = pd.dims[dep][0];
@@ -417,16 +420,15 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd
   }
 }
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
-    !defined(GRAVITY_6S)
-
 ENZO_MG_ALWAYS_INLINE void mg_team_sync() noexcept {
 #if defined(__NVPTX__)
   __syncthreads();
 #elif defined(__AMDGCN__)
   __builtin_amdgcn_s_barrier();
 #else
-  __builtin_trap();
+#ifdef _OPENMP
+#pragma omp barrier
+#endif
 #endif
 }
 
@@ -1525,9 +1527,10 @@ Eint MultigridSolverPersistentDevice(
     }
     const int total_threads = num_light * kLightTPB;
     const int pit_base = outer_it;
-#pragma omp target teams distribute parallel for num_teams(num_light) num_threads(kLightTPB)   \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) device(dev) is_device_ptr(d_ctrl) \
-    firstprivate(total_threads, pit_base) nowait depend(inout : light_dep_tok)
+#pragma omp target teams distribute parallel for num_teams(num_light) num_threads(kLightTPB) \
+    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
+    is_device_ptr(d_ctrl) firstprivate(total_threads, pit_base)                              \
+    nowait depend(inout : light_dep_tok)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1713,7 +1716,7 @@ Eint MultigridSolverPersistentDevice(
   auto launch_heavy_coarse_sub_vcycle = [&]() {
     const int total_threads = num_heavy * kLightTPB;
 #pragma omp target teams distribute parallel for num_teams(num_heavy) num_threads(kLightTPB) \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) device(dev)                     \
+    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
     is_device_ptr(d_descs, d_active, d_heavy_patches) firstprivate(total_threads, num_heavy) \
     nowait depend(inout : heavy_dep_tok)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
@@ -1735,8 +1738,8 @@ Eint MultigridSolverPersistentDevice(
   auto eval_heavy_norm_and_active = [&]() -> bool {
     const int nteams = num_heavy * norm_tpp;
     const int total_threads = nteams * kTPB;
-#pragma omp target teams distribute parallel for num_teams(nteams) thread_limit(kTPB) \
-    dist_schedule(static, kTPB) device(dev) is_device_ptr(d_ctrl, d_active)           \
+#pragma omp target teams distribute parallel for num_teams(nteams) thread_limit(kTPB)           \
+    dist_schedule(static, kTPB) schedule(static, 1) device(dev) is_device_ptr(d_ctrl, d_active) \
     firstprivate(total_threads, nteams, norm_tpp) nowait depend(inout : heavy_dep_tok)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
@@ -1771,8 +1774,8 @@ Eint MultigridSolverPersistentDevice(
     }
 
     /* Finalize norms & update d_active / d_ctrl->any_active on GPU (4-byte pinned D2H only). */
-#pragma omp target teams distribute parallel for num_teams(1) thread_limit(256) \
-    dist_schedule(static, 256) device(dev) is_device_ptr(d_ctrl, d_active)      \
+#pragma omp target teams distribute parallel for num_teams(1) num_threads(256) thread_limit(256) \
+    dist_schedule(static, 256) schedule(static, 1) device(dev) is_device_ptr(d_ctrl, d_active)   \
     firstprivate(num_heavy, norm_tpp) nowait depend(inout : heavy_dep_tok)
     for (int raw_id = 0; raw_id < 256; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
@@ -2969,7 +2972,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     while (dep + 1 < MAX_DEPTH) {
       Eint min_dim = 1000000;
       for (Eint d = 0; d < 3; d++) {
-        Dims[b][d][dep + 1] = Dims[b][d][dep] / 2 + 1;
+        Dims[b][d][dep + 1] = (Dims[b][d][dep] + 1) / 2;
         if (Dims[b][d][dep + 1] < min_dim)
           min_dim = Dims[b][d][dep + 1];
       }

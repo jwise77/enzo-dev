@@ -398,7 +398,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[kphHINum][index] <= Ifront_kph && BaryonField[kphHINum][index] > 0) {
           i0 = enzo::max(i - 1, GridStartIndex[0]);
-          i1 = enzo::min(i + 1, GridEndIndex[1]);
+          i1 = enzo::min(i + 1, GridEndIndex[0]);
           weight = 0.0;
           this_dt = 0.0;
           for (kk = k0; kk <= k1; kk++)

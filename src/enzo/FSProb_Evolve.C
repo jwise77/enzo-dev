@@ -188,8 +188,15 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
 
   // check whether solver even needs to be called
-  if ((srcMax == 0.0) && (Efs_rms == Efs_max))
+  if ((srcMax == 0.0) && (Efs_rms == Efs_max)) {
+    U0->scale_component(0, EScale);
+    dt /= TimeUnits;
+    told /= TimeUnits0;
+    tnew /= TimeUnits;
+    adot *= TimeUnits;
+    adot0 *= TimeUnits0;
     return SUCCESS;  // no sources, nothing interesting
+  }
 
   // calculate initial guess at time-evolved solution
   if (this->InitialGuess(sol, U0, extsrc) != SUCCESS)

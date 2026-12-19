@@ -1729,8 +1729,6 @@ Because many of the following parameters are not actively being tested and maint
     Polytropic gamma to be used in EOS.h for EOSType = 1. Default: 1.667
 ``DivBDampingLength`` (external)
     From C_h (the Dedner wave speeds at which the div*B error is isotropically transferred; as defined in e.g. Matsumoto, PASJ, 2007, 59, 905) and this parameter, C_p (the decay rate of the wave) is calculated; see ComputeDednerWaveSpeeds.C  Default: 1.0
-``UseCUDA`` (external)
-    Set to 1 to use the CUDA-accelerated (M)HD solver.  Only works if compiled with cuda-yes. Default: 0
 ``ResetMagneticField`` (external)
     Set to 1 to reset the magnetic field in the regions that are denser
     than the critical matter density. Very handy when you want to

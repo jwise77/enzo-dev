@@ -112,10 +112,12 @@ Eint grid::RadiationComputeDensities(Eint level) {
             RadiationData.HIMeanDensity[level] +=
                 nHI * Volume *
                 exp(-RadiationData.HIAveragePhotoionizationCrossSection * nHI * factor);
-            RadiationData.HeIMeanDensity[level] += nHeI * Volume;
-            exp(-RadiationData.HeIAveragePhotoionizationCrossSection * nHeI * factor);
-            RadiationData.HeIIMeanDensity[level] += nHeII * Volume;
-            exp(-RadiationData.HeIIAveragePhotoionizationCrossSection * nHeII * factor);
+            RadiationData.HeIMeanDensity[level] +=
+                nHeI * Volume *
+                exp(-RadiationData.HeIAveragePhotoionizationCrossSection * nHeI * factor);
+            RadiationData.HeIIMeanDensity[level] +=
+                nHeII * Volume *
+                exp(-RadiationData.HeIIAveragePhotoionizationCrossSection * nHeII * factor);
           } else {
             RadiationData.HIMeanDensity[level] += nHI * Volume;
             RadiationData.HeIMeanDensity[level] += nHeI * Volume;

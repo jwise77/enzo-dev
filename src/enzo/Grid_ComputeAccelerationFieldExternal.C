@@ -30,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -59,6 +60,10 @@ Eint grid::ComputeAccelerationFieldExternal() {
     this->AllocateAccelSlab(size, true);
   } else {
     this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+  }
+  if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
+    this->RequireOnHost(enzo::target::kParticleAccel | enzo::target::kParticles,
+                        enzo::target::AccessMode::kReadWrite);
   }
   if (SelfGravity == 0) {
     for (dim = 0; dim < GridRank; dim++) {
@@ -721,10 +726,10 @@ Eint grid::ComputeAccelerationFieldExternal() {
       for (dim = 0; dim < GridRank; dim++)
         size1 *= GravitatingMassFieldDimension[dim];
 
-      /* Array for storying the external potential field */
-      Real *expotential = new Real[size1];
-      for (i = 0; i < size1; i++)
-        expotential[i] = 0.0;
+      enzo::ScratchScope scratch;
+
+      /* Array for storing the external potential field */
+      Real *expotential = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size1));
 
       /* Get external potential field for grid */
       if (this->AddExternalPotentialField(expotential) == FAIL) {
@@ -732,11 +737,11 @@ Eint grid::ComputeAccelerationFieldExternal() {
         return FAIL;
       }
 
-      Real *accel_field[MAX_DIMENSION];
+      Real *accel_field[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
 
       if (NumberOfBaryonFields > 0) {
         for (dim = 0; dim < GridRank; dim++)
-          accel_field[dim] = new Real[size];
+          accel_field[dim] = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
         if (this->ComputeAccelerationsFromExternalPotential(
                 (HydroMethod == Zeus_Hydro) ? ZEUS_GRIDS : GRIDS, expotential, accel_field) ==
@@ -748,17 +753,11 @@ Eint grid::ComputeAccelerationFieldExternal() {
         for (dim = 0; dim < GridRank; dim++)
           for (i = 0; i < size; i++)
             AccelerationField[dim][i] += accel_field[dim][i];
-
-        for (dim = 0; dim < GridRank; dim++) {
-          delete[] accel_field[dim];
-          accel_field[dim] = NULL;
-        }
-
       }  // end if (NumberOfBaryonFields)
 
       if (NumberOfParticles > 0) {
         for (dim = 0; dim < GridRank; dim++)
-          accel_field[dim] = new Real[NumberOfParticles];
+          accel_field[dim] = scratch.alloc<Real>(static_cast<std::size_t>(NumberOfParticles));
 
         if (this->ComputeAccelerationsFromExternalPotential(PARTICLES, expotential, accel_field) ==
             FAIL) {
@@ -766,21 +765,10 @@ Eint grid::ComputeAccelerationFieldExternal() {
           return FAIL;
         }
 
-        for (i = 0; i < NumberOfParticles; i++) {
-          ParticleAcceleration[0][i] += accel_field[0][i];
-          ParticleAcceleration[1][i] += accel_field[1][i];
-          ParticleAcceleration[2][i] += accel_field[2][i];
-        }
-
-        for (dim = 0; dim < GridRank; dim++) {
-          delete[] accel_field[dim];
-          accel_field[dim] = NULL;
-        }
-
+        for (dim = 0; dim < GridRank; dim++)
+          for (i = 0; i < NumberOfParticles; i++)
+            ParticleAcceleration[dim][i] += accel_field[dim][i];
       }  // end if (NumberOfParticles)
-
-      /* Cleanup */
-      delete[] expotential;
 
     }  // end if (ExternalGravity > 9)
 

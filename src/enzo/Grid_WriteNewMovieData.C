@@ -153,7 +153,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     char *AmiraFileName = new char[80];
     Eint *RefineByArray = new Eint[3];
     bool error = FALSE;
-    hid_t DataType = H5T_NATIVE_FLOAT;
+    hid_t DataType = enzo::hdf5_mem_type<Real>();
     char Amira_fileID[16], Amira_pid[16];
 
     staggering stag = (MovieVertexCentered) ? VERTEX_CENTERED : CELL_CENTERED;

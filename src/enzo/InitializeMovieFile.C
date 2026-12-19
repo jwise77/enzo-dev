@@ -62,7 +62,7 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   char *AmiraFileName = new char[80];
   Eint *RefineByArray = new Eint[3];
   bool error = FALSE;
-  hid_t DataType = H5T_NATIVE_FLOAT;
+  hid_t DataType = enzo::hdf5_mem_type<Real>();
   char fileID[16], pid[16];
   Real root_dx = 1.0 / MetaData.TopGridDims[0];
 
@@ -130,6 +130,7 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   delete[] RefineByArray;
   for (field = 0; field < nFields; field++)
     delete[] FieldNames[field];
+  delete[] FieldNames;
 
   return SUCCESS;
 }

@@ -30,11 +30,13 @@ c     minsupecoef - coefficient for minimum pressure support
 c
 ************************************************************************/
 
+#include <cstddef>
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "fortran.def"
+#include "EnzoScratchPool.h"
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
@@ -47,7 +49,8 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint
   Eint i, j, k, jsm1, ksm1, jep2, kep2;
   Eint size = in * jn * kn;
   Real deltav;
-  Real *logd = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *logd = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
   /* ======================================================================= */
 
@@ -252,8 +255,6 @@ Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint
       }  // end loop over i
     }  // end: loop over j
   }  // end: loop over k
-
-  delete[] logd;
 
   return SUCCESS;
 }

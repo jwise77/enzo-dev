@@ -19,6 +19,7 @@
  *
 ************************************************************************/
 
+#include <cstddef>
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -27,6 +28,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoScratchPool.h"
 
 /* 
  * This function adds to the EMF 
@@ -280,10 +282,9 @@ Eint grid::SGS_AddEMFTerms(Real **dU) {
     size *= GridDimension[dim];
   }
 
+  enzo::ScratchScope scratch;
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    EMF[dim] = new Real[size];
-    for (Eint i = 0; i < size; i++)
-      EMF[dim][i] = 0.;
+    EMF[dim] = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   }
 
   // the individual terms are added/activated by a non-zero coefficient
@@ -336,10 +337,6 @@ Eint grid::SGS_AddEMFTerms(Real **dU) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddEMFTerms end, last incr: {:f} {:f} {:f} {:f}\n",
                 MyProcessorNumber, BxIncr, ByIncr, BzIncr, EtotIncr);
-
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    delete[] EMF[dim];
-  }
 
   return SUCCESS;
 }

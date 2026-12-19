@@ -193,7 +193,7 @@ c
               if (lifetime.lt.0._RKIND) then
                 tdp_val = 4._RKIND*tdyn
               else
-                tdp_val = lifetime*3.15e7_RKIND/t1 ! yr -> code
+                tdp_val = lifetime*yr_s/t1 ! yr -> code
               endif
 
               call sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w,

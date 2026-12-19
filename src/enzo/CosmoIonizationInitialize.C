@@ -30,6 +30,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 // default constants
@@ -64,9 +65,10 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
-    FILE *RHfptr;
-    if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
-      while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         // read relevant problem parameters
         enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity,
                                RadHydroX2Velocity);
@@ -80,9 +82,7 @@ Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
           enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
         }
         enzo::read_param(line, "RadHydroOmegaBaryonNow", RadHydroOmegaBaryonNow);
-
       }  // end input from parameter file
-      fclose(RHfptr);
     }
   }
 

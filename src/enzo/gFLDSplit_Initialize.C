@@ -24,6 +24,7 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 
 #include "phys_constants.h"
 
@@ -158,19 +159,20 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   ////////////////////////////////
   // if input file present, over-write defaults with module inputs
-  FILE *fptr = NULL;
   char line[MAX_LINE_LENGTH];
-  char *dummy = new char[MAX_LINE_LENGTH];
-  dummy[0] = 0;
 
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
-    if ((fptr = fopen(MetaData.RadHydroParameterFname, "r")) == NULL)
-      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n",
-                  MetaData.RadHydroParameterFname);
-    else {
+    std::string param_text;
+    if (!enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n",
+                    MetaData.RadHydroParameterFname);
+      }
+    } else {
+      enzo::MemoryLineReader reader(param_text);
       // read until out of lines
-      while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         enzo::read_param(line, "RadHydroESpectrum", ESpectrum);
         enzo::read_param(line, "RadHydroChemistry", Nchem);
         enzo::read_param(line, "RadHydroHFraction", HFrac);
@@ -210,14 +212,9 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         enzo::read_param(line, "NGammaDot", NGammaDot);
         enzo::read_param(line, "EtaRadius", EtaRadius);
         enzo::read_param_multi(line, "EtaCenter", (EtaCenter[0]), (EtaCenter[1]), (EtaCenter[2]));
-
       }  // end loop over file lines
-      fclose(fptr);
     }  // end successful file open
   }  // end if file name exists
-
-  // clean up
-  delete[] dummy;
 
   //   if (debug)  printf("  Initialize: verifying inputs\n");
 
@@ -555,66 +552,6 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
       ENZO_FAIL("Error in InitializeRateData.");
   CoolData.HydrogenFractionByMass = HFrac;
 
-  // if performing chemistry in this module, un-scale rates for use
-  // within RadHydro solver (handles its own units)
-  if (RadiativeCooling == 0) {
-    Real tbase1 = TimeUnits;
-    Real xbase1 = LenUnits / (a * aUnits);
-    Real dbase1 = DenUnits * a * a * a * aUnits * aUnits * aUnits;
-    Real kunit = (aUnits * aUnits * aUnits * mh) / (dbase1 * tbase1);
-    Real kunit_3bdy = kunit * (aUnits * aUnits * aUnits * mh) / dbase1;
-    Real coolunit = (aUnits * aUnits * aUnits * aUnits * aUnits * xbase1 * xbase1 * mh * mh) /
-                    (tbase1 * tbase1 * tbase1 * dbase1);
-    for (i = 0; i < CoolData.NumberOfTemperatureBins; i++) {
-      RateData.k1[i] *= kunit;
-      RateData.k2[i] *= kunit;
-      RateData.k3[i] *= kunit;
-      RateData.k4[i] *= kunit;
-      RateData.k5[i] *= kunit;
-      RateData.k6[i] *= kunit;
-      RateData.k7[i] *= kunit;
-      RateData.k8[i] *= kunit;
-      RateData.k9[i] *= kunit;
-      RateData.k10[i] *= kunit;
-      RateData.k11[i] *= kunit;
-      RateData.k12[i] *= kunit;
-      RateData.k13[i] *= kunit;
-      RateData.k13dd[i] *= kunit;
-      RateData.k14[i] *= kunit;
-      RateData.k15[i] *= kunit;
-      RateData.k16[i] *= kunit;
-      RateData.k17[i] *= kunit;
-      RateData.k18[i] *= kunit;
-      RateData.k19[i] *= kunit;
-      RateData.k20[i] *= kunit;
-      RateData.k21[i] *= kunit;
-      RateData.k22[i] *= kunit_3bdy;
-      RateData.k50[i] *= kunit;
-      RateData.k51[i] *= kunit;
-      RateData.k52[i] *= kunit;
-      RateData.k53[i] *= kunit;
-      RateData.k54[i] *= kunit;
-      RateData.k55[i] *= kunit;
-      RateData.k56[i] *= kunit;
-      CoolData.ceHI[i] *= coolunit;
-      CoolData.ceHeI[i] *= coolunit;
-      CoolData.ceHeII[i] *= coolunit;
-      CoolData.ciHI[i] *= coolunit;
-      CoolData.ciHeI[i] *= coolunit;
-      CoolData.ciHeIS[i] *= coolunit;
-      CoolData.ciHeII[i] *= coolunit;
-      CoolData.reHII[i] *= coolunit;
-      CoolData.reHeII1[i] *= coolunit;
-      CoolData.reHeII2[i] *= coolunit;
-      CoolData.reHeIII[i] *= coolunit;
-      CoolData.brem[i] *= coolunit;
-    }
-    CoolData.comp *= coolunit;
-    CoolData.piHI *= coolunit;
-    CoolData.piHeI *= coolunit;
-    CoolData.piHeII *= coolunit;
-  }
-
   //   if (debug)  printf("  Initialize: computing radiation spectrum integrals\n");
 
   // compute Radiation Energy spectrum integrals
@@ -790,7 +727,7 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // depending on the ProblemType
   Real ZERO = 0.0;
   Real ONE = 1.0;
-  fptr = NULL;
+  FILE *fptr = NULL;
 
   // set boundary conditions based on problem type
   // (default to homogeneous Dirichlet)
@@ -1155,6 +1092,49 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   if (Model == 4)
     if (FreezeRateData(MetaData.Time, TopGrid) == FAIL)
       ENZO_FAIL("Error in FreezeRateData.");
+
+  // Copy and rescale rates into private CGS tables (never mutate global RateData/CoolData)
+  {
+    const Real tbase1 = TimeUnits;
+    const Real xbase1 = LenUnits / (a * aUnits);
+    const Real dbase1 = DenUnits * a * a * a * aUnits * aUnits * aUnits;
+    const Real kunit = (aUnits * aUnits * aUnits * mh) / (dbase1 * tbase1);
+    const Real coolunit = (aUnits * aUnits * aUnits * aUnits * aUnits * xbase1 * xbase1 * mh * mh) /
+                          (tbase1 * tbase1 * tbase1 * dbase1);
+    const std::size_t nbins = static_cast<std::size_t>(CoolData.NumberOfTemperatureBins);
+    struct RateCopySpec {
+      std::vector<Real> *dst;
+      const Real *src;
+      Real scale;
+    };
+    const RateCopySpec specs[] = {
+        {&cgs_k1, RateData.k1, kunit},
+        {&cgs_k2, RateData.k2, kunit},
+        {&cgs_k3, RateData.k3, kunit},
+        {&cgs_k4, RateData.k4, kunit},
+        {&cgs_k5, RateData.k5, kunit},
+        {&cgs_k6, RateData.k6, kunit},
+        {&cgs_ceHI, CoolData.ceHI, coolunit},
+        {&cgs_ceHeI, CoolData.ceHeI, coolunit},
+        {&cgs_ceHeII, CoolData.ceHeII, coolunit},
+        {&cgs_ciHI, CoolData.ciHI, coolunit},
+        {&cgs_ciHeI, CoolData.ciHeI, coolunit},
+        {&cgs_ciHeIS, CoolData.ciHeIS, coolunit},
+        {&cgs_ciHeII, CoolData.ciHeII, coolunit},
+        {&cgs_reHII, CoolData.reHII, coolunit},
+        {&cgs_reHeII1, CoolData.reHeII1, coolunit},
+        {&cgs_reHeII2, CoolData.reHeII2, coolunit},
+        {&cgs_reHeIII, CoolData.reHeIII, coolunit},
+        {&cgs_brem, CoolData.brem, coolunit},
+    };
+    for (const RateCopySpec &sp : specs) {
+      sp.dst->resize(nbins);
+      for (std::size_t bi = 0; bi < nbins; ++bi) {
+        (*sp.dst)[bi] = sp.src[bi] * sp.scale;
+      }
+    }
+    cgs_comp = CoolData.comp * coolunit;
+  }
 
   if (debug)
     enzo::print("  Initialize: outputting parameters to log file\n");

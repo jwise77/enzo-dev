@@ -34,6 +34,7 @@
 // #include "MFProb.h"
 // #include "MFSplit.h"
 #include "NullProblem.h"
+#include "EnzoTableBroadcast.h"
 
 Eint RadiativeTransferReadParameters(FILE *fptr);
 Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
@@ -98,7 +99,13 @@ Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
 
   /* Read and set parameter values and static radiation sources */
 
-  if ((fptr = fopen(ParameterFile, "r")) == NULL) {
+  std::string param_text;
+  if (!enzo::read_text_file_rank0_bcast(ParameterFile, param_text)) {
+    ENZO_VFAIL("Error opening ParameterFile {}\n", ParameterFile)
+  }
+  const char *param_buf = param_text.empty() ? "\n" : param_text.data();
+  const std::size_t param_sz = param_text.empty() ? 1 : param_text.size();
+  if ((fptr = fmemopen(const_cast<char *>(param_buf), param_sz, "r")) == NULL) {
     ENZO_VFAIL("Error opening ParameterFile {}\n", ParameterFile)
   }
 

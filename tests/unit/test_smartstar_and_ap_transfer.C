@@ -27,6 +27,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #ifdef USE_MPI
 #include <mpi.h>
@@ -61,6 +62,9 @@
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
 #include "EnzoTarget.h"
+#include "ParticleAttributeHandler.h"
+#include "Star.h"
+#include "StarBuffer.h"
 #include "StarTypeDescriptors.h"
 #include "phys_constants.h"
 
@@ -319,7 +323,10 @@ void TestHDF5VectorHandlerRoundTrip() {
                                          {Real(0.5), Real(1.0), Real(2.0), Real(4.0), Real(8.0)},
                                          {Real(1.0), Real(1.1), Real(1.2), Real(1.3), Real(1.4)}));
 
-  const std::string fname = "/tmp/test_smartstar_vector_roundtrip.h5";
+  char fname_buf[128] = {0};
+  std::snprintf(fname_buf, sizeof(fname_buf), "/tmp/test_smartstar_vector_roundtrip_%ld.h5",
+                static_cast<long>(getpid()));
+  const std::string fname = fname_buf;
   hid_t file_id = H5Fcreate(fname.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   REQUIRE(file_id >= 0);
 
@@ -581,6 +588,204 @@ void TestCommunicationSendActiveParticles() {
 #endif
 }
 
+struct SmartStarArrayBridge : public ActiveParticleType_SmartStar {
+  FLOAT test_vec[3];
+};
+
+void TestStarAccreteCompactionAndSolarMass() {
+  if (MyProcessorNumber != ROOT_PROCESSOR) {
+    return;
+  }
+  const Real saved_dens = GlobalDensityUnits;
+  const Real saved_len = GlobalLengthUnits;
+  const Real saved_time = GlobalTimeUnits;
+  const double saved_mass = GlobalMassUnits;
+
+  GlobalDensityUnits = Real(1.0);
+  GlobalLengthUnits = Real(1.0);
+  GlobalTimeUnits = Real(1.0);
+  GlobalMassUnits = 1.0;
+
+  grid g;
+  Eint dims[3] = {4, 4, 4};
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.SetProcessorNumber(MyProcessorNumber);
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetTime(FLOAT(0.5));
+  g.SetTimeStep(Real(0.1));
+
+  StarBuffer buf{};
+  buf.type = PopIII;
+  buf.Mass = 100.0;
+  buf.DeltaMass = Real(0.0);
+  buf.vel[0] = Real(1.0);
+  buf.vel[1] = Real(0.0);
+  buf.vel[2] = Real(0.0);
+  buf.delta_vel[0] = Real(2.0);
+  buf.delta_vel[1] = Real(0.0);
+  buf.delta_vel[2] = Real(0.0);
+  buf.naccretions = 3;
+  buf.accretion_time[0] = FLOAT(0.2);
+  buf.accretion_rate[0] = Real(1.0);
+  buf.accretion_time[1] = FLOAT(0.4);
+  buf.accretion_rate[1] = Real(2.0);
+  buf.accretion_time[2] = FLOAT(10.0);
+  buf.accretion_rate[2] = Real(3.0);
+
+  Star s(buf);
+  s.AssignCurrentGrid(&g);
+  s.Accrete();
+
+  StarBuffer after{};
+  s.StarToBuffer(&after);
+  // Consumed i=0 (dt=0.4-0.2=0.2, rate=1.0) and i=1 (dt=10.0-0.4=9.6, rate=2.0).
+  const double expected_dm = 1.0 * 0.2 + 2.0 * 9.6;
+  const double expected_mass = 100.0 + expected_dm;
+  REQUIRE(after.naccretions == 1);
+  REQUIRE(std::abs(after.accretion_time[0] - FLOAT(10.0)) < FLOAT(1e-6));
+  REQUIRE(std::abs(after.accretion_rate[0] - Real(3.0)) < Real(1e-5));
+  REQUIRE(std::abs(after.last_accretion_rate - Real(2.0)) < Real(1e-5));
+  REQUIRE(std::abs(after.DeltaMass - static_cast<Real>(expected_dm)) < Real(1e-5));
+  REQUIRE(std::abs(after.Mass - expected_mass) < 1e-4);
+  const Real expected_vx = static_cast<Real>((100.0 * 1.0 + expected_dm * 2.0) / expected_mass);
+  REQUIRE(std::abs(after.vel[0] - expected_vx) < Real(1e-5));
+  REQUIRE(SolarMass == enzo::phys::SolarMass);
+
+  s.ResetAccretion();
+  s.StarToBuffer(&after);
+  REQUIRE(after.DeltaMass == Real(0.0));
+
+  GlobalDensityUnits = saved_dens;
+  GlobalLengthUnits = saved_len;
+  GlobalTimeUnits = saved_time;
+  GlobalMassUnits = saved_mass;
+}
+
+void TestUnalignedParticleAttributeHandler() {
+  if (MyProcessorNumber != ROOT_PROCESSOR) {
+    return;
+  }
+  SmartStarArrayBridge src;
+  src.AccretionRadius = FLOAT(1.25);
+  src.MassToBeEjected = Real(3.75);
+  src.test_vec[0] = FLOAT(0.125);
+  src.test_vec[1] = FLOAT(0.5);
+  src.test_vec[2] = FLOAT(0.875);
+  src.AccretionRate = {Real(1.5), Real(2.5), Real(3.5)};
+
+  Handler<ActiveParticleType_SmartStar, FLOAT, &ActiveParticleType_SmartStar::AccretionRadius>
+      h_rad("AccretionRadius");
+  Handler<ActiveParticleType_SmartStar, Real, &ActiveParticleType_SmartStar::MassToBeEjected>
+      h_mass("MassToBeEjected");
+  ArrayHandler<SmartStarArrayBridge, FLOAT, 3, &SmartStarArrayBridge::test_vec> h_vec("test_vec");
+  VectorHandler<ActiveParticleType_SmartStar, Real, &ActiveParticleType_SmartStar::AccretionRate>
+      h_rate("AccretionRate");
+
+  std::vector<unsigned char> raw(256, 0);
+  char *wptr = reinterpret_cast<char *>(raw.data() + 1);
+  h_rad.GetAttribute(&wptr, &src);
+  h_mass.GetAttribute(&wptr, &src);
+  h_vec.GetAttribute(&wptr, &src);
+  h_rate.GetAttribute(&wptr, &src);
+
+  SmartStarArrayBridge dst;
+  dst.AccretionRadius = FLOAT(0.0);
+  dst.MassToBeEjected = Real(0.0);
+  dst.test_vec[0] = FLOAT(0.0);
+  dst.test_vec[1] = FLOAT(0.0);
+  dst.test_vec[2] = FLOAT(0.0);
+  dst.AccretionRate.clear();
+
+  char *rptr = reinterpret_cast<char *>(raw.data() + 1);
+  h_rad.SetAttribute(&rptr, &dst);
+  h_mass.SetAttribute(&rptr, &dst);
+  h_vec.SetAttribute(&rptr, &dst);
+  h_rate.SetAttribute(&rptr, &dst);
+
+  REQUIRE(dst.AccretionRadius == src.AccretionRadius);
+  REQUIRE(dst.MassToBeEjected == src.MassToBeEjected);
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(dst.test_vec[i] == src.test_vec[i]);
+  }
+  REQUIRE(dst.AccretionRate.size() == src.AccretionRate.size());
+  for (std::size_t i = 0; i < src.AccretionRate.size(); ++i) {
+    REQUIRE(dst.AccretionRate[i] == src.AccretionRate[i]);
+  }
+}
+
+void TestMoveSubgridActiveParticles() {
+  const Eint src_proc = 0;
+  const Eint dst_proc = (NumberOfProcessors >= 2) ? 1 : 0;
+
+  grid parent, child;
+  Eint pdims[3] = {10, 10, 10};
+  FLOAT pleft[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT pright[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  Eint cdims[3] = {10, 10, 10};
+  FLOAT cleft[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  FLOAT cright[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+
+  parent.SetProcessorNumber(src_proc);
+  child.SetProcessorNumber(dst_proc);
+  parent.SetGridID(100);
+  child.SetGridID(101);
+  parent.PrepareGrid(3, pdims, pleft, pright, 0);
+  child.PrepareGrid(3, cdims, cleft, cright, 0);
+
+  Eint ftypes[1] = {Density};
+  REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
+
+  if (MyProcessorNumber == src_proc) {
+    auto *p0 = MakeSampleSmartStar(4001, Real(15.0), FLOAT(0.1), POPIII, {Real(1.25)}, {Real(0.1)});
+    FLOAT pos0[MAX_DIMENSION] = {FLOAT(0.4), FLOAT(0.4), FLOAT(0.4)};
+    p0->SetPosition(pos0);
+    parent.AddActiveParticle(p0);
+    delete p0;
+
+    auto *p1 = MakeSampleSmartStar(4002, Real(25.0), FLOAT(0.2), BH, {Real(2.0), Real(3.0)},
+                                   {Real(0.2), Real(0.3)});
+    FLOAT pos1[MAX_DIMENSION] = {FLOAT(0.6), FLOAT(0.6), FLOAT(0.6)};
+    p1->SetPosition(pos1);
+    parent.AddActiveParticle(p1);
+    delete p1;
+  }
+  parent.SetNumberOfActiveParticles(2);
+  child.SetNumberOfActiveParticles(0);
+
+  REQUIRE(parent.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
+  REQUIRE(parent.ZeroSolutionUnderSubgrid(&child, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
+
+  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+  grid *to_grids[1] = {&child};
+  REQUIRE(parent.MoveSubgridActiveParticles(1, to_grids, FALSE) == SUCCESS);
+
+  if (MyProcessorNumber == src_proc) {
+    REQUIRE(parent.ReturnNumberOfActiveParticles() == 0);
+    REQUIRE(parent.ReturnActiveParticles().size() == 0);
+  }
+  if (MyProcessorNumber == dst_proc) {
+    REQUIRE(child.ReturnNumberOfActiveParticles() == 2);
+    REQUIRE(child.ReturnActiveParticles().size() == 2);
+    bool seen4001 = false;
+    bool seen4002 = false;
+    for (int i = 0; i < 2; ++i) {
+      auto *ap = static_cast<ActiveParticleType_SmartStar *>(child.ReturnActiveParticles()[i]);
+      if (ap->ReturnID() == 4001) {
+        seen4001 = true;
+        REQUIRE(ap->AccretionRate.size() == 1);
+      } else if (ap->ReturnID() == 4002) {
+        seen4002 = true;
+        REQUIRE(ap->AccretionRate.size() == 2);
+      }
+    }
+    REQUIRE(seen4001 && seen4002);
+  }
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -608,6 +813,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   TestHDF5VectorHandlerRoundTrip();
 #endif
   TestCommunicationSendActiveParticles();
+  TestStarAccreteCompactionAndSolarMass();
+  TestUnalignedParticleAttributeHandler();
+  TestMoveSubgridActiveParticles();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_smartstar_and_ap_transfer PASSED (nprocs=%d)\n",

@@ -34,13 +34,14 @@ extern "C" void FORTRAN_NAME(set_common)(Real *lam0_in, Real *omega0_in, Real *z
                                          Real *hub_in);
 extern "C" Real FORTRAN_NAME(calc_growth)(Real *z);
 Real ps_tophat(Real *kptnr);
-Real EvaluatePowerSpectrum(Real k, Eint Species);
+FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species);
 
 Eint InitializePowerSpectrum() {
   // Set amplitude based on sigma8
 
-  FLOAT Zero = 0.0, Huge = 1.0e2;
+  Real r_zero = Real(0.0), r_huge = Real(1.0e2);
   FLOAT Pi = 3.14159265358979324;
+  Real r_s1 = Real(0.0), r_s2 = Real(0.0);
   FLOAT s1, s2, kbreak;
 
   if (debug)
@@ -58,9 +59,12 @@ Eint InitializePowerSpectrum() {
   // Integrate smoothed density field
 
   kbreak = 2.0 * Pi / TophatRadius;
+  Real r_kbreak = static_cast<Real>(kbreak);
 
-  FORTRAN_NAME(qromo)(&ps_tophat, &Zero, &kbreak, &s1, &FORTRAN_NAME(midpnt));
-  FORTRAN_NAME(qromo)(&ps_tophat, &kbreak, &Huge, &s2, &FORTRAN_NAME(midinf));
+  FORTRAN_NAME(qromo)(&ps_tophat, &r_zero, &r_kbreak, &r_s1, &FORTRAN_NAME(midpnt));
+  FORTRAN_NAME(qromo)(&ps_tophat, &r_kbreak, &r_huge, &r_s2, &FORTRAN_NAME(midinf));
+  s1 = static_cast<FLOAT>(r_s1);
+  s2 = static_cast<FLOAT>(r_s2);
 
   // Set Normalization by sigma8
 
@@ -80,7 +84,7 @@ Eint InitializePowerSpectrum() {
 
 Eint MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename) {
   Eint i, species;
-  FLOAT k, k1, k2, delk, Zero = 0;
+  FLOAT k, k1, k2, delk;
 
   if (debug)
     enzo::print("Generating look-up table\n");
@@ -90,13 +94,14 @@ Eint MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename) {
   // mqk: Allow arbitrary redshift (i.e. not necessarily equal to
   // InitialRedshift).
 
-  // FORTRAN_NAME(set_common)(&OmegaLambdaNow, &OmegaMatterNow, &InitialRedshift,
-  // 			   &HubbleConstantNow);
-  // GrowthFactor = FORTRAN_NAME(calc_growth)(&InitialRedshift) /
-  //                FORTRAN_NAME(calc_growth)(&Zero);
-
-  FORTRAN_NAME(set_common)(&OmegaLambdaNow, &OmegaMatterNow, &Redshift, &HubbleConstantNow);
-  GrowthFactor = FORTRAN_NAME(calc_growth)(&Redshift) / FORTRAN_NAME(calc_growth)(&Zero);
+  Real r_lam0 = static_cast<Real>(OmegaLambdaNow);
+  Real r_om0 = static_cast<Real>(OmegaMatterNow);
+  Real r_z = static_cast<Real>(Redshift);
+  Real r_hub = static_cast<Real>(HubbleConstantNow);
+  Real r_zero = Real(0.0);
+  FORTRAN_NAME(set_common)(&r_lam0, &r_om0, &r_z, &r_hub);
+  GrowthFactor =
+      static_cast<FLOAT>(FORTRAN_NAME(calc_growth)(&r_z) / FORTRAN_NAME(calc_growth)(&r_zero));
   if (debug)
     enzo::print("GrowthFactor = {:g}\n", GrowthFactor);
 
@@ -150,11 +155,11 @@ Eint MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename) {
   return SUCCESS;
 }
 
-FLOAT ps_tophat(FLOAT *kpntr) {
-  FLOAT psval, x, tophat, k = *kpntr;
+Real ps_tophat(Real *kpntr) {
+  Real psval, x, tophat, k = *kpntr;
 
-  psval = EvaluatePowerSpectrum(k, 0);
-  x = TophatRadius * k;
-  tophat = 3.0 / (x * x * x) * (sin(x) - x * cos(x));
-  return 4.0 * 3.14159 * psval * (k * k * tophat * tophat);
+  psval = static_cast<Real>(EvaluatePowerSpectrum(static_cast<FLOAT>(k), 0));
+  x = static_cast<Real>(TophatRadius) * k;
+  tophat = Real(3.0) / (x * x * x) * (sin(x) - x * cos(x));
+  return Real(4.0) * Real(3.14159265358979324) * psval * (k * k * tophat * tophat);
 }

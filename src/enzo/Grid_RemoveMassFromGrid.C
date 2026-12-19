@@ -109,8 +109,9 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
   SSLinearMomentumBefore[1] = mparticle * vparticle[1];
   SSLinearMomentumBefore[2] = mparticle * vparticle[2];
 #endif
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+  bool reached_max_accretion = false;
+  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2] && !reached_max_accretion; k++) {
+    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1] && !reached_max_accretion; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         rhocell = BaryonField[DensNum][index];
@@ -281,7 +282,8 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
             enzo::print("{}: Accreted Mass = {:e} Msolar\t Max Allowed = {:e}\n", __FUNCTION__,
                         *AccretedMass * CellVolume * MassUnits / SolarMass,
                         MaxAccretionRate * this->dtFixed * MassUnits / SolarMass);
-            return SUCCESS;
+            reached_max_accretion = true;
+            break;
           }
         }
       }

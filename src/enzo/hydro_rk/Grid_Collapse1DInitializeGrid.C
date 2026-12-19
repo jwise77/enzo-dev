@@ -37,14 +37,14 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  constexpr Eint n_bin = 6401;
-  Real radius[n_bin];
-  Real rho_be[n_bin];
+  constexpr Eint kBeBins = 6401;
+  Real radius[kBeBins];
+  Real rho_be[kBeBins];
 
   if (sphere_type == 3) {
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < n_bin; i++) {
+    for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -85,7 +85,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
         // find the position of r_be in rho_be
         FLOAT dis_old = 1e10, dis;
         Eint n;
-        for (n = 0; n < n_bin; n++) {
+        for (n = 0; n < kBeBins; n++) {
           dis = fabs(radius[n] - r_be);
           if (dis > dis_old) {
             break;
@@ -93,8 +93,8 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
             dis_old = dis;
           }
         }
-        if (n == n_bin) {
-          n = n_bin - 1;
+        if (n == kBeBins) {
+          n = kBeBins - 1;
         }
         rho = rho_sphere * rho_be[n];
         eint = pow(cs_sphere, 2) / (Gamma - 1.0);

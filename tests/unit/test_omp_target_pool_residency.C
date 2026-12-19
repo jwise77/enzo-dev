@@ -26,6 +26,10 @@
 #include <cstring>
 #include <vector>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #define DEFINE_STORAGE
 #include "EnzoTiming.h"
 #include "ErrorExceptions.h"
@@ -776,6 +780,127 @@ void TestPersistentDeviceBufferAndEvictDiscard() {
   enzo::device_pool::free_host_slab(h_slab, bytes);
 }
 
+void TestClampedD2HAndConcurrentReadOnly() {
+  const std::size_t small_n = 16;
+  const std::size_t big_n = 64;
+  const std::size_t small_bytes = small_n * sizeof(Real);
+  const std::size_t big_bytes = big_n * sizeof(Real);
+  Real *buf = static_cast<Real *>(enzo::device_pool::alloc_host_slab(big_bytes));
+  if (!buf) {
+    std::fprintf(stderr, "FAIL: alloc_host_slab returned null\n");
+    std::abort();
+  }
+
+  for (std::size_t i = 0; i < small_n; ++i) {
+    buf[i] = static_cast<Real>(i + 1);
+  }
+  for (std::size_t i = small_n; i < big_n; ++i) {
+    buf[i] = Real(777.0);
+  }
+
+  {
+    enzo::GridDeviceState state;
+    state.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, buf, small_bytes);
+    state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                            enzo::target::AccessMode::kReadWrite, buf, small_bytes);
+
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+      if (state.device_bytes(enzo::target::FieldGroupIndex::kBaryons) != small_bytes) {
+        std::fprintf(stderr, "FAIL: unexpected device_bytes=%zu\n",
+                     state.device_bytes(enzo::target::FieldGroupIndex::kBaryons));
+        std::abort();
+      }
+      for (std::size_t i = 0; i < small_n; ++i) {
+        buf[i] = Real(-99.0);
+      }
+      for (std::size_t i = small_n; i < big_n; ++i) {
+        buf[i] = Real(777.0);
+      }
+      // Requesting big_bytes (> d_bytes_) must clamp D2H copy to small_bytes.
+      state.require_on_host(enzo::target::FieldGroupIndex::kBaryons,
+                            enzo::target::AccessMode::kReadOnly, buf, big_bytes);
+      for (std::size_t i = 0; i < small_n; ++i) {
+        if (buf[i] != static_cast<Real>(i + 1)) {
+          std::fprintf(stderr, "FAIL: require_on_host clamped D2H mismatch at %zu\n", i);
+          std::abort();
+        }
+      }
+      for (std::size_t i = small_n; i < big_n; ++i) {
+        if (buf[i] != Real(777.0)) {
+          std::fprintf(stderr, "FAIL: require_on_host overwrote past d_bytes_ at %zu\n", i);
+          std::abort();
+        }
+      }
+
+      // Transition back to kDeviceValid and verify clamped evict_to_host.
+      state.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                              enzo::target::AccessMode::kReadWrite, buf, small_bytes);
+      for (std::size_t i = 0; i < small_n; ++i) {
+        buf[i] = Real(-55.0);
+      }
+      for (std::size_t i = small_n; i < big_n; ++i) {
+        buf[i] = Real(888.0);
+      }
+      state.evict_to_host(enzo::target::FieldGroupIndex::kBaryons, buf, big_bytes, 0, false);
+      if (state.device_bytes(enzo::target::FieldGroupIndex::kBaryons) != 0) {
+        std::fprintf(stderr, "FAIL: evict_to_host left nonzero device_bytes\n");
+        std::abort();
+      }
+      for (std::size_t i = 0; i < small_n; ++i) {
+        if (buf[i] != static_cast<Real>(i + 1)) {
+          std::fprintf(stderr, "FAIL: evict_to_host clamped D2H mismatch at %zu\n", i);
+          std::abort();
+        }
+      }
+      for (std::size_t i = small_n; i < big_n; ++i) {
+        if (buf[i] != Real(888.0)) {
+          std::fprintf(stderr, "FAIL: evict_to_host overwrote past d_bytes_ at %zu\n", i);
+          std::abort();
+        }
+      }
+    }
+    state.release_all();
+  }
+  enzo::device_pool::free_host_slab(buf, big_bytes);
+
+  // Concurrent OpenMP RequireOnHost(..., kReadOnly) thread-safety test.
+  grid g;
+  Eint dims[3] = {8, 8, 8};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetProcessorNumber(0);
+  Eint ftypes[1] = {Density};
+  g.AddFields(ftypes, 1);
+  Real *dens = g.AccessDensity();
+  const Eint ncells = dims[0] * dims[1] * dims[2];
+  for (Eint i = 0; i < ncells; ++i) {
+    dens[i] = Real(1.0) + static_cast<Real>(i);
+  }
+  g.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
+  int err = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : err) num_threads(4)
+#endif
+  for (int t = 0; t < 16; ++t) {
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real *d_host = g.AccessDensity();
+    for (Eint i = 0; i < ncells; ++i) {
+      if (d_host[i] != Real(1.0) + static_cast<Real>(i)) {
+        err += 1;
+        break;
+      }
+    }
+  }
+  if (err != 0) {
+    std::fprintf(stderr, "FAIL: concurrent RequireOnHost observed corrupted data\n");
+    std::abort();
+  }
+  g.DeleteAllFields();
+  std::printf("[PASS] Clamped D2H & concurrent RequireOnHost kReadOnly\n");
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -800,6 +925,7 @@ int main(int argc, char *argv[]) {
     TestGridContiguousSlabsAndSafeOps();
     TestResidencyAndDualExec();
     TestPersistentDeviceBufferAndEvictDiscard();
+    TestClampedD2HAndConcurrentReadOnly();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

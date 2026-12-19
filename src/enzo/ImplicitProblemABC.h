@@ -42,7 +42,7 @@
 class ImplicitProblemABC {
  public:
   // Destructor
-  //  virtual ~ImplicitProblemABC() = 0;
+  virtual ~ImplicitProblemABC() = default;
 
   // Problem initializer
   virtual Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) = 0;

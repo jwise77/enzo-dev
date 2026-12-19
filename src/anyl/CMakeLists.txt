@@ -12,3 +12,7 @@ target_include_directories(anyl PRIVATE
 )
 
 target_link_libraries(anyl PRIVATE enzo_lib)
+
+if (ENZO_OMP_OFFLOAD)
+    target_sources(anyl PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+endif()

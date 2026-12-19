@@ -112,6 +112,11 @@ FSProb::FSProb() {
   EtaCenter[2] = -1.0;
 
   // initialize linear solver temporary arrays to NULL
+#ifdef USE_HYPRE
+  J = NULL;
+  rhsvec = NULL;
+  solvec = NULL;
+#endif
   matentries = NULL;
   rhsentries = NULL;
   HYPREbuff = NULL;

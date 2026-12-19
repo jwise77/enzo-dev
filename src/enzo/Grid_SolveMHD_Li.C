@@ -97,16 +97,13 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   const Eint vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
   const Eint b_num[3] = {B1Num, B2Num, B3Num};
 
-  Real *pressure = nullptr;
-  if (DualEnergyFormalism) {
-    // Pressure is computed in-place for historical reasons.
-    pressure = BaryonField[GENum];
-    for (Eint ii = 0; ii < size; ++ii) {
-      pressure[ii] *= BaryonField[DensNum][ii] * (Gamma - 1);
-    }
-  } else {
-    pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
-    if (EquationOfState == 0) {
+  Real *pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
+  if (EquationOfState == 0) {
+    if (DualEnergyFormalism) {
+      for (Eint ii = 0; ii < size; ++ii) {
+        pressure[ii] = BaryonField[GENum][ii] * BaryonField[DensNum][ii] * (Gamma - 1);
+      }
+    } else {
       for (Eint ii = 0; ii < size; ++ii) {
         pressure[ii] = (Gamma - 1) * (BaryonField[TENum][ii] -
                                       0.5 *
@@ -118,6 +115,11 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
                                              BaryonField[B2Num][ii] * BaryonField[B2Num][ii] +
                                              BaryonField[B3Num][ii] * BaryonField[B3Num][ii]));
       }
+    }
+  } else {
+    const Real cs2 = IsothermalSoundSpeed * IsothermalSoundSpeed;
+    for (Eint ii = 0; ii < size; ++ii) {
+      pressure[ii] = BaryonField[DensNum][ii] * cs2;
     }
   }
 
@@ -296,9 +298,9 @@ Eint grid::SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
     run_sweep_axis(n % 3);
   }
 
-  if (DualEnergyFormalism) {
+  if (DualEnergyFormalism && EquationOfState == 0) {
     for (Eint ii = 0; ii < size; ++ii) {
-      BaryonField[GENum][ii] /= BaryonField[DensNum][ii] * (Gamma - 1);
+      BaryonField[GENum][ii] = pressure[ii] / (BaryonField[DensNum][ii] * (Gamma - 1));
     }
   }
 

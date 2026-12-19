@@ -25,6 +25,7 @@
 #include <omp.h>
 #endif
 
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -382,8 +383,10 @@ Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level
             const int tid = 0;
             const int nt = 1;
 #endif
-            const Eint istart = (NumberOfReceives * tid) / nt;
-            const Eint iend = (NumberOfReceives * (tid + 1)) / nt;
+            const Eint istart =
+                static_cast<Eint>((static_cast<std::int64_t>(NumberOfReceives) * tid) / nt);
+            const Eint iend =
+                static_cast<Eint>((static_cast<std::int64_t>(NumberOfReceives) * (tid + 1)) / nt);
             Eint *my_h = t_hist.data() + static_cast<std::size_t>(tid) * NumberOfSubgrids;
             for (Eint pi = istart; pi < iend; pi++) {
               my_h[SendList[pi].grid]++;

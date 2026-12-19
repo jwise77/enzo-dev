@@ -470,75 +470,40 @@ PpmSweepParams build_base_sweep_params(Eint ppm_diff, Eint ppm_flat, Eint ppm_st
 /* ---------- CPU Thread-Local 1D Pencil Solver (Same PpmKernels.h) ---------- */
 
 struct CpuPpmLineScratch {
-  std::vector<Real> d, e, p, u, v, w, ge, gr;
-  std::vector<Real> flat, diff, flattemp, sigma, kappa, difftemp;
-  std::vector<Real> c1, c2, c3, c4, c5, c6, dx2i, dxdt2;
-  std::vector<Real> dd, du, dv, dw, dp;
-  std::vector<Real> dl, dr, pl, pr, ul, ur, vl, vr, wl, wr, gel, ger;
-  std::vector<Real> df, ef, uf, vf, wf, gef, u_adv;
-  std::vector<Real> col_sl, col_sr, col_wl, col_wr;
-  std::vector<Real> col, coll, colr, colf;
-  std::vector<Real> de_prod;
+  static constexpr std::size_t kNumFields = 55;
+  std::vector<Real> storage;
+  Real *d = nullptr, *e = nullptr, *p = nullptr, *u = nullptr, *v = nullptr, *w = nullptr;
+  Real *ge = nullptr, *gr = nullptr;
+  Real *flat = nullptr, *diff = nullptr, *flattemp = nullptr, *sigma = nullptr;
+  Real *kappa = nullptr, *difftemp = nullptr;
+  Real *c1 = nullptr, *c2 = nullptr, *c3 = nullptr, *c4 = nullptr, *c5 = nullptr, *c6 = nullptr;
+  Real *dx2i = nullptr, *dxdt2 = nullptr;
+  Real *dd = nullptr, *du = nullptr, *dv = nullptr, *dw = nullptr, *dp = nullptr;
+  Real *dl = nullptr, *dr = nullptr, *pl = nullptr, *pr = nullptr, *ul = nullptr, *ur = nullptr;
+  Real *vl = nullptr, *vr = nullptr, *wl = nullptr, *wr = nullptr, *gel = nullptr, *ger = nullptr;
+  Real *df = nullptr, *ef = nullptr, *uf = nullptr, *vf = nullptr, *wf = nullptr, *gef = nullptr;
+  Real *u_adv = nullptr;
+  Real *col_sl = nullptr, *col_sr = nullptr, *col_wl = nullptr, *col_wr = nullptr;
+  Real *col = nullptr, *coll = nullptr, *colr = nullptr, *colf = nullptr;
+  Real *de_prod = nullptr;
+  std::size_t cap = 0;
 
   void ensure(std::size_t n) {
-    if (d.size() >= n) {
+    if (cap >= n) {
       return;
     }
-    d.resize(n);
-    e.resize(n);
-    p.resize(n);
-    u.resize(n);
-    v.resize(n);
-    w.resize(n);
-    ge.resize(n);
-    gr.resize(n);
-    flat.resize(n);
-    diff.resize(n);
-    flattemp.resize(n);
-    sigma.resize(n);
-    kappa.resize(n);
-    difftemp.resize(n);
-    c1.resize(n);
-    c2.resize(n);
-    c3.resize(n);
-    c4.resize(n);
-    c5.resize(n);
-    c6.resize(n);
-    dx2i.resize(n);
-    dxdt2.resize(n);
-    dd.resize(n);
-    du.resize(n);
-    dv.resize(n);
-    dw.resize(n);
-    dp.resize(n);
-    dl.resize(n);
-    dr.resize(n);
-    pl.resize(n);
-    pr.resize(n);
-    ul.resize(n);
-    ur.resize(n);
-    vl.resize(n);
-    vr.resize(n);
-    wl.resize(n);
-    wr.resize(n);
-    gel.resize(n);
-    ger.resize(n);
-    df.resize(n);
-    ef.resize(n);
-    uf.resize(n);
-    vf.resize(n);
-    wf.resize(n);
-    gef.resize(n);
-    u_adv.resize(n);
-    col_sl.resize(n);
-    col_sr.resize(n);
-    col_wl.resize(n);
-    col_wr.resize(n);
-    col.resize(n);
-    coll.resize(n);
-    colr.resize(n);
-    colf.resize(n);
-    de_prod.resize(n);
+    cap = n;
+    storage.resize(kNumFields * n);
+    Real *base = storage.data();
+    Real **ptrs[kNumFields] = {
+        &d,     &e,     &p,        &u,      &v,      &w,      &ge,  &gr,   &flat, &diff, &flattemp,
+        &sigma, &kappa, &difftemp, &c1,     &c2,     &c3,     &c4,  &c5,   &c6,   &dx2i, &dxdt2,
+        &dd,    &du,    &dv,       &dw,     &dp,     &dl,     &dr,  &pl,   &pr,   &ul,   &ur,
+        &vl,    &vr,    &wl,       &wr,     &gel,    &ger,    &df,  &ef,   &uf,   &vf,   &wf,
+        &gef,   &u_adv, &col_sl,   &col_sr, &col_wl, &col_wr, &col, &coll, &colr, &colf, &de_prod};
+    for (std::size_t k = 0; k < kNumFields; ++k) {
+      *ptrs[k] = base + k * n;
+    }
   }
 };
 
@@ -993,8 +958,7 @@ Eint cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const Eint *col
         for (Eint axis = 0; axis < 3; ++axis) {
           const Eint comp = (axis - dir + 3) % 3;
           if (comp == 0 || gd.active[axis] > 1) {
-            const Real *f_arr =
-                (comp == 0) ? sc.uf.data() : ((comp == 1) ? sc.vf.data() : sc.wf.data());
+            const Real *f_arr = (comp == 0) ? sc.uf : ((comp == 1) ? sc.vf : sc.wf);
             const Eint v_f = dir_vel_field(gd.fb, dir, comp);
             write_f(v_f, f_arr[sf.lface], f_arr[sf.rface]);
           }
@@ -1452,7 +1416,7 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
                 const Real sk = enzo::max(sig_tmp[i - 1] * kap_tmp[i - 1] * kap_tmp[i - 1],
                                           sig_tmp[i] * kap_tmp[i] * kap_tmp[i]);
                 diff_dst[static_cast<std::size_t>(i) * stride_dir] =
-                    s * enzo::min(dtmax, (kNu2 + kNu3 * sk) * dx[i + 1] * s / gd.dt);
+                    s * enzo::min(dtmax, (kNu2 + kNu3 * sk) * dx[i + 1] / gd.dt);
               }
             }
           }
@@ -1749,7 +1713,7 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
           const Real dtmax = enzo::max(dt_g[cm], enzo::max(dt_g[cell], dt_g[cp]));
           const Real sk = enzo::max(sig_g[cell - s_dir] * kap_g[cell - s_dir] * kap_g[cell - s_dir],
                                     sig_g[cell] * kap_g[cell] * kap_g[cell]);
-          diff_v = s * enzo::min(dtmax, (kNu2 + kNu3 * sk) * dx_s[i_s + 1] * s / gd.dt);
+          diff_v = s * enzo::min(dtmax, (kNu2 + kNu3 * sk) * dx_s[i_s + 1] / gd.dt);
         }
         d_ws[kWsDiff * total_cells + idx] = diff_v;
       }
@@ -2535,14 +2499,6 @@ Eint grid::SolvePPM_DE_Batch(grid *const *Grids, Eint NumberOfGrids, Eint CycleN
 
   if (gpu_err != 0) {
     ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
-  }
-
-  /* Polytropic EOS post-sweep energy consistency (rare EOSType > 0 path) */
-  if (EOSType > 0) {
-    for (Eint g = 0; g < ng; ++g) {
-      std::vector<Real> ptmp(h_descs[g].total_cells);
-      active_grids[g]->ComputePressure(active_grids[g]->ReturnTime(), ptmp.data());
-    }
   }
 
   return SUCCESS;

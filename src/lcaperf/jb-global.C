@@ -47,6 +47,10 @@ int main(int argc, char **argv)
 
   } else {
     for (int i = 1; i < argc; i += 2) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "Usage: %s <global1> <value1> [<global2> <value2> ...]\n", argv[0]);
+        return 1;
+      }
       const char *new_global = argv[i];
       const char *new_value = argv[i + 1];
       if (strcmp(new_value, "*") != 0) {

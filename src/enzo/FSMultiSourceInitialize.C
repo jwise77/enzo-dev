@@ -28,6 +28,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 
 /* default constants */
 #define DEFAULT_MU 0.6  // mean molecular mass
@@ -55,16 +56,16 @@ Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
-    FILE *RHfptr;
-    if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
-      while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         // read relevant problem parameters
         enzo::read_param_multi(line, "FSProbVelocity", X0Velocity, X1Velocity, X2Velocity);
         enzo::read_param(line, "FSProbDensity", Density);
         enzo::read_param(line, "FSProbTEnergy", TEnergy);
         enzo::read_param(line, "FSProbRadiationEnergy", RadiationEnergy);
       }  // end input from parameter file
-      fclose(RHfptr);
     }
   }
 

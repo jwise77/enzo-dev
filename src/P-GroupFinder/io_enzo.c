@@ -241,17 +241,17 @@ void enzoCountLocalParticles(char *fname, int files) {
   float ln2 = log(2.0);
   double *pos[3] = {NULL, NULL, NULL};
   float *vel[3] = {NULL, NULL, NULL}, *mass = NULL;
-  int *ptype = NULL;
+  PINT *ptype = NULL;
 
 #if defined(USE_HDF4) || defined(USE_HDF5)
   // Particle HDF labels
-  char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
-                                   "particle_position_z"};
-  char *ParticleVelocityLabel[] = {"particle_velocity_x", "particle_velocity_y",
-                                   "particle_velocity_z"};
-  char *ParticleMassLabel = "particle_mass";
-  char *ParticleIDLabel = "particle_index";
-  char *ParticleTypeLabel = "particle_type";
+  const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
+                                         "particle_position_z"};
+  const char *ParticleVelocityLabel[] = {"particle_velocity_x", "particle_velocity_y",
+                                         "particle_velocity_z"};
+  const char *ParticleMassLabel = "particle_mass";
+  const char *ParticleIDLabel = "particle_index";
+  const char *ParticleTypeLabel = "particle_type";
 #endif
 
   // HDF variables
@@ -260,7 +260,8 @@ void enzoCountLocalParticles(char *fname, int files) {
   intn hdf_status;
 #endif
 #ifdef USE_HDF5
-  hid_t h5_file, group_id, error;
+  hid_t h5_file, group_id;
+  herr_t error;
 #endif
 
   ptype_size = sizeof(struct particle_data);
@@ -349,8 +350,9 @@ void enzoCountLocalParticles(char *fname, int files) {
   }
 
   filecount_local = 0;
+  const int progress_step = (files >= 20) ? (files / 20) : 1;
   for (i = 0; i < files; i++) {
-    if (i % (files / 20) == 0 && ThisTask == 0) {
+    if (i % progress_step == 0 && ThisTask == 0) {
       enzo::print(stdout, "Read {} out of {} grids.\n", i, files);
       fflush(stdout);
     }
@@ -436,7 +438,7 @@ void enzoCountLocalParticles(char *fname, int files) {
 
       Pbuf_local[PbufPlace].PartID = id[n];
       if (ParticleTypeInFile == 1)
-        Pbuf_local[PbufPlace].Type = ptype[n];
+        Pbuf_local[PbufPlace].Type = (int)ptype[n];
       else
         Pbuf_local[PbufPlace].Type = 1;
       Pbuf_local[PbufPlace].Mfs = 0;
@@ -529,7 +531,7 @@ void MarkInteriorParticles(char *fname, int files) {
   FILE *fptr;
   int i, j, n, dim, NumPart0, dummy, grid, ngrid_local, count;
   int nRemove, total_nRemove;
-  int *id;
+  PINT *id = NULL;
   char buf[200], line[200];
   char *filename[MAXFILES];
   char dummy_str[MAX_FILE_LENGTH];
@@ -541,12 +543,13 @@ void MarkInteriorParticles(char *fname, int files) {
   intn hdf_status;
 #endif
 #ifdef USE_HDF5
-  hid_t h5_file, group_id, error;
+  hid_t h5_file, group_id;
+  herr_t error;
 #endif
 
-  char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
-                                   "particle_position_z"};
-  char *ParticleIDLabel = "particle_index";
+  const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
+                                         "particle_position_z"};
+  const char *ParticleIDLabel = "particle_index";
 
   NumPart0 = NumPart;
   nRemove = 0;
@@ -608,8 +611,9 @@ void MarkInteriorParticles(char *fname, int files) {
     pos[dim] = NULL;
 
   count = 0;
+  const int progress_step = (files >= 20) ? (files / 20) : 1;
   for (i = 0; i < files; i++) {
-    if (i % (files / 20) == 0 && ThisTask == 0) {
+    if (i % progress_step == 0 && ThisTask == 0) {
       enzo::print(stdout, "Read {} out of {} files.\n", i, files);
       fflush(stdout);
     }
@@ -640,7 +644,7 @@ void MarkInteriorParticles(char *fname, int files) {
       MPI_Finalize();
       exit(1);
     }
-    if ((group_id = H5Gopen(h5_file, buf, H5P_DEFAULT)) < 0) {
+    if ((group_id = H5Gopen(h5_file, buf)) < 0) {
       enzo::print(stderr, "MarkInteriorParticles: error opening {} in {}\n", buf, filename[i]);
       MPI_Finalize();
       exit(1);

@@ -53,9 +53,6 @@
 #ifdef NEW_PROBLEM_TYPES
 #include "ProblemType.h"
 #endif
-#ifdef ECUDA
-#include "CUDAUtil.h"
-#endif
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -690,15 +687,6 @@ int MAIN_NAME(int argc, char *argv[]) {
     CommunicationBarrier();
 #endif /* USE_MPI */
   }
-
-#ifdef ECUDA
-  if (UseCUDA) {
-    if (InitGPU(MyProcessorNumber) != SUCCESS) {
-      enzo::print("InitGPU failed\n");
-      exit(1);
-    }
-  }
-#endif
 
   /* Initialize the radiative transfer */
 

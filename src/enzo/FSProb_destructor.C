@@ -26,8 +26,10 @@ FSProb::~FSProb() {
 
   // delete HYPRE objects
 #ifdef USE_HYPRE
-  HYPRE_StructStencilDestroy(stencil);
-  HYPRE_StructGridDestroy(grid);
+  if (stencil != NULL)
+    HYPRE_StructStencilDestroy(stencil);
+  if (grid != NULL)
+    HYPRE_StructGridDestroy(grid);
 #endif
 
   // delete EnzoVectors and other internal arrays
@@ -36,12 +38,16 @@ FSProb::~FSProb() {
   delete U0;
   delete extsrc;
   delete sol;
+  delete kappa;
 
   //   arrays require deleting the array
 #ifdef USE_HYPRE
-  HYPRE_StructVectorDestroy(rhsvec);
-  HYPRE_StructVectorDestroy(solvec);
-  HYPRE_StructMatrixDestroy(J);
+  if (rhsvec != NULL)
+    HYPRE_StructVectorDestroy(rhsvec);
+  if (solvec != NULL)
+    HYPRE_StructVectorDestroy(solvec);
+  if (J != NULL)
+    HYPRE_StructMatrixDestroy(J);
 #endif
   delete[] matentries;
   delete[] rhsentries;

@@ -104,7 +104,9 @@ class ScopedBatchZero {
 
  private:
   std::vector<std::pair<void *, std::size_t>> items_;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   std::vector<std::pair<void *, std::size_t>> *prev_ = nullptr;
+#endif
   bool active_ = false;
 };
 

@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
 #include "Star.h"
 #include "Hierarchy.h"
@@ -45,24 +46,38 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
   if (MBHAccretion <= 0)
     return SUCCESS;
 
-  /* Check if sphere overlaps with this grid */
-
-  for (dim = 0; dim < GridRank; dim++)
-    if (cstar->pos[dim] - radius > GridRightEdge[dim] ||
-        cstar->pos[dim] + radius < GridLeftEdge[dim])
-      return SUCCESS;
-
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
 
+  /* Check if sphere overlaps with this grid (periodic-aware, including ghost cells) */
+
+  for (dim = 0; dim < GridRank; dim++) {
+    bool overlap_dim = false;
+    const FLOAT reach = radius + NumberOfGhostZones * CellWidth[dim][0];
+    for (Eint shift = -1; shift <= 1; shift++) {
+      const FLOAT p = cstar->pos[dim] + shift * DomainWidth[dim];
+      if (p - reach <= GridRightEdge[dim] && p + reach >= GridLeftEdge[dim]) {
+        overlap_dim = true;
+        break;
+      }
+    }
+    if (!overlap_dim)
+      return SUCCESS;
+  }
+
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  /* Find fields: density, total energy, velocity1-3. */
+  /* Find fields: density, total energy, velocity1-3, and magnetic fields. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                       B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
+  const bool is_zeus = enzo::eos::is_zeus_hydro();
+  const bool is_mhd = enzo::eos::is_mhd_active() && B1Num >= 0 && B2Num >= 0 && B3Num >= 0;
+  const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
 
   /* Find Multi-species fields. */
 
@@ -127,27 +142,35 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
                      BaryonField[DensNum][index];
 #endif
 
-          /* Update density */
-          BaryonField[DensNum][index] *= increase;
-          // this "increase" method could be potentially problematic when the accretion rate is too low
-          //	  printf("grid::SAMFS: increase = %lf\n", increase);
+          const Real rho_old = BaryonField[DensNum][index];
+          const Real vx_old = BaryonField[Vel1Num][index];
+          const Real vy_old = (GridRank > 1) ? BaryonField[Vel2Num][index] : Real(0);
+          const Real vz_old = (GridRank > 2) ? BaryonField[Vel3Num][index] : Real(0);
+          const Real bx = is_mhd ? BaryonField[B1Num][index] : Real(0);
+          const Real by = is_mhd ? BaryonField[B2Num][index] : Real(0);
+          const Real bz = is_mhd ? BaryonField[B3Num][index] : Real(0);
+          const Real ge_field = use_dual ? BaryonField[GENum][index] : Real(0);
+          const Real ge_old = enzo::eos::extract_internal_energy(
+              BaryonField[TENum][index], ge_field, rho_old, vx_old, vy_old, vz_old, bx, by, bz,
+              use_dual, is_mhd, is_zeus);
 
-          /* Update velocities and TE; the grid lost some mass, increasing the velocity;
-	     for DualEnergyFormalism = 0 you don't have to update any energy field */
+          /* Update density and velocities; the grid lost mass, increasing the velocity. */
+          const Real inc_r = static_cast<Real>(increase);
+          const Real rho_new = rho_old * inc_r;
+          const Real vx_new = vx_old / inc_r;
+          const Real vy_new = (GridRank > 1) ? (vy_old / inc_r) : Real(0);
+          const Real vz_new = (GridRank > 2) ? (vz_old / inc_r) : Real(0);
+          BaryonField[DensNum][index] = rho_new;
+          BaryonField[Vel1Num][index] = vx_new;
+          if (GridRank > 1)
+            BaryonField[Vel2Num][index] = vy_new;
+          if (GridRank > 2)
+            BaryonField[Vel3Num][index] = vz_new;
 
-          if (GENum >= 0 && DualEnergyFormalism)
-            for (dim = 0; dim < GridRank; dim++)
-              BaryonField[TENum][index] -=
-                  0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
-
-          BaryonField[Vel1Num][index] /= increase;
-          BaryonField[Vel2Num][index] /= increase;
-          BaryonField[Vel3Num][index] /= increase;
-
-          if (GENum >= 0 && DualEnergyFormalism)
-            for (dim = 0; dim < GridRank; dim++)
-              BaryonField[TENum][index] +=
-                  0.5 * BaryonField[Vel1Num + dim][index] * BaryonField[Vel1Num + dim][index];
+          Real *ge_ptr = use_dual ? &BaryonField[GENum][index] : nullptr;
+          enzo::eos::update_mass_and_thermal_at_fixed_B(rho_new, vx_new, vy_new, vz_new, bx, by, bz,
+                                                        ge_old, BaryonField[TENum][index], ge_ptr,
+                                                        use_dual, is_mhd, is_zeus);
 
           /* Update species and colour fields */
 
@@ -156,8 +179,7 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
           if (MetallicityField == TRUE)
             BaryonField[MetalNum][index] *= increase;
 
-          if (MBHColourNum > 0)
-
+          if (MBHColourNum >= 0)
             BaryonField[MBHColourNum][index] *= increase;
 
           CellsModified++;

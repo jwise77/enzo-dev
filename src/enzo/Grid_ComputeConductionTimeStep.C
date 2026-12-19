@@ -74,7 +74,8 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   FLOAT dx = CellWidth[0][0];
 
   // for conduction saturation
-  double saturation_factor = 4.874e-20 / (DensityUnits * LengthUnits * dx);
+  double saturation_factor =
+      enzo::phys::conduction_saturation_factor / (DensityUnits * LengthUnits * dx);
   // 4.2 * lambda_e * mH
   // lambda_e from Jubelgas ea 2004
   // mH for converting rho into n_e
@@ -142,8 +143,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
             r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
           }
 
-          dt_est = rho[ELT(i, j, k)] / r.kappa;
-          dt = enzo::min(dt, dt_est);
+          if (r.kappa > Real(0.0)) {
+            dt_est = rho[ELT(i, j, k)] / r.kappa;
+            dt = enzo::min(dt, dt_est);
+          }
         }
       }
     }
@@ -170,8 +173,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
             r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
           }
 
-          dt_est = rho[ELT(i, j, k)] / r.kappa;
-          dt = enzo::min(dt, dt_est);
+          if (r.kappa > Real(0.0)) {
+            dt_est = rho[ELT(i, j, k)] / r.kappa;
+            dt = enzo::min(dt, dt_est);
+          }
         }
       }
     }
@@ -198,8 +203,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
             r.kappa /= (1 + (saturation_factor * r.T * fabs(r.dT) / r.rho));
           }
 
-          dt_est = rho[ELT(i, j, k)] / r.kappa;
-          dt = enzo::min(dt, dt_est);
+          if (r.kappa > Real(0.0)) {
+            dt_est = rho[ELT(i, j, k)] / r.kappa;
+            dt = enzo::min(dt, dt_est);
+          }
         }
       }
     }
@@ -209,7 +216,7 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   // units, scaled correctly. Note that this does NOT contain a factor
   // of 1/mu, since we don't necessarily know anything about the gas in question.
   all_units = enzo::pow(dx, 2.0) * enzo::pow(LengthUnits, 2.0) * DensityUnits * kboltz /
-              (6.0e-7 * SpitzerFraction * mh * TimeUnits);
+              (enzo::phys::spitzer_kappa * SpitzerFraction * mh * TimeUnits);
 
   dt *= Real(all_units);
   dt *= ConductionCourantSafetyNumber;  // for stability, this has to be < 0.5

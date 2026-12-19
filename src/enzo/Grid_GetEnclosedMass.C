@@ -9,6 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
+#include <cmath>
 #include <stdlib.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -36,19 +37,27 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
       enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
 
   Eint i, j, k, index, dim;
-
-  for (dim = 0; dim < GridRank; dim++)
-    if (star->pos[dim] - radius > GridRightEdge[dim] || star->pos[dim] + radius < GridLeftEdge[dim])
-      return SUCCESS;
-
-  this->DebugCheck((char *)"Grid_GetEnclosedMass");
-
   FLOAT DomainWidth[MAX_DIMENSION];
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     size *= GridDimension[dim];
   }
+
+  for (dim = 0; dim < GridRank; dim++) {
+    bool overlap_dim = false;
+    for (Eint shift = -1; shift <= 1; shift++) {
+      const FLOAT p = star->pos[dim] + shift * DomainWidth[dim];
+      if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
+        overlap_dim = true;
+        break;
+      }
+    }
+    if (!overlap_dim)
+      return SUCCESS;
+  }
+
+  this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
   /* Set the units. */
 
@@ -112,17 +121,17 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
   Real gasmass, dr2, radius2 = radius * radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2];
+    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2]);
     delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1];
+      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1]);
       dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
-        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0];
+        delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0]);
         delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;
@@ -163,19 +172,27 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
       enzo::target::AccessMode::kReadWrite); /* Quick check to see if sphere overlaps this grid. */
 
   Eint i, j, k, index, dim;
-
-  for (dim = 0; dim < GridRank; dim++)
-    if (star_pos[dim] - radius > GridRightEdge[dim] || star_pos[dim] + radius < GridLeftEdge[dim])
-      return SUCCESS;
-
-  this->DebugCheck((char *)"Grid_GetEnclosedMass");
-
   FLOAT DomainWidth[MAX_DIMENSION];
   Eint size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     size *= GridDimension[dim];
   }
+
+  for (dim = 0; dim < GridRank; dim++) {
+    bool overlap_dim = false;
+    for (Eint shift = -1; shift <= 1; shift++) {
+      const FLOAT p = star_pos[dim] + shift * DomainWidth[dim];
+      if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
+        overlap_dim = true;
+        break;
+      }
+    }
+    if (!overlap_dim)
+      return SUCCESS;
+  }
+
+  this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
   /* Set the units. */
 
@@ -236,17 +253,17 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
   Real gasmass, dr2, radius2 = radius * radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star_pos[2];
+    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star_pos[2]);
     delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star_pos[1];
+      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star_pos[1]);
       dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         if (BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
-        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star_pos[0];
+        delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star_pos[0]);
         delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;

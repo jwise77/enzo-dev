@@ -213,32 +213,35 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     /* If any, gather all shining particles */
 
     if (TotalNumberOfStars > 0) {
-      if ((size_t)recvBufferSize > 2 * ceil_log2(TotalNumberOfStars)) {
-        // Avoiding recvBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain TotalNumberOfStars.
+      const std::size_t recv_cap = enzo_ceil_pow2(static_cast<std::size_t>(TotalNumberOfStars));
+      if (static_cast<std::size_t>(recvBufferSize) > 2 * recv_cap) {
+        // Avoiding recvBuffer occurs memories which exceed 2 times of the powers of buffer space
+        // which has minimum space to contain TotalNumberOfStars.
         delete[] recvBuffer;
         recvBufferSize = 0;
       }
       if (TotalNumberOfStars > recvBufferSize) {
         if (recvBufferSize > 0) {
-          recvBufferSize = ceil_log2(TotalNumberOfStars);
           delete[] recvBuffer;
-        } else
-          recvBufferSize = ceil_log2(TotalNumberOfStars);
+        }
+        recvBufferSize = static_cast<Eint>(recv_cap);
         recvBuffer = new StarBuffer[recvBufferSize];
       }
-      if ((LocalNumberOfStars > 0) &&
-          ((size_t)sendBufferSize > 2 * ceil_log2(LocalNumberOfStars))) {
-        // Avoiding sendBuffer occurs memoeries which exceed 2 times of the powers of buffer space which has minimum space to contain LocalNumberOfStars.
-        delete[] sendBuffer;
-        sendBufferSize = 0;
-      }
-      if (LocalNumberOfStars > sendBufferSize) {
-        if (sendBufferSize > 0) {
-          sendBufferSize = ceil_log2(LocalNumberOfStars);
+      if (LocalNumberOfStars > 0) {
+        const std::size_t send_cap = enzo_ceil_pow2(static_cast<std::size_t>(LocalNumberOfStars));
+        if (static_cast<std::size_t>(sendBufferSize) > 2 * send_cap) {
+          // Avoiding sendBuffer occurs memories which exceed 2 times of the powers of buffer space
+          // which has minimum space to contain LocalNumberOfStars.
           delete[] sendBuffer;
-        } else
-          sendBufferSize = ceil_log2(LocalNumberOfStars);
-        sendBuffer = new StarBuffer[sendBufferSize];
+          sendBufferSize = 0;
+        }
+        if (LocalNumberOfStars > sendBufferSize) {
+          if (sendBufferSize > 0) {
+            delete[] sendBuffer;
+          }
+          sendBufferSize = static_cast<Eint>(send_cap);
+          sendBuffer = new StarBuffer[sendBufferSize];
+        }
       }
       if (LocalNumberOfStars > 0) {
         LocalStars->StarListToBuffer(sendBuffer, LocalNumberOfStars);

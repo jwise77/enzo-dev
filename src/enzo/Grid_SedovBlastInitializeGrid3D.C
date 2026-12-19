@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <string>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -24,14 +25,22 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoTableBroadcast.h"
 #include "SedovBlastGlobalData.h"
 
 Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
-  if (ProcessorNumber != MyProcessorNumber)
-    return SUCCESS;
-
   if (GridRank != 3)
     ENZO_FAIL("GridRank != 3!\n");
+
+  /* Read initial data file on rank 0 and broadcast to all ranks. */
+
+  std::string file_text;
+  if (!enzo::read_text_file_rank0_bcast(SedovBlastFileName, file_text)) {
+    ENZO_VFAIL("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
+  }
+
+  if (ProcessorNumber != MyProcessorNumber)
+    return SUCCESS;
 
   /* declarations */
 
@@ -39,29 +48,24 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  /* Open initial data file and read. */
-
-  FILE *fptr;
-  if ((fptr = fopen(SedovBlastFileName, "r")) == NULL) {
-    ENZO_VFAIL("Cannot open SedovBlast Initial Data File {}\n", SedovBlastFileName)
-  }
-
+  enzo::MemoryLineReader reader(file_text);
   Eint nl = 0, nlines = 0;
   char line[MAX_LINE_LENGTH];
-  if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL)
+  if (!reader.getline(line, sizeof(line)))
     ERROR_MESSAGE;
   enzo::scan_values(line, nlines);
   if (debug)
     enzo::print("GSBIG: {} lines\n", nlines);
-  fgets(line, MAX_LINE_LENGTH, fptr);  // skip variable names
+  if (!reader.getline(line, sizeof(line)))  // skip variable names
+    ERROR_MESSAGE;
   Real *rad = new Real[nlines];
   Real *den = new Real[nlines];
   Real *pre = new Real[nlines];
   Real *vel = new Real[nlines];
   Real dummy;
   Eint idummy;
-  while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    if (nl > nlines)
+  while (reader.getline(line, sizeof(line))) {
+    if (nl >= nlines)
       ERROR_MESSAGE;
     enzo::scan_values(line, idummy, idummy, idummy, rad[nl], vel[nl], den[nl], dummy, pre[nl]);
 
@@ -75,7 +79,6 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
       enzo::print("{:g} {:g} {:g} {:g}\n", rad[nl], den[nl], pre[nl], vel[nl]);
     nl++;
   }
-  fclose(fptr);
 
   if (nl != nlines)
     ERROR_MESSAGE;

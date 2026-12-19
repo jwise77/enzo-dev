@@ -266,9 +266,24 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
       ""
 #endif
   };
+  const Eint known_attr_count = static_cast<Eint>(sizeof(attr_name) / sizeof(attr_name[0]));
+  std::vector<std::string> extra_attr_names;
+  if (particle_list[0].num_attr > known_attr_count) {
+    extra_attr_names.reserve(
+        static_cast<std::size_t>(particle_list[0].num_attr - known_attr_count));
+    for (Eint v = known_attr_count; v < particle_list[0].num_attr; v++) {
+      extra_attr_names.push_back(enzo::format("particle_attribute_{}", v - 9));
+    }
+  }
   for (Eint v = 0; v < particle_list[0].num_attr; v++) {
-    particle_list[0].attr_list[v].attr_name = attr_name[v];
-    particle_list[0].attr_list[v].attr_unit = attr_unit[v];
+    if (v < known_attr_count) {
+      particle_list[0].attr_list[v].attr_name = attr_name[v];
+      particle_list[0].attr_list[v].attr_unit = attr_unit[v];
+    } else {
+      particle_list[0].attr_list[v].attr_name =
+          extra_attr_names[static_cast<std::size_t>(v - known_attr_count)].c_str();
+      particle_list[0].attr_list[v].attr_unit = "";
+    }
     particle_list[0].attr_list[v].attr_dtype =
         (v < 3) ? enzo::libyt_type<Coord>() : enzo::libyt_type<Real>();
   }
@@ -478,7 +493,9 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   }
 
   for (std::size_t i = 0; i < libyt_generated_data.size(); i++) {
-    delete[] libyt_generated_data[i];
+    if (libyt_generated_data[i].ptr != nullptr && libyt_generated_data[i].deleter != nullptr) {
+      libyt_generated_data[i].deleter(libyt_generated_data[i].ptr);
+    }
   }
   libyt_generated_data.clear();
 

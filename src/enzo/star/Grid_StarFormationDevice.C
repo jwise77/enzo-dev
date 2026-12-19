@@ -118,7 +118,7 @@ inline bool sf_eval_star_candidate(const enzo::Real *bslab, std::int64_t fs,
       const enzo::Real bx = bslab[static_cast<std::int64_t>(prm.f_bx) * fs + idx];
       const enzo::Real by = bslab[static_cast<std::int64_t>(prm.f_by) * fs + idx];
       const enzo::Real bz = bslab[static_cast<std::int64_t>(prm.f_bz) * fs + idx];
-      b2_term = enzo::eos::magnetic_energy_spec(rho, bx, by, bz);
+      b2_term = enzo::eos::magnetic_specific(rho, bx, by, bz, true);
     }
     cell_out.ge = bslab[static_cast<std::int64_t>(prm.f_te) * fs + idx] -
                   enzo::Real(0.5) * (cell_out.vx * cell_out.vx + cell_out.vy * cell_out.vy +
@@ -455,7 +455,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
         const enzo::Real bx = bslab[static_cast<std::int64_t>(prm.f_bx) * fs + idx];
         const enzo::Real by = bslab[static_cast<std::int64_t>(prm.f_by) * fs + idx];
         const enzo::Real bz = bslab[static_cast<std::int64_t>(prm.f_bz) * fs + idx];
-        te_val += enzo::eos::magnetic_energy_spec(new_rho, bx, by, bz);
+        te_val += enzo::eos::magnetic_specific(new_rho, bx, by, bz, true);
       }
     }
     bslab[static_cast<std::int64_t>(prm.f_te) * fs + idx] = te_val;

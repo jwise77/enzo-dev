@@ -427,7 +427,18 @@ inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_
 /* Scalar helper for a single uniform Cloudy table axis (zero local arrays) */
 inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint &idx_out,
                            Real &w_out) noexcept {
-  Eint ii = static_cast<Eint>((val - par[0]) / dpar);
+  if (dim < 2) {
+    idx_out = 0;
+    w_out = Real(0.0);
+    return;
+  }
+  const Real lo = par[0];
+  const Real hi = par[dim - 1];
+  Real clamped = (val >= lo) ? val : lo;
+  if (clamped > hi) {
+    clamped = hi;
+  }
+  Eint ii = static_cast<Eint>((clamped - lo) / dpar);
   if (ii < 0) {
     ii = 0;
   }
@@ -435,7 +446,7 @@ inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint 
     ii = dim - 2;
   }
   idx_out = ii;
-  w_out = (val - par[ii]) / (par[ii + 1] - par[ii]);
+  w_out = (clamped - par[ii]) / (par[ii + 1] - par[ii]);
 }
 
 /* Bisection helper for non-uniform Cloudy axis 4 (redshift) matching cool1d_cloudy.F */
@@ -521,17 +532,19 @@ inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
                            Real rhoH, Real metallicity, Real logtem) noexcept {
   const Real inv_log10 = Real(1.0) / enzo::log(Real(10.0));
   const Real log10tem = logtem * inv_log10;
-  const Real log10_tCMB = enzo::log10(p.comp2);
+  const Real log10_tCMB = enzo::log10(enzo::max(p.comp2, p.tiny_val));
   const Real fh_c = rhoH / d;
-  const Real log_n_h = (tv.cl_rank > 1) ? enzo::log10(rhoH * p.dom) : Real(0.0);
-  const Real log_Z = (tv.cl_rank > 2) ? enzo::log10(metallicity) : Real(0.0);
+  const Real log_n_h =
+      (tv.cl_rank > 1) ? enzo::log10(enzo::max(rhoH * p.dom, p.tiny_val)) : Real(0.0);
+  const Real met_safe = enzo::max(metallicity, p.tiny_val);
+  const Real log_Z = (tv.cl_rank > 2) ? enzo::log10(met_safe) : Real(0.0);
   Real log_e_frac = Real(0.0);
   Real cl_e_frac = Real(1.0);
   if (tv.cl_rank > 3) {
-    const Real e_frac = Real(2.0) * de / (d * (Real(1.0) + fh_c));
+    const Real e_frac = enzo::max(Real(2.0) * de / (d * (Real(1.0) + fh_c)), p.tiny_val);
     log_e_frac = enzo::min(enzo::log10(e_frac), Real(0.0));
     cl_e_frac =
-        e_frac * (Real(1.0) + (Real(2.0) * p.clEleFra * metallicity * fh_c) / (Real(1.0) + fh_c));
+        e_frac * (Real(1.0) + (Real(2.0) * p.clEleFra * met_safe * fh_c) / (Real(1.0) + fh_c));
   }
 
   Real x0 = Real(0.0), x1 = Real(0.0), x2 = Real(0.0), x3 = Real(0.0), x4 = Real(0.0);
@@ -856,13 +869,13 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const std::size_t c0 = static_cast<std::size_t>(xe_idx) * nr;
     const std::size_t c1 = static_cast<std::size_t>(xe_idx + 1) * nr;
     const Real m_val = tv.metals[c0 + idx] * (Real(1.0) - dlogxe) * (Real(1.0) - dlogT) +
-                       tv.metals[c0 + idx + 1] * dlogxe * (Real(1.0) - dlogT) +
-                       tv.metals[c1 + idx] * (Real(1.0) - dlogxe) * dlogT +
+                       tv.metals[c0 + idx + 1] * (Real(1.0) - dlogxe) * dlogT +
+                       tv.metals[c1 + idx] * dlogxe * (Real(1.0) - dlogT) +
                        tv.metals[c1 + idx + 1] * dlogxe * dlogT;
     const Real m_cmb =
         tv.metals[c0 + p.tcmb_idx] * (Real(1.0) - dlogxe) * (Real(1.0) - p.dlogTcmb) +
-        tv.metals[c0 + p.tcmb_idx + 1] * dlogxe * (Real(1.0) - p.dlogTcmb) +
-        tv.metals[c1 + p.tcmb_idx] * (Real(1.0) - dlogxe) * p.dlogTcmb +
+        tv.metals[c0 + p.tcmb_idx + 1] * (Real(1.0) - dlogxe) * p.dlogTcmb +
+        tv.metals[c1 + p.tcmb_idx] * dlogxe * (Real(1.0) - p.dlogTcmb) +
         tv.metals[c1 + p.tcmb_idx + 1] * dlogxe * p.dlogTcmb;
     const Real xi = enzo::min(Real(3.0), metal / (d * p.z_solar));
     edot -= static_cast<double>(m_val - m_cmb) * static_cast<double>(d) * static_cast<double>(d) *
@@ -891,9 +904,7 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, Eint x
                          static_cast<std::size_t>(y)) *
                             static_cast<std::size_t>(p.dims[0]) +
                         static_cast<std::size_t>(x);
-  const bool act = (x >= p.start[0] && x <= p.end[0] && y >= p.start[1] && y <= p.end[1] &&
-                    z >= p.start[2] && z <= p.end[2]);
-  return act ? (d_arr[c] * p.inv_a3) : d_arr[c];
+  return d_arr[c] * p.inv_a3;
 }
 
 inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, Eint ix, Eint iy, Eint iz,
@@ -941,6 +952,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
     Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
     double edot_rt_he_v, Real divrho_sobolev, Eint iter_start, Eint iter_end) noexcept {
+  if (!(p.dt > Real(0.0))) {
+    return true;
+  }
   bool converged = false;
 
   for (Eint iter = iter_start; iter <= iter_end; ++iter) {
@@ -1154,38 +1168,44 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     /* 3-body H2 equilibrium limiter (solve_rate_cool.F90 lines 555-596) */
     if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && p.ispecies > 1 &&
         (p.iradtrans == 0 || (p.iradtrans == 1 && kphHI_v < Real(0.0)))) {
+      const double log_tgas =
+          static_cast<double>(enzo::min(enzo::max(enzo::log(cs.tgas), p.logtem0), p.logtem9));
       const double eqt2 =
-          enzo::min(static_cast<double>(enzo::log(cs.tgas)) + 0.1 * static_cast<double>(p.dlogtem),
-                    static_cast<double>(r_t2));
-      const double eqtdef2 = (eqt2 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
-      const double eqk222 = static_cast<double>(tv.k22[r_idx]) +
-                            static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef2;
-      const double eqk132 = static_cast<double>(tv.k13[r_idx]) +
-                            static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef2;
-      const double heq2 = (-1.0 / (4.0 * eqk222)) *
-                          (eqk132 - enzo::sqrt(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
-                                                   static_cast<double>(st.d) +
-                                               eqk132 * eqk132));
+          enzo::min(log_tgas + 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t2));
       const double eqt1 =
-          enzo::max(static_cast<double>(enzo::log(cs.tgas)) - 0.1 * static_cast<double>(p.dlogtem),
-                    static_cast<double>(r_t1));
-      const double eqtdef1 = (eqt1 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
-      const double eqk221 = static_cast<double>(tv.k22[r_idx]) +
-                            static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef1;
-      const double eqk131 = static_cast<double>(tv.k13[r_idx]) +
-                            static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef1;
-      const double heq1 = (-1.0 / (4.0 * eqk221)) *
-                          (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
-                                                   static_cast<double>(st.d) +
-                                               eqk131 * eqk131));
-      const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
-                          (static_cast<double>(cs.tgas) / static_cast<double>(cs.p2d)) * edot;
-      const double heq = (-1.0 / (4.0 * static_cast<double>(k22))) *
-                         (static_cast<double>(k13) -
-                          enzo::sqrt(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
-                                         static_cast<double>(p.fh) * static_cast<double>(st.d) +
-                                     static_cast<double>(k13) * static_cast<double>(k13)));
-      dtit = enzo::min(dtit, static_cast<Real>(0.1 * heq / dheq));
+          enzo::max(log_tgas - 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t1));
+      if (eqt2 > eqt1) {
+        const double eqtdef2 =
+            (eqt2 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+        const double eqk222 = static_cast<double>(tv.k22[r_idx]) +
+                              static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef2;
+        const double eqk132 = static_cast<double>(tv.k13[r_idx]) +
+                              static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef2;
+        const double heq2 = (-1.0 / (4.0 * eqk222)) *
+                            (eqk132 - enzo::sqrt(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
+                                                     static_cast<double>(st.d) +
+                                                 eqk132 * eqk132));
+        const double eqtdef1 =
+            (eqt1 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+        const double eqk221 = static_cast<double>(tv.k22[r_idx]) +
+                              static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef1;
+        const double eqk131 = static_cast<double>(tv.k13[r_idx]) +
+                              static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef1;
+        const double heq1 = (-1.0 / (4.0 * eqk221)) *
+                            (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
+                                                     static_cast<double>(st.d) +
+                                                 eqk131 * eqk131));
+        const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
+                            (static_cast<double>(cs.tgas) / static_cast<double>(cs.p2d)) * edot;
+        if (dheq > static_cast<double>(Real(0.0))) {
+          const double heq = (-1.0 / (4.0 * static_cast<double>(k22))) *
+                             (static_cast<double>(k13) -
+                              enzo::sqrt(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
+                                             static_cast<double>(p.fh) * static_cast<double>(st.d) +
+                                         static_cast<double>(k13) * static_cast<double>(k13)));
+          dtit = enzo::min(dtit, static_cast<Real>(0.1 * heq / dheq));
+        }
+      }
     }
     if (iter > 10) {
       dtit = enzo::min(olddtit * Real(1.5), dtit);
@@ -1351,7 +1371,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     }
 
     st.ttot = enzo::min(st.ttot + dtit, p.dt);
-    if (enzo::abs(p.dt - st.ttot) < Real(0.001) * p.dt) {
+    if (enzo::abs(p.dt - st.ttot) <= Real(0.001) * p.dt) {
       converged = true;
       break;
     }
@@ -1455,6 +1475,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
                                                       StiffCellWorkItem &st, Real ke_spec,
                                                       Real photogamma_v, Eint iter_start,
                                                       Eint iter_end) noexcept {
+  if (!(p.dt > Real(0.0))) {
+    return true;
+  }
   bool converged = false;
   const Real dt2 = Real(0.5) * p.dt;
   for (Eint iter = iter_start; iter <= iter_end; ++iter) {
@@ -1498,6 +1521,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
 inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                        StiffCellWorkItem &st, Real ke_spec, Eint iter_start,
                                        Eint iter_end) noexcept {
+  if (!(p.dt > Real(0.0))) {
+    return true;
+  }
   bool converged = false;
   const Real dt2 = Real(0.5) * p.dt;
   for (Eint iter = iter_start; iter <= iter_end; ++iter) {
@@ -1550,7 +1576,7 @@ inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCo
       st.ge += edot * dtit;
     }
     st.ttot += dtit;
-    if (enzo::abs(p.dt - st.ttot) < p.tolerance * p.dt) {
+    if (enzo::abs(p.dt - st.ttot) <= p.tolerance * p.dt) {
       converged = true;
       break;
     }
@@ -1565,6 +1591,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
                                                       Real kphHI_v, Real kphHeI_v, Real kphHeII_v,
                                                       Real kdissH2I_v, Eint iter_start,
                                                       Eint iter_end) noexcept {
+  if (!(p.dt > Real(0.0))) {
+    return true;
+  }
   bool converged = false;
 
   const LogTempBin r_bin =

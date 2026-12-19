@@ -9,6 +9,7 @@
 /  PURPOSE:
 /
 ************************************************************************/
+#include <cmath>
 #include <stdlib.h>
 #include <stdio.h>
 #include "ErrorExceptions.h"
@@ -44,14 +45,32 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
      contained in a sphere with radius=radius0 */
 
   Eint i, j, k, index, dim;
+  FLOAT DomainWidth[MAX_DIMENSION];
+  for (dim = 0; dim < GridRank; dim++)
+    DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+
   bool inside_outer = true, contained_inner = true;
 
+  FLOAT max_dist2 = FLOAT(0);
   for (dim = 0; dim < GridRank; dim++) {
-    contained_inner &=
-        (GridLeftEdge[dim] >= pos[dim] - radius0 && GridRightEdge[dim] <= pos[dim] + radius0);
-    inside_outer &=
-        !(pos[dim] - radius1 > GridRightEdge[dim] || pos[dim] + radius1 < GridLeftEdge[dim]);
+    bool outer_dim = false;
+    FLOAT min_max_d = FLOAT(0);
+    bool first_shift = true;
+    for (Eint shift = -1; shift <= 1; shift++) {
+      const FLOAT p = pos[dim] + shift * DomainWidth[dim];
+      if (p - radius1 <= GridRightEdge[dim] && p + radius1 >= GridLeftEdge[dim])
+        outer_dim = true;
+      const FLOAT max_d =
+          enzo::max(std::fabs(GridLeftEdge[dim] - p), std::fabs(GridRightEdge[dim] - p));
+      if (first_shift || max_d < min_max_d) {
+        min_max_d = max_d;
+        first_shift = false;
+      }
+    }
+    inside_outer &= outer_dim;
+    max_dist2 += min_max_d * min_max_d;
   }
+  contained_inner = (radius0 > 0) && (max_dist2 < FLOAT(radius0) * FLOAT(radius0));
 
   if (!inside_outer || contained_inner)
     return SUCCESS;
@@ -61,12 +80,9 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
                                                   : enzo::target::AccessMode::kReadOnly);
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
-  FLOAT DomainWidth[MAX_DIMENSION];
   Eint size = 1;
-  for (dim = 0; dim < GridRank; dim++) {
-    DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+  for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  }
 
   /* Set the units. */
 
@@ -130,10 +146,10 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
   radius1_2 = radius1 * radius1;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2];
+    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
     delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1];
+      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1]);
       dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
@@ -141,7 +157,7 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
             BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
-        delx = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0];
+        delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0]);
         delx = enzo::min(delx, DomainWidth[0] - delx);
 
         dr2 = delx * delx + dely * dely + delz * delz;

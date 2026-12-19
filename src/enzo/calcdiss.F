@@ -609,7 +609,7 @@ c
      &             max(difftemp(i-1),difftemp(i),difftemp(i+1)),
      &             (nu2 + nu3*max(sigma(i-1)*kappa(i-1)**2
      &             ,              sigma(i  )*kappa(i  )**2 ))
-     &             * dx(i+1)*s/dt)
+     &             * dx(i+1)/dt)
 
             end do
 

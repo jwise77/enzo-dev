@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoCICPrimitives.h"
 
 /* function prototypes */
 
@@ -31,11 +32,6 @@ extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, Real *dest2,
                                          Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
                                          Eint *start1, Eint *start2, Eint *start3, Real *delx,
                                          Real *dely, Real *delz);
-
-extern "C" void FORTRAN_NAME(cic_interp)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                         Eint *npositions, Real *sumfield, Real *field,
-                                         FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                         FLOAT *cellsize);
 
 Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, Real *ExternalPotential,
                                                      Real *Field[]) {
@@ -115,10 +111,10 @@ Eint grid::ComputeAccelerationsFromExternalPotential(Eint DifferenceType, Real *
       for (i = 0; i < GridRank; i++)
         LeftEdge[i] = CellLeftEdge[i][0] - ((dim == i) ? (0.5 * CellWidth[i][0]) : 0);
 
-      FORTRAN_NAME(cic_interp)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-                               &GridRank, &NumberOfParticles, PartAccel[dim], Acceleration[dim],
-                               LeftEdge, GridDimension, GridDimension + 1, GridDimension + 2,
-                               &GravitatingMassFieldCellSize);
+      const FLOAT *pos_ptrs[3] = {ParticlePosition[0], ParticlePosition[1], ParticlePosition[2]};
+      enzo::cic::cic_interp_nd(pos_ptrs, GridRank, NumberOfParticles, PartAccel[dim],
+                               Acceleration[dim], LeftEdge, GridDimension,
+                               GravitatingMassFieldCellSize);
     }
 
     for (dim = 0; dim < GridRank; dim++)

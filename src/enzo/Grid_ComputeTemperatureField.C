@@ -20,6 +20,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -53,6 +54,10 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   if (GadgetEquilibriumCooling) {
     if (this->GadgetComputeTemperature(Time, temperature) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->ComputePressure: Gadget.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->ComputePressure: Gadget.");
     }
     return SUCCESS;
@@ -60,15 +65,22 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   /* Compute the pressure first. */
 
-  this->ComputePressure(Time, temperature, 0, IncludeCRs);
+  if (this->ComputePressure(Time, temperature, 0, IncludeCRs) == FAIL) {
+    return FAIL;
+  }
 
   const Eint size = this->GetGridSize();
 
   /* Find Density, if possible. */
 
   Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-  if (DensNum < 0)
+  if (DensNum < 0) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "Cannot find density.\n");
+      return FAIL;
+    }
     ENZO_FAIL("Cannot find density.");
+  }
 
   /* Find metal field */
 

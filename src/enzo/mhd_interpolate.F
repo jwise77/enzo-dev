@@ -67,7 +67,7 @@ c     Arguments
         INTG_PREC cd(3), childstart(3), refinedim(3), otherdim(3)
         INTG_PREC rf(3), otherstart(3), face, step, cycle
 
-        R_PREC  dx, dy, dz
+        P_PREC  dx, dy, dz
 
         R_PREC bx(parentdim(1)+1, parentdim(2), parentdim(3))
         R_PREC by(parentdim(1), parentdim(2)+1, parentdim(3))

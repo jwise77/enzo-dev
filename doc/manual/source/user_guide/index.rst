@@ -50,7 +50,6 @@ inquiries and comments should be directed to the `Enzo Users' List
    WritingParameterFiles.rst
    ControllingDataOutput.rst
    RunningEnzo.rst
-   CUDAEnzo.rst
    Grackle.rst
    Progress.rst
    RunTestProblem.rst

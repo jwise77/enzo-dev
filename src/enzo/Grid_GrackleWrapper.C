@@ -142,7 +142,9 @@ Eint grid::GrackleWrapper() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  if (BaryonSlab_ == NULL || !enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   LCAPERF_START("grid_GrackleWrapper");
   enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 
@@ -456,8 +458,11 @@ Eint grid::GrackleWrapper() {
       tid = omp_get_thread_num();
       nthr = omp_get_num_threads();
 #endif
-      const Eint ks = GridStartIndex[2] + (active_k * tid) / nthr;
-      const Eint ke = GridStartIndex[2] + (active_k * (tid + 1)) / nthr - 1;
+      const Eint ks =
+          GridStartIndex[2] + static_cast<Eint>((static_cast<std::int64_t>(active_k) * tid) / nthr);
+      const Eint ke = GridStartIndex[2] +
+                      static_cast<Eint>((static_cast<std::int64_t>(active_k) * (tid + 1)) / nthr) -
+                      1;
       if (ks <= ke) {
         std::int32_t sub_start[3] = {g_grid_start[0], g_grid_start[1],
                                      static_cast<std::int32_t>(ks)};

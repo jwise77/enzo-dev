@@ -421,8 +421,9 @@ class EnzoTestCollection(object):
         f.close()
 
         all_failures = len(self.plugins[1].failures)
+        all_errors = len(self.plugins[1].errors)
         dnfs = len(self.sims_not_finished)
-        if all_failures > 0 or dnfs > 0:
+        if all_failures > 0 or all_errors > 0 or dnfs > 0:
             self.any_failures = True
         else:
             self.any_failures = False
@@ -430,7 +431,7 @@ class EnzoTestCollection(object):
 class EnzoTestRun(object):
     def __init__(self, test_dir, test_data, machine, exe_path,
                  args = None, plugins = None, num = 0):
-        if args is None: args = sys.args[:1]
+        if args is None: args = sys.argv[:1]
         self.args = args
         if plugins is None: plugins = []
         self.plugins = plugins
@@ -526,6 +527,7 @@ class EnzoTestRun(object):
                 print("Simulation exceeded maximum run time.")
                 os.killpg(proc.pid, signal.SIGUSR1)
                 self.finished = False
+                break
             running += 1
             time.sleep(1)
         
@@ -829,6 +831,5 @@ if __name__ == "__main__":
 
     if etc2.any_failures:
         raise AssertionError("Some tests failed or had errors!")
-        sys.exit(1)
     else:
         sys.exit(0)

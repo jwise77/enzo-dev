@@ -25,12 +25,7 @@
 #include "HydroMHDRK2Common.h"
 
 Eint grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-#ifdef ECUDA
-                          ExternalBoundary *Exterior
-#else
-                          ExternalBoundary * /*Exterior*/
-#endif
-) {
+                          ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
@@ -39,13 +34,6 @@ Eint grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
                       enzo::target::AccessMode::kReadWrite);
 
   TIMER_START("MHDRK2");
-#ifdef ECUDA
-  if (UseCUDA) {
-    this->CudaMHDRK2_1stStep(SubgridFluxes, NumberOfSubgrids, level, Exterior);
-    TIMER_STOP("MHDRK2");
-    return SUCCESS;
-  }
-#endif
 
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;

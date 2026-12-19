@@ -124,15 +124,15 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  constexpr Eint n_bin_be = 6401;
-  Real radius[n_bin_be];
-  Real rho_be[n_bin_be];
+  constexpr Eint kBeBins = 6401;
+  Real radius[kBeBins];
+  Real rho_be[kBeBins];
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     enzo::print("Opening ./be.dat\n");
     FILE *fptr = fopen(filename, "r");
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < n_bin_be; i++) {
+    for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -145,9 +145,9 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   /* If use SIT, read in the SIT sphere density profile */
 
-  constexpr Eint n_bin_sit = 1000;
-  Real theta_sit[n_bin_sit];
-  Real R_sit[n_bin_sit], phi_sit[n_bin_sit], dphi_sit[n_bin_sit], v_sit = 0.0;
+  constexpr Eint kSitBins = 1000;
+  Real theta_sit[kSitBins];
+  Real R_sit[kSitBins], phi_sit[kSitBins], dphi_sit[kSitBins], v_sit = 0.0;
 
   if (sphere_type[0] == 5) {
     filename = "sit.dat";
@@ -155,7 +155,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
     fgets(line, MAX_LINE_LENGTH, fptr);
-    for (Eint i = 0; i < n_bin_sit; i++) {
+    for (Eint i = 0; i < kSitBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("SIT data not enough\n");
         return FAIL;
@@ -290,7 +290,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
               // find the position of r_be in rho_be
               FLOAT dis_old = 1e10, dis;
               Eint n;
-              for (n = 0; n < n_bin_be; n++) {
+              for (n = 0; n < kBeBins; n++) {
                 dis = fabs(radius[n] - r_be);
                 if (dis > dis_old) {
                   break;
@@ -298,8 +298,8 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
                   dis_old = dis;
                 }
               }
-              if (n == n_bin_be) {
-                n = n_bin_be - 1;
+              if (n == kBeBins) {
+                n = kBeBins - 1;
               }
               rho = rho_sphere[sphere] * rho_be[n];
               Real p, cs, h, dpdrho, dpde;
@@ -322,7 +322,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
               FLOAT dis_theta_old = 1e10, dis_theta;
               Eint ii;
               Real theta1 = (theta < M_PI / 2.0) ? theta : M_PI - theta;
-              for (ii = 0; ii < n_bin_sit; ii++) {
+              for (ii = 0; ii < kSitBins; ii++) {
                 dis_theta = fabs(theta_sit[ii] - theta1);
                 if (dis_theta > dis_theta_old) {
                   break;
@@ -330,8 +330,8 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
                   dis_theta_old = dis_theta;
                 }
               }
-              if (ii == n_bin_sit) {
-                ii = n_bin_sit - 1;
+              if (ii == kSitBins) {
+                ii = kSitBins - 1;
               }
               rho = pow(cs_sphere[sphere] * VelocityUnits, 2) * R_sit[ii] /
                     (2.0 * M_PI * G * pow(r * LengthUnits, 2)) / DensityUnits;

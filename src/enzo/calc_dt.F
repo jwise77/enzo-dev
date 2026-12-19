@@ -7,7 +7,6 @@ c
      &                   i1, i2, j1, j2, k1, k2, ihydro, C2,
      &                   dx, dy, dz, vgx, vgy, vgz, gamma, ipfree, aye,
      &                   d, p, u, v, w, dt, dtviscous)
-#ifndef CONFIG_PFLOAT_16
 c
 c  COMPUTES TIME STEP FOR NEXT CYCLE
 c
@@ -176,5 +175,4 @@ c
         endif
 c
         return
-#endif
       end

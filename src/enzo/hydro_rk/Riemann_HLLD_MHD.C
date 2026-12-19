@@ -36,9 +36,10 @@ inline HLLDStarSide ComputeHLLDStarSide(const enzo::rk::MHDSideState &side, Real
   const Real sam = side.vx - side.cf;
   const Real sap = side.vx + side.cf;
 
+  const Real cs2_p = (EOSType > 0) ? (side.rho * side.cs * side.cs) : (Gamma * side.p);
   if ((std::fabs(S_M - side.vx) <= enzo::real_epsilon) &&
       (std::fabs(side.By) <= enzo::real_epsilon) && (std::fabs(side.Bz) <= enzo::real_epsilon) &&
-      (Bx * Bx >= Gamma * side.p) &&
+      (Bx * Bx >= cs2_p) &&
       ((std::fabs(S - sam) <= enzo::real_epsilon) || (std::fabs(S - sap) <= enzo::real_epsilon))) {
     st.vy_s = side.vy;
     st.vz_s = side.vz;

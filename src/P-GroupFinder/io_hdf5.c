@@ -18,10 +18,10 @@
 #include "allvars.h"
 #include "proto.h"
 
-void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double **data) {
+void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, const char *label, int nPart, double **data) {
   int n;
   // HDF variables
-  hid_t data_id, num_type, data_type_id;
+  hid_t data_id, num_type, data_type_id = H5T_NATIVE_FLOAT;
   hsize_t freal_size;
   float *temp = NULL;
 
@@ -35,6 +35,7 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double
   // Get datatype (float, double, long_double)
   num_type = H5Dget_type(data_id);
   freal_size = H5Tget_size(num_type);
+  H5Tclose(num_type);
   switch (freal_size) {
     case 4:
       data_type_id = H5T_NATIVE_FLOAT;
@@ -49,6 +50,11 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double
       data_type_id = H5T_NATIVE_LDOUBLE;
       temp = (float *)malloc(4 * sizeof(float) * nPart);
       break;
+    default:
+      enzo::print(stderr, "Unsupported float size {} for {}\n", (unsigned long)freal_size, label);
+      H5Dclose(data_id);
+      MPI_Finalize();
+      exit(1);
   }
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp) < 0) {
@@ -83,10 +89,10 @@ void ReadParticleFieldHDF5_DOUBLE(hid_t group_id, char *label, int nPart, double
 
 /************************************************************************/
 
-void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float **data) {
+void ReadParticleFieldHDF5_FLOAT(hid_t group_id, const char *label, int nPart, float **data) {
   int n;
   // HDF variables
-  hid_t data_id, num_type, data_type_id;
+  hid_t data_id, num_type, data_type_id = H5T_NATIVE_FLOAT;
   hsize_t freal_size;
   float *temp = NULL;
 
@@ -100,6 +106,7 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float *
   // Get datatype (float, double, long_double)
   num_type = H5Dget_type(data_id);
   freal_size = H5Tget_size(num_type);
+  H5Tclose(num_type);
   switch (freal_size) {
     case 4:
       data_type_id = H5T_NATIVE_FLOAT;
@@ -114,6 +121,11 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float *
       data_type_id = H5T_NATIVE_LDOUBLE;
       temp = (float *)malloc(4 * sizeof(float) * nPart);
       break;
+    default:
+      enzo::print(stderr, "Unsupported float size {} for {}\n", (unsigned long)freal_size, label);
+      H5Dclose(data_id);
+      MPI_Finalize();
+      exit(1);
   }
 
   if (H5Dread(data_id, data_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp) < 0) {
@@ -148,7 +160,7 @@ void ReadParticleFieldHDF5_FLOAT(hid_t group_id, char *label, int nPart, float *
 
 /************************************************************************/
 
-void ReadParticleFieldHDF5_INT(hid_t group_id, char *label, int nPart, PINT **data) {
+void ReadParticleFieldHDF5_INT(hid_t group_id, const char *label, int nPart, PINT **data) {
   int n;
   // HDF variables
   hid_t data_id, data_type_id;

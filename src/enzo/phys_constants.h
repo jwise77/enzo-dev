@@ -32,6 +32,10 @@ inline constexpr double eV_erg = enzo::phys::eV_erg;
 inline constexpr double sigmaHI = enzo::phys::sigmaHI;
 inline constexpr double sigma_thompson = enzo::phys::sigma_thompson;
 inline constexpr double sigma_sb = enzo::phys::sigma_sb;
+inline constexpr double e_charge = enzo::phys::e_charge;
+inline constexpr double spitzer_kappa = enzo::phys::spitzer_kappa;
+inline constexpr double conduction_saturation_factor = enzo::phys::conduction_saturation_factor;
+inline constexpr double isothermal_sound_speed_const = enzo::phys::isothermal_sound_speed_const;
 
 /* Astronomical constants */
 inline constexpr double clight = enzo::phys::clight;

@@ -107,6 +107,8 @@ Eint GetTemperatureFieldNumberForH2IICrossSection(void);
 Eint InitializeTemperatureFieldForComptonHeating(void);
 Eint FinalizeTemperatureFieldForComptonHeating(void);
 Eint GetTemperatureFieldNumberForComptonHeating(void);
+Eint InitializeTemporaryTemperatureField(Eint slot);
+Eint FinalizeTemporaryTemperatureField(Eint slot);
 
 /* Flag cells to be refined by optical depth */
 

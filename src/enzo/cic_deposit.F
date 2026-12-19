@@ -6,7 +6,6 @@ c
       subroutine cic_deposit(posx, posy, posz, ndim, npositions,
      &                      mass, field, leftedge,
      &                      dim1, dim2, dim3, cellsize, cloudsize)
-#ifndef CONFIG_PFLOAT_16
 c
 c  PERFORMS 1/2/3D CLOUD-IN-CELL INTERPOLATION FROM FIELD TO SUMFIELD
 c
@@ -59,7 +58,8 @@ c  locals
 c
         INTG_PREC iii, jjj, kkk
         INTG_PREC i1, j1, k1, n
-        R_PREC    xpos, ypos, zpos, dx, dy, dz
+        R_PREC    dx, dy, dz
+        P_PREC    xpos, ypos, zpos
         P_PREC edge1, edge2, edge3, fact, shift, half, refine
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -94,11 +94,14 @@ c
 c
 c           Convert this into an INTG_PREC index
 c
-            i1  = int(xpos - shift,IKIND) + 1
+            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim1 - 1_IKIND))
 c
 c           Compute the weights
 c
-            dx = min((REAL(i1,RKIND)+shift-xpos)*refine, 1.0_RKIND)
+            dx = max(0._RKIND,
+     &           min(REAL((REAL(i1,PKIND)+shift-xpos)*refine, RKIND),
+     &               1.0_RKIND))
 c
 c           Interpolate from field into sumfield
 c
@@ -122,13 +125,19 @@ c
 c
 c           Convert this into an INTG_PREC index
 c
-            i1  = int(xpos - shift,IKIND) + 1
-            j1  = int(ypos - shift,IKIND) + 1
+            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim1 - 1_IKIND))
+            j1 = min(max(int(ypos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim2 - 1_IKIND))
 c
 c           Compute the weights
 c
-            dx = min((REAL(i1,RKIND)+shift-xpos)*refine, 1.0_RKIND)
-            dy = min((REAL(j1,RKIND)+shift-ypos)*refine, 1.0_RKIND)
+            dx = max(0._RKIND,
+     &           min(REAL((REAL(i1,PKIND)+shift-xpos)*refine, RKIND),
+     &               1.0_RKIND))
+            dy = max(0._RKIND,
+     &           min(REAL((REAL(j1,PKIND)+shift-ypos)*refine, RKIND),
+     &               1.0_RKIND))
 c
 c           Interpolate from field into sumfield
 c
@@ -159,15 +168,24 @@ c
 c
 c     Convert this into an INTG_PREC index
 c
-            i1  = int(xpos - shift,IKIND) + 1
-            j1  = int(ypos - shift,IKIND) + 1
-            k1  = int(zpos - shift,IKIND) + 1
+            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim1 - 1_IKIND))
+            j1 = min(max(int(ypos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim2 - 1_IKIND))
+            k1 = min(max(int(zpos - shift, IKIND) + 1_IKIND, 1_IKIND),
+     &               max(1_IKIND, dim3 - 1_IKIND))
 c
 c     Compute the weights
 c
-            dx = min((REAL(i1,RKIND)+shift-xpos)*refine, 1.0_RKIND)
-            dy = min((REAL(j1,RKIND)+shift-ypos)*refine, 1.0_RKIND)
-            dz = min((REAL(k1,RKIND)+shift-zpos)*refine, 1.0_RKIND)
+            dx = max(0._RKIND,
+     &           min(REAL((REAL(i1,PKIND)+shift-xpos)*refine, RKIND),
+     &               1.0_RKIND))
+            dy = max(0._RKIND,
+     &           min(REAL((REAL(j1,PKIND)+shift-ypos)*refine, RKIND),
+     &               1.0_RKIND))
+            dz = max(0._RKIND,
+     &           min(REAL((REAL(k1,PKIND)+shift-zpos)*refine, RKIND),
+     &               1.0_RKIND))
 c
 c     Interpolate from field into sumfield
 c
@@ -193,5 +211,4 @@ c
         endif
 c
         return
-#endif
       end

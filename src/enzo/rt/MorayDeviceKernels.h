@@ -771,12 +771,15 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
   vz *= length_inv;
 
   rr.radius = static_cast<enzo::Coord>(length_d);
-  std::int32_t new_lvl = static_cast<std::int32_t>(
-      0.5 * ln2_inv * std::log((3.0 / pi) * length2 * static_cast<double>(dx2_inv)));
-  if (new_lvl < 0)
-    new_lvl = 0;
-  if (new_lvl > kMaxHealpixLevel)
-    new_lvl = kMaxHealpixLevel;
+  std::int32_t new_lvl = 0;
+  if (length2 > 0.0) {
+    new_lvl = static_cast<std::int32_t>(
+        0.5 * ln2_inv * std::log((3.0 / pi) * length2 * static_cast<double>(dx2_inv)));
+    if (new_lvl < 0)
+      new_lvl = 0;
+    if (new_lvl > kMaxHealpixLevel)
+      new_lvl = kMaxHealpixLevel;
+  }
   rr.level = new_lvl;
   rr.cur_time = prm.PhotonTime + rr.radius * prm.c_inv;
   rr.ipix = Vec2PixNest64Inline(HealpixNside(new_lvl), vx, vy, vz);
@@ -792,8 +795,8 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
                           static_cast<std::int32_t>(std::floor((npy - ctx.GridLeftEdge[1]) * idxc));
   const std::int32_t iz = ctx.GridStartIndex[2] +
                           static_cast<std::int32_t>(std::floor((npz - ctx.GridLeftEdge[2]) * idxc));
-  if (ix < 0 || ix >= ctx.GridDimension[0] || iy < 0 || iy >= ctx.GridDimension[1] || iz < 0 ||
-      iz >= ctx.GridDimension[2]) {
+  if (ix < ctx.GridStartIndex[0] || ix > ctx.GridEndIndex[0] || iy < ctx.GridStartIndex[1] ||
+      iy > ctx.GridEndIndex[1] || iz < ctx.GridStartIndex[2] || iz > ctx.GridEndIndex[2]) {
     if (ctx.parent_fid < 0)
       return rr;
     rr.dst_fid = ctx.parent_fid;
@@ -1081,8 +1084,19 @@ inline void RunMorayWavefrontHIOnlyDevice(const MorayStepParams *d_prm,
     const std::size_t ridx = static_cast<std::size_t>(ri);
     enzo::Real r_phot = cur_v.Photons[ridx];
     enzo::Coord r_ct = cur_v.CurrentTime[ridx];
-    if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0))
+    if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0)) {
+      if (r_ct >= prm.TransportEndTime && r_phot > enzo::Real(0.0) &&
+          !prm.RadiativeTransferAdaptiveTimestep) {
+        DevicePushPhotonSlot(
+            finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, cur_v.Radius[ridx],
+            cur_v.SourcePositionX[ridx], cur_v.SourcePositionY[ridx], cur_v.SourcePositionZ[ridx],
+            cur_v.ipix[ridx], cur_v.level[ridx], kPhotonHI, cur_v.Energy[ridx],
+            cur_v.CrossSection[ridx], cur_v.ColumnDensity[ridx], cur_v.SourcePositionDiff[ridx],
+            cur_v.EmissionTimeInterval[ridx], cur_v.EmissionTime[ridx], r_ct,
+            cur_v.SuperSourceID[ridx], cur_v.GridFlatID[ridx]);
+      }
       continue;
+    }
 
     enzo::Coord r_rad = cur_v.Radius[ridx];
     enzo::Coord s0 = cur_v.SourcePositionX[ridx];
@@ -1290,8 +1304,19 @@ inline void RunMorayWavefrontGeneralDevice(
     const std::size_t ridx = static_cast<std::size_t>(ri);
     enzo::Real r_phot = cur_v.Photons[ridx];
     enzo::Coord r_ct = cur_v.CurrentTime[ridx];
-    if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0))
+    if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0)) {
+      if (r_ct >= prm.TransportEndTime && r_phot > enzo::Real(0.0) &&
+          !prm.RadiativeTransferAdaptiveTimestep) {
+        DevicePushPhotonSlot(
+            finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, cur_v.Radius[ridx],
+            cur_v.SourcePositionX[ridx], cur_v.SourcePositionY[ridx], cur_v.SourcePositionZ[ridx],
+            cur_v.ipix[ridx], cur_v.level[ridx], cur_v.Type[ridx], cur_v.Energy[ridx],
+            cur_v.CrossSection[ridx], cur_v.ColumnDensity[ridx], cur_v.SourcePositionDiff[ridx],
+            cur_v.EmissionTimeInterval[ridx], cur_v.EmissionTime[ridx], r_ct,
+            cur_v.SuperSourceID[ridx], cur_v.GridFlatID[ridx]);
+      }
       continue;
+    }
 
     enzo::Coord r_rad = cur_v.Radius[ridx];
     enzo::Coord s0 = cur_v.SourcePositionX[ridx];
@@ -1363,10 +1388,12 @@ inline void RunMorayWavefrontGeneralDevice(
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
     } else if (type == kPhotonIR) {
       const enzo::Real X1 = r_energy / enzo::Real(0.74);
-      sig_ir = static_cast<enzo::Coord>(
-          (enzo::Real(3.486e-16) * enzo::pow(X1 - enzo::Real(1.0), enzo::Real(1.5)) /
-           enzo::pow(X1, enzo::Real(3.11))) *
-          prm.LengthUnits);
+      if (X1 > enzo::Real(1.0)) {
+        sig_ir = static_cast<enzo::Coord>(
+            (enzo::Real(3.486e-16) * enzo::pow(X1 - enzo::Real(1.0), enzo::Real(1.5)) /
+             enzo::pow(X1, enzo::Real(3.11))) *
+            prm.LengthUnits);
+      }
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
     } else if (type == kPhotonXRay) {
       sig0 = FindCrossSectionInline(0, r_energy) * prm.LengthUnits;

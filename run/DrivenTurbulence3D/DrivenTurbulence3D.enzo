@@ -11,7 +11,6 @@
 #
 #  define problem
 #
-UseCUDA                    = 0
 ProblemType                = 106
 TopGridRank                = 3	
 TopGridDimensions          = 32 32 32

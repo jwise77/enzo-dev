@@ -162,12 +162,16 @@ Eint grid::ConductHeat() {
             if (GridRank > 2)
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
-            if (UseMHD)
+            if (UseMHD) {
               BaryonField[TENum][idx] += 0.5 *
                                          (enzo::pow(BaryonField[b1_idx][idx], 2.0) +
                                           enzo::pow(BaryonField[b2_idx][idx], 2.0) +
                                           enzo::pow(BaryonField[b3_idx][idx], 2.0)) /
                                          BaryonField[DensNum][idx];
+              if (DualEnergyFormalism && GENum >= 0) {
+                BaryonField[GENum][idx] = e[idx];
+              }
+            }
 
           }  // if(HydroMethod != Zeus_Hydro)
 

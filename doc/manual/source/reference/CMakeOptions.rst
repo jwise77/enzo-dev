@@ -63,7 +63,6 @@ Option                  Default      Description
 **ENZO_USE_HDF4**       ``OFF``      Use HDF4 instead of HDF5.
 **ENZO_USE_GRACKLE**    ``OFF``      Enable Grackle chemistry and cooling library integration.
 **ENZO_USE_HYPRE**      ``OFF``      Enable HYPRE linear solver library (for implicit FLD RT).
-**ENZO_USE_CUDA**       ``OFF``      Enable CUDA GPU acceleration.
 **ENZO_USE_UUID**       ``ON``       Enable libuuid unique run identifier generation.
 ======================  ===========  ==============================================================
 
@@ -73,7 +72,7 @@ Build Performance Options
 ==========================  ===========  ==============================================================
 Option                      Default      Description
 ==========================  ===========  ==============================================================
-**ENZO_ENABLE_PCH**         ``ON``       Enable CMake precompiled headers for C++ on host builds (automatically disabled with CUDA).
+**ENZO_ENABLE_PCH**         ``ON``       Enable CMake precompiled headers for C++ on host builds.
 **ENZO_USE_CCACHE**         ``ON``       Auto-enable ``ccache``/``sccache`` on host C/C++ builds when available and cache-writable.
 **ENZO_USE_FAST_LINKER**    ``ON``       Auto-select ``mold``, ``lld``, or ``gold`` linker when supported.
 ==========================  ===========  ==============================================================

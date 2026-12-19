@@ -44,7 +44,7 @@ c     dt, gamma
         R_PREC bxc(idim,jdim,kdim),byc(idim,jdim,kdim),bzc(idim,jdim,kdim)
         R_PREC vx(idim,jdim,kdim), vy(idim,jdim,kdim), vz(idim,jdim,kdim)
         R_PREC d(idim,jdim,kdim), p(idim,jdim,kdim)
-        R_PREC dx(idim), dy(jdim), dz(kdim)
+        P_PREC dx(idim), dy(jdim), dz(kdim)
         R_PREC dt, gamma
         R_PREC eng(idim,jdim,kdim)
 

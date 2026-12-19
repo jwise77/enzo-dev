@@ -279,8 +279,10 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
     nSecondaryHeII = ray.Energy / enzo_rt::kEnergyThresholds[iHeI];
   } else if (ray.Type == IR) {
     const Real X1 = ray.Energy / Real(0.74);
-    sigma[IR] =
-        (A * enzo::pow(X1 - Real(1.0), Real(1.5)) / enzo::pow(X1, Real(3.11))) * LengthUnits;
+    if (X1 > Real(1.0)) {
+      sigma[IR] =
+          (A * enzo::pow(X1 - Real(1.0), Real(1.5)) / enzo::pow(X1, Real(3.11))) * LengthUnits;
+    }
     sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
   }
 }
@@ -1543,16 +1545,29 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                     phys_cache.nSecondaryHeII = Real(1.0);
                     CalculateCrossSectionSoA(cur_ray, phys_cache.sigma, LengthUnits,
                                              phys_cache.nSecondaryHII, phys_cache.nSecondaryHeII);
-                    phys_cache.MinTauIfront =
-                        (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                            ? static_cast<Real>(enzo_rt::kMinTauIfront /
-                                                (phys_cache.sigma[type] / LengthUnits))
-                            : Real(1.0e30);
-                    phys_cache.tau_delete =
-                        (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                            ? static_cast<Real>(enzo_rt::kTauDeletePhoton /
-                                                (phys_cache.sigma[type] / LengthUnits))
-                            : Real(1.0e30);
+                    if (type == XRAYS) {
+                      const double ms_cm2 = static_cast<double>(
+                          enzo::min(phys_cache.sigma[0],
+                                    enzo::min(phys_cache.sigma[1], phys_cache.sigma[2])) /
+                          LengthUnits);
+                      phys_cache.MinTauIfront =
+                          (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kMinTauIfront / ms_cm2)
+                                         : Real(1.0e30);
+                      phys_cache.tau_delete =
+                          (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kTauDeletePhoton / ms_cm2)
+                                         : Real(1.0e30);
+                    } else {
+                      phys_cache.MinTauIfront =
+                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
+                              ? static_cast<Real>(enzo_rt::kMinTauIfront /
+                                                  (phys_cache.sigma[type] / LengthUnits))
+                              : Real(1.0e30);
+                      phys_cache.tau_delete =
+                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
+                              ? static_cast<Real>(enzo_rt::kTauDeletePhoton /
+                                                  (phys_cache.sigma[type] / LengthUnits))
+                              : Real(1.0e30);
+                    }
                     phys_cache.emission_dt_inv = FLOAT(1.0) / cur_ray.EmissionTimeInterval;
                     phys_cache.factor1 = phys_cache.emission_dt_inv;
                     for (int sp = 0; sp < 5; sp++)

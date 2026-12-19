@@ -197,7 +197,7 @@ c
                 tdyn = mintdyn*3.15d7/t1
               else
                 starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
-                tdyn = max(tdyn, mintdyn*3.15e7_RKIND/t1)
+                tdyn = max(tdyn, mintdyn*yr_s/t1)
               endif
 
               call sm_star_fraction_threshold(bmass, smthresh, 0_IKIND,

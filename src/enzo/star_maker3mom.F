@@ -136,7 +136,7 @@ c              6) Check to see if star is above threshold (given
 c                 in units of M_solar)
 c
               starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
-              tdyn = max(tdyn, mintdyn*3.15e7_RKIND/t1)
+              tdyn = max(tdyn, mintdyn*yr_s/t1)
 
               call sm_star_fraction_threshold(bmass, smthresh, 1_IKIND,
      &             starfraction, sformsum, make_star)
@@ -338,7 +338,7 @@ c     Do instantaneous injeciton
 c
             if (exptime_in .ge. 0._RKIND) then
 c              convert explosion time to code units
-              exptime = exptime_in * 1.e6_RKIND * 3.15e7_RKIND / t1
+              exptime = exptime_in * Myr_s / t1
 #ifdef FORTRAN_DEBUG
               write(6,*) 'mform, minitial = ',mform,minitial
               write(6,*) 'exptime,t,tcp,tdp = ',exptime,t,tcp(n),tdp(n)
@@ -522,8 +522,10 @@ c               write(6,*) 'averaging over patch'
                 do j = -1_IKIND,1_IKIND
                   do i = -1_IKIND,1_IKIND
                     mu_cell = mu(ic+i,jc+j,kc+k)
-                    Zsol = Zsol +
-     &                   metal(ic+i,jc+j,kc+k)/0.02_RKIND
+                    if (imetal .eq. 1_IKIND) then
+                      Zsol = Zsol +
+     &                     metal(ic+i,jc+j,kc+k)/0.02_RKIND
+                    endif
                     num_d = num_d +
      &                   d(ic+i,jc+j,kc+k)*dunits/mu_cell/mass_h
                     d_ave = d_ave + d(ic+i,jc+j,kc+k)*dunits

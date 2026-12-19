@@ -6,7 +6,6 @@ c
       subroutine ngp_deposit(posx, posy, posz, ndim, npositions,
      &                      mass, field, leftedge,
      &                      dim1, dim2, dim3, cellsize)
-#ifndef CONFIG_PFLOAT_16
 c
 c  PERFORMS 1/2/3D NEAREST-GRID-POINT INTERPOLATION FROM FIELD TO SUMFIELD
 c
@@ -50,7 +49,7 @@ c
 c  locals
 c
         INTG_PREC i1, j1, k1, n
-        R_PREC    xpos, ypos, zpos
+        P_PREC    xpos, ypos, zpos
         P_PREC    edge1, edge2, edge3, fact, half
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -77,7 +76,7 @@ c
 c
 c           Convert this into an INTG_PREC index
 c
-            i1  = int(xpos,IKIND) + 1
+            i1 = min(max(int(xpos, IKIND) + 1_IKIND, 1_IKIND), dim1)
 c
 c           Add mass to field
 c
@@ -100,8 +99,8 @@ c
 c
 c           Convert this into an INTG_PREC index
 c
-            i1  = int(xpos,IKIND) + 1
-            j1  = int(ypos,IKIND) + 1
+            i1 = min(max(int(xpos, IKIND) + 1_IKIND, 1_IKIND), dim1)
+            j1 = min(max(int(ypos, IKIND) + 1_IKIND, 1_IKIND), dim2)
 c
 c           Add mass to field
 c
@@ -125,9 +124,9 @@ c
 c
 c           Convert this into an INTG_PREC index
 c
-            i1  = int(xpos,IKIND) + 1
-            j1  = int(ypos,IKIND) + 1
-            k1  = int(zpos,IKIND) + 1
+            i1 = min(max(int(xpos, IKIND) + 1_IKIND, 1_IKIND), dim1)
+            j1 = min(max(int(ypos, IKIND) + 1_IKIND, 1_IKIND), dim2)
+            k1 = min(max(int(zpos, IKIND) + 1_IKIND, 1_IKIND), dim3)
 c
 c           Add mass to field
 c
@@ -137,5 +136,4 @@ c
         endif
 c
         return
-#endif
       end

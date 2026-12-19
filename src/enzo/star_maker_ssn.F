@@ -97,10 +97,8 @@ c
         INTG_PREC  i, j, k, ii
         INTG_PREC, save :: ran1_init = 0
         R_PREC   div, tdyn, dtot
-        R_PREC   sndspdC
         R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
         R_PREC   random, pstar
-        parameter (sndspdC=1.3095e8_RKIND)
 c
         ii = np
 
@@ -347,7 +345,7 @@ c
         INTG_PREC imetalSNII
         R_PREC soonestExplosion(npart)
         R_PREC s49_tot(npart)
-        INTG_PREC r(nx,ny,nz)
+        R_PREC r(nx,ny,nz)
         INTG_PREC maxlevel
         INTG_PREC distrad
         INTG_PREC diststep
@@ -362,7 +360,7 @@ c
      &       logfac, alpha, num, stromgren_radius, stromgren_volume,
      &       cell_volume, dEjectSN, year, xc, yc, zc, mc,
      &       wind_energy, sn_energy, p_sn, radius, rx, ry, rz, kms,
-     $       ex, ey, ez, px, py, pz, kesum, mv, pcell
+     &       ex, ey, ez, px, py, pz, kesum, mv, pcell, eint
         parameter (year=yr_s,
      &       kms=km_cm)
         LOGICAL typ
@@ -370,7 +368,7 @@ c
         do n=1, npart
           typ = type(n) .eq. 2 .or. type(n) .eq. 4
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and. typ .and.
-     &           (t - tcp(n)) .lt. 3.7e7*3.15e7/t1) then
+     &           (t - tcp(n)) .lt. 3.7e7_RKIND*yr_s/t1) then
 
             dEject = 0.0_RKIND
 
@@ -413,7 +411,7 @@ c
 
 c	   If the zone in which the particle sits is further refined
 c           then do nothing.
-            if( r(i,j,k) .eq. 0 .and. level .ne. maxlevel) then
+            if( r(i,j,k) .eq. 0._RKIND .and. level .ne. maxlevel) then
               goto 100
             endif
 
@@ -441,10 +439,24 @@ c           Case B recombination, assuming T = 10^4 K.
             if (stromgren_volume .le. cell_volume) then
               ionized = ionized * stromgren_volume/cell_volume
             endif
-            if (willExplode(n) .eq. 1 .and. ge(i,j,k) .lt. ionized) then
-              theDiff = ionized-ge(i,j,k)
-              ge(i,j,k) = ge(i,j,k) + theDiff
-              te(i,j,k) = te(i,j,k) + theDiff
+            if (willExplode(n) .eq. 1) then
+              if (idual .eq. 1) then
+                if (ge(i,j,k) .lt. ionized) then
+                  theDiff = ionized - ge(i,j,k)
+                  ge(i,j,k) = ge(i,j,k) + theDiff
+                  te(i,j,k) = te(i,j,k) + theDiff
+                endif
+              else
+                if (imethod .eq. 2) then
+                  eint = te(i,j,k)
+                else
+                  eint = te(i,j,k) - 0.5_RKIND*(
+     &                 u(i,j,k)**2 + v(i,j,k)**2 + w(i,j,k)**2)
+                endif
+                if (eint .lt. ionized) then
+                  te(i,j,k) = te(i,j,k) + (ionized - eint)
+                endif
+              endif
             endif
 
 
@@ -885,24 +897,35 @@ c                         Record kinetic energy deposited in this cell
               enddo
             enddo
 
+            if (idual .eq. 1) then
+              eint = ge(i,j,k)
+            else if (imethod .eq. 2) then
+              eint = te(i,j,k)
+            else
+              eint = te(i,j,k) - 0.5_RKIND*(
+     &             u(i,j,k)**2 + v(i,j,k)**2 + w(i,j,k)**2)
+            endif
+
             if (kesum .gt. sn_energy) then
               write(6,*) 'ssn1: Kinetic energy from momentum feedback
      & exceeds thermal energy', kesum, sn_energy, wind_energy, energy,
-     &             ge(i,j,k), te(i,j,k), kesum/(d(i,j,k)*dx**3)
+     &             eint, te(i,j,k), kesum/(d(i,j,k)*dx**3)
               kesum = sn_energy
             endif
 
-            if (kesum/(d(i, j, k)*dx**3) .ge. ge(i,j,k)) then
+            if (kesum/(d(i, j, k)*dx**3) .ge. eint) then
               write(6,*) 'ssn2: Kinetic energy from momentum feedback
      & exceeds thermal energy', kesum, sn_energy, wind_energy, energy,
-     &             ge(i,j,k), te(i,j,k), kesum/(d(i,j,k)*dx**3)
+     &             eint, te(i,j,k), kesum/(d(i,j,k)*dx**3)
               ERROR_MESSAGE
             endif
 
 c          Assume kinetic energy from momentum feedback is extracted from
 c          thermal energy in the host zone
 
-            ge(i, j, k) = ge(i, j, k) - kesum/(d(i, j, k)*dx**3)
+            if (idual .eq. 1) then
+              ge(i, j, k) = ge(i, j, k) - kesum/(d(i, j, k)*dx**3)
+            endif
             te(i, j, k) = te(i, j, k) - kesum/(d(i, j, k)*dx**3)
 
 c

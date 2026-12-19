@@ -31,6 +31,7 @@
 #ifndef FLD_NONLINEAR_PROBLEM_DEFINED__
 #define FLD_NONLINEAR_PROBLEM_DEFINED__
 
+#include <vector>
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -239,6 +240,16 @@ class gFLDProblem : public virtual NonlinearProblemABC {
   Real *Temp;                   // gas temperature
   Real *OpacityP;               // Planck mean opacity
   Real *OpacityE;               // Energy mean opacity
+
+  // CGS-rescaled private copies of CoolData/RateData tables (never mutate globals)
+  std::vector<Real> cgs_k1, cgs_k2, cgs_k3, cgs_k4, cgs_k5, cgs_k6;
+  std::vector<Real> cgs_ceHI, cgs_ceHeI, cgs_ceHeII;
+  std::vector<Real> cgs_ciHI, cgs_ciHeI, cgs_ciHeIS, cgs_ciHeII;
+  std::vector<Real> cgs_reHII, cgs_reHeII1, cgs_reHeII2, cgs_reHeIII, cgs_brem;
+  Real cgs_comp = Real(0.0);
+  Real cgs_piHI = Real(0.0);
+  Real cgs_piHeI = Real(0.0);
+  Real cgs_piHeII = Real(0.0);
 
   // private computation routines
   Eint LocRHS(EnzoVector *locrhs, Real time, EnzoVector *u);

@@ -38,7 +38,6 @@ set(ENZO_CORE_SOURCES
     BrickBatch.C
     calcdiss.F
     calc_dt.F
-    calc_dt_c.c
     calc_eigen.F
     calc_photo_rates.F
     calc_rad.F
@@ -64,11 +63,8 @@ set(ENZO_CORE_SOURCES
     chtable.F
     spline.F
     cic_deposit.F
-    cic_deposit_c.c
     cic_flag.F
-    cic_flag_c.c
     cic_interp.F
-    cic_interp_c.c
     cicinterp.F
     cie_thin_cooling_rate.F
     cluster_maker.F
@@ -755,7 +751,6 @@ set(ENZO_CORE_SOURCES
     NestedCosmologySimulationInitialize.C
     ngpinterp.F
     ngp_deposit.F
-    ngp_deposit_c.c
     NohInitialize.C
     nr_1d.F90
     nr_2d.F90
@@ -778,7 +773,6 @@ set(ENZO_CORE_SOURCES
     pgas2d.F
     PoissonSolverTestInitialize.C
     pop3_color_maker.F
-    pop3_color_maker_c.c
     pop3_maker.F
     pop3_properties.F
     power_of_2.F
@@ -879,7 +873,6 @@ set(ENZO_CORE_SOURCES
     ShockPoolInitialize.C
     sink_maker.C
     smooth_deposit.F
-    smooth_deposit_c.c
     smooth.F
     solve_cool.F
     solve_rate.F
@@ -1252,15 +1245,3 @@ if (ENZO_TRANSFER)
         Grid_WalkPhotonPackage.C
     )
 endif()
-
-set(ENZO_CUDA_SOURCES
-    hydro_rk/CudaMHD.cu
-    hydro_rk/CUDA_Rec_PLM.cu
-    hydro_rk/HydroSweep_CUDA.cu
-    hydro_rk/Grid_CudaMHD.C
-    hydro_rk/Grid_CudaMHDRK2_1stStep.C
-    hydro_rk/Grid_CudaMHDRK2_2ndStep.C
-    cuPPM.cu
-    CUDAUtil.cu
-    SaveSubgridFluxCUDA.cu
-)

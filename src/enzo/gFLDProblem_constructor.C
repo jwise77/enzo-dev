@@ -86,6 +86,7 @@ gFLDProblem::gFLDProblem() {
       BdryType[dim][face] = -1;
       EdgeVals[dim][face] = -1.0;
       EBdryVals[dim][face] = NULL;
+      FBdryVals[dim][face] = NULL;
     }
   }
 
@@ -142,6 +143,12 @@ gFLDProblem::gFLDProblem() {
   MarshakParms = NULL;
 
   // initialize linear solver/Jacobian arrays to NULL
+#ifdef USE_HYPRE
+  P = NULL;
+  rhsvec = NULL;
+  solvec = NULL;
+#endif
+  UTypVals = NULL;
   L = NULL;
   Ptmpvec = NULL;
   HYPREbuff = NULL;

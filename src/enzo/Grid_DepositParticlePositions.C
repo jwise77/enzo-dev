@@ -48,24 +48,11 @@
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
 #include "communication.h"
+#include "EnzoCICPrimitives.h"
 
 /* function prototypes */
 
 Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-
-extern "C" void PFORTRAN_NAME(cic_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                           Eint *npositions, Real *densfield, Real *field,
-                                           FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                           Real *cellsize, Real *cloudsize);
-extern "C" void PFORTRAN_NAME(ngp_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                           Eint *npositions, Real *densfield, Real *field,
-                                           FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                           Real *cellsize);
-
-extern "C" void PFORTRAN_NAME(smooth_deposit)(FLOAT *posx, FLOAT *posy, FLOAT *posz, Eint *ndim,
-                                              Eint *npositions, Real *densfield, Real *field,
-                                              FLOAT *leftedge, Eint *dim1, Eint *dim2, Eint *dim3,
-                                              Real *cellsize, Real *rsmooth);
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
@@ -435,9 +422,10 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
             }
             pm_ptr = c_pm.data();
           }
-          PFORTRAN_NAME(cic_deposit)
-          (px_ptr, py_ptr, pz_ptr, &GridRank, &cnt, pm_ptr, lbuf, LeftEdge, Dimension,
-           Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+          const FLOAT *pos_ptrs[3] = {px_ptr, py_ptr, pz_ptr};
+          enzo::cic::deposit_positions_nd(pos_ptrs, GridRank, cnt, pm_ptr, lbuf, LeftEdge,
+                                          Dimension, static_cast<FLOAT>(FCellSize),
+                                          static_cast<FLOAT>(FCloudSize));
         }
 #ifdef _OPENMP
 #pragma omp barrier
@@ -496,6 +484,7 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
 
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
+      const FLOAT *pos_ptrs[3] = {ParticlePosition[0], ParticlePosition[1], ParticlePosition[2]};
       if ((this->ReturnNumberOfStarParticles() > 0) &&
           (StarParticleCreation == (1 << SINK_PARTICLE)) && SmoothField == TRUE) {
         ParticleMassPointerSink = new Real[NumberOfParticles];
@@ -508,15 +497,13 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
           }
         }
         if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
-          PFORTRAN_NAME(ngp_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-                                     &GridRank, &NumberOfParticles, ParticleMassPointerSink,
-                                     DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                     Dimension + 2, &FCellSize);
+          enzo::cic::ngp_deposit_nd(pos_ptrs, GridRank, NumberOfParticles, ParticleMassPointerSink,
+                                    DepositFieldPointer, LeftEdge, Dimension,
+                                    static_cast<FLOAT>(FCellSize));
         } else {
-          PFORTRAN_NAME(cic_deposit)(ParticlePosition[0], ParticlePosition[1], ParticlePosition[2],
-                                     &GridRank, &NumberOfParticles, ParticleMassPointerSink,
-                                     DepositFieldPointer, LeftEdge, Dimension, Dimension + 1,
-                                     Dimension + 2, &FCellSize, &FCloudSize);
+          enzo::cic::deposit_positions_nd(
+              pos_ptrs, GridRank, NumberOfParticles, ParticleMassPointerSink, DepositFieldPointer,
+              LeftEdge, Dimension, static_cast<FLOAT>(FCellSize), static_cast<FLOAT>(FCloudSize));
         }
       }
 
@@ -524,21 +511,19 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
 
       if (SmoothField == FALSE) {
         if (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize) {
-          PFORTRAN_NAME(ngp_deposit)
-          (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
-           &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
-           Dimension + 1, Dimension + 2, &FCellSize);
+          enzo::cic::ngp_deposit_nd(pos_ptrs, GridRank, NumberOfParticles, ParticleMassPointer,
+                                    DepositFieldPointer, LeftEdge, Dimension,
+                                    static_cast<FLOAT>(FCellSize));
         } else {
-          PFORTRAN_NAME(cic_deposit)
-          (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
-           &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
-           Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
+          enzo::cic::deposit_positions_nd(
+              pos_ptrs, GridRank, NumberOfParticles, ParticleMassPointer, DepositFieldPointer,
+              LeftEdge, Dimension, static_cast<FLOAT>(FCellSize), static_cast<FLOAT>(FCloudSize));
         }
       } else {
-        PFORTRAN_NAME(smooth_deposit)
-        (ParticlePosition[0], ParticlePosition[1], ParticlePosition[2], &GridRank,
-         &NumberOfParticles, ParticleMassPointer, DepositFieldPointer, LeftEdge, Dimension,
-         Dimension + 1, Dimension + 2, &FCellSize, &DepositPositionsParticleSmoothRadius);
+        enzo::cic::smooth_deposit_3d(pos_ptrs, GridRank, NumberOfParticles, ParticleMassPointer,
+                                     DepositFieldPointer, LeftEdge, Dimension,
+                                     static_cast<FLOAT>(FCellSize),
+                                     DepositPositionsParticleSmoothRadius);
       }
 
       if (ParticleMassPointerSink != NULL) {
@@ -569,18 +554,19 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
                 enzo::min(DepositParticleMaximumParticleMass, ActiveParticleMassPointer[i]);
         }
 
+        const FLOAT *ap_ptrs[3] = {ActiveParticlePosition[0],
+                                   (GridRank > 1) ? ActiveParticlePosition[1] : nullptr,
+                                   (GridRank > 2) ? ActiveParticlePosition[2] : nullptr};
         if (SmoothField == FALSE) {
-          PFORTRAN_NAME(cic_deposit)(
-              ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
-              &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
-              LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize, &FCloudSize);
-
+          enzo::cic::deposit_positions_nd(ap_ptrs, GridRank, NumberOfActiveParticles,
+                                          ActiveParticleMassPointer, DepositFieldPointer, LeftEdge,
+                                          Dimension, static_cast<FLOAT>(FCellSize),
+                                          static_cast<FLOAT>(FCloudSize));
         } else {
-          PFORTRAN_NAME(smooth_deposit)(
-              ActiveParticlePosition[0], ActiveParticlePosition[1], ActiveParticlePosition[2],
-              &GridRank, &NumberOfActiveParticles, ActiveParticleMassPointer, DepositFieldPointer,
-              LeftEdge, Dimension, Dimension + 1, Dimension + 2, &FCellSize,
-              &DepositPositionsParticleSmoothRadius);
+          enzo::cic::smooth_deposit_3d(ap_ptrs, GridRank, NumberOfActiveParticles,
+                                       ActiveParticleMassPointer, DepositFieldPointer, LeftEdge,
+                                       Dimension, static_cast<FLOAT>(FCellSize),
+                                       DepositPositionsParticleSmoothRadius);
         }
 
         for (dim = 0; dim < GridRank; dim++)

@@ -11,11 +11,7 @@
 #include "StarTypeDescriptors.h"
 #include "EnzoTestHelpers.h"
 
-#if defined(CONFIG_PFLOAT_16)
-using FortranCoord = double;
-#else
 using FortranCoord = Coord;
-#endif
 
 extern "C" void FORTRAN_NAME(sm_vel_div)(Eint *nx, Eint *ny, Eint *nz, Real *u, Real *v, Real *w,
                                          Eint *i, Eint *j, Eint *k, Eint *imethod, Real *dvx,

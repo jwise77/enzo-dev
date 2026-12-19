@@ -57,7 +57,7 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
     grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
-                                 enzo::target::AccessMode::kReadOnly);
+                                 enzo::target::AccessMode::kReadWrite);
   }
   SpringelHernquistGrid *tg = static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
@@ -79,6 +79,9 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
   bool HasMetalField = (supp_data.MetalNum != -1 || supp_data.ColourNum != -1);
 
   Eint GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
+  Real CellVolume = Real(1);
+  for (Eint d = 0; d < tg->GridRank; d++)
+    CellVolume *= tg->CellWidth[d][0];
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
@@ -117,8 +120,8 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
           x = 1. + 1. / 2. / y - sqrt(1. / y + 1. / 4. / y / y);  // Eq(18)
         }
 
-        // Calculate total baryon mass in the cell.
-        bmass = density[index] * supp_data.MassUnits;
+        // Calculate total baryon mass in the cell in SolarMass.
+        bmass = static_cast<Real>(density[index] * supp_data.MassUnits * CellVolume / SolarMass);
 
         // Calculate a parameter which is compared to a random number.
         pstar = (bmass / MinimumMass) *

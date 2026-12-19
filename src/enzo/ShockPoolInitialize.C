@@ -128,13 +128,16 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   ShockPoolShockVelocity[1] = sin(ShockPoolAngle * TwoPi / 360.) * ShockPoolShockVel;
   ShockPoolShockVelocity[2] = 0.0;
 
-  /* Compute total energies */
+  /* Compute internal and total energies (Zeus stores internal energy in TotalEnergy). */
 
-  ShockPoolTotalEnergy = ShockPoolPressure / ((Gamma - 1.0) * ShockPoolDensity);
+  const Real ShockPoolInternalEnergy = ShockPoolPressure / ((Gamma - 1.0) * ShockPoolDensity);
+  ShockPoolTotalEnergy = ShockPoolInternalEnergy;
   ShockPoolShockTotalEnergy = ShockPoolShockPressure / ((Gamma - 1.0) * ShockPoolShockDensity);
-  for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-    ShockPoolTotalEnergy += 0.5 * enzo::pow(ShockPoolVelocity[dim], 2);
-    ShockPoolShockTotalEnergy += 0.5 * enzo::pow(ShockPoolShockVelocity[dim], 2);
+  if (HydroMethod != Zeus_Hydro) {
+    for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+      ShockPoolTotalEnergy += 0.5 * enzo::pow(ShockPoolVelocity[dim], 2);
+      ShockPoolShockTotalEnergy += 0.5 * enzo::pow(ShockPoolShockVelocity[dim], 2);
+    }
   }
 
   /* Compute the speed of the shock itself. */
@@ -149,7 +152,7 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* set up grid */
 
   if (TopGrid.GridData->InitializeUniformGrid(ShockPoolDensity, ShockPoolTotalEnergy,
-                                              ShockPoolTotalEnergy, ShockPoolVelocity,
+                                              ShockPoolInternalEnergy, ShockPoolVelocity,
                                               ZeroBField) == FAIL) {
     ENZO_FAIL("Error in InitializeUniformGrid.");
   }
@@ -185,7 +188,7 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     Subgrid->GridData->InheritProperties(TopGrid.GridData);
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims, LeftEdge, RightEdge, 0);
     if (Subgrid->GridData->InitializeUniformGrid(ShockPoolDensity, ShockPoolTotalEnergy,
-                                                 ShockPoolTotalEnergy, ShockPoolVelocity,
+                                                 ShockPoolInternalEnergy, ShockPoolVelocity,
                                                  ZeroBField) == FAIL) {
       ENZO_FAIL("Error in InitializeUniformGrid (subgrid).");
     }
@@ -210,14 +213,6 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::print(Outfptr, "ShockPoolSubgridLeft  = {}\n", enzo::full_prec(ShockPoolSubgridLeft));
     enzo::print(Outfptr, "ShockPoolSubgridRight = {}\n\n", enzo::full_prec(ShockPoolSubgridRight));
   }
-
-  /* For Zeus solver, subtract kinetic component from TotalEnergy. */
-
-  if (HydroMethod == Zeus_Hydro)
-    for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-      ShockPoolTotalEnergy -= 0.5 * enzo::pow(ShockPoolVelocity[dim], 2);
-      ShockPoolShockTotalEnergy -= 0.5 * enzo::pow(ShockPoolShockVelocity[dim], 2);
-    }
 
   return SUCCESS;
 }

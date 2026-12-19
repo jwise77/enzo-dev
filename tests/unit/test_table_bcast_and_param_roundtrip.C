@@ -20,11 +20,13 @@ class ActiveParticleType {
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
 
+#include "EnzoParamIO.h"
 #include "EnzoTestHelpers.h"
 
 namespace {
@@ -104,7 +106,8 @@ void test_rank0_text_file_and_reader() {
   std::string path;
   if (root) {
     char buf[128] = {0};
-    enzo::format_to_buf(buf, "/tmp/enzo_unit_table_bcast_{}.dat", enzo::mpi_size());
+    enzo::format_to_buf(buf, "/tmp/enzo_unit_table_bcast_{}_{}.dat", enzo::mpi_size(),
+                        static_cast<long>(getpid()));
     path = buf;
     std::FILE *fp = std::fopen(path.c_str(), "w");
     ENZO_TEST_REQUIRE(fp != nullptr);
@@ -181,7 +184,7 @@ void test_param_writer_reader_roundtrip() {
   const enzo::Real mass_lo = static_cast<enzo::Real>(10.5);
   const enzo::Real mass_hi = static_cast<enzo::Real>(300.25);
   char uuid_buf[64] = {};
-  std::strcpy(uuid_buf, "test-uuid-01234");
+  enzo::copy_str(uuid_buf, "test-uuid-01234");
   const char *null_str = nullptr;
 
   enzo::write_param(fp, "Gamma", gamma_in);
@@ -393,6 +396,38 @@ void test_vector_attribute_handler() {
 }
 #endif
 
+void test_param_io_error_checks() {
+  double dval = 42.5;
+  ENZO_TEST_REQUIRE(enzo::read_param("TestDouble = NaN\n", "TestDouble", dval) == 0);
+  ENZO_TEST_REQUIRE(dval == 42.5);
+  ENZO_TEST_REQUIRE(enzo::read_param("TestDouble = inf\n", "TestDouble", dval) == 0);
+  ENZO_TEST_REQUIRE(dval == 42.5);
+  ENZO_TEST_REQUIRE(enzo::read_param("TestDouble = 1e4000\n", "TestDouble", dval) == 0);
+  ENZO_TEST_REQUIRE(dval == 42.5);
+  ENZO_TEST_REQUIRE(enzo::read_param("TestDouble = 1e-4000\n", "TestDouble", dval) == 1);
+  ENZO_TEST_REQUIRE(dval == 0.0);
+  dval = 42.5;
+
+  float fval = 1.5f;
+  ENZO_TEST_REQUIRE(enzo::read_param("TestFloat = 1e50\n", "TestFloat", fval) == 0);
+  ENZO_TEST_REQUIRE(fval == 1.5f);
+
+  std::int32_t ival32 = 7;
+  ENZO_TEST_REQUIRE(enzo::read_param("TestInt = 99999999999999999999\n", "TestInt", ival32) == 0);
+  ENZO_TEST_REQUIRE(ival32 == 7);
+
+  char buf[6] = "init";
+  ENZO_TEST_REQUIRE(enzo::read_param_str("StrKey = too_long_value\n", "StrKey", buf, sizeof(buf)) ==
+                    0);
+  ENZO_TEST_REQUIRE(std::strcmp(buf, "init") == 0);
+  ENZO_TEST_REQUIRE(enzo::read_param_str("StrKey = exact\n", "StrKey", buf, sizeof(buf)) == 1);
+  ENZO_TEST_REQUIRE(std::strcmp(buf, "exact") == 0);
+
+  if (enzo::is_mpi_root()) {
+    enzo::print("  [PASS] test_param_io_error_checks\n");
+  }
+}
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -406,6 +441,7 @@ int main() {
   test_rank0_text_file_and_reader();
   test_param_writer_reader_roundtrip();
   test_particle_splitter_per_axis_params();
+  test_param_io_error_checks();
 #ifndef ENZO_NO_HDF5
   test_vector_attribute_handler();
 #endif

@@ -74,7 +74,7 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
                                                              ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
-                                 enzo::target::AccessMode::kReadOnly);
+                                 enzo::target::AccessMode::kReadWrite);
   }
   // No need to do the rest if we're not on the maximum refinement level.
   if (data.level != MaximumRefinementLevel)

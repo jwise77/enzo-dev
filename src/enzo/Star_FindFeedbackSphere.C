@@ -342,7 +342,7 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level, Rea
       this->naccretions = 1;
       if (this->accretion_rate != NULL)
         delete[] this->accretion_rate;
-      if (this->accretion_time == NULL)
+      if (this->accretion_time != NULL)
         delete[] this->accretion_time;
 
       // Add a bit of a cushion, so we exceed Pop III stellar mass in

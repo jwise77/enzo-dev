@@ -86,8 +86,8 @@ Eint Star::SubtractAccretedMassFromCell(void) {
               CurrentGrid->GridDimension[0] +
           igrid[0] + CurrentGrid->GridStartIndex[0];
 
-  Real MassConversion =
-      (Real)(pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0) * double(DensityUnits));
+  Real MassConversion = (Real)(pow(LengthUnits * CurrentGrid->CellWidth[0][0], 3.0) *
+                               double(DensityUnits) / enzo::phys::SolarMass);
   Real ugrid, vgrid, wgrid, denssink, usink, vsink, wsink, drho;
   double OldDensity, NewDensity, factor;
 
@@ -163,7 +163,7 @@ Eint Star::SubtractAccretedMassFromCell(void) {
     CurrentGrid->BaryonField[MetalIaNum][index] *= factor;
   if (SNColourNum >= 0)
     CurrentGrid->BaryonField[SNColourNum][index] *= factor;
-  if (MBHColourNum > 0)
+  if (MBHColourNum >= 0)
     CurrentGrid->BaryonField[MBHColourNum][index] *= factor;
 
   return SUCCESS;

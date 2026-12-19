@@ -56,9 +56,9 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid *ToGrids[], Eint
       /* Compute index of particle position. */
 
       i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-      if (GridRank > 0)
-        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
+        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+      if (GridRank > 2)
         k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
@@ -134,9 +134,9 @@ Eint grid::MoveSubgridParticlesFast(Eint NumberOfSubgrids, grid *ToGrids[], Eint
       /* Compute index of particle position. */
 
       i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-      if (GridRank > 0)
-        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 1)
+        j0 = Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+      if (GridRank > 2)
         k0 = Eint((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);

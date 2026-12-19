@@ -47,8 +47,10 @@ Real grid::CalculateSmartStarAccretionRate(ActiveParticleType *ThisParticle, FLO
                         ThisParticle->ReturnPosition()[2]};
   Real vparticle[3] = {ThisParticle->ReturnVelocity()[0], ThisParticle->ReturnVelocity()[1],
                        ThisParticle->ReturnVelocity()[2]};
-  Eint cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
-  Eint cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
+  const Eint cindex0 = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
+  const Eint cindex1 = (GridEndIndex[1] - GridStartIndex[1]) / 2 + GridStartIndex[1];
+  const Eint cindex2 = (GridEndIndex[2] - GridStartIndex[2]) / 2 + GridStartIndex[2];
+  const Eint cgindex = GRIDINDEX_NOGHOST(cindex0, cindex1, cindex2);
   Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
   Real mparticle = ThisParticle->ReturnMass() * CellVolume;
   ActiveParticleType_SmartStar *SS;
@@ -282,7 +284,9 @@ Eint grid::GetVorticityComponent(FLOAT *pos, FLOAT *vorticity) {
 
   FLOAT dx = CellWidth[0][0], dy = CellWidth[1][0], dz = CellWidth[2][0];
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (Eint)((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
+    igrid[dim] = (Eint)((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+    igrid[dim] = enzo::max(static_cast<Eint>(0),
+                           enzo::min(GridEndIndex[dim] - GridStartIndex[dim], igrid[dim]));
   }
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   /* Find fields: density, total energy, velocity1-3. */
@@ -338,7 +342,9 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
   const double sigma_SB = 5.67e-5;
 
   for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-    igrid[dim] = (Eint)((pos[dim] - GridLeftEdge[dim]) / CellWidth[0][0]);
+    igrid[dim] = (Eint)((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+    igrid[dim] = enzo::max(static_cast<Eint>(0),
+                           enzo::min(GridEndIndex[dim] - GridStartIndex[dim], igrid[dim]));
   }
   /* Set the units. */
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
@@ -357,7 +363,7 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
 
   Real Gcode = GravConst * DensityUnits * TimeUnits * TimeUnits;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
-    CellVolume *= CellWidth[0][0];  // in code units
+    CellVolume *= CellWidth[dim][0];  // in code units
   /* Find angular momentum in 27 cells */
   Eint numcells = 0;
   Real relvel = 0.0, sq_relvel = 0.0;
@@ -398,9 +404,12 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
     }
   }
   Real mean = relvel / numcells;
-  Real variance = sq_relvel / numcells - mean * mean;
+  Real variance = enzo::max(Real(0.0), sq_relvel / numcells - mean * mean);
   Real sigmavel = sqrt(variance);
   // specific gas angular momentum in: L * L / T
+  if (total_gas_mass <= 0.0 || sigmavel <= TINY_NUMBER || mparticle <= Real(0.0)) {
+    return Real(0.0);
+  }
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     gas_angmom[dim] /= total_gas_mass;
 
@@ -410,7 +419,7 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
   double Keplerian_angmom = Gcode * mparticle / sigmavel;
 
   // now lambda = the ratio of specific angular momentum (the real vs. the Keplerian orbit)
-  lambda = fabs(gas_angmom[2]) / Keplerian_angmom;
+  lambda = enzo::max(fabs(gas_angmom[2]) / Keplerian_angmom, 1.0e-4);
 
   enzo::print(stdout,
               "Star::CalculateMassAccretion: method=7: lambda = {:g}, gas_angmom[2] = {:g}, "
@@ -426,7 +435,7 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
          pow(3.0 * kappa / 16.0 / sigma_SB / GravConst, 1.0 / 3.0) * pow(alpha, 4.0 / 3.0) *
          pow(mparticle * MassUnits, -1.0 / 3.0) *
          pow(density * DensityUnits * CellWidth[0][0] * LengthUnits, 5.0 / 3.0) * AccretionRadius *
-         LengthUnits * pow(lambda, -7.0 / 3.0);
+         LengthUnits * pow(lambda, -4.0 / 3.0);
 
   //    if (mdot > 0.0) {
   // 	fprintf(stdout, "BH Accretion[%" ISYM"]: time = %" FSYM", mdot = %" GSYM" Msun/yr, "
@@ -457,7 +466,7 @@ Real grid::ConvergentMassFlowSurface(Eint DensNum, Eint Vel1Num, FLOAT Accretion
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
   Real *density = BaryonField[DensNum];
-  Real *gasvelx = BaryonField[Vel1Num];
+  Real *gasvelx = BaryonField[Vel1Local];
   Real *gasvely = BaryonField[Vel2Local];
   Real *gasvelz = BaryonField[Vel3Local];
   for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -535,7 +544,7 @@ Real grid::ConvergentMassFlowGauss(Eint DensNum, Eint Vel1Num, FLOAT AccretionRa
                                        TENumLocal) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
   }
-  const Eint vel_fields[MAX_DIMENSION] = {Vel1Num, Vel2Local, Vel3Local};
+  const Eint vel_fields[MAX_DIMENSION] = {Vel1Local, Vel2Local, Vel3Local};
   Real *density = BaryonField[DensNum];
   const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
   const bool is_zeus = (HydroMethod == Zeus_Hydro);
@@ -636,8 +645,10 @@ Real grid::CalculateCirculisationSpeed(Eint Vel1Num, FLOAT AccretionRadius, FLOA
 }
 
 FLOAT grid::CalculateBondiHoyleRadius(Real mparticle, Real *vparticle, Real CellTemperature) {
-  Eint cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
-  Eint cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
+  const Eint cindex0 = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
+  const Eint cindex1 = (GridEndIndex[1] - GridStartIndex[1]) / 2 + GridStartIndex[1];
+  const Eint cindex2 = (GridEndIndex[2] - GridStartIndex[2]) / 2 + GridStartIndex[2];
+  const Eint cgindex = GRIDINDEX_NOGHOST(cindex0, cindex1, cindex2);
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time) ==
       FAIL) {

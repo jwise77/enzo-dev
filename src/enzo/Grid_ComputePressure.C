@@ -40,6 +40,10 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
   /* Error Check */
 
   if (time < OldTime || time > Time) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "requested time is outside available range.\n");
+      return FAIL;
+    }
     ENZO_FAIL("requested time is outside available range.\n");
   }
 
@@ -63,6 +67,10 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
   Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num, PhiNum, CRNum) == FAIL) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
+      return FAIL;
+    }
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
@@ -152,6 +160,10 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
         HDINum;
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                               H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
 
@@ -159,6 +171,10 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
 
     if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
                  Time) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in GetUnits.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in GetUnits.\n");
     }
 

@@ -20,10 +20,10 @@
 
 // function prototypes
 
-extern "C" void FORTRAN_NAME(set_common)(FLOAT *lam0_in, FLOAT *omega0_in, FLOAT *zri_in,
-                                         FLOAT *hub_in);
-extern "C" FLOAT FORTRAN_NAME(calc_f)(FLOAT *aye);
-extern "C" FLOAT FORTRAN_NAME(calc_ayed)(FLOAT *aye);
+extern "C" void FORTRAN_NAME(set_common)(Real *lam0_in, Real *omega0_in, Real *zri_in,
+                                         Real *hub_in);
+extern "C" Real FORTRAN_NAME(calc_f)(Real *aye);
+extern "C" Real FORTRAN_NAME(calc_ayed)(Real *aye);
 
 Eint GenerateField(Eint Rank, Eint Dims[3], Eint MaxDims[3], Eint WaveNumberCutoff, FLOAT *Field,
                    Eint FieldType, Eint NewCenter[3], Eint Refinement, Eint StartIndex[3],
@@ -58,9 +58,14 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
 
   // Calculate some cosmological quantities for later use
 
-  FORTRAN_NAME(set_common)(&OmegaLambdaNow, &OmegaMatterNow, &InitialRedshift, &HubbleConstantNow);
-  GrowthFunction = FORTRAN_NAME(calc_f)(&aye); /* dlog(D)/dlog(a) */
-  ayed = FORTRAN_NAME(calc_ayed)(&aye);
+  Real r_lam0 = static_cast<Real>(OmegaLambdaNow);
+  Real r_om0 = static_cast<Real>(OmegaMatterNow);
+  Real r_zri = static_cast<Real>(InitialRedshift);
+  Real r_hub = static_cast<Real>(HubbleConstantNow);
+  Real r_aye = static_cast<Real>(aye);
+  FORTRAN_NAME(set_common)(&r_lam0, &r_om0, &r_zri, &r_hub);
+  GrowthFunction = static_cast<FLOAT>(FORTRAN_NAME(calc_f)(&r_aye)); /* dlog(D)/dlog(a) */
+  ayed = static_cast<FLOAT>(FORTRAN_NAME(calc_ayed)(&r_aye));
 
   if (debug)
     enzo::print("GrowthFunction: dlog(D+)/dlog(a) = {:g}\n", GrowthFunction);

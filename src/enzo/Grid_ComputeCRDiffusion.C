@@ -32,13 +32,13 @@ Eint grid::ComputeCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
   // Some locals
   Eint idx, i, j, k, Nsub = 0;
-  Real *cr = NULL, crOld = 0.0, kappa = 0.0;
+  Real *cr = NULL, crOld = 0.0;
   Real dtSubcycle, dtSoFar;
 
   Real dx[MAX_DIMENSION] = {Real(CellWidth[0][0]),
@@ -61,6 +61,7 @@ Eint grid::ComputeCRDiffusion() {
 
   double units =
       ((double)ctx.units.LengthUnits) * ctx.units.LengthUnits / ((double)ctx.units.TimeUnits);
+  const Real kappa = (CRDiffusion > 0) ? static_cast<Real>(CRkappa / units) : Real(0.0);
 
   // Sub-cycle, computing and applying diffusion
 
@@ -101,9 +102,6 @@ Eint grid::ComputeCRDiffusion() {
       for (j = GridStart[1]; j <= GridEnd[1]; j++)
         for (i = GridStart[0]; i <= GridEnd[0]; i++) {
           idx = ELT(i, j, k);
-
-          if (1 == CRDiffusion)
-            kappa = CRkappa / units;  // Constant Kappa Model
 
           kdCRdx[idx] = kappa * (cr[idx] - cr[ELT(i - 1, j, k)]) / dx[0];
           if (GridRank > 1)

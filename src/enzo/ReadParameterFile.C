@@ -228,7 +228,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
 
     if (enzo::read_param_indexed_scalar(line, "TimeActionType", dim, int_dummy) == 1) {
-      if (dim < 0 || dim >= MAX_TIME_ACTIONS - 1) {
+      if (dim < 0 || dim >= MAX_TIME_ACTIONS) {
         ENZO_VFAIL("Time action {} > maximum allowed.\n", dim)
       }
       ret++;
@@ -290,7 +290,8 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MaximumRefinementLevel", MaximumRefinementLevel);
     ret += enzo::read_param(line, "MaximumGravityRefinementLevel", MaximumGravityRefinementLevel);
     ret += enzo::read_param(line, "MaximumParticleRefinementLevel", MaximumParticleRefinementLevel);
-    ret += enzo::read_param_array(line, "CellFlaggingMethod", CellFlaggingMethod, 7);
+    ret += enzo::read_param_array(line, "CellFlaggingMethod", CellFlaggingMethod,
+                                  MAX_FLAGGING_METHODS);
     ret += enzo::read_param(line, "FluxCorrection", FluxCorrection);
     ret += enzo::read_param(line, "UseCoolingTimestep", UseCoolingTimestep);
     ret += enzo::read_param(line, "CoolingTimestepSafetyFactor", CoolingTimestepSafetyFactor);
@@ -654,25 +655,28 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
 #endif
 
-    ret += enzo::read_param_array(line, "SlopeFlaggingFields", SlopeFlaggingFields, 7);
+    ret += enzo::read_param_array(line, "SlopeFlaggingFields", SlopeFlaggingFields,
+                                  MAX_FLAGGING_METHODS);
 
-    ret += enzo::read_param_array(line, "MinimumSlopeForRefinement", MinimumSlopeForRefinement, 7);
+    ret += enzo::read_param_array(line, "MinimumSlopeForRefinement", MinimumSlopeForRefinement,
+                                  MAX_FLAGGING_METHODS);
 
     ret += enzo::read_param_array(line, "SecondDerivativeFlaggingFields",
-                                  SecondDerivativeFlaggingFields, 7);
+                                  SecondDerivativeFlaggingFields, MAX_FLAGGING_METHODS);
 
     ret += enzo::read_param_array(line, "MinimumSecondDerivativeForRefinement",
-                                  MinimumSecondDerivativeForRefinement, 7);
+                                  MinimumSecondDerivativeForRefinement, MAX_FLAGGING_METHODS);
 
     ret += enzo::read_param(line, "SecondDerivativeEpsilon", SecondDerivativeEpsilon);
 
     ret += enzo::read_param_array(line, "MinimumOverDensityForRefinement",
-                                  MinimumOverDensityForRefinement, 7);
+                                  MinimumOverDensityForRefinement, MAX_FLAGGING_METHODS);
 
-    ret += enzo::read_param_array(line, "MinimumMassForRefinement", MinimumMassForRefinement, 7);
+    ret += enzo::read_param_array(line, "MinimumMassForRefinement", MinimumMassForRefinement,
+                                  MAX_FLAGGING_METHODS);
 
     ret += enzo::read_param_array(line, "MinimumMassForRefinementLevelExponent",
-                                  MinimumMassForRefinementLevelExponent, 7);
+                                  MinimumMassForRefinementLevelExponent, MAX_FLAGGING_METHODS);
 
     ret += enzo::read_param(line, "MinimumPressureJumpForRefinement",
                             MinimumPressureJumpForRefinement);
@@ -1022,7 +1026,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param_array(line, "ConstantAcceleration", ConstantAcceleration, 3);
     ret += enzo::read_param(line, "Mu", Mu);
     ret += enzo::read_param(line, "DivBDampingLength", DivBDampingLength);
-    ret += enzo::read_param(line, "UseCUDA", UseCUDA);
     ret += enzo::read_param(line, "ClusterSMBHFeedback", ClusterSMBHFeedback);
     ret += enzo::read_param(line, "ClusterSMBHJetMdot", ClusterSMBHJetMdot);
     ret += enzo::read_param(line, "ClusterSMBHJetVelocity", ClusterSMBHJetVelocity);
@@ -1056,7 +1059,7 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "StellarWindTemperature", StellarWindTemperature);
     ret += enzo::read_param_array(line, "StellarWindCenterPosition", StellarWindCenterPosition, 3);
 
-    ret += enzo::read_param_array(line, "ExtraOutputs", ExtraOutputs, 10);
+    ret += enzo::read_param_array(line, "ExtraOutputs", ExtraOutputs, MAX_EXTRA_OUTPUTS);
 
     //MHDCT variables
     ret += enzo::read_param(line, "MHDCTPowellSource", MHDCTPowellSource);
@@ -1833,8 +1836,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
   if (TurnOnParticleMassRefinement) {
     method = 0;
-    while (CellFlaggingMethod[method] != INT_UNDEFINED)
+    while (method < MAX_FLAGGING_METHODS && CellFlaggingMethod[method] != INT_UNDEFINED)
       method++;
+    if (method >= MAX_FLAGGING_METHODS)
+      ENZO_FAIL("CellFlaggingMethod is full; cannot enable particle mass refinement.");
     CellFlaggingMethod[method] = 4;
   }
 
@@ -1848,8 +1853,10 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
         TurnOnParticleMustRefine = false;
     if (TurnOnParticleMustRefine) {
       method = 0;
-      while (CellFlaggingMethod[method] != INT_UNDEFINED)
+      while (method < MAX_FLAGGING_METHODS && CellFlaggingMethod[method] != INT_UNDEFINED)
         method++;
+      if (method >= MAX_FLAGGING_METHODS)
+        ENZO_FAIL("CellFlaggingMethod is full; cannot enable must-refine particles.");
       CellFlaggingMethod[method] = 8;
     }
 
@@ -1928,17 +1935,6 @@ Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   //      enzo::print(stderr, "read  {}  {} \n",
   // 	      MetaData.LeftFaceBoundaryCondition[i],
   // 	      MetaData.RightFaceBoundaryCondition[i]);
-
-  if (UseCUDA) {
-    LoadBalancing = 0;  // Should explore how LoadBalancing = 1 gives problems with CUDA
-#ifndef ECUDA
-    enzo::print("This executable was compiled without CUDA support.\n");
-    enzo::print("use \n");
-    enzo::print("make cuda-yes\n");
-    enzo::print("Exiting.\n");
-    my_exit(EXIT_SUCCESS);
-#endif
-  }
 
   /* Cosmic ray diffusion should be off if Cosmic rays are off */
   if (CRDiffusion > 0 && CRModel == 0) {

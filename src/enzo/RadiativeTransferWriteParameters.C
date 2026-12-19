@@ -70,7 +70,9 @@ Eint RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::write_param(fptr, "RadiativeTransferUseH2Shielding", RadiativeTransferUseH2Shielding);
   enzo::write_param(fptr, "RadiativeTransferH2IIDiss", RadiativeTransferH2IIDiss);
   enzo::write_param(fptr, "RadiativeTransferTraceSpectrumTable",
-                    RadiativeTransferTraceSpectrumTable);
+                    RadiativeTransferTraceSpectrumTable != NULL
+                        ? RadiativeTransferTraceSpectrumTable
+                        : "spectrum_table.dat");
   std::fputc('\n', fptr);
 
   return SUCCESS;

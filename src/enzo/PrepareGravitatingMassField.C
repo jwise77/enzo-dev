@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -52,6 +53,10 @@ Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
       CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     if (CurrentGrid->InitializeGravitatingMassField(RefinementFactor) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->InitializeGravitatingMassField.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
     }
     CurrentGrid->ClearGravitatingMassField();
@@ -63,6 +68,10 @@ Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   if (Grid->ParentGrid != NULL)
     if (CurrentGrid->CopyParentToGravitatingFieldBoundary(Grid->ParentGrid->GridData) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->CopyParentToGravitatingFieldBoundary.\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in grid->CopyParentToGravitatingFieldBoundary.\n");
     }
   //  if (CommunicationReceiveIndex != CommunicationReceiveIndexLast)
@@ -95,6 +104,10 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
   // IF STATEMENT HERE TO MAKE IT SO NO GAS CONTRIBUTES TO GRAVITY
   if (!SelfGravityGasOff) {
     if (DepositBaryons(Grid, When) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in DepositBaryons\n");
+        return FAIL;
+      }
       ENZO_FAIL("Error in DepositBaryons\n");
       enzo::print("      Potential calculated for the gas\n");
     }
@@ -118,6 +131,10 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
 #else
   if (CopyOverlappingParticleMassFields(CurrentGrid, MetaData, LevelArray, level) == FAIL) {
+    if (enzo_omp::in_parallel()) {
+      enzo::print(stderr, "Error in CopyOverlappingParticleMassFields.\n");
+      return FAIL;
+    }
     ENZO_FAIL("Error in CopyOverlappingParticleMassFields.\n");
   }
 #endif
@@ -128,6 +145,10 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
       CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
     if (ComovingCoordinates)
       if (CurrentGrid->ComovingGravitySourceTerm() == FAIL) {
+        if (enzo_omp::in_parallel()) {
+          enzo::print(stderr, "Error in grid->ComovingGravitySourceTerm.\n");
+          return FAIL;
+        }
         ENZO_FAIL("Error in grid->ComovingGravitySourceTerm.\n");
       }
 

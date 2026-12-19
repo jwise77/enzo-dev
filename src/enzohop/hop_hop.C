@@ -27,8 +27,8 @@ http://www.sns.ias.edu/~eisenste/hop/hop_doc.html */
 #include "macros.h"
 
 /* To give info to the user: INFORM("info"); */
-#define INFORM(string) \
-  printf(string);      \
+#define INFORM(string)    \
+  printf("%s", (string)); \
   fflush(stdout)
 
 int SnapNumber;

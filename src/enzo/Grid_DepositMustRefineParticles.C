@@ -25,13 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "CosmologyParameters.h"
-
-/* function prototypes */
-
-extern "C" void PFORTRAN_NAME(cic_flag)(Eint *irefflag, FLOAT *posx, FLOAT *posy, FLOAT *posz,
-                                        Eint *ndim, Eint *npositions, Eint *ffield, FLOAT *leftedge,
-                                        Eint *dim1, Eint *dim2, Eint *dim3, FLOAT *cellsize,
-                                        Eint *buffersize);
+#include "EnzoCICPrimitives.h"
 
 Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggingField) {
   /* declarations */
@@ -150,16 +144,14 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
       IsParticleNotMustRefine[i] *= antirules[j];
   }
 
-  PFORTRAN_NAME(cic_flag)(IsParticleMustRefine, ParticlePosition[0], ParticlePosition[1],
-                          ParticlePosition[2], &GridRank, &NumberOfParticles, FlaggingField,
-                          LeftEdge, GridDimension, GridDimension + 1, GridDimension + 2, &CellSize,
-                          &ParticleBufferSize);
+  const FLOAT *pos_ptrs[3] = {ParticlePosition[0], ParticlePosition[1], ParticlePosition[2]};
+  enzo::cic::cic_flag_nd(IsParticleMustRefine, pos_ptrs, GridRank, NumberOfParticles, FlaggingField,
+                         LeftEdge, GridDimension, CellSize, ParticleBufferSize);
 
   if (NumberOfAntiRules > 0) {
-    PFORTRAN_NAME(cic_flag)(IsParticleNotMustRefine, ParticlePosition[0], ParticlePosition[1],
-                            ParticlePosition[2], &GridRank, &NumberOfParticles, AntiFlaggingField,
-                            LeftEdge, GridDimension, GridDimension + 1, GridDimension + 2,
-                            &CellSize, &ParticleBufferSize);
+    enzo::cic::cic_flag_nd(IsParticleNotMustRefine, pos_ptrs, GridRank, NumberOfParticles,
+                           AntiFlaggingField, LeftEdge, GridDimension, CellSize,
+                           ParticleBufferSize);
 
     for (i = 0; i < size; i++) {
       FlaggingField[i] *= !(AntiFlaggingField[i]);

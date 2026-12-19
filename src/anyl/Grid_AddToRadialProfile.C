@@ -428,14 +428,16 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
 		 guess from temperature (should put in saha...). */
 
                 if (MultiSpecies > 0) {
-                  number_density = 0.25 * (BaryonField[HeINum][i] + BaryonField[HeIINum][i] +
-                                           BaryonField[HeIIINum][i]) +
-                                   BaryonField[HINum][i] + BaryonField[HIINum][i] +
-                                   BaryonField[DeNum][i];
+                  number_density =
+                      0.25 * (BaryonField[HeINum][index] + BaryonField[HeIINum][index] +
+                              BaryonField[HeIIINum][index]) +
+                      BaryonField[HINum][index] + BaryonField[HIINum][index] +
+                      BaryonField[DeNum][index];
                   if (MultiSpecies > 1)
-                    number_density += BaryonField[HMNum][i] +
-                                      0.5 * (BaryonField[H2INum][i] + BaryonField[H2IINum][i]);
-                  mu = BaryonField[DensNum][i] / number_density;
+                    number_density +=
+                        BaryonField[HMNum][index] +
+                        0.5 * (BaryonField[H2INum][index] + BaryonField[H2IINum][index]);
+                  mu = BaryonField[DensNum][index] / number_density;
                 } else {
                   if (temperature[index] > 20000)
                     mu = 0.59;

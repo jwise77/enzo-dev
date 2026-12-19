@@ -127,8 +127,8 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
   /* Static declarations (for Green's function). */
 
-  static Eint FirstCall = TRUE, NumberOfGreensRegions;
-  static region *GreensRegion;
+  static Eint FirstCall = TRUE, NumberOfGreensRegions = 0;
+  static region *GreensRegion = NULL;
 
   /* Declarations. */
 
@@ -164,8 +164,18 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
   if (NumberOfProcessors > 1 && LoadBalancing > 1 &&
       MetaData->CycleNumber % LoadBalancingCycleSkip == 0 &&
-      StaticRefineRegionLevel[0] == INT_UNDEFINED)
+      StaticRefineRegionLevel[0] == INT_UNDEFINED) {
+    if (GreensRegion != NULL) {
+      for (i = 0; i < NumberOfGreensRegions; i++) {
+        delete[] GreensRegion[i].Data;
+        GreensRegion[i].Data = NULL;
+      }
+      delete[] GreensRegion;
+      GreensRegion = NULL;
+      NumberOfGreensRegions = 0;
+    }
     FirstCall = TRUE;
+  }
 
   /* ------------------------------------------------------------------- */
   /* If this is the first time this routine has been called, then generate

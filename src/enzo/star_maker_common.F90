@@ -65,7 +65,6 @@ subroutine sm_tdyn_and_jeans(rho_b, rho_dm, temp_cell, dx, d1, x1, t1, tdyn, bma
   R_PREC, intent(in) :: rho_b, rho_dm, temp_cell, dx, d1, x1, t1
   R_PREC, intent(out) :: tdyn, bmass, jeanmass
 
-  R_PREC, parameter :: sndspdC = 1.3095e8_RKIND
   R_PREC :: dtot, isosndsp2
 
   dtot = (rho_b + rho_dm)*d1

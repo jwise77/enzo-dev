@@ -381,9 +381,9 @@ void jb_print_records(map<string, vecstr> &Records) {
 
 void jb_print_record(const string &augregion, const vector<string> &counters) {
   // @@@ buffer size enough for about 100 attributes and counters (max 20 digits)
-  const int maxstr = 2000;
+  constexpr int kMaxStr = 2000;
 
-  char buffer[maxstr + 1];
+  char buffer[kMaxStr + 1];
   int c = 0;
   vector<string> augregion_split;
 
@@ -394,9 +394,9 @@ void jb_print_record(const string &augregion, const vector<string> &counters) {
   size_t i;
   for (i = 0; i < augregion_split.size(); i++) {
     //    printf ("%s\n",augregion_split[i].c_str());
-    c += snprintf(buffer + c, maxstr - c, "%s\n", augregion_split[i].c_str());
-    if (c > maxstr) {
-      fprintf(stderr, "jb_print_record(): out of buffer space! : \n   %d\n   %d\n", c, maxstr);
+    c += snprintf(buffer + c, kMaxStr - c, "%s\n", augregion_split[i].c_str());
+    if (c > kMaxStr) {
+      fprintf(stderr, "jb_print_record(): out of buffer space! : \n   %d\n   %d\n", c, kMaxStr);
       exit(1);
     }
   }
@@ -410,9 +410,9 @@ void jb_print_record(const string &augregion, const vector<string> &counters) {
       s = "*";
     if (s == HASH_FLOAT_STRING)
       s = "#";
-    c += snprintf(buffer + c, maxstr - c, "%s\n", s.c_str());
-    if (c > maxstr) {
-      fprintf(stderr, "jb_print_record(): out of buffer space! : \n   %d\n   %d\n", c, maxstr);
+    c += snprintf(buffer + c, kMaxStr - c, "%s\n", s.c_str());
+    if (c > kMaxStr) {
+      fprintf(stderr, "jb_print_record(): out of buffer space! : \n   %d\n   %d\n", c, kMaxStr);
       exit(1);
     }
   }

@@ -1011,6 +1011,10 @@ ActiveParticleType_info *register_ptype(std::string name) {
   return pinfo;
 }
 
+Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration,
+                                      Eint NumberOfActiveParticles,
+                                      ActiveParticleList<ActiveParticleType> &ActiveParticles);
+
 #define ENABLED_PARTICLE_ID_ACCESSOR             \
   Eint GetEnabledParticleID(Eint myid = -1) {    \
     static Eint ParticleID = -1;                 \

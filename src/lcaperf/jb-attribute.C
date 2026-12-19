@@ -53,6 +53,10 @@ int main(int argc, char **argv) {
   vector<string> values;
 
   for (i = 1; i < argc; i += 2) {
+    if (i + 1 >= argc) {
+      fprintf(stderr, "Usage: %s attribute-name1 attribute-value1 [...]\n", argv[0]);
+      return 1;
+    }
     string argv_attribute = argv[i];
     string argv_value = argv[i + 1];
 

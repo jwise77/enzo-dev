@@ -138,8 +138,8 @@ c
           if (tcp(n) .gt. 0 .and. mp(n) .gt. 0 .and.
      &         (type(n) .eq. 2 .or. type(n) .eq. 7)) then
 c
-            tnow = (t-tcp(n))*t1/3.15e7_RKIND ! tnow is in yr
-            dtt = dt*t1/3.15e7_RKIND
+            tnow = (t-tcp(n))*t1/yr_s ! tnow is in yr
+            dtt = dt*t1/yr_s
 
 c        !!TSK 2/10/09 recover the initial mass of each star particle based on
 c          its current mass (ignore the mass loss due to Type Ia SNe);

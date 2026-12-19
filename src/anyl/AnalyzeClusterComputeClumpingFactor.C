@@ -135,8 +135,10 @@ Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopG
     Mass += fabs(ParticleDensity[i] * ParticleVolume[i]);
     Volume = 4.0 / 3.0 * pi * pow(ParticleRadius[i], 3);
     delta = Mass / Volume * MeanToCriticalDensityRatio;
-    while (delta < BinDelta[j])
+    while (j < NUMBER_OF_BINS && delta < BinDelta[j])
       BinRadius[j++] = ParticleRadius[enzo::max(i - 1, 0)];
+    if (j >= NUMBER_OF_BINS)
+      break;
 
     /* if the particle is a gas paraticle (i.e. mass is positive), then
        collect information in this delta bin. */

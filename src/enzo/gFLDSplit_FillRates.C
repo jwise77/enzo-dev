@@ -104,7 +104,9 @@ Eint gFLDSplit::FillRates(EnzoVector *u, EnzoVector *u0, Real *phHI, Real *phHeI
     Real *HeII = U0->GetData(4);
     for (i = 0; i < size; i++)
       photogamma[i] =
-          Er[i] * ErUn * (GHIconst * HI[i] + GHeIconst * HeI[i] + GHeIIconst * HeII[i]) / HI[i];
+          (HI[i] > 0.0) ? Er[i] * ErUn *
+                              (GHIconst * HI[i] + GHeIconst * HeI[i] + GHeIIconst * HeII[i]) / HI[i]
+                        : Real(0.0);
   }
 
   // fill H2 dissociation rate (none for grey FLD problems)

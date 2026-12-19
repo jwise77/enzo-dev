@@ -540,37 +540,37 @@ void grid::RepackBaryonSlab(Eint active_fields, Eint grid_size) {
 void grid::AllocateMHDSlab(bool zero_init) {
   this->ReleaseMHDSlab();
 
-  Eint total_elems = 0;
+  std::size_t total_elems = 0;
   for (Eint f = 0; f < 3; ++f) {
     MHDFieldOffsets_[f] = total_elems;
     if (MagneticSize[f] > 0) {
-      total_elems += ComputePaddedFieldStride(MagneticSize[f]);
+      total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(MagneticSize[f]));
     }
   }
   for (Eint f = 0; f < 3; ++f) {
     MHDFieldOffsets_[3 + f] = total_elems;
     if (ElectricSize[f] > 0) {
-      total_elems += ComputePaddedFieldStride(ElectricSize[f]);
+      total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(ElectricSize[f]));
     }
   }
   for (Eint f = 0; f < 3; ++f) {
     MHDFieldOffsets_[6 + f] = total_elems;
     if (ElectricSize[f] > 0) {
-      total_elems += ComputePaddedFieldStride(ElectricSize[f]);
+      total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(ElectricSize[f]));
     }
   }
 
-  if (total_elems <= 0) {
+  if (total_elems == 0) {
     return;
   }
 
-  const std::size_t bytes = static_cast<std::size_t>(total_elems) * sizeof(Real);
+  const std::size_t bytes = total_elems * sizeof(Real);
   MHDFieldSlab_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
   MHDFieldSlabEnd_ = MHDFieldSlab_ + total_elems;
   MHDFieldSlabBytes_ = bytes;
 
   if (zero_init) {
-    enzo::device_pool::zero_host_slab_numa(MHDFieldSlab_, static_cast<std::size_t>(total_elems));
+    enzo::device_pool::zero_host_slab_numa(MHDFieldSlab_, total_elems);
   }
 
   for (Eint f = 0; f < 3; ++f) {
@@ -583,19 +583,19 @@ void grid::AllocateMHDSlab(bool zero_init) {
 }
 
 void grid::EnsureOldMHDSlab() {
-  Eint total_elems = 0;
-  Eint offsets[3] = {0, 0, 0};
+  std::size_t total_elems = 0;
+  std::size_t offsets[3] = {0, 0, 0};
   for (Eint f = 0; f < 3; ++f) {
     offsets[f] = total_elems;
     if (MagneticSize[f] > 0) {
-      total_elems += ComputePaddedFieldStride(MagneticSize[f]);
+      total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(MagneticSize[f]));
     }
   }
-  if (total_elems <= 0) {
+  if (total_elems == 0) {
     return;
   }
 
-  const std::size_t bytes = static_cast<std::size_t>(total_elems) * sizeof(Real);
+  const std::size_t bytes = total_elems * sizeof(Real);
   if (OldMHDFieldSlab_ != NULL && OldMHDFieldSlabBytes_ == bytes) {
     bool matches = true;
     for (Eint f = 0; f < 3; ++f) {

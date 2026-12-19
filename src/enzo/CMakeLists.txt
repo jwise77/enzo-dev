@@ -16,21 +16,11 @@ set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()
-if (ENZO_USE_CUDA)
-    list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_CUDA_SOURCES})
-endif()
 
 # Compile non-vendor Enzo .c sources as C++ so all Enzo targets share C++ precision/format headers
 # (third-party uuid/*.c stays isolated C)
 set(ENZO_CXX_COMPAT_C_SOURCES
-    calc_dt_c.c
-    cic_deposit_c.c
-    cic_flag_c.c
-    cic_interp_c.c
     Mpich_V1_Dims_create.c
-    ngp_deposit_c.c
-    pop3_color_maker_c.c
-    smooth_deposit_c.c
     wall_clock.c
 )
 set_source_files_properties(${ENZO_CXX_COMPAT_C_SOURCES} PROPERTIES LANGUAGE CXX)
@@ -63,9 +53,10 @@ if (ENZO_USE_OPENMP)
     if (TARGET OpenMP::OpenMP_Fortran)
         target_link_libraries(enzo_lib_deps INTERFACE OpenMP::OpenMP_Fortran)
     elseif (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-        # Ensure gfortran allocates local scratch arrays on the stack (reentrant)
-        # when C++ OpenMP threads call Fortran routines without linking libgomp.
-        target_compile_options(enzo_lib_deps INTERFACE $<$<COMPILE_LANGUAGE:Fortran>:-frecursive>)
+        # Enable Fortran OpenMP threadprivate TLS and recursive stack allocation
+        # without linking libgomp alongside Clang's libomp (which exports GOMP_*).
+        target_compile_options(enzo_lib_deps INTERFACE
+            $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp -frecursive>)
     endif()
 endif()
 
@@ -131,7 +122,7 @@ endif()
 
 # Precompile standard C/C++, MPI, and enzo_core precision/format headers on host C++ builds.
 # Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per translation unit.
-if (ENZO_ENABLE_PCH AND NOT ENZO_USE_CUDA
+if (ENZO_ENABLE_PCH
     AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
     include(WriteIfDifferent)
     set(_enzo_pch_content

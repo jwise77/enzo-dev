@@ -50,7 +50,7 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
   Star *cstar;
   bool MarkedSubgrids = false;
   bool SphereCheck;
-  Eint l, SkipMassRemoval, SphereContained, SphereContainedNextLevel, dummy, count;
+  Eint l, SkipMassRemoval = FALSE, SphereContained, SphereContainedNextLevel, dummy, count;
   Real influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
   double EjectaThermalEnergy, EjectaDensity, EjectaMetalDensity;
   FLOAT Time;
@@ -209,6 +209,22 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
                                             VelocityUnits, TemperatureUnits, TimeUnits,
                                             EjectaDensity, EjectaMetalDensity, EjectaThermalEnergy,
                                             Q_HI, sigma, deltaE, CellsModified);
+
+      if (cstar->ReturnFeedbackFlag() == CONT_SUPERNOVA && cstar->ReturnMass() > 0.0) {
+        const double old_mass = cstar->ReturnMass();
+        const Real BubbleVolume = (4.0 * pi / 3.0) * pow(influenceRadius, 3.0);
+        const double ejecta_mass =
+            EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
+        if (old_mass > ejecta_mass) {
+          cstar->AddMass(-ejecta_mass);
+          const Real frac = static_cast<Real>(old_mass / cstar->ReturnMass());
+          Real *vel = cstar->ReturnVelocity();
+          for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+            vel[dim] *= frac;
+        } else {
+          cstar->AddMass(-old_mass);
+        }
+      }
     }  // ENDIF
 
     //    fprintf(stdout, "StarParticleAddFeedback[%" ISYM"][%" ISYM"]: "

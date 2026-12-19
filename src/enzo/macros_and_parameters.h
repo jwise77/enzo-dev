@@ -2,6 +2,7 @@
 #define __macros_and_parameters_h_
 #include "string.h"
 
+#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <vector>
@@ -142,12 +143,6 @@ using FLOAT = enzo::Coord;
 #define FORTRAN_NAME(NAME) NAME
 #endif
 
-#ifdef CONFIG_PFLOAT_16
-#define PFORTRAN_NAME(NAME) NAME##_c
-#else
-#define PFORTRAN_NAME(NAME) FORTRAN_NAME(NAME)
-#endif
-
 /* Standard definitions (well, fairly standard) */
 
 #ifndef NULL
@@ -176,10 +171,13 @@ using FLOAT = enzo::Coord;
 /* Macro definitions (things C should have) */
 
 #ifndef PI
-#define PI 3.1415927
+#define PI 3.14159265358979323846
 #endif
 
-#define ceil_log2(size) ((size) > 1 ? ((size_t)pow(2, (int)log2(size - 1) + 1)) : 1)
+inline constexpr std::size_t enzo_ceil_pow2(std::size_t n) noexcept {
+  return (n > 1) ? std::bit_ceil(n) : 1;
+}
+#define ceil_log2(size) enzo_ceil_pow2(static_cast<std::size_t>((size) > 1 ? (size) : 1))
 
 /* Macros for grid indices (with and without ghost zones, and
    vertex-centered data) */
@@ -187,11 +185,11 @@ using FLOAT = enzo::Coord;
 #define GRIDINDEX(A, B, C)                                                                         \
   ((((C) + GridStartIndex[2]) * GridDimension[1] + ((B) + GridStartIndex[1])) * GridDimension[0] + \
    GridStartIndex[0] + (A))
-#define GRIDINDEX_NOGHOST(A, B, C) (((C) * GridDimension[1] + (B)) * GridDimension[0] + A)
+#define GRIDINDEX_NOGHOST(A, B, C) (((C) * GridDimension[1] + (B)) * GridDimension[0] + (A))
 #define VCGRIDINDEX(A, B, C)                                 \
   (((C) * (GridEndIndex[1] - GridStartIndex[1] + 2) + (B)) * \
        (GridEndIndex[0] - GridStartIndex[0] + 2) +           \
-   A)
+   (A))
 
 /* Definitions for FastFourierTransform and related routines */
 

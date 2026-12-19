@@ -245,11 +245,13 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
+#ifndef BITWISE_IDENTICALITY
       if (use_gpu_pdf && NumberOfProcessors == 1 &&
           enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(Grids, StartGrid, EndGrid,
                                                                           EvaluateTime)) {
         continue;
       }
+#endif
 
       /* First, generate the receive calls. */
 
@@ -257,11 +259,17 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       if (NumberOfProcessors == 1) {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-          DepositParticleMassField(Grids[grid1], EvaluateTime);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          exc_guard.run(
+              [&]() -> Eint { return DepositParticleMassField(Grids[grid1], EvaluateTime); });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       } else {
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           DepositParticleMassField(Grids[grid1], EvaluateTime);
@@ -323,11 +331,18 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
             const Eint nld = static_cast<Eint>(dep_light.size());
             const Eint ld_outer = (nld < dep_max_t) ? nld : dep_max_t;
             enzo_omp::ScopedNestedGuard dep_lguard(ld_outer, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (ld_outer > 1) schedule(dynamic, 1)
 #endif
-            for (Eint idx = 0; idx < nld; idx++)
-              DepositParticleMassField(Grids[dep_light[idx]], EvaluateTime);
+            for (Eint idx = 0; idx < nld; idx++) {
+              exc_guard.run([&]() -> Eint {
+                return DepositParticleMassField(Grids[dep_light[idx]], EvaluateTime);
+              });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
+            }
           }
         } else {
           for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
@@ -356,36 +371,35 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         /* Step B (OpenMP parallel across local target grids): deposit self and all
          local descendants into each target grid while MPI messages are in flight. */
         const Eint nloc = static_cast<Eint>(local_dep_grids.size());
-        Eint dep_failed = FALSE;
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++) {
-          HierarchyEntry *target = Grids[local_dep_grids[idx]];
-          FLOAT TimeMidStep = EvaluateTime;
-          if (TimeMidStep < 0) {
-            TimeMidStep = target->GridData->ReturnTime() + 0.5 * target->GridData->ReturnTimeStep();
-          }
-          START_LOAD_TIMER;
-          if (target->GridData->DepositParticlePositions(
-                  target->GridData, TimeMidStep, GRAVITATING_MASS_FIELD_PARTICLES) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-            dep_failed = TRUE;
-          }
-          END_LOAD_TIMER(target->GridData, 0);
-          if (target->NextGridNextLevel != NULL) {
-            if (DepositLocalParticleSubtree(target, target->NextGridNextLevel, TimeMidStep) ==
-                FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-              dep_failed = TRUE;
+          exc_guard.run([&]() -> Eint {
+            HierarchyEntry *target = Grids[local_dep_grids[idx]];
+            FLOAT TimeMidStep = EvaluateTime;
+            if (TimeMidStep < 0) {
+              TimeMidStep =
+                  target->GridData->ReturnTime() + 0.5 * target->GridData->ReturnTimeStep();
             }
-          }
+            START_LOAD_TIMER;
+            Eint rc = target->GridData->DepositParticlePositions(target->GridData, TimeMidStep,
+                                                                 GRAVITATING_MASS_FIELD_PARTICLES);
+            END_LOAD_TIMER(target->GridData, 0);
+            if (rc == FAIL) {
+              return FAIL;
+            }
+            if (target->NextGridNextLevel != NULL) {
+              if (DepositLocalParticleSubtree(target, target->NextGridNextLevel, TimeMidStep) ==
+                  FAIL) {
+                return FAIL;
+              }
+            }
+            return SUCCESS;
+          });
         }
-        if (dep_failed) {
+        if (exc_guard.check_or_rethrow() == FAIL) {
           ENZO_FAIL("Error in local DepositParticleMassField.\n");
         }
       }
@@ -433,11 +447,16 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
       if (NumberOfProcessors == 1) {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-          PrepareGravitatingMassField1(Grids[grid1]);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          exc_guard.run([&]() -> Eint { return PrepareGravitatingMassField1(Grids[grid1]); });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       } else {
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
           PrepareGravitatingMassField1(Grids[grid1]);
@@ -465,11 +484,17 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint pg1_outer = (nloc == 1) ? 1 : ((nloc < pg1_max_t) ? nloc : pg1_max_t);
         const Eint pg1_inner = (nloc == 1 && pg1_max_t > 1) ? pg1_max_t : 1;
         enzo_omp::ScopedNestedGuard pg1_guard(pg1_outer, pg1_inner);
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (pg1_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nloc; idx++)
-          PrepareGravitatingMassField1(Grids[local_pgmf1[idx]]);
+        for (Eint idx = 0; idx < nloc; idx++) {
+          exc_guard.run(
+              [&]() -> Eint { return PrepareGravitatingMassField1(Grids[local_pgmf1[idx]]); });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       }
 
       /* Finally, receive the data and process it. */
@@ -527,11 +552,19 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
       if (NumberOfProcessors == 1) {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-        for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-          PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          exc_guard.run([&]() -> Eint {
+            return PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level,
+                                                 When);
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       } else {
         /* Step A (master thread): send all cross-rank child baryon deposits and
          cross-rank sibling particle-mass overlaps over MPI immediately. */
@@ -563,66 +596,70 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         /* Step B (OpenMP parallel across local target grids): deposit local baryons,
          add local sibling particle-mass overlaps, and apply ComovingGravitySourceTerm. */
         const Eint nloc = static_cast<Eint>(local_pgmf2a.size());
-        Eint pgmf2a_failed = FALSE;
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc; idx++) {
-          const Eint g1 = local_pgmf2a[idx];
-          HierarchyEntry *he = Grids[g1];
-          grid *cur_grid = he->GridData;
-          START_LOAD_TIMER;
-          if (!SelfGravityGasOff) {
-            const FLOAT TimeMidStep = cur_grid->ReturnTime() + When * cur_grid->ReturnTimeStep();
-            cur_grid->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-            for (HierarchyEntry *sub = he->NextGridNextLevel; sub != NULL;
-                 sub = sub->NextGridThisLevel) {
-              cur_grid->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD);
-            }
-            if (cur_grid->DepositBaryons(cur_grid, TimeMidStep) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-              pgmf2a_failed = TRUE;
-            }
-            if (he->NextGridNextLevel != NULL) {
-              if (DepositLocalBaryonSubtree(he, he->NextGridNextLevel, TimeMidStep) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-                pgmf2a_failed = TRUE;
+          exc_guard.run([&]() -> Eint {
+            const Eint g1 = local_pgmf2a[idx];
+            HierarchyEntry *he = Grids[g1];
+            grid *cur_grid = he->GridData;
+            START_LOAD_TIMER;
+            Eint rc = SUCCESS;
+            if (!SelfGravityGasOff) {
+              const FLOAT TimeMidStep = cur_grid->ReturnTime() + When * cur_grid->ReturnTimeStep();
+              cur_grid->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
+              for (HierarchyEntry *sub = he->NextGridNextLevel; sub != NULL;
+                   sub = sub->NextGridThisLevel) {
+                cur_grid->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD);
+              }
+              if (cur_grid->DepositBaryons(cur_grid, TimeMidStep) == FAIL) {
+                rc = FAIL;
+              }
+              if (he->NextGridNextLevel != NULL) {
+                if (DepositLocalBaryonSubtree(he, he->NextGridNextLevel, TimeMidStep) == FAIL) {
+                  rc = FAIL;
+                }
               }
             }
-          }
-          for (Eint s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
-            grid *sib = SiblingList[g1].GridList[s2];
-            if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-              cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                        MetaData->RightFaceBoundaryCondition,
-                                        &grid::AddOverlappingParticleMassField);
+            for (Eint s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; s2++) {
+              grid *sib = SiblingList[g1].GridList[s2];
+              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+                cur_grid->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                          MetaData->RightFaceBoundaryCondition,
+                                          &grid::AddOverlappingParticleMassField);
+              }
             }
-          }
-          if (ComovingCoordinates) {
-            if (cur_grid->ComovingGravitySourceTerm() == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-              pgmf2a_failed = TRUE;
+            if (ComovingCoordinates) {
+              if (cur_grid->ComovingGravitySourceTerm() == FAIL) {
+                rc = FAIL;
+              }
             }
-          }
-          END_LOAD_TIMER(cur_grid, 0);
+            END_LOAD_TIMER(cur_grid, 0);
+            return rc;
+          });
         }
-        if (pgmf2a_failed) {
+        if (exc_guard.check_or_rethrow() == FAIL) {
           ENZO_FAIL("Error in local PrepareGravitatingMassField2a.\n");
         }
       }
 #else
+      {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfProcessors == 1 && EndGrid - StartGrid > 1 && !use_gpu_pdf) \
     schedule(dynamic, 1)
 #endif
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-        PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          exc_guard.run([&]() -> Eint {
+            return PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
+      }
 #endif
 
       CommunicationReceiveHandler();
@@ -682,11 +719,18 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         const Eint pg2b_outer = (nloc == 1) ? 1 : ((nloc < pg2b_max_t) ? nloc : pg2b_max_t);
         const Eint pg2b_inner = (nloc == 1 && pg2b_max_t > 1) ? pg2b_max_t : 1;
         enzo_omp::ScopedNestedGuard pg2b_guard(pg2b_outer, pg2b_inner);
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (pg2b_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nloc; idx++)
-          PrepareGravitatingMassField2b(Grids[local_pgmf2b[idx]], level);
+        for (Eint idx = 0; idx < nloc; idx++) {
+          exc_guard.run([&]() -> Eint {
+            return PrepareGravitatingMassField2b(Grids[local_pgmf2b[idx]], level);
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       }
 
       CommunicationReceiveHandler();
@@ -754,20 +798,31 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
           }
         }
       }
+      {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
-    schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-      for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-        if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-          continue;
-        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-          grid *sib = SiblingList[grid1].GridList[grid2];
-          if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-            Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                    MetaData->RightFaceBoundaryCondition,
-                                                    &grid::CopyOverlappingMassField);
-          }
+        for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+            continue;
+          exc_guard.run([&]() -> Eint {
+            for (Eint s2 = 0; s2 < SiblingList[grid1].NumberOfSiblings; s2++) {
+              grid *sib = SiblingList[grid1].GridList[s2];
+              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+                if (Grids[grid1]->GridData->CheckForOverlap(
+                        sib, MetaData->LeftFaceBoundaryCondition,
+                        MetaData->RightFaceBoundaryCondition,
+                        &grid::CopyOverlappingMassField) == FAIL) {
+                  return FAIL;
+                }
+              }
+            }
+            return SUCCESS;
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
       }
 #else
@@ -880,6 +935,9 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       for (Eint idx = 0; idx < nloc_pot; idx++)
         batch_pot_ptrs.push_back(Grids[local_pot_grids[idx]]->GridData);
     }
+#ifdef BITWISE_IDENTICALITY
+    const bool use_fused_pot_iters = false;
+#else
 #ifdef FORCE_MSG_PROGRESS
     const bool pot_mpi_barriers_safe = (NumberOfProcessors == 1);
 #else
@@ -888,6 +946,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
     const bool use_fused_pot_iters = pot_mpi_barriers_safe && use_pot_batch && use_gpu_pdf &&
                                      nloc_pot == NumberOfGrids && PotentialIterations >= 1 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
+#endif
     if (use_fused_pot_iters) {
       /* All subgrids on this level live on this rank and persistent all-SM GPU
          multigrid is available: record outer-shell sibling/self potential
@@ -970,14 +1029,26 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
           }
           if (nlight_pot > 0) {
             enzo_omp::ScopedNestedGuard light_pot_guard(light_pot_outer, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (light_pot_outer > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
             for (Eint idx = 0; idx < nlight_pot; idx++) {
-              Eint g1 = light_pot_grids[idx];
-              Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
-              if (CopyGravPotential)
-                Grids[g1]->GridData->CopyPotentialToBaryonField();
+              exc_guard.run([&]() -> Eint {
+                Eint g1 = light_pot_grids[idx];
+                if (Grids[g1]->GridData->SolveForPotential(level, EvaluateTime) == FAIL) {
+                  return FAIL;
+                }
+                if (CopyGravPotential) {
+                  if (Grids[g1]->GridData->CopyPotentialToBaryonField() == FAIL) {
+                    return FAIL;
+                  }
+                }
+                return SUCCESS;
+              });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
             }
           }
         }
@@ -1052,25 +1123,35 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
           if (use_gpu_pdf) {
             grid::BeginCopyPotentialBatch();
           }
+          {
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) \
-    schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)
 #endif
-          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-            if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-              continue;
-            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-              grid *sib = SiblingList[grid1].GridList[grid2];
-              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-                Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                        MetaData->RightFaceBoundaryCondition,
-                                                        &grid::CopyPotentialField);
-              }
+            for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+              if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
+                continue;
+              exc_guard.run([&]() -> Eint {
+                for (Eint s2 = 0; s2 < SiblingList[grid1].NumberOfSiblings; s2++) {
+                  grid *sib = SiblingList[grid1].GridList[s2];
+                  if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+                    if (Grids[grid1]->GridData->CheckForOverlap(
+                            sib, MetaData->LeftFaceBoundaryCondition,
+                            MetaData->RightFaceBoundaryCondition,
+                            &grid::CopyPotentialField) == FAIL) {
+                      return FAIL;
+                    }
+                  }
+                }
+                return Grids[grid1]->GridData->CheckForOverlap(
+                    Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
+                    MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
+              });
+            }  // ENDFOR grid1
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
             }
-            Grids[grid1]->GridData->CheckForOverlap(
-                Grids[grid1]->GridData, MetaData->LeftFaceBoundaryCondition,
-                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-          }  // ENDFOR grid1
+          }
           if (use_gpu_pdf) {
             grid::FlushCopyPotentialBatch();
           }
@@ -1108,19 +1189,30 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
        (but only if there is at least a subgrid -- it should be only
        if there is a subgrrid on reallevel, but this is ok). */
 
+    {
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (!use_gpu_pdf) schedule(guided)
 #endif
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      if (Grids[grid1]->NextGridNextLevel != NULL) {
-        Grids[grid1]->GridData->SolveForPotential(MaximumGravityRefinementLevel);
-        if (CopyGravPotential)
-          Grids[grid1]->GridData->CopyPotentialToBaryonField();
-        else
-          Grids[grid1]->GridData->ComputeAccelerationField(
-              (HydroMethod == Zeus_Hydro) ? DIFFERENCE_TYPE_STAGGERED : DIFFERENCE_TYPE_NORMAL,
-              MaximumGravityRefinementLevel);
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        if (Grids[grid1]->NextGridNextLevel != NULL) {
+          exc_guard.run([&]() -> Eint {
+            if (Grids[grid1]->GridData->SolveForPotential(MaximumGravityRefinementLevel) == FAIL) {
+              return FAIL;
+            }
+            if (CopyGravPotential) {
+              return Grids[grid1]->GridData->CopyPotentialToBaryonField();
+            }
+            return Grids[grid1]->GridData->ComputeAccelerationField(
+                (HydroMethod == Zeus_Hydro) ? DIFFERENCE_TYPE_STAGGERED : DIFFERENCE_TYPE_NORMAL,
+                MaximumGravityRefinementLevel);
+          });
+        }
       }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        return FAIL;
+      }
+    }
 
     /* Interpolate potential for reallevel grids from coarser grids. */
 

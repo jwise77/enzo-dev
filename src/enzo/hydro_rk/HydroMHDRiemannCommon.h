@@ -23,25 +23,23 @@ struct HydroSideState {
   Real lm;
 };
 
-template <bool UseEOSPressureOverride>
 inline HydroSideState BuildHydroSideState(Real **prim, Eint n, Real U[], Real F[]) {
   HydroSideState s{};
   s.rho = prim[0][n];
-  s.eint = prim[1][n];
   s.vx = prim[2][n];
   s.vy = prim[3][n];
   s.vz = prim[4][n];
 
+  Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
+  if (EOSType > 0) {
+    s.p = prim[1][n];
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 1);
+  } else {
+    s.eint = prim[1][n];
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
+  }
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
   const Real etot = s.eint + 0.5 * v2;
-  Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
-  EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
-  if constexpr (UseEOSPressureOverride) {
-    if (EOSType > 0) {
-      s.p = prim[1][n];
-      s.cs = std::sqrt(s.p / s.rho);
-    }
-  }
 
   U[iD] = s.rho;
   U[iS1] = s.rho * s.vx;
@@ -94,7 +92,6 @@ struct MHDSideState {
 inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, Eint n, Real U[], Real F[]) {
   MHDSideState s{};
   s.rho = prim[0][n];
-  s.eint = prim[1][n];
   s.vx = prim[2][n];
   s.vy = prim[3][n];
   s.vz = prim[4][n];
@@ -110,14 +107,16 @@ inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, Eint n, Real U[], Rea
   s.B2 = s.Bx * s.Bx + s.By * s.By + s.Bz * s.Bz;
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
-  s.etot = s.eint + 0.5 * v2 + 0.5 * s.B2 / s.rho;
 
   Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
-  EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
   if (EOSType > 0) {
     s.p = prim[1][n];
-    s.cs = std::sqrt(s.p / s.rho);
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 1);
+  } else {
+    s.eint = prim[1][n];
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
   }
+  s.etot = s.eint + 0.5 * v2 + 0.5 * s.B2 / s.rho;
   Real cs2 = s.cs * s.cs;
 
   U[iD] = s.rho;
@@ -170,7 +169,6 @@ inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, Eint n, Real U[], Rea
 inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[], Real F[]) {
   MHDSideState s{};
   s.rho = prim[0][n];
-  s.eint = prim[1][n];
   s.vx = prim[2][n];
   s.vy = prim[3][n];
   s.vz = prim[4][n];
@@ -186,12 +184,19 @@ inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[]
   s.B2 = s.Bx * s.Bx + s.By * s.By + s.Bz * s.Bz;
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
-  s.etot = s.rho * (s.eint + 0.5 * v2) + 0.5 * s.B2;
 
   Real h = 0.0, dpdrho = 0.0, dpde = 0.0;
-  EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
+  if (EOSType > 0) {
+    s.p = prim[1][n];
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 1);
+  } else {
+    s.eint = prim[1][n];
+    EOS(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, EOSType, 2);
+  }
+  s.etot = s.rho * (s.eint + 0.5 * v2) + 0.5 * s.B2;
   s.pt = s.p + 0.5 * s.B2 + (CRModel ? s.Pcr : static_cast<Real>(0.0));
-  const Real gp = Gamma * s.p + (CRModel ? CRgamma * s.Pcr : static_cast<Real>(0.0));
+  const Real gp_gas = (EOSType > 0) ? (s.rho * s.cs * s.cs) : (Gamma * s.p);
+  const Real gp = gp_gas + (CRModel ? CRgamma * s.Pcr : static_cast<Real>(0.0));
   s.cf = std::sqrt((gp + s.B2 + std::sqrt((gp + s.B2) * (gp + s.B2) - 4.0 * gp * s.Bx * s.Bx)) /
                    (2.0 * s.rho));
 

@@ -94,9 +94,12 @@ int main() {
   ENZO_TEST_REQUIRE(flag == true);
   ENZO_TEST_REQUIRE(enzo::read_param("DataDumpName = DD\n", "DataDumpName", label) == 1);
   ENZO_TEST_REQUIRE(label == "DD");
-  ENZO_TEST_REQUIRE(
-      enzo::read_param("DataDumpName = TooLongDumpNameForBuffer\n", "DataDumpName", cname) == 1);
+  ENZO_TEST_REQUIRE(enzo::read_param("DataDumpName = FifteenCharName\n", "DataDumpName", cname) ==
+                    1);
   ENZO_TEST_REQUIRE(std::strlen(cname) == 15);
+  ENZO_TEST_REQUIRE(
+      enzo::read_param("DataDumpName = TooLongDumpNameForBuffer\n", "DataDumpName", cname) == 0);
+  ENZO_TEST_REQUIRE(std::strcmp(cname, "FifteenCharName") == 0);
 
   // 7. Array parameter parsing
   enzo::Coord edge[3] = {0, 0, 0};

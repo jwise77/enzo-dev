@@ -21,18 +21,15 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ActiveParticle.h"
 
 #define APDEBUG 0
-
-/* function prototypes */
-void ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration);
 
 Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kParticleAccel,
                         enzo::target::AccessMode::kReadWrite);
   }
-  FLOAT HoldLeftEdge[MAX_DIMENSION];
 
   /* Loop over all active dimensions */
 
@@ -41,14 +38,13 @@ Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
   for (Eint dim = 0; dim < GridRank + ComputePotential; dim++) {
     /* Adjust the grid position if the acceleration is face-centered. */
 
-    if (DifferenceType == DIFFERENCE_TYPE_STAGGERED && dim != GridRank) {
-      HoldLeftEdge[dim] = FromGrid->CellLeftEdge[dim][0];
-      FromGrid->CellLeftEdge[dim][0] -= 0.5 * FromGrid->CellWidth[dim][0];
-    }
+    const FLOAT offset = (DifferenceType == DIFFERENCE_TYPE_STAGGERED && dim != GridRank)
+                             ? (-FLOAT(0.5) * FromGrid->CellWidth[dim][0])
+                             : FLOAT(0.0);
 
     if (NumberOfParticles > 0)
       if (FromGrid->InterpolatePositions(ParticlePosition, dim, ParticleAcceleration[dim],
-                                         NumberOfParticles) == FAIL) {
+                                         NumberOfParticles, offset) == FAIL) {
         ENZO_FAIL("Error in grid->InterpolatePositions.\n");
       }
 
@@ -59,12 +55,13 @@ Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
       this->GetActiveParticlePosition(ActiveParticlePosition);
 
       if (FromGrid->InterpolatePositions(ActiveParticlePosition, dim,
-                                         ActiveParticleAcceleration[dim],
-                                         NumberOfActiveParticles) == FAIL) {
+                                         ActiveParticleAcceleration[dim], NumberOfActiveParticles,
+                                         offset) == FAIL) {
         ENZO_FAIL("Error in grid->InterpolatePositions.\n");
       }
       /* Reset Active Particle positions if required */
-      ActiveParticleResetAccelerations(ActiveParticleAcceleration[dim]);
+      ActiveParticleResetAccelerations(ActiveParticleAcceleration[dim], NumberOfActiveParticles,
+                                       ActiveParticles);
 
       for (dim1 = 0; dim1 < GridRank; dim1++)
         delete[] ActiveParticlePosition[dim1];
@@ -78,11 +75,6 @@ Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
                     ParticleAcceleration[2][i]);
       fflush(stdout);
     }
-
-    /* Adjust back. */
-
-    if (DifferenceType == DIFFERENCE_TYPE_STAGGERED && dim != GridRank)
-      FromGrid->CellLeftEdge[dim][0] = HoldLeftEdge[dim];
   }
 
   return SUCCESS;

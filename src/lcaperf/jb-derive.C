@@ -136,6 +136,10 @@ int main(int argc, char **argv) {
 
   // Parse command-line arguments
 
+  if (argc < 3) {
+    fprintf(stderr, "Usage: %s <operation> <new_metric> [args...]\n", argv[0]);
+    return 1;
+  }
   operation = argv[1];
   new_metric = argv[2];
   for (int i = 3; i < argc; i++) {
@@ -448,9 +452,6 @@ int main(int argc, char **argv) {
           ++i_first;
         }
 
-        x_first = aug_regions[i_first]->x;
-        y_first = aug_regions[i_first]->y;
-
         // Find i_last
         i_last = iend - 1;
         while (i_last >= i_first) {
@@ -466,7 +467,7 @@ int main(int argc, char **argv) {
           if (i_first == iend)
             value = STAR_FLOAT;
           // one value to "interpolate"--assume constant
-          if (i_first == i_last)
+          else if (i_first == i_last)
             value = aug_regions[i_first]->y;
           for (int i = istart; i < iend; i++) {
             augregion = aug_regions[i]->original;
@@ -475,6 +476,9 @@ int main(int argc, char **argv) {
           }
         } else {
           // If at least two y's are not "*"...
+
+          x_first = aug_regions[i_first]->x;
+          y_first = aug_regions[i_first]->y;
 
           // Find i_second
           i_second = i_first + 1;

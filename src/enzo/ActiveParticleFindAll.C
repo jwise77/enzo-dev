@@ -50,7 +50,12 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
     ap_info = EnabledActiveParticles[type];
     ap_id = ap_info->GetEnabledParticleID();
 
-    if (ap_id == ActiveParticleIDToFind) {
+    if (ap_id != ActiveParticleIDToFind)
+      continue;
+
+    LocalNumberOfActiveParticles = 0;
+
+    {
       /* Traverse the hierarchy and generate a buffer of all of the active 
 	 particles of this type on this processor */
 

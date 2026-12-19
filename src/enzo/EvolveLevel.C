@@ -574,15 +574,22 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
      put them into the SubgridFluxesEstimate array. */
 
   if (CheckpointRestart == TRUE) {
+    enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      if (Grids[grid1]->GridData->FillFluxesFromStorage(&NumberOfSubgrids[grid1],
-                                                        &SubgridFluxesEstimate[grid1]) != -1) {
-        /*fprintf(stderr, "Level: %" ISYM" Grid: %" ISYM" NS: %" ISYM"\n",
-            level, grid1, NumberOfSubgrids[grid1]);*/
-      }
+      exc_guard.run([&]() -> Eint {
+        if (Grids[grid1]->GridData->FillFluxesFromStorage(&NumberOfSubgrids[grid1],
+                                                          &SubgridFluxesEstimate[grid1]) != -1) {
+          /*fprintf(stderr, "Level: %" ISYM" Grid: %" ISYM" NS: %" ISYM"\n",
+              level, grid1, NumberOfSubgrids[grid1]);*/
+        }
+        return SUCCESS;
+      });
+    }
+    if (exc_guard.check_or_rethrow() == FAIL) {
+      return FAIL;
     }
   } else {
     enzo::level::LevelPipeline::ClearLevelBoundaryFluxes(Grids, NumberOfGrids, level,
@@ -742,29 +749,38 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
               const Eint n_rem =
                   rem_ppm_grids.empty() ? NumberOfGrids : static_cast<Eint>(rem_ppm_grids.size());
               enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
+              enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
               const bool use_gpu_ppm = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (hydro_outer_threads > 1 && n_rem > 1 && !use_gpu_ppm) \
     schedule(dynamic, 1)
 #endif
               for (Eint idx = 0; idx < n_rem; idx++) {
-                Eint g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
-                START_LOAD_TIMER;
-                Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
+                exc_guard.run([&]() -> Eint {
+                  Eint g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
+                  START_LOAD_TIMER;
+                  Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
 
-                if (QuantumPressure == 1) {
-                  Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]);
-                }
+                  if (QuantumPressure == 1) {
+                    if (Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]) == FAIL) {
+                      return FAIL;
+                    }
+                  }
 
-                if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
-                  Grids[g1]->GridData->AddMagneticSupernovaeToList();
-                }
+                  if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
+                    Grids[g1]->GridData->AddMagneticSupernovaeToList();
+                  }
 
-                AdvanceGridHydroStage(Grids[g1]->GridData, stage, LevelCycleCount[level],
-                                      SubgridFluxesEstimate[g1], NumberOfSubgrids[g1], level,
-                                      Exterior);
+                  AdvanceGridHydroStage(Grids[g1]->GridData, stage, LevelCycleCount[level],
+                                        SubgridFluxesEstimate[g1], NumberOfSubgrids[g1], level,
+                                        Exterior);
 
-                END_LOAD_TIMER(Grids[g1]->GridData, 0);
+                  END_LOAD_TIMER(Grids[g1]->GridData, 0);
+                  return SUCCESS;
+                });
+              }
+              if (exc_guard.check_or_rethrow() == FAIL) {
+                return FAIL;
               }
             }
           }
@@ -994,11 +1010,19 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* For each grid, delete the GravitatingMassFieldParticles. */
 
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (thread_grid_loop) schedule(static)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-        Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        exc_guard.run([&]() -> Eint {
+          Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
+          return SUCCESS;
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        return FAIL;
+      }
 
       TIMER_STOP(level_name);
       /* ----------------------------------------- */

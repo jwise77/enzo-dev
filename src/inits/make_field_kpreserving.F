@@ -40,22 +40,18 @@
 
 !     Arguments
 
-        INTG_PREC :: in, jn, kn, nx, ny, nz, nxmax, nymax, nzmax,
+        INTG_PREC :: in, jn, kn, nx, ny, nz,
      &             itype, iseed, kfcutoff, irangen
         R_PREC ::    field(in, jn, kn), box,
-     &             PSMin, PSPart, PSStep, PSTable(1)
+     &             PSMin, PSStep, PSTable(1)
 
 !     Locals
 
-        INTG_PREC :: i, i1, j, j1, n, n1
-        R_PREC ::    dummy, twopi, kcutoffsq, dk
+        INTG_PREC :: i, ix, iy, j, jy, jz, n, nmax, ny1, nz1
+        R_PREC ::    twopi, kcutoffsq, dk
         CMPLX_PREC :: z
 
         INTG_PREC :: long_seed
-
-!     External functions
-
-        R_PREC ::    enzo_ranf
 
 !     Set constants
 
@@ -70,39 +66,51 @@
         call enzo_seed(long_seed, irangen)
 !     Loop over k-box sizes, so that we fill k-space from low-k outwards
 
-        do n=1,nx/2
+        nmax = max(nx, max(ny, nz))/2
+        do n=1,nmax
 
           do i=-n+1, n
             do j=-n+1, n
 
-              i1 = mod(i+nx,nx)+1
-              j1 = mod(j+nx,nx)+1
-              n1 = mod(1_IKIND-n+nx,nx)+1
-
 !              1) +i plane
 
-              call processk(n,i,j, dk, PSMin, PSStep, PSTable,
-     &                      itype, z, kcutoffsq, box, irangen)
+              if (n .le. nx/2 .and.
+     &            i .ge. -ny/2+1 .and. i .le. ny/2 .and.
+     &            j .ge. -nz/2+1 .and. j .le. nz/2) then
 
-              field((n+1)*2-1,i1,j1) = REAL(z,RKIND)
-              field((n+1)*2  ,i1,j1) = imag(z)
+                iy = mod(i+ny,ny)+1
+                jz = mod(j+nz,nz)+1
+
+                call processk(n,i,j, dk, PSMin, PSStep, PSTable,
+     &                        itype, z, kcutoffsq, box, irangen)
+
+                field((n+1)*2-1,iy,jz) = REAL(z,RKIND)
+                field((n+1)*2  ,iy,jz) = aimag(z)
+
+              endif
 
 !              2) +j and -j plane
 !                 (the i .ne. n is to avoid overlapping with (1))
 
-              if (i .ge. 0 .and. i .ne. n) then
+              if (i .ge. 0 .and. i .ne. n .and.
+     &            i .le. nx/2 .and. n .le. ny/2 .and.
+     &            j .ge. -nz/2+1 .and. j .le. nz/2) then
+
+                ix  = mod(i+nx,nx)+1
+                ny1 = mod(1_IKIND-n+ny,ny)+1
+                jz  = mod(j+nz,nz)+1
 
                 call processk(i,n,j, dk, PSMin, PSStep, PSTable,
      &                        itype, z, kcutoffsq, box, irangen)
 
-                field(i1*2-1,n+1,j1) = REAL(z,RKIND)
-                field(i1*2  ,n+1,j1) = imag(z)
+                field(ix*2-1,n+1,jz) = REAL(z,RKIND)
+                field(ix*2  ,n+1,jz) = aimag(z)
 
                 call processk(i,1_IKIND-n,j, dk, PSMin, PSStep,
      &               PSTable, itype, z, kcutoffsq, box, irangen)
 
-                field(i1*2-1,n1,j1) = REAL(z,RKIND)
-                field(i1*2  ,n1,j1) = imag(z)
+                field(ix*2-1,ny1,jz) = REAL(z,RKIND)
+                field(ix*2  ,ny1,jz) = aimag(z)
 
               endif
 
@@ -110,19 +118,25 @@
 !                 (the logic involving j is to avoid overlapping with (2))
 
               if (i .ge. 0 .and. i .ne. n .and.
-     &            j .ne. -n+1 .and. j .ne. n) then
+     &            j .ne. -n+1 .and. j .ne. n .and.
+     &            i .le. nx/2 .and. n .le. nz/2 .and.
+     &            j .ge. -ny/2+1 .and. j .le. ny/2) then
+
+                ix  = mod(i+nx,nx)+1
+                jy  = mod(j+ny,ny)+1
+                nz1 = mod(1_IKIND-n+nz,nz)+1
 
                 call processk(i,j,n, dk, PSMin, PSStep, PSTable,
      &                        itype, z, kcutoffsq, box, irangen)
 
-                field(i1*2-1,j1,n+1) = REAL(z,RKIND)
-                field(i1*2  ,j1,n+1) = imag(z)
+                field(ix*2-1,jy,n+1) = REAL(z,RKIND)
+                field(ix*2  ,jy,n+1) = aimag(z)
 
                 call processk(i,j,1_IKIND-n, dk, PSMin, PSStep,
      &               PSTable, itype, z, kcutoffsq, box, irangen)
 
-                field(i1*2-1,j1,n1) = REAL(z,RKIND)
-                field(i1*2  ,j1,n1) = imag(z)
+                field(ix*2-1,jy,nz1) = REAL(z,RKIND)
+                field(ix*2  ,jy,nz1) = aimag(z)
 
               endif
 
@@ -214,7 +228,7 @@ c===================================================================
 
         ang = twopi*enzo_ranf(irangen)
         amp = sqrt(-log(max(enzo_ranf(irangen),ranf_min)) * psval)
-        z   = cmplx(cos(ang), sin(ang)) * amp
+        z   = cmplx(cos(ang), sin(ang), RKIND) * amp
 
 !     Process this on the basis of itype:
 !      0)   density field - just leave it be.

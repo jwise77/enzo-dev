@@ -508,8 +508,8 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
             char name[30];
             enzo::format_to_buf(name, "AvgElec{}", field);
             this->write_dataset(GridRank, MHDOutDims, name, group_id, file_type_id,
-                                (void *)ElectricField[field], TRUE, MHDtmp, MHDWriteStartIndex,
-                                MHDWriteEndIndex, MHDActive, MagneticDims[field]);
+                                (void *)AvgElectricField[field], TRUE, MHDtmp, MHDWriteStartIndex,
+                                MHDWriteEndIndex, MHDActive, ElectricDims[field]);
           }
         }
       }  //WriteElectric

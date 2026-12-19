@@ -115,7 +115,13 @@ commands:
               git checkout << parameters.tag >>
               if [ -f CMakeLists.txt ]; then
                 cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
-                cmake --build build --parallel 6
+                if [ "<< parameters.tag >>" = "tip" ]; then
+                  (set -o pipefail; cmake --build build --parallel 6 2>&1 | tee build.log)
+                  ! grep -iE "warning:" build.log
+                  ctest --test-dir build --output-on-failure
+                else
+                  cmake --build build --parallel 6
+                fi
                 command -v ccache >/dev/null 2>&1 && ccache -s || true
               else
                 # tags that predate the CMake build (e.g. the gold-standard answers) use the legacy Makefiles
@@ -138,9 +144,11 @@ commands:
             # from earlier steps cannot leak into later ones
             try_config() {
               name=$1; shift
-              cmake -B build-$name -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
-              cmake --build build-$name --parallel 6 || exit 1
-              rm -rf build-$name
+              cmake -B build-$name -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON "$@" || exit 1
+              (set -o pipefail; cmake --build build-$name --parallel 6 2>&1 | tee build-$name.log) || exit 1
+              ! grep -iE "warning:" build-$name.log || exit 1
+              ctest --test-dir build-$name --output-on-failure || exit 1
+              rm -rf build-$name build-$name.log
             }
             # test various baryon/particle precisions
             for prec in 32 64

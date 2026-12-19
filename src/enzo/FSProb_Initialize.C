@@ -30,6 +30,7 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 #include "CosmologyParameters.h"
+#include "EnzoTableBroadcast.h"
 
 // character strings
 EXTERN char outfilename[];
@@ -109,19 +110,20 @@ Eint FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
   ////////////////////////////////
   // if input file present, over-write defaults with module inputs
-  FILE *fptr = NULL;
   char line[MAX_LINE_LENGTH];
-  char *dummy = new char[MAX_LINE_LENGTH];
-  dummy[0] = 0;
 
   // check whether input file is non-null
   if (MetaData.RadHydroParameterFname != NULL) {
-    if ((fptr = fopen(MetaData.RadHydroParameterFname, "r")) == NULL)
-      enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n",
-                  MetaData.RadHydroParameterFname);
-    else {
+    std::string param_text;
+    if (!enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "Error opening RadHydro parameter file {}, using defaults\n",
+                    MetaData.RadHydroParameterFname);
+      }
+    } else {
+      enzo::MemoryLineReader reader(param_text);
       // read until out of lines
-      while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         enzo::read_param(line, "FSRadiationScaling", EScale);
         enzo::read_param(line, "FSRadiationTheta", theta);
         enzo::read_param(line, "FSRadiationOpacity", kappa0);
@@ -145,14 +147,9 @@ Eint FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
         enzo::read_param(line, "FSRadiationMGRelaxType", sol_rlxtype);
         enzo::read_param(line, "FSRadiationMGPreRelax", sol_npre);
         enzo::read_param(line, "FSRadiationMGPostRelax", sol_npost);
-
       }  // end loop over file lines
-      fclose(fptr);
     }  // end successful file open
   }  // end if file name exists
-
-  // clean up
-  delete[] dummy;
 
   ////////////////////////////////
 
@@ -463,7 +460,7 @@ Eint FSProb::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // depending on the ProblemType
   Real ZERO = 0.0;
   Real ONE = 1.0;
-  fptr = NULL;
+  FILE *fptr = NULL;
   switch (ProblemType) {
     // FSMultiSource Test
     case 450:

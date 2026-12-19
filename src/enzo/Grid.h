@@ -23,9 +23,6 @@
 #include "GridDeviceState.h"
 #include "hydro_rk/SuperNova.h"
 #include "EnzoGridContext.h"
-#ifdef ECUDA
-#include "hydro_rk/CudaMHD.h"
-#endif
 
 namespace enzo {
 class ScratchScope;
@@ -143,11 +140,11 @@ class grid {
   Real *MHDFieldSlab_;
   Real *MHDFieldSlabEnd_;
   std::size_t MHDFieldSlabBytes_;
-  Eint MHDFieldOffsets_[9];
+  std::size_t MHDFieldOffsets_[9];
   Real *OldMHDFieldSlab_;
   Real *OldMHDFieldSlabEnd_;
   std::size_t OldMHDFieldSlabBytes_;
-  Eint OldMHDFieldOffsets_[3];
+  std::size_t OldMHDFieldOffsets_[3];
   Real *PotentialSlab_;
   Real *PotentialSlabEnd_;
   std::size_t PotentialSlabBytes_;
@@ -331,13 +328,6 @@ class grid {
 
 #ifdef TRANSFER
 #include "PhotonGrid_Variables.h"
-#endif
-
-#ifdef ECUDA
-  //
-  // CUDA MHD solver data
-  //
-  cuMHDData MHDData;
 #endif
 
  public:
@@ -1299,7 +1289,8 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Generic routine for interpolating particles/grid. */
 
-  Eint InterpolatePositions(FLOAT *Positions[], Eint dim, Real *Field, Eint Number);
+  Eint InterpolatePositions(FLOAT *Positions[], Eint dim, Real *Field, Eint Number,
+                            FLOAT LeftEdgeOffset = FLOAT(0.0));
 
   /* Gravity: Delete GravitatingMassField. */
 
@@ -3354,24 +3345,6 @@ iveParticles;
   Eint AddResistivity();
   Eint ComputeResistivity(Real *resistivity, Eint DensNum);
   /* END OF NEW STANFORD HYDRO/MHD ROUTINES */
-
-//------------------------------------------------------------------------
-// CUDA MHD routines
-//------------------------------------------------------------------------
-#ifdef ECUDA
-  void CudaMHDMalloc(void **p, size_t size);
-  void CudaMHDMallocGPUData();
-  void CudaMHDFreeGPUData();
-  void CudaSolveMHDEquations(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint renorm);
-  void CudaMHDSweep(Eint dir);
-  void CudaMHDSaveSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint dir);
-  void CudaMHDSourceTerm();
-  void CudaMHDUpdatePrim(Eint renorm);
-  Eint CudaMHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                          ExternalBoundary *Exterior);
-  Eint CudaMHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                          ExternalBoundary *Exterior);
-#endif
 
   Eint SolveMHD_Li(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                    Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,

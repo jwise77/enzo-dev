@@ -27,30 +27,30 @@ namespace enzo::batch {
 
 struct BatchTile {
   std::int32_t item_idx = 0;
-  std::int32_t elem_start = 0;
+  std::int64_t elem_start = 0;
 };
 
 inline void append_batch_tiles(std::vector<BatchTile> &tiles, std::int32_t item_idx,
-                               std::int32_t elem_count, std::int32_t tile_size = 256) {
-  for (std::int32_t start = 0; start < elem_count; start += tile_size) {
+                               std::int64_t elem_count, std::int64_t tile_size = 256) {
+  for (std::int64_t start = 0; start < elem_count; start += tile_size) {
     tiles.push_back(BatchTile{item_idx, start});
   }
 }
 
 template <typename CountFn>
 inline std::vector<BatchTile> build_batch_tiles(std::size_t num_items, CountFn &&count_fn,
-                                                std::int32_t tile_size = 256) {
+                                                std::int64_t tile_size = 256) {
   std::vector<BatchTile> tiles;
   std::size_t est_tiles = num_items;
   for (std::size_t i = 0; i < num_items; ++i) {
-    const std::int32_t cnt = static_cast<std::int32_t>(count_fn(i));
+    const std::int64_t cnt = static_cast<std::int64_t>(count_fn(i));
     if (cnt > 0) {
       est_tiles += static_cast<std::size_t>((cnt - 1) / tile_size);
     }
   }
   tiles.reserve(est_tiles);
   for (std::size_t i = 0; i < num_items; ++i) {
-    const std::int32_t cnt = static_cast<std::int32_t>(count_fn(i));
+    const std::int64_t cnt = static_cast<std::int64_t>(count_fn(i));
     append_batch_tiles(tiles, static_cast<std::int32_t>(i), cnt, tile_size);
   }
   return tiles;

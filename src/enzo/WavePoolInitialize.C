@@ -94,16 +94,19 @@ Eint WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   for (dim = 0; dim < MetaData.TopGridRank; dim++)
     MetaData.LeftFaceBoundaryCondition[dim] = inflow;
 
-  /* compute total energy */
+  /* compute internal and total energy (Zeus stores internal energy in TotalEnergy) */
 
-  WavePoolTotalEnergy = WavePoolPressure / ((Gamma - 1.0) * WavePoolDensity);
-  for (dim = 0; dim < MetaData.TopGridRank; dim++)
-    WavePoolTotalEnergy += 0.5 * WavePoolVelocity[dim] * WavePoolVelocity[dim];
+  const Real WavePoolInternalEnergy = WavePoolPressure / ((Gamma - 1.0) * WavePoolDensity);
+  WavePoolTotalEnergy = WavePoolInternalEnergy;
+  if (HydroMethod != Zeus_Hydro) {
+    for (dim = 0; dim < MetaData.TopGridRank; dim++)
+      WavePoolTotalEnergy += 0.5 * WavePoolVelocity[dim] * WavePoolVelocity[dim];
+  }
 
   /* set up grid */
 
   if (TopGrid.GridData->InitializeUniformGrid(WavePoolDensity, WavePoolTotalEnergy,
-                                              WavePoolTotalEnergy, WavePoolVelocity,
+                                              WavePoolInternalEnergy, WavePoolVelocity,
                                               ZeroBField) == FAIL) {
     ENZO_FAIL("Error in InitializeUniformGrid.");
   }
@@ -139,7 +142,7 @@ Eint WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     Subgrid->GridData->InheritProperties(TopGrid.GridData);
     Subgrid->GridData->PrepareGrid(MetaData.TopGridRank, SubgridDims, LeftEdge, RightEdge, 0);
     if (Subgrid->GridData->InitializeUniformGrid(WavePoolDensity, WavePoolTotalEnergy,
-                                                 WavePoolTotalEnergy, WavePoolVelocity,
+                                                 WavePoolInternalEnergy, WavePoolVelocity,
                                                  ZeroBField) == FAIL) {
       ENZO_FAIL("Error in InitializeUniformGrid (subgrid).");
     }

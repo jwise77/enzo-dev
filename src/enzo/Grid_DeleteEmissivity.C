@@ -31,17 +31,26 @@ Eint grid::DeleteEmissivity(void) {
   FirstField = Emissivity0;
   LastField = Emissivity0;
 
-  for (field = FirstField; field < LastField; field++) {
+  for (field = FirstField; field <= LastField; field++) {
     FieldNum = FindField(field, FieldType, NumberOfBaryonFields);
+    if (FieldNum < 0)
+      continue;
     if (MyProcessorNumber == ProcessorNumber) {
       this->FreeBaryonFieldSlot(FieldNum);
     }
 
-    FieldType[FieldNum] = FieldUndefined;
-
+    for (Eint i = FieldNum; i < NumberOfBaryonFields - 1; i++) {
+      FieldType[i] = FieldType[i + 1];
+      if (MyProcessorNumber == ProcessorNumber) {
+        BaryonField[i] = BaryonField[i + 1];
+      }
+    }
+    FieldType[NumberOfBaryonFields - 1] = FieldUndefined;
+    if (MyProcessorNumber == ProcessorNumber) {
+      BaryonField[NumberOfBaryonFields - 1] = NULL;
+    }
+    NumberOfBaryonFields--;
   }  // ENDFOR field
-
-  NumberOfBaryonFields -= LastField - FirstField + 1;
 
   return SUCCESS;
 }

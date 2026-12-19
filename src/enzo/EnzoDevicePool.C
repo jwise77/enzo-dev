@@ -117,7 +117,10 @@ struct CudaPinRuntime {
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
-  void *primary_ctx = nullptr;
+  std::atomic<int> active_cudev{-1};
+  std::atomic<void *> primary_ctx{nullptr};
+  CuDevGetFn fn_dev_get = nullptr;
+  CuRetainPrimaryCtxFn fn_retain = nullptr;
   CuCtxGetCurrentFn fn_ctx_get = nullptr;
   CuCtxSetCurrentFn fn_ctx_set = nullptr;
   CuMemHostRegisterFn fn_register = nullptr;
@@ -127,76 +130,86 @@ struct CudaPinRuntime {
   CuMemGetInfoFn fn_mem_get_info = nullptr;
 
   bool ensure_ready() noexcept {
-    const int st = state.load(std::memory_order_acquire);
-    if (st == 1) {
-      return true;
-    }
-    if (st < 0) {
-      return false;
-    }
     if (!enzo::target::gpu_active() ||
         enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
       return false;
     }
+    const int target_dev = enzo::target::target_device();
+    const int st = state.load(std::memory_order_acquire);
+    if (st < 0) {
+      return false;
+    }
+    if (st == 1 && active_cudev.load(std::memory_order_acquire) == target_dev) {
+      return true;
+    }
 
     std::lock_guard<std::mutex> lock(init_mtx);
-    if (state.load(std::memory_order_relaxed) != 0) {
-      return state.load(std::memory_order_relaxed) == 1;
-    }
-
-    void *lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
-    if (lib == nullptr) {
-      lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
-    }
-    if (lib == nullptr) {
-      state.store(-1, std::memory_order_release);
+    const int cur_st = state.load(std::memory_order_relaxed);
+    if (cur_st < 0) {
       return false;
     }
+    if (cur_st == 0) {
+      void *lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
+      if (lib == nullptr) {
+        lib = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
+      }
+      if (lib == nullptr) {
+        state.store(-1, std::memory_order_release);
+        return false;
+      }
 
-    auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
-    auto fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
-    auto fn_retain = reinterpret_cast<CuRetainPrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRetain"));
-    fn_ctx_get = reinterpret_cast<CuCtxGetCurrentFn>(dlsym(lib, "cuCtxGetCurrent"));
-    fn_ctx_set = reinterpret_cast<CuCtxSetCurrentFn>(dlsym(lib, "cuCtxSetCurrent"));
-    fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister_v2"));
-    if (fn_register == nullptr) {
-      fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister"));
-    }
-    fn_unregister = reinterpret_cast<CuMemHostUnregisterFn>(dlsym(lib, "cuMemHostUnregister"));
-    fn_alloc_managed = reinterpret_cast<CuMemAllocManagedFn>(dlsym(lib, "cuMemAllocManaged"));
-    fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree_v2"));
-    if (fn_mem_free == nullptr) {
-      fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree"));
-    }
-    fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo_v2"));
-    if (fn_mem_get_info == nullptr) {
-      fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo"));
+      auto fn_init = reinterpret_cast<CuInitFn>(dlsym(lib, "cuInit"));
+      fn_dev_get = reinterpret_cast<CuDevGetFn>(dlsym(lib, "cuDeviceGet"));
+      fn_retain = reinterpret_cast<CuRetainPrimaryCtxFn>(dlsym(lib, "cuDevicePrimaryCtxRetain"));
+      fn_ctx_get = reinterpret_cast<CuCtxGetCurrentFn>(dlsym(lib, "cuCtxGetCurrent"));
+      fn_ctx_set = reinterpret_cast<CuCtxSetCurrentFn>(dlsym(lib, "cuCtxSetCurrent"));
+      fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister_v2"));
+      if (fn_register == nullptr) {
+        fn_register = reinterpret_cast<CuMemHostRegisterFn>(dlsym(lib, "cuMemHostRegister"));
+      }
+      fn_unregister = reinterpret_cast<CuMemHostUnregisterFn>(dlsym(lib, "cuMemHostUnregister"));
+      fn_alloc_managed = reinterpret_cast<CuMemAllocManagedFn>(dlsym(lib, "cuMemAllocManaged"));
+      fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree_v2"));
+      if (fn_mem_free == nullptr) {
+        fn_mem_free = reinterpret_cast<CuMemFreeFn>(dlsym(lib, "cuMemFree"));
+      }
+      fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo_v2"));
+      if (fn_mem_get_info == nullptr) {
+        fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo"));
+      }
+
+      if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
+          fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
+          fn_unregister == nullptr || fn_init(0) != 0) {
+        state.store(-1, std::memory_order_release);
+        return false;
+      }
     }
 
-    if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
-        fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
-        fn_unregister == nullptr) {
-      state.store(-1, std::memory_order_release);
-      return false;
+    const int latest_dev = enzo::target::target_device();
+    if (state.load(std::memory_order_relaxed) == 1 &&
+        active_cudev.load(std::memory_order_relaxed) == latest_dev) {
+      return true;
     }
 
     int cudev = 0;
     void *pctx = nullptr;
-    if (fn_init(0) != 0 || fn_dev_get(&cudev, enzo::target::target_device()) != 0 ||
-        fn_retain(&pctx, cudev) != 0 || pctx == nullptr) {
+    if (fn_dev_get(&cudev, latest_dev) != 0 || fn_retain(&pctx, cudev) != 0 || pctx == nullptr) {
       state.store(-1, std::memory_order_release);
       return false;
     }
 
-    primary_ctx = pctx;
+    primary_ctx.store(pctx, std::memory_order_release);
+    active_cudev.store(latest_dev, std::memory_order_release);
     state.store(1, std::memory_order_release);
     return true;
   }
 
   void ensure_thread_ctx() const noexcept {
+    void *pctx = primary_ctx.load(std::memory_order_acquire);
     void *cur = nullptr;
-    if (fn_ctx_get(&cur) == 0 && cur == nullptr && primary_ctx != nullptr) {
-      (void)fn_ctx_set(primary_ctx);
+    if (pctx != nullptr && fn_ctx_get(&cur) == 0 && cur != pctx) {
+      (void)fn_ctx_set(pctx);
     }
   }
 
@@ -546,6 +559,7 @@ StagingPoolState &staging_pool() noexcept {
   return p;
 }
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
 
 struct ZeroSlabDesc {
@@ -554,6 +568,7 @@ struct ZeroSlabDesc {
   std::size_t word_offset;
   std::size_t n_words;
 };
+#endif
 
 void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
                          [[maybe_unused]] std::size_t xfer_bytes) noexcept {
@@ -1401,6 +1416,7 @@ ScopedBatchZero::ScopedBatchZero() noexcept {
 }
 
 void ScopedBatchZero::flush() {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!active_) {
     return;
   }
@@ -1418,6 +1434,10 @@ void ScopedBatchZero::flush() {
     zero_device_slabs_batch(ptrs.data(), szs.data(), items_.size());
   }
   items_.clear();
+#else
+  active_ = false;
+  items_.clear();
+#endif
 }
 
 ScopedBatchZero::~ScopedBatchZero() {

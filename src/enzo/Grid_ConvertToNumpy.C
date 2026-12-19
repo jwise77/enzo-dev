@@ -101,17 +101,16 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
     }
 
     /* Get grid temperature field. */
-    Eint size = 1;
-    for (dim = 0; dim < GridRank; dim++)
-      size *= GridDimension[dim];
-    /* NumPy will clean up this memory */
-    Real *YT_TemperatureField = new Real[size];
+    /* NumPy allocates and owns this memory */
+    dataset = (PyArrayObject *)PyArray_SimpleNew(3, dims, enzo::numpy_type<Real>());
+    if (dataset == NULL) {
+      ENZO_FAIL("Error allocating NumPy Temperature array.\n");
+    }
+    Real *YT_TemperatureField = (Real *)PyArray_DATA(dataset);
     if (this->ComputeTemperatureField(YT_TemperatureField) == FAIL) {
+      Py_DECREF(dataset);
       ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
     }
-    dataset = (PyArrayObject *)PyArray_SimpleNewFromData(3, dims, enzo::numpy_type<Real>(),
-                                                         YT_TemperatureField);
-    PyArray_ENABLEFLAGS(dataset, NPY_OWNDATA);
     PyDict_SetItemString(grid_data, "Temperature", (PyObject *)dataset);
     Py_DECREF(dataset);
 
@@ -153,22 +152,28 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
         Py_DECREF(dataset);
 
         /* creation time */
-        dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
-                                                             ParticleAttribute[0]);
-        PyDict_SetItemString(grid_data, "creation_time", (PyObject *)dataset);
-        Py_DECREF(dataset);
+        if (NumberOfParticleAttributes > 0 && ParticleAttribute[0] != NULL) {
+          dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
+                                                               ParticleAttribute[0]);
+          PyDict_SetItemString(grid_data, "creation_time", (PyObject *)dataset);
+          Py_DECREF(dataset);
+        }
 
         /* dynamical time */
-        dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
-                                                             ParticleAttribute[1]);
-        PyDict_SetItemString(grid_data, "dynamical_time", (PyObject *)dataset);
-        Py_DECREF(dataset);
+        if (NumberOfParticleAttributes > 1 && ParticleAttribute[1] != NULL) {
+          dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
+                                                               ParticleAttribute[1]);
+          PyDict_SetItemString(grid_data, "dynamical_time", (PyObject *)dataset);
+          Py_DECREF(dataset);
+        }
 
-        /* dynamical time */
-        dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
-                                                             ParticleAttribute[2]);
-        PyDict_SetItemString(grid_data, "metallicity_fraction", (PyObject *)dataset);
-        Py_DECREF(dataset);
+        /* metallicity fraction */
+        if (NumberOfParticleAttributes > 2 && ParticleAttribute[2] != NULL) {
+          dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Real>(),
+                                                               ParticleAttribute[2]);
+          PyDict_SetItemString(grid_data, "metallicity_fraction", (PyObject *)dataset);
+          Py_DECREF(dataset);
+        }
       }
     }
 

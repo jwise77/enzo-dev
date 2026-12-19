@@ -21,6 +21,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "EnzoScratchPool.h"
+#include "EOS.h"
 #include "ReconstructionRoutines.h"
 
 inline void dv_plm_point(Real &vm1, Real &v, Real &vp1, Real &dv_plm) {
@@ -56,8 +57,14 @@ Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq
     // pressure
     dv[1][i] = enzo::sign(dv[1][i]) * enzo::min(fabs(dv[1][i]), prim[1][iprim] / (1. + Gamma));
     // velocities
+    Real rho = prim[0][iprim];
+    Real p = (EOSType > 0) ? prim[1][iprim] : Real(0.0);
+    Real eint = (EOSType > 0) ? Real(0.0) : prim[1][iprim];
+    Real h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
+    EOS(p, rho, eint, h, cs, dpdrho, dpde, EOSType, (EOSType > 0) ? 1 : 2);
+    const Real max_dv = (cs > Real(0.0)) ? (Real(2.0) * cs) : Real(0.0);
     for (Eint field = 2; field < 5; field++)
-      dv[field][i] = enzo::sign(dv[field][i]) * enzo::min(fabs(dv[field][i]), 2. / prim[9][iprim]);
+      dv[field][i] = enzo::sign(dv[field][i]) * enzo::min(fabs(dv[field][i]), max_dv);
   }
 
   /*    For U- reconstruction we would need more
@@ -70,17 +77,18 @@ Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq
 
     for (Eint field = 0; field < 2; field++) {
       priml[field][i] = prim[field][iprim] + 0.5 * dv[field][i];
-      primr[field][i] = prim[field][iprim] - 0.5 * dv[field][i + 1];
+      primr[field][i] = prim[field][iprim + 1] - 0.5 * dv[field][i + 1];
     }
     // velocities
     for (Eint field = 2; field < 5; field++) {
       priml[field][i] = prim[field][iprim] + primr[0][i] / 2 / prim[0][iprim] * dv[field][i];
-      primr[field][i] = prim[field][iprim] - priml[0][i] / 2 / prim[0][iprim] * dv[field][i + 1];
+      primr[field][i] =
+          prim[field][iprim + 1] - priml[0][i] / 2 / prim[0][iprim + 1] * dv[field][i + 1];
     }
     // Bfields and phi
     for (Eint field = 5; field < Neq; field++) {
       priml[field][i] = prim[field][iprim] + 0.5 * dv[field][i];
-      primr[field][i] = prim[field][iprim] - 0.5 * dv[field][i + 1];
+      primr[field][i] = prim[field][iprim + 1] - 0.5 * dv[field][i + 1];
     }
   }
 

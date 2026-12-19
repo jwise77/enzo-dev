@@ -75,9 +75,9 @@ int main() {
                  static_cast<Coord>(10));
 
   // 5. Verify shared Fortran cubic spline (clamped & natural BCs)
-  constexpr Eint n = 5;
-  Real xs[n], ys[n], y2[n];
-  for (Eint i = 0; i < n; ++i) {
+  constexpr Eint kSplinePts = 5;
+  Real xs[kSplinePts], ys[kSplinePts], y2[kSplinePts];
+  for (Eint i = 0; i < kSplinePts; ++i) {
     const Real x = static_cast<Real>(i);
     xs[i] = x;
     ys[i] =
@@ -86,7 +86,7 @@ int main() {
   // Exact derivative y'(x) = 6 x^2 - 6 x + 1 -> y'(0) = 1, y'(4) = 73
   Real yp1 = static_cast<Real>(1.0);
   Real ypn = static_cast<Real>(73.0);
-  Eint n_arg = n;
+  Eint n_arg = kSplinePts;
   FORTRAN_NAME(spline)(xs, ys, &n_arg, &yp1, &ypn, y2);
   Real xq = static_cast<Real>(2.5);
   Real yq = static_cast<Real>(0.0);
@@ -96,8 +96,8 @@ int main() {
   ENZO_TEST_NEAR(yq, y_exact, static_cast<Real>(100));
 
   // Natural spline (yp > 0.99e30) reproduces linear function exactly
-  Real ys_lin[n];
-  for (Eint i = 0; i < n; ++i) {
+  Real ys_lin[kSplinePts];
+  for (Eint i = 0; i < kSplinePts; ++i) {
     ys_lin[i] = static_cast<Real>(3) * xs[i] + static_cast<Real>(2);
   }
   Real big_yp = static_cast<Real>(1.0e32);

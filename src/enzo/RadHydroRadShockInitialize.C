@@ -27,6 +27,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 #define DEF_MU 0.5  // fully ionized hydrogen gas
@@ -61,9 +62,10 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];
   if (MetaData.RadHydroParameterFname != NULL) {
-    FILE *RHfptr;
-    if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
-      while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         // read relevant problem parameters
         enzo::read_param(line, "DensityConstant", DensityConstant);
         enzo::read_param(line, "GasTempConstant", GasTempConstant);
@@ -72,7 +74,6 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
         enzo::read_param(line, "ShockDir", ShockDir);
         enzo::read_param(line, "CGSType", CGSType);
       }  // end input from parameter file
-      fclose(RHfptr);
     }
   }
 

@@ -127,7 +127,8 @@ int main(int argc, char **argv) {
 
     for (i = 0; i < Counter_names.size(); i++) {
       if (new_counter_index.find(Counter_names[i]) == new_counter_index.end()) {
-        new_counter_index[Counter_names[i]] = new_counter_index.size() - 1;
+        int idx = static_cast<int>(new_counter_index.size());
+        new_counter_index[Counter_names[i]] = idx;
         new_counter_types.push_back(Counter_types[i]);
         new_counter_names.push_back(Counter_names[i]);
       }

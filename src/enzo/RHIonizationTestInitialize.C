@@ -27,6 +27,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
 /* default constants */
@@ -71,9 +72,10 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {
-    FILE *RHfptr;
-    if ((RHfptr = fopen(MetaData.RadHydroParameterFname, "r")) != NULL) {
-      while (fgets(line, MAX_LINE_LENGTH, RHfptr) != NULL) {
+    std::string param_text;
+    if (enzo::read_text_file_rank0_bcast(MetaData.RadHydroParameterFname, param_text)) {
+      enzo::MemoryLineReader reader(param_text);
+      while (reader.getline(line, MAX_LINE_LENGTH)) {
         // read relevant problem parameters
         enzo::read_param_multi(line, "RadHydroVelocity", RadHydroX0Velocity, RadHydroX1Velocity,
                                RadHydroX2Velocity);
@@ -90,9 +92,7 @@ Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
           enzo::read_param(line, "RadHydroInitialFractionHeII", RadHydroInitialFractionHeII);
           enzo::read_param(line, "RadHydroInitialFractionHeIII", RadHydroInitialFractionHeIII);
         }
-
       }  // end input from parameter file
-      fclose(RHfptr);
     }
   }
 

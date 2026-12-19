@@ -172,12 +172,12 @@ c
               ii = ii + 1
               if (iradtrans .eq. 0) then
                 mp_val  = 0._RKIND
-                tdp_val = 1.5_RKIND*lifetime*3.15e7_RKIND/t1
+                tdp_val = 1.5_RKIND*lifetime*yr_s/t1
               else
 c              because it's possible that we'll be using an IMF, adjust
 c              these later
                 mp_val  = min(0.5_RKIND * bmass, starmass/m1)
-                tdp_val = lifetime*3.15e7_RKIND/t1
+                tdp_val = lifetime*yr_s/t1
               endif
 
               call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,

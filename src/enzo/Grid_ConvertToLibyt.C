@@ -30,6 +30,17 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
+#ifdef USE_LIBYT
+namespace {
+void DeleteLibytRealArray(void *p) {
+  delete[] static_cast<Real *>(p);
+}
+void DeleteLibytCharArray(void *p) {
+  delete[] static_cast<char *>(p);
+}
+}  // namespace
+#endif
+
 /* Note that previously we allowed WriteTime to be supplied and we do not now */
 void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Eint level,
                           yt_grid &GridInfo) {
@@ -119,18 +130,22 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, this->Time);
 
   if (this->ComputeTemperatureField(temp_field) == SUCCESS) {
-    libyt_generated_data.push_back(temp_field);
+    libyt_generated_data.push_back(LibytAllocatedBuffer{temp_field, DeleteLibytRealArray});
     Eint temp_field_i = ((yt_param_yt *)param_yt)->num_fields - 2;
     GridInfo.field_data[temp_field_i].data_ptr = temp_field;
+  } else {
+    delete[] temp_field;
   }
 
   if (this->ComputeCoolingTime(cooling_time_field) == SUCCESS) {
     for (long i = 0; i < grid_size; i++) {
       cooling_time_field[i] = fabs(cooling_time_field[i]) * TimeUnits;
     }
-    libyt_generated_data.push_back(cooling_time_field);
+    libyt_generated_data.push_back(LibytAllocatedBuffer{cooling_time_field, DeleteLibytRealArray});
     Eint cooling_time_field_i = ((yt_param_yt *)param_yt)->num_fields - 1;
     GridInfo.field_data[cooling_time_field_i].data_ptr = cooling_time_field;
+  } else {
+    delete[] cooling_time_field;
   }
 
   /* par_count_list can take multiple particle types */
@@ -140,7 +155,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
     for (Eint i = 0; i < this->ReturnNumberOfParticles(); i++) {
       particle_mass[i] = this->ParticleMass[i] * cell_width[0] * cell_width[1] * cell_width[2];
     }
-    libyt_generated_data.push_back(particle_mass);
+    libyt_generated_data.push_back(LibytAllocatedBuffer{particle_mass, DeleteLibytRealArray});
 
     // Load particle data
     GridInfo.par_count_list[0] = this->ReturnNumberOfParticles();
@@ -152,7 +167,9 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
     GridInfo.particle_data[0][6].data_ptr = particle_mass;
     GridInfo.particle_data[0][7].data_ptr = this->ParticleNumber;
     GridInfo.particle_data[0][8].data_ptr = this->ParticleType;
-    for (Eint field = 0; field < NumberOfParticleAttributes; field++) {
+    const Eint n_par_attr =
+        enzo::min(NumberOfParticleAttributes, static_cast<Eint>(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES));
+    for (Eint field = 0; field < n_par_attr; field++) {
       GridInfo.particle_data[0][9 + field].data_ptr = this->ParticleAttribute[field];
     }
   } else {
@@ -179,13 +196,13 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
           this->ActiveParticles, i, NumberOfActiveParticles, active_particle_count[i],
           ActiveParticleTypeToEvaluate->particle_name);
 
-      for (Eint a = 0; a < par_attr_buffer.size(); a++) {
+      for (std::size_t a = 0; a < par_attr_buffer.size(); a++) {
         GridInfo.particle_data[1 + i][a].data_ptr = par_attr_buffer[a];
+        if (par_attr_buffer[a] != nullptr) {
+          libyt_generated_data.push_back(
+              LibytAllocatedBuffer{par_attr_buffer[a], DeleteLibytCharArray});
+        }
       }
-
-      // free these pre-allocated buffer after libyt in situ analysis is done.
-      libyt_generated_data.insert(libyt_generated_data.end(), par_attr_buffer.begin(),
-                                  par_attr_buffer.end());
     }
   }
 }

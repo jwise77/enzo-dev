@@ -164,8 +164,7 @@ Parameters
 
 ``HydroMethod = 4`` uses the hyperbolic cleaning method of Dedner et
 al. (2002, JCP 175, 645).  The basic integration is the MUSCL 2nd
-order Runga Kutta method described above. This class of solvers has
-been ported to nVidia's CUDA framework.  As ``HydroMethod = 3``, there
+order Runga Kutta method described above.  As ``HydroMethod = 3``, there
 are three Riemann solver options, though instead of HLLC, HLLD is
 available
 

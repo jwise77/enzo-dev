@@ -40,7 +40,7 @@
 class NonlinearProblemABC : public virtual ImplicitProblemABC {
  public:
   // Destructor
-  //  virtual ~NonlinearProblemABC() = 0;
+  virtual ~NonlinearProblemABC() = default;
 
   // Problem-defining nonlinear residual operations
   virtual Eint nlresid(EnzoVector *fu, EnzoVector *u) = 0;

@@ -62,8 +62,13 @@ Eint grid::SGSUtil_FilterFields() {
 
     /* we need the filtered fields in the second ghost zone as well
          * as we need derivatives in first ghost zone */
-    StartIndex[dim] = GridStartIndex[dim] - 2;
-    EndIndex[dim] = GridEndIndex[dim] + 2;
+    if (dim < GridRank) {
+      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 2);
+      EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 2);
+    } else {
+      StartIndex[dim] = 0;
+      EndIndex[dim] = 0;
+    }
   }
 
   Eint NumFilteredFields;
@@ -79,7 +84,12 @@ Eint grid::SGSUtil_FilterFields() {
         FilteredFields[m][o] = 0.;
     }
 
-  Eint N = SGSFilterStencil / 2;
+  Eint N[MAX_DIMENSION] = {0, 0, 0};
+  const Eint req_half = SGSFilterStencil / 2;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    const Eint max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
+    N[dim] = enzo::max(Eint(0), enzo::min(req_half, max_half));
+  }
   Eint igrid, ifilter;
   Real totalWeight;
 
@@ -91,12 +101,15 @@ Eint grid::SGSUtil_FilterFields() {
         for (Eint l = 0; l < NumFilteredFields; l++)
           FilteredFields[l][igrid] = 0.;
 
-        for (Eint l = -N; l <= N; l++) {
-          for (Eint m = -N; m <= N; m++) {
-            for (Eint n = -N; n <= N; n++) {
+        Real weightSum = 0.;
+        for (Eint l = -N[0]; l <= N[0]; l++) {
+          for (Eint m = -N[1]; m <= N[1]; m++) {
+            for (Eint n = -N[2]; n <= N[2]; n++) {
               ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
-              totalWeight = SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] *
-                            SGSFilterWeights[enzo::abs(n)];
+              const Real wy = (GridRank > 1) ? SGSFilterWeights[enzo::abs(m)] : Real(1.0);
+              const Real wz = (GridRank > 2) ? SGSFilterWeights[enzo::abs(n)] : Real(1.0);
+              totalWeight = SGSFilterWeights[enzo::abs(l)] * wy * wz;
+              weightSum += totalWeight;
 
               // rho
               FilteredFields[0][igrid] += totalWeight * BaryonField[DensNum][ifilter];
@@ -123,6 +136,14 @@ Eint grid::SGSUtil_FilterFields() {
         FilteredFields[1][igrid] /= FilteredFields[0][igrid];
         FilteredFields[2][igrid] /= FilteredFields[0][igrid];
         FilteredFields[3][igrid] /= FilteredFields[0][igrid];
+        if (weightSum > Real(0.0)) {
+          FilteredFields[0][igrid] /= weightSum;
+          if (UseMHD) {
+            FilteredFields[4][igrid] /= weightSum;
+            FilteredFields[5][igrid] /= weightSum;
+            FilteredFields[6][igrid] /= weightSum;
+          }
+        }
       }
     }
   }  // end of outer triple for
@@ -150,8 +171,13 @@ Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Rea
 
     /* we need the Jacobians in the first ghost zone as well
          * as we'll take another derivative later on */
-    StartIndex[dim] = GridStartIndex[dim] - 1;
-    EndIndex[dim] = GridEndIndex[dim] + 1;
+    if (dim < GridRank) {
+      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 1);
+      EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 1);
+    } else {
+      StartIndex[dim] = 0;
+      EndIndex[dim] = 0;
+    }
   }
 
   for (Eint m = 0; m < MAX_DIMENSION; m++)
@@ -165,8 +191,8 @@ Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Rea
 
   Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
   Real facX = 1. / (2. * CellWidth[0][0]);
-  Real facY = 1. / (2. * CellWidth[1][0]);
-  Real facZ = 1. / (2. * CellWidth[2][0]);
+  Real facY = (GridRank > 1) ? (1. / (2. * CellWidth[1][0])) : Real(0.0);
+  Real facZ = (GridRank > 2) ? (1. / (2. * CellWidth[2][0])) : Real(0.0);
 
   for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
     for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
@@ -174,31 +200,35 @@ Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Rea
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
         im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
-        jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
-        jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
-        kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
-        km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
 
-        // xdx
+        // xdx, ydx, zdx
         Jac[SGSX][SGSX][igrid] = (field1[ip1] - field1[im1]) * facX;
-        // xdy
-        Jac[SGSX][SGSY][igrid] = (field1[jp1] - field1[jm1]) * facY;
-        // xdz
-        Jac[SGSX][SGSZ][igrid] = (field1[kp1] - field1[km1]) * facZ;
-
-        // ydx
         Jac[SGSY][SGSX][igrid] = (field2[ip1] - field2[im1]) * facX;
-        // ydy
-        Jac[SGSY][SGSY][igrid] = (field2[jp1] - field2[jm1]) * facY;
-        // ydz
-        Jac[SGSY][SGSZ][igrid] = (field2[kp1] - field2[km1]) * facZ;
-
-        // zdx
         Jac[SGSZ][SGSX][igrid] = (field3[ip1] - field3[im1]) * facX;
-        // zdy
-        Jac[SGSZ][SGSY][igrid] = (field3[jp1] - field3[jm1]) * facY;
-        // zdz
-        Jac[SGSZ][SGSZ][igrid] = (field3[kp1] - field3[km1]) * facZ;
+
+        if (GridRank > 1) {
+          jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+          jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+          Jac[SGSX][SGSY][igrid] = (field1[jp1] - field1[jm1]) * facY;
+          Jac[SGSY][SGSY][igrid] = (field2[jp1] - field2[jm1]) * facY;
+          Jac[SGSZ][SGSY][igrid] = (field3[jp1] - field3[jm1]) * facY;
+        } else {
+          Jac[SGSX][SGSY][igrid] = 0.;
+          Jac[SGSY][SGSY][igrid] = 0.;
+          Jac[SGSZ][SGSY][igrid] = 0.;
+        }
+
+        if (GridRank > 2) {
+          kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+          km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+          Jac[SGSX][SGSZ][igrid] = (field1[kp1] - field1[km1]) * facZ;
+          Jac[SGSY][SGSZ][igrid] = (field2[kp1] - field2[km1]) * facZ;
+          Jac[SGSZ][SGSZ][igrid] = (field3[kp1] - field3[km1]) * facZ;
+        } else {
+          Jac[SGSX][SGSZ][igrid] = 0.;
+          Jac[SGSY][SGSZ][igrid] = 0.;
+          Jac[SGSZ][SGSZ][igrid] = 0.;
+        }
       }
 
   return SUCCESS;
@@ -229,8 +259,13 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
     /* we need the mixed terms in the first ghost zone as well
          * as we'll take another derivative later on */
-    StartIndex[dim] = GridStartIndex[dim] - 1;
-    EndIndex[dim] = GridEndIndex[dim] + 1;
+    if (dim < GridRank) {
+      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 1);
+      EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 1);
+    } else {
+      StartIndex[dim] = 0;
+      EndIndex[dim] = 0;
+    }
   }
 
   for (Eint m = 0; m < 6; m++) {
@@ -258,7 +293,12 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
     }
   }
 
-  Eint N = SGSFilterStencil / 2;
+  Eint N[MAX_DIMENSION] = {0, 0, 0};
+  const Eint req_half = SGSFilterStencil / 2;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    const Eint max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
+    N[dim] = enzo::max(Eint(0), enzo::min(req_half, max_half));
+  }
   Eint igrid, ifilter;
   Real totalWeight;
 
@@ -270,17 +310,25 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
 
         for (Eint l = 0; l < 6; l++) {
           FltrhoUU[l][igrid] = 0.;
-          FltBB[l][igrid] = 0.;
         }
-        for (Eint l = 0; l < 3; l++)
-          FltUB[l][igrid] = 0.;
+        if (UseMHD) {
+          for (Eint l = 0; l < 6; l++) {
+            FltBB[l][igrid] = 0.;
+          }
+          for (Eint l = 0; l < 3; l++) {
+            FltUB[l][igrid] = 0.;
+          }
+        }
 
-        for (Eint l = -N; l <= N; l++) {
-          for (Eint m = -N; m <= N; m++) {
-            for (Eint n = -N; n <= N; n++) {
+        Real weightSum = 0.;
+        for (Eint l = -N[0]; l <= N[0]; l++) {
+          for (Eint m = -N[1]; m <= N[1]; m++) {
+            for (Eint n = -N[2]; n <= N[2]; n++) {
               ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
-              totalWeight = SGSFilterWeights[enzo::abs(l)] * SGSFilterWeights[enzo::abs(m)] *
-                            SGSFilterWeights[enzo::abs(n)];
+              const Real wy = (GridRank > 1) ? SGSFilterWeights[enzo::abs(m)] : Real(1.0);
+              const Real wz = (GridRank > 2) ? SGSFilterWeights[enzo::abs(n)] : Real(1.0);
+              totalWeight = SGSFilterWeights[enzo::abs(l)] * wy * wz;
+              weightSum += totalWeight;
 
               FltrhoUU[SGSXX][igrid] += totalWeight * BaryonField[DensNum][ifilter] *
                                         BaryonField[Vel1Num][ifilter] *
@@ -329,6 +377,20 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
             }
           }
         }  // end of inner triple for
+
+        if (weightSum > Real(0.0)) {
+          for (Eint l = 0; l < 6; l++) {
+            FltrhoUU[l][igrid] /= weightSum;
+          }
+          if (UseMHD) {
+            for (Eint l = 0; l < 6; l++) {
+              FltBB[l][igrid] /= weightSum;
+            }
+            for (Eint l = 0; l < 3; l++) {
+              FltUB[l][igrid] /= weightSum;
+            }
+          }
+        }
       }
     }
   }  // end of outer triple for

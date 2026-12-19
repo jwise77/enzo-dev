@@ -15,6 +15,13 @@
 #include <omp.h>
 #endif
 
+#include <atomic>
+#include <exception>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
 namespace enzo_omp {
@@ -177,6 +184,71 @@ class ScopedProfile {
   Eint level_;
   bool active_;
   double t0_ = 0.0;
+};
+
+// Captures FAIL returns and EnzoFatalException / std::exception thrown inside
+// OpenMP parallel regions so no uncaught exception crosses a parallel barrier
+// (which would invoke std::terminate()). Re-throws on the master thread after
+// exiting the parallel region via check_or_rethrow().
+class ParallelExceptionGuard {
+ public:
+  template <typename Fn>
+  Eint run(Fn &&fn) noexcept {
+    if (failed_.load(std::memory_order_relaxed)) {
+      return FAIL;
+    }
+    try {
+      const Eint rc = fn();
+      if (rc == FAIL) {
+        record_fail();
+      }
+      return rc;
+    } catch (const EnzoFatalException &ex) {
+      std::lock_guard<std::mutex> lock(mtx_);
+      if (!captured_.has_value()) {
+        captured_.emplace(ex);
+      }
+      failed_.store(true, std::memory_order_release);
+      return FAIL;
+    } catch (const std::exception &ex) {
+      std::lock_guard<std::mutex> lock(mtx_);
+      if (!has_std_exception_) {
+        std_msg_ = ex.what();
+        has_std_exception_ = true;
+      }
+      failed_.store(true, std::memory_order_release);
+      return FAIL;
+    } catch (...) {
+      std::lock_guard<std::mutex> lock(mtx_);
+      if (!has_std_exception_) {
+        std_msg_ = "Unknown exception inside OpenMP parallel region";
+        has_std_exception_ = true;
+      }
+      failed_.store(true, std::memory_order_release);
+      return FAIL;
+    }
+  }
+
+  void record_fail() noexcept { failed_.store(true, std::memory_order_release); }
+
+  bool failed() const noexcept { return failed_.load(std::memory_order_acquire); }
+
+  Eint check_or_rethrow() const {
+    if (captured_.has_value()) {
+      throw *captured_;
+    }
+    if (has_std_exception_) {
+      throw EnzoFatalException(std_msg_);
+    }
+    return failed() ? FAIL : SUCCESS;
+  }
+
+ private:
+  std::atomic<bool> failed_{false};
+  std::mutex mtx_;
+  std::optional<EnzoFatalException> captured_;
+  std::string std_msg_;
+  bool has_std_exception_ = false;
 };
 
 }  // namespace enzo_omp

@@ -16,6 +16,7 @@
 #include <omp.h>
 #endif
 
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
@@ -166,8 +167,10 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
           const int tid = 0;
           const int nt = 1;
 #endif
-          const Eint istart = (NumberOfParticles * tid) / nt;
-          const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+          const Eint istart =
+              static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+          const Eint iend =
+              static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
           Eint *my_counts =
               thread_counts.data() + static_cast<std::size_t>(tid) * NumberOfProcessors;
           for (Eint pi = istart; pi < iend; pi++) {
@@ -217,8 +220,10 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
         const int tid = 0;
         const int nt = 1;
 #endif
-        const Eint istart = (NumberOfParticles * tid) / nt;
-        const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+        const Eint istart =
+            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+        const Eint iend =
+            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
         Eint *my_counts = thread_counts.data() + static_cast<std::size_t>(tid) * NumberOfProcessors;
         Eint local_bad = -2;
         for (Eint pi = istart; pi < iend; pi++) {
@@ -331,8 +336,10 @@ Eint grid::TransferSubgridParticles(grid *Subgrids[], Eint NumberOfSubgrids, Ein
           const int tid = 0;
           const int nt = 1;
 #endif
-          const Eint istart = (NumberOfParticles * tid) / nt;
-          const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+          const Eint istart =
+              static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+          const Eint iend =
+              static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
           Eint cnt = 0;
           for (Eint pi = istart; pi < iend; pi++)
             if (subgrid[pi] >= 0)

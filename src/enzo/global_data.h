@@ -937,9 +937,6 @@ EXTERN Eint NBodyDirectSummation;
 EXTERN Eint UseDrivingField;
 EXTERN Real DrivingEfficiency;
 
-/* Parameters to use CUDA extensions */
-EXTERN Eint UseCUDA;
-
 /* End of Stanford block */
 
 /* ran1 initialization flag for star_maker5 */
@@ -987,7 +984,11 @@ EXTERN Real dtLibytCall;
 EXTERN Real TimeLastLibytCall;
 EXTERN void *param_libyt;
 EXTERN void *param_yt;
-EXTERN std::vector<void *> libyt_generated_data;
+struct LibytAllocatedBuffer {
+  void *ptr;
+  void (*deleter)(void *);
+};
+EXTERN std::vector<LibytAllocatedBuffer> libyt_generated_data;
 EXTERN Eint libyt_field_lookup[FieldUndefined];
 EXTERN Eint NumberOfLibytCalls;
 EXTERN Eint NumberOfLibytTopGridCalls;

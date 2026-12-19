@@ -27,8 +27,10 @@ gFLDProblem::~gFLDProblem() {
 
 #ifdef USE_HYPRE
   // delete HYPRE objects
-  HYPRE_StructStencilDestroy(stencil);
-  HYPRE_StructGridDestroy(grid);
+  if (stencil != NULL)
+    HYPRE_StructStencilDestroy(stencil);
+  if (grid != NULL)
+    HYPRE_StructGridDestroy(grid);
 #endif
 
   // delete EnzoVectors and other internal arrays
@@ -44,14 +46,19 @@ gFLDProblem::~gFLDProblem() {
   delete extsrc;
   delete rhs0;
   delete rhs;
-  for (i = 0; i < (Nchem + 2); i++)
-    delete L[i];
+  if (L != NULL) {
+    for (i = 0; i < (Nchem + 2); i++)
+      delete L[i];
+  }
 
   //   arrays require deleting the array
 #ifdef USE_HYPRE
-  HYPRE_StructVectorDestroy(rhsvec);
-  HYPRE_StructVectorDestroy(solvec);
-  HYPRE_StructMatrixDestroy(P);
+  if (rhsvec != NULL)
+    HYPRE_StructVectorDestroy(rhsvec);
+  if (solvec != NULL)
+    HYPRE_StructVectorDestroy(solvec);
+  if (P != NULL)
+    HYPRE_StructMatrixDestroy(P);
 #endif
   delete[] Ptmpvec;
   delete[] HYPREbuff;

@@ -221,23 +221,30 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     /* unit conversion from Enzo RT units to CGS */
     Real rtunits = erg_eV / ctx.units.TimeUnits;
 
-    if (RadiativeTransfer) {
-      my_fields.RT_HI_ionization_rate = buf_rt_hi.prepare(BaryonField[ctx.rt.kphHI], size);
+    const bool add_rt = (RadiativeTransfer != 0) || (RadiativeTransferFLD != 0);
+    if (add_rt) {
+      my_fields.RT_HI_ionization_rate =
+          buf_rt_hi.prepare((ctx.rt.kphHI >= 0) ? BaryonField[ctx.rt.kphHI] : NULL, size);
 
       if (RadiativeTransferHydrogenOnly == FALSE) {
-        my_fields.RT_HeI_ionization_rate = buf_rt_hei.prepare(BaryonField[ctx.rt.kphHeI], size);
-        my_fields.RT_HeII_ionization_rate = buf_rt_heii.prepare(BaryonField[ctx.rt.kphHeII], size);
+        my_fields.RT_HeI_ionization_rate =
+            buf_rt_hei.prepare((ctx.rt.kphHeI >= 0) ? BaryonField[ctx.rt.kphHeI] : NULL, size);
+        my_fields.RT_HeII_ionization_rate =
+            buf_rt_heii.prepare((ctx.rt.kphHeII >= 0) ? BaryonField[ctx.rt.kphHeII] : NULL, size);
       }
 
       if (MultiSpecies > 1)
-        my_fields.RT_H2_dissociation_rate = buf_rt_h2.prepare(BaryonField[ctx.rt.kdissH2I], size);
+        my_fields.RT_H2_dissociation_rate =
+            buf_rt_h2.prepare((ctx.rt.kdissH2I >= 0) ? BaryonField[ctx.rt.kdissH2I] : NULL, size);
 
       /* Convert RT heating rate to CGS in a scratch buffer (preserving kReadOnly residency). */
-      Real *rt_heat_cgs = scratch.alloc<Real>(static_cast<std::size_t>(size));
-      for (Eint i = 0; i < size; i++)
-        rt_heat_cgs[i] = BaryonField[ctx.rt.gamma][i] * rtunits;
+      if (ctx.rt.gamma >= 0) {
+        Real *rt_heat_cgs = scratch.alloc<Real>(static_cast<std::size_t>(size));
+        for (Eint i = 0; i < size; i++)
+          rt_heat_cgs[i] = BaryonField[ctx.rt.gamma][i] * rtunits;
 
-      my_fields.RT_heating_rate = buf_rt_heat.prepare(rt_heat_cgs, size);
+        my_fields.RT_heating_rate = buf_rt_heat.prepare(rt_heat_cgs, size);
+      }
     }
 #endif  // TRANSFER
 
@@ -249,7 +256,11 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     buf_cool_time.copy_back();
 
     for (Eint i = 0; i < size; i++) {
-      cooling_time[i] = fabs(cooling_time[i]);
+      if (CoolingTimeOnly == TRUE) {
+        cooling_time[i] = (cooling_time[i] < Real(0)) ? -cooling_time[i] : huge_number;
+      } else {
+        cooling_time[i] = enzo::abs(cooling_time[i]);
+      }
     }
 
     return SUCCESS;
@@ -300,6 +311,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
   /* Call the appropriate FORTRAN routine to do the work. */
 
   if (MultiSpecies) {
+    Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     // printf("Grid_ComputeCoolingTime.C, integer arguments to cool_multi_time:\n");
     // printf("  in =%" ISYM"\n",GridDimension[0]);
     // printf("  jn =%" ISYM"\n",GridDimension[1]);
@@ -366,7 +378,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
         &CoolData.NumberOfElectronFracBins, &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd,
         RadiationData.Spectrum[0], &RadiationFieldType, &RadiationData.NumberOfFrequencyBins,
         &RadiationFieldRecomputeMetalRates, &RadiationData.RadiationShield, &HIShieldFactor,
-        &HeIShieldFactor, &HeIIShieldFactor, &RadiativeTransfer, BaryonField[ctx.rt.gamma],
+        &HeIShieldFactor, &HeIIShieldFactor, &addRT, BaryonField[ctx.rt.gamma],
         &H2OpticalDepthApproximation, &CIECooling, CoolData.cieco,
         &CloudyCoolingData.CMBTemperatureFloor, &CloudyCoolingData.IncludeCloudyHeating,
         &CloudyCoolingData.CloudyElectronFractionFactor, &CloudyCoolingData.CloudyCoolingGridRank,

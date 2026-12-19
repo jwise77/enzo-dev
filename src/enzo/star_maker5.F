@@ -369,8 +369,10 @@ c
 
 
 c           Metal Feedback
-            metal(i,j,k) = metal(i,j,k) +
-     &            (1._RKIND-beta)*yield*mp(n)/d(i,j,k)          !Eq(40)
+            if (imetal .eq. 1_IKIND) then
+              metal(i,j,k) = metal(i,j,k) +
+     &              (1._RKIND-beta)*yield*mp(n)/d(i,j,k)         !Eq(40)
+            endif
 
             energy = sqrtepssn*mp(n)/SolarMass/v1/v1/d(i,j,k)
             energy = energy*sqrtepssn    ! this is due to floating-point issues (BWO)

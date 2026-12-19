@@ -325,7 +325,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
             enzo::print(fdtxt,
                         "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} "
                         "{:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n",
-                        cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], mtot, mstars,
+                        cm[0], cm[1], cm[2], i, parent, bufsuboffset[i], bufsublen[i], mtot, mstars,
                         cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
           }
 
@@ -378,13 +378,13 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Size", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)sublen);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)bufsublen);
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Offset", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fsuboffset);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fbufsuboffset);
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
@@ -483,7 +483,7 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
             enzo::print(fdtxt,
                         "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} "
                         "{:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n",
-                        cm[0], cm[1], cm[2], i, parent, suboffset[i], sublen[i], mtot, mstars,
+                        cm[0], cm[1], cm[2], i, parent, bufsuboffset[i], bufsublen[i], mtot, mstars,
                         cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
           }
 
@@ -531,13 +531,13 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Size", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)sublen);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)bufsublen);
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Offset", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fsuboffset);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fbufsuboffset);
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 

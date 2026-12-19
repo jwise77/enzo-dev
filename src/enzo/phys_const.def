@@ -15,4 +15,5 @@
 #define Myr_s        3.1556952e13_RKIND
 #define yr_s         3.1556952e7_RKIND
 #define km_cm        1.0e5_RKIND
+#define sndspdC      1.3095e8_RKIND
 

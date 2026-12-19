@@ -38,10 +38,10 @@ Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &Grid
                          Eint reset, Eint ParentID, Eint level);
 void ExposeGridHierarchy(Eint NumberOfGrids);
 
-static PyObject *_parameterFindingError;
+static PyObject *_parameterFindingError = NULL;
 
 static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args) {
-  char *parameter_name;
+  const char *parameter_name;
 
   if (!PyArg_ParseTuple(args, "s", &parameter_name))
     return PyErr_Format(_parameterFindingError, "FindBindingEnergy: Invalid parameters.");
@@ -52,8 +52,11 @@ static PyObject *PyGetEnzoParameter(PyObject *obj, PyObject *args) {
   return Py_None;
 }
 
-static PyMethodDef _EnzoModuleMethods[] = {{"get_parameter", PyGetEnzoParameter, METH_VARARGS},
-                                           {NULL, NULL, 0, NULL}};
+static PyMethodDef _EnzoModuleMethods[] = {
+    {"get_parameter", PyGetEnzoParameter, METH_VARARGS, NULL}, {NULL, NULL, 0, NULL}};
+
+static struct PyModuleDef _EnzoModuleDef = {
+    PyModuleDef_HEAD_INIT, "enzo", NULL, -1, _EnzoModuleMethods, NULL, NULL, NULL, NULL};
 
 Eint enzo_import_numpy() {
   import_array1(FAIL);
@@ -63,13 +66,46 @@ Eint enzo_import_numpy() {
 Eint InitializePythonInterface(Eint argc, char *argv[]) {
 #undef int
   static Eint PythonInterpreterInitialized = 0;
-  PyObject *modstring, *mod;
   if (PythonInterpreterInitialized == 0) {
-    Py_SetProgramName("embed_enzo");
+#if PY_VERSION_HEX >= 0x03080000
+    PyConfig config;
+    PyConfig_InitPythonConfig(&config);
+    config.install_signal_handlers = 0;
+    PyStatus status = PyConfig_SetBytesString(&config, &config.program_name, "embed_enzo");
+    if (!PyStatus_Exception(status)) {
+      status = PyConfig_SetBytesArgv(&config, argc, argv);
+    }
+    if (!PyStatus_Exception(status)) {
+      status = Py_InitializeFromConfig(&config);
+    }
+    PyConfig_Clear(&config);
+    if (PyStatus_Exception(status) || !Py_IsInitialized())
+      ENZO_FAIL("Couldn't initialize Python!");
+#else
+    wchar_t *program = Py_DecodeLocale("embed_enzo", NULL);
+    if (program != NULL) {
+      Py_SetProgramName(program);
+    }
     Py_InitializeEx(0);
+    if (program != NULL) {
+      PyMem_RawFree(program);
+    }
     if (!Py_IsInitialized())
       ENZO_FAIL("Couldn't initialize Python!");
-    PySys_SetArgv(argc, argv);
+    if (argc > 0 && argv != NULL) {
+      wchar_t **wargv = new wchar_t *[argc];
+      for (Eint i = 0; i < argc; i++) {
+        wargv[i] = Py_DecodeLocale(argv[i], NULL);
+      }
+      PySys_SetArgv(static_cast<int>(argc), wargv);
+      for (Eint i = 0; i < argc; i++) {
+        if (wargv[i] != NULL) {
+          PyMem_RawFree(wargv[i]);
+        }
+      }
+      delete[] wargv;
+    }
+#endif
     Eint rv = enzo_import_numpy();
     if (rv == FAIL) {
       _import_array();
@@ -83,18 +119,24 @@ Eint InitializePythonInterface(Eint argc, char *argv[]) {
   static Eint PythonEnzoModuleInitialized = 0;
   if (PythonEnzoModuleInitialized == 0) {
     PyObject *enzo_module, *enzo_module_dict;
-    enzo_module = Py_InitModule("enzo", _EnzoModuleMethods);
-    enzo_module_dict = PyModule_GetDict(enzo_module);
+    enzo_module = PyModule_Create(&_EnzoModuleDef);
     if (enzo_module == NULL)
       ENZO_FAIL("Failed on Enzo Module!");
+    enzo_module_dict = PyModule_GetDict(enzo_module);
     if (enzo_module_dict == NULL)
       ENZO_FAIL("Failed on Dict!");
+    _parameterFindingError = PyErr_NewException("enzo.ParameterFindingError", NULL, NULL);
+    if (_parameterFindingError == NULL)
+      ENZO_FAIL("Failed on ParameterFindingError!");
+    PyDict_SetItemString(enzo_module_dict, "ParameterFindingError", _parameterFindingError);
     PyDict_SetItemString(enzo_module_dict, "grid_data", grid_dictionary);
     PyDict_SetItemString(enzo_module_dict, "old_grid_data", old_grid_dictionary);
     PyDict_SetItemString(enzo_module_dict, "hierarchy_information", hierarchy_information);
     PyDict_SetItemString(enzo_module_dict, "yt_parameter_file", yt_parameter_file);
     PyDict_SetItemString(enzo_module_dict, "conversion_factors", conversion_factors);
     PyDict_SetItemString(enzo_module_dict, "my_processor", my_processor);
+    PyDict_SetItemString(PyImport_GetModuleDict(), "enzo", enzo_module);
+    Py_DECREF(enzo_module);
     if (PyRun_SimpleString("import user_script\n"))
       ENZO_FAIL("Importing user_script failed!");
     if (debug)
@@ -119,7 +161,7 @@ Eint FinalizePythonInterface() {
   temp_float = PyFloat_FromDouble((double)A);
 #define TEMP_PYSTRING(A)   \
   Py_XDECREF(temp_string); \
-  temp_string = PyString_FromString(A);
+  temp_string = PyUnicode_FromString(A);
 
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed) {
   /* We need: */

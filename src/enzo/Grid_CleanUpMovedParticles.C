@@ -16,6 +16,7 @@
 #include <omp.h>
 #endif
 
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
@@ -265,8 +266,10 @@ Eint grid::CleanUpMovedParticles() {
       const int tid = 0;
       const int nt = 1;
 #endif
-      const Eint istart = (NumberOfParticles * tid) / nt;
-      const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+      const Eint istart =
+          static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+      const Eint iend =
+          static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
       Eint keep = 0;
       for (Eint pi = istart; pi < iend; pi++)
         if (ParticleMass[pi] != FLOAT_UNDEFINED)
@@ -324,8 +327,10 @@ Eint grid::CleanUpMovedParticles() {
         const int tid = 0;
         const int nt = 1;
 #endif
-        const Eint istart = (NumberOfParticles * tid) / nt;
-        const Eint iend = (NumberOfParticles * (tid + 1)) / nt;
+        const Eint istart =
+            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+        const Eint iend =
+            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
         Eint dst = chunk_keep[tid];
         for (Eint pi = istart; pi < iend; pi++) {
           if (ParticleMass[pi] != FLOAT_UNDEFINED) {

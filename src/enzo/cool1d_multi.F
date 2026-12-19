@@ -176,7 +176,7 @@
 
         logtem0 = log(temstart)
         logtem9 = log(temend)
-        dlogtem= (log(temend) - log(temstart))/REAL(nratec-1)
+        dlogtem= (log(temend) - log(temstart))/REAL(nratec-1, RKIND)
 
 !     Set units
 
@@ -775,13 +775,14 @@ c               endif
 
           logxe0 = log(xe_start)
           logxe1 = log(xe_end)
-          dlogxea = (logxe1 - logxe0) / REAL(n_xe-1)
+          dlogxea = (logxe1 - logxe0) / REAL(n_xe-1, RKIND)
 c
 c  Determine temperature for CMB temperature so we can subtract metal
 c  cooling at T=T_cmb
 c
-          logtcmb = log(comp2)
-          tcmb_idx = max(1, int((logtcmb-logtem0)/dlogtem,IKIND)+1)
+          logtcmb = min(max(log(comp2), logtem0), logtem9)
+          tcmb_idx = min(nratec - 1_IKIND, max(1_IKIND,
+     $         int((logtcmb-logtem0)/dlogtem,IKIND)+1_IKIND))
           dlogTcmb = (logtcmb - (logtem0 + (tcmb_idx-1)*dlogtem))
      $         / dlogtem
           do i = is+1, ie+1
@@ -813,9 +814,9 @@ c
      $             metala(indixe(i),   xe_idx  )
      $               *(1._RKIND-dlogxe)*(1._RKIND-dlogT)+
      $             metala(indixe(i)+1, xe_idx  )
-     $               *(dlogxe  )*(1._RKIND-dlogT) +
+     $               *(1._RKIND-dlogxe)*(dlogT) +
      $             metala(indixe(i),   xe_idx+1)
-     $               *(1._RKIND-dlogxe)*(dlogT)   +
+     $               *(dlogxe  )*(1._RKIND-dlogT)   +
      $             metala(indixe(i)+1, xe_idx+1)*(dlogxe  )*(dlogT)
 c
 c  Subtract metal cooling at T_cmb
@@ -824,9 +825,9 @@ c
      $                metala(tcmb_idx,   xe_idx  )
      $                  *(1._RKIND-dlogxe)*(1._RKIND-dlogTcmb)+
      $                metala(tcmb_idx+1, xe_idx  )
-     $                  *(dlogxe  )*(1._RKIND-dlogTcmb) +
+     $                  *(1._RKIND-dlogxe)*(dlogTcmb) +
      $                metala(tcmb_idx,   xe_idx+1)
-     $                  *(1._RKIND-dlogxe)*(dlogTcmb)   +
+     $                  *(dlogxe  )*(1._RKIND-dlogTcmb)   +
      $                metala(tcmb_idx+1, xe_idx+1)
      $                  *(dlogxe  )*(dlogTcmb)
               metalc(i) = metalc(i) - metalc_cmb

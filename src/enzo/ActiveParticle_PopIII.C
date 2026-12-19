@@ -66,6 +66,9 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
   // the divergence.
   offset_y = tg->GridDimension[0];
   offset_z = tg->GridDimension[0] * tg->GridDimension[1];
+  Real CellVolume = Real(1);
+  for (Eint d = 0; d < tg->GridRank; d++)
+    CellVolume *= tg->CellWidth[d][0];
 
   for (k = tg->GridStartIndex[2]; k <= tg->GridEndIndex[2]; k++) {
     for (j = tg->GridStartIndex[1]; j <= tg->GridEndIndex[1]; j++) {
@@ -134,8 +137,9 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
           np->Mass = 0.0;
           np->Lifetime = LifetimeInYears * yr_s / supp_data.TimeUnits;
         } else {
-          bmass = density[index] * supp_data.MassUnits;
-          np->Mass = enzo::min(0.5 * bmass, StarMass / supp_data.MassUnits);
+          bmass = static_cast<Real>(density[index] * supp_data.MassUnits * CellVolume / SolarMass);
+          np->Mass = static_cast<Real>(enzo::min(Real(0.5) * bmass, StarMass) * SolarMass /
+                                       (supp_data.MassUnits * CellVolume));
           np->Lifetime = LifetimeInYears * yr_s / supp_data.TimeUnits;
         }
 

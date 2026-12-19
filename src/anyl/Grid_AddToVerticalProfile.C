@@ -304,8 +304,8 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
                     ((vel[2] > 0) && (DiskVector[2] < 0) && (height < 0)) ||
                     ((vel[2] < 0) && (DiskVector[2] > 0) && (height < 0)) ||
                     ((vel[2] < 0) && (DiskVector[2] < 0) && (height > 0))) {
-                  ProfileValue[n][164] += gas_mass / CellVolume * abs(vel[2]) * 3.156e7 *
-                                          3.241e-20 * abs(DiskVector[2]) * CellWidth[0][i] *
+                  ProfileValue[n][164] += gas_mass / CellVolume * enzo::abs(vel[2]) * 3.156e7 *
+                                          3.241e-20 * enzo::abs(DiskVector[2]) * CellWidth[0][i] *
                                           CellWidth[1][j] * BoxSize * BoxSize;
                   ProfileWeight[n][164] = 1;
                   ProfileValue[n][165] += 0;
@@ -313,8 +313,8 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
                 } else {
                   ProfileValue[n][164] += 0;
                   ProfileWeight[n][164] = 1;
-                  ProfileValue[n][165] += gas_mass / CellVolume * abs(vel[2]) * 3.156e7 *
-                                          3.241e-20 * abs(DiskVector[2]) * CellWidth[0][i] *
+                  ProfileValue[n][165] += gas_mass / CellVolume * enzo::abs(vel[2]) * 3.156e7 *
+                                          3.241e-20 * enzo::abs(DiskVector[2]) * CellWidth[0][i] *
                                           CellWidth[1][j] * BoxSize * BoxSize;
                   ProfileWeight[n][165] = 1;
                 }

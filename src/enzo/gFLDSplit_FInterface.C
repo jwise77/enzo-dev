@@ -213,16 +213,16 @@ Eint gFLDSplit::AnalyticInitGuess(EnzoVector *u, Real deltat) {
   Real nUn = NiUnits;
   FORTRAN_NAME(gfldsplit_analyticinitguess)
   (Er, ec, HI, HeI, HeII, &deltat, vx, vy, vz, rho, eh, Ersrc, ecsrc, HIsrc, HeIsrc, HeIIsrc,
-   &Gamma, &HFrac, &Model, &ESpectrum, &dualenergy, &aval, &adval, &CoolData.comp,
-   &CoolData.comp_xray, &CoolData.temp_xray, &intSigE, &intSigESigHI, &intSigESigHInu,
-   &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII, &intSigESigHeIInu,
-   &CoolData.NumberOfTemperatureBins, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-   RateData.k1, RateData.k2, RateData.k3, RateData.k4, RateData.k5, RateData.k6, CoolData.ceHI,
-   CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII,
-   CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &aUnits,
-   &dUn, &VelUnits, &lUn, &TimeUnits, &rUn, &ecUnits, &nUn, &ecScale, &Nchem, &dx[0], &dx[1],
-   &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1], &GhDims[1][0],
-   &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
+   &Gamma, &HFrac, &Model, &ESpectrum, &dualenergy, &aval, &adval, &cgs_comp, &CoolData.comp_xray,
+   &CoolData.temp_xray, &intSigE, &intSigESigHI, &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu,
+   &intSigESigHeII, &intSigESigHeIInu, &CoolData.NumberOfTemperatureBins,
+   &CoolData.TemperatureStart, &CoolData.TemperatureEnd, cgs_k1.data(), cgs_k2.data(),
+   cgs_k3.data(), cgs_k4.data(), cgs_k5.data(), cgs_k6.data(), cgs_ceHI.data(), cgs_ceHeI.data(),
+   cgs_ceHeII.data(), cgs_ciHI.data(), cgs_ciHeI.data(), cgs_ciHeIS.data(), cgs_ciHeII.data(),
+   cgs_reHII.data(), cgs_reHeII1.data(), cgs_reHeII2.data(), cgs_reHeIII.data(), cgs_brem.data(),
+   &aUnits, &dUn, &VelUnits, &lUn, &TimeUnits, &rUn, &ecUnits, &nUn, &ecScale, &Nchem, &dx[0],
+   &dx[1], &dx[2], &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1],
+   &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 
@@ -253,15 +253,15 @@ Eint gFLDSplit::AnalyticChemistry(EnzoVector *u0, EnzoVector *u, EnzoVector *src
   FORTRAN_NAME(gfldsplit_analyticchemistry)
   (Er, ec, HI, HeI, HeII, Er0, ec0, HI0, HeI0, HeII0, &deltat, vx, vy, vz, rho, eh, ecsrc, HIsrc,
    HeIsrc, HeIIsrc, OpacityE, &Gamma, &HFrac, &Model, &ProblemType, &dualenergy, &aval, &adval,
-   &CoolData.comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE, &intSigESigHI,
-   &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII, &intSigESigHeIInu,
+   &cgs_comp, &CoolData.comp_xray, &CoolData.temp_xray, &intSigE, &intSigESigHI, &intSigESigHInu,
+   &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII, &intSigESigHeIInu,
    &CoolData.NumberOfTemperatureBins, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-   RateData.k1, RateData.k2, RateData.k3, RateData.k4, RateData.k5, RateData.k6, CoolData.ceHI,
-   CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII,
-   CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &aUnits,
-   &dUn, &VelUnits, &lUn, &TimeUnits, &rUn, &ecUnits, &nUn, &ecScale, &Nchem, &LocDims[0],
-   &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1], &GhDims[1][0], &GhDims[1][1],
-   &GhDims[2][0], &GhDims[2][1], &ier);
+   cgs_k1.data(), cgs_k2.data(), cgs_k3.data(), cgs_k4.data(), cgs_k5.data(), cgs_k6.data(),
+   cgs_ceHI.data(), cgs_ceHeI.data(), cgs_ceHeII.data(), cgs_ciHI.data(), cgs_ciHeI.data(),
+   cgs_ciHeIS.data(), cgs_ciHeII.data(), cgs_reHII.data(), cgs_reHeII1.data(), cgs_reHeII2.data(),
+   cgs_reHeIII.data(), cgs_brem.data(), &aUnits, &dUn, &VelUnits, &lUn, &TimeUnits, &rUn, &ecUnits,
+   &nUn, &ecScale, &Nchem, &LocDims[0], &LocDims[1], &LocDims[2], &GhDims[0][0], &GhDims[0][1],
+   &GhDims[1][0], &GhDims[1][1], &GhDims[2][0], &GhDims[2][1], &ier);
   return (ier);
 }
 

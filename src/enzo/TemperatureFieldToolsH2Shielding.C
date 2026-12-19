@@ -26,55 +26,42 @@
 #include "Grid.h"
 
 Eint grid::InitializeTemperatureFieldForH2Shield() {
-  if (MyProcessorNumber != ProcessorNumber)
-    return SUCCESS;
-
   if (RadiativeTransferH2ShieldType != 1)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-
-  Eint TemperatureField, size = 1;
-  Real *temperature;
-
-  for (Eint dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-  temperature = new Real[size];
-
-  if (this->ComputeTemperatureField(temperature) == FAIL) {
-    enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
-    return FAIL;
-  }
-
-  TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
-
-  BaryonField[TemperatureField] = new Real[size];
-
-  for (Eint i = 0; i < size; i++)
-    BaryonField[TemperatureField][i] = temperature[i];
-
-  delete[] temperature;
-
-  return SUCCESS;
+  return this->InitializeTemporaryTemperatureField(this->GetTemperatureFieldNumberForH2Shield());
 }
 
 Eint grid::FinalizeTemperatureFieldForH2Shield() {
-  if (MyProcessorNumber != ProcessorNumber)
-    return SUCCESS;
-
   if (RadiativeTransferH2ShieldType != 1)
     return SUCCESS;
 
-  Eint TemperatureField;
-  TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
-
-  if (BaryonField[TemperatureField] != NULL) {
-    this->FreeBaryonFieldSlot(TemperatureField);
-  }
-
-  return SUCCESS;
+  return this->FinalizeTemporaryTemperatureField(this->GetTemperatureFieldNumberForH2Shield());
 }
 
 Eint grid::GetTemperatureFieldNumberForH2Shield() {
-  return NumberOfBaryonFields + 1;
+  const Eint slot = NumberOfBaryonFields + (RadiationXRayComptonHeating ? 1 : 0);
+  return (slot < MAX_NUMBER_OF_BARYON_FIELDS) ? slot : -1;
+}
+
+Eint grid::InitializeTemperatureFieldForH2IICrossSection() {
+  if (RadiativeTransferH2IIDiss != TRUE)
+    return SUCCESS;
+
+  return this->InitializeTemporaryTemperatureField(
+      this->GetTemperatureFieldNumberForH2IICrossSection());
+}
+
+Eint grid::FinalizeTemperatureFieldForH2IICrossSection() {
+  if (RadiativeTransferH2IIDiss != TRUE)
+    return SUCCESS;
+
+  return this->FinalizeTemporaryTemperatureField(
+      this->GetTemperatureFieldNumberForH2IICrossSection());
+}
+
+Eint grid::GetTemperatureFieldNumberForH2IICrossSection() {
+  const Eint slot = NumberOfBaryonFields + (RadiationXRayComptonHeating ? 1 : 0) +
+                    ((RadiativeTransferH2ShieldType == 1) ? 1 : 0);
+  return (slot < MAX_NUMBER_OF_BARYON_FIELDS) ? slot : -1;
 }

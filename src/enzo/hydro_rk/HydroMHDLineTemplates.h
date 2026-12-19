@@ -13,11 +13,6 @@ Eint ppm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
 Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize);
 Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
 
-#ifdef ECUDA
-void cuda_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq,
-              Real Theta_Limiter);
-#endif
-
 Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
 Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
 Eint llf(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
@@ -50,26 +45,15 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
       }
     }
   } else if constexpr (Recon == ReconKind::kPLM) {
-    bool did_cuda_plm = false;
-#ifdef ECUDA
-    if constexpr (AllowCudaPLM) {
-      if (UseCUDA) {
-        cuda_plm(prim, priml, primr, ActiveSize, 9, Theta_Limiter);
-        did_cuda_plm = true;
-      }
-    }
-#endif
-    if (!did_cuda_plm) {
-      if constexpr (AllowConsPLM) {
-        if (ConservativeReconstruction == 1) {
-          cons_plm(prim, priml, primr, ActiveSize, neq_prim, direc);
-        } else {
-          plm(prim, priml, primr, ActiveSize, neq_prim);
-        }
+    if constexpr (AllowConsPLM) {
+      if (ConservativeReconstruction == 1) {
+        cons_plm(prim, priml, primr, ActiveSize, neq_prim, direc);
       } else {
-        if (plm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
-          return FAIL;
-        }
+        plm(prim, priml, primr, ActiveSize, neq_prim);
+      }
+    } else {
+      if (plm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
+        return FAIL;
       }
     }
   } else {

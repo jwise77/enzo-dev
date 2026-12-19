@@ -61,13 +61,18 @@ struct WorkPartition {
       const Eint light_inner =
           (allow_inner_on_single_light && nlight == 1 && max_t > 1) ? max_t : 1;
       enzo_omp::ScopedNestedGuard light_guard(light_outer, light_inner);
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
       const bool use_gpu = enzo::target::gpu_active();
 #pragma omp parallel for if (light_outer > 1 && !use_gpu) schedule(dynamic, 1)
 #endif
       for (Eint idx = 0; idx < nlight; ++idx) {
-        run_grid(light_grids[idx]);
+        exc_guard.run([&]() -> Eint {
+          run_grid(light_grids[idx]);
+          return SUCCESS;
+        });
       }
+      exc_guard.check_or_rethrow();
     }
   }
 };
