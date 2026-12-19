@@ -24,7 +24,7 @@
 Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
                                std::int32_t &OutLeafID) {
   Eint dim_search;
-  SuperSourceEntry *temp = OldSourceClusteringTree;
+  SuperSourceEntry *temp = SourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
   SearchRadius = 0.5 * Radius / RadiativeTransferPhotonMergeRadius;
 
@@ -33,6 +33,13 @@ Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT 
       ENZO_FAIL(
           "FindSuperSourceByPosition: NULL leaf in clustering tree.  This shouldn't happen.\n")
     }
+    if (temp->LeafID < 0) {
+      if (temp->ParentSource == NULL || temp->ParentSource->LeafID < 0) {
+        ENZO_FAIL("FindSuperSourceByPosition: terminal leaf without valid parent LeafID.\n");
+      }
+      temp = temp->ParentSource;
+      break;
+    }
 
     dim_search = temp->LeafID % MAX_DIMENSION;
 
@@ -40,7 +47,7 @@ Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT 
     if (SourcePosition[dim_search] < temp->Position[dim_search]) {
       if (temp->ChildSource[0] == NULL)
         break;
-      if (temp->ChildSource[0]->ClusteringRadius < SearchRadius)
+      if (temp->ChildSource[0]->LeafID < 0 || temp->ChildSource[0]->ClusteringRadius < SearchRadius)
         break;
       temp = temp->ChildSource[0];
     }
@@ -49,7 +56,7 @@ Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT 
     else {
       if (temp->ChildSource[1] == NULL)
         break;
-      if (temp->ChildSource[1]->ClusteringRadius < SearchRadius)
+      if (temp->ChildSource[1]->LeafID < 0 || temp->ChildSource[1]->ClusteringRadius < SearchRadius)
         break;
       temp = temp->ChildSource[1];
     }

@@ -1385,7 +1385,7 @@ c...  limited on the primitive variables
             do j = 1, nu
               dur = du(i,j)
               dul = du(im1,j)
-              if (j.eq.inorm.and.j.eq.8) then
+              if (j.eq.inorm.or.j.eq.8) then
                 at1 = 0.5_RKIND*(sign(1._RKIND,dul)+sign(1._RKIND,dur))*
      $                     min(abs(dul),0.5_RKIND*abs(dul+dur),abs(dur))
               else
@@ -1454,7 +1454,7 @@ c...  limited on the primitive variables
             do j = 1, nu
               dur = du(i,j)
               dul = du(im1,j)
-              if (j.eq.inorm.and.j.eq.8) then
+              if (j.eq.inorm.or.j.eq.8) then
                 at1 = 0.5_RKIND*(sign(1._RKIND,dul)+sign(1._RKIND,dur))*
      $                 min(abs(dul),0.5_RKIND*abs(dul+dur),abs(dur))
               else
@@ -1758,7 +1758,7 @@ c...  renormalization coefficients
         cf = sqrt(cf)
         cs = sqrt(cs)
         c  = sqrt(c2)
-        ca = abs(bn)/rho
+        ca = abs(bn)/sqrt(rho)
         s  = sqrt(bt1*bt1 + bt2*bt2)
         if (s .gt. 0._RKIND) then
           by = bt1/s
@@ -1900,7 +1900,7 @@ c...  renormalization coefficients
           cf = sqrt(cf)
           cs = sqrt(cs)
           c  = sqrt(c2)
-          ca = bn/rho
+          ca = abs(bn)/sqrt(rho)
           s  = sqrt(bt1*bt1 + bt2*bt2)
           if (s .gt. 0._RKIND) then
             by = bt1/s

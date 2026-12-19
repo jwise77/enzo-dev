@@ -50,7 +50,7 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void) {
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeFloat = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataTypeFloat = enzo::mpi_type<Real>();
   int stat;
 
   stat = MPI_Bcast(buffer, TransferSize, DataTypeFloat, ROOT_PROCESSOR, MPI_COMM_WORLD);

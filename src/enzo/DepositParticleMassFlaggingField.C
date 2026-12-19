@@ -74,7 +74,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
   /* Check if there's we're refining by particle mass or must-refine
      particles. */
 
-  Eint method, ParticleMassMethod, MustRefineMethod = INT_UNDEFINED;
+  Eint method, ParticleMassMethod = INT_UNDEFINED, MustRefineMethod = INT_UNDEFINED;
   bool ParticleFlaggingOn = false;
 
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -168,7 +168,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
 
     int Count;
     int stat;
-    MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
     MPI_Datatype DataTypeByte = MPI_BYTE;
     Eint sizeof_twoint = sizeof(two_int);
 
@@ -346,7 +346,8 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
       TotalNumberOfCells += size;
     }  // ENDFOR grids
 
-    ProcessorsPerLoop = Eint(CELLS_PER_LOOP / (TotalNumberOfCells / NumberOfProcessors));
+    const Eint cells_per_proc = enzo::max<Eint>(TotalNumberOfCells / NumberOfProcessors, 1);
+    ProcessorsPerLoop = Eint(CELLS_PER_LOOP / cells_per_proc);
     ProcessorsPerLoop = enzo::min(enzo::max(ProcessorsPerLoop, 1), NumberOfProcessors);
     //    ProcessorsPerLoop = NumberOfProcessors;
 

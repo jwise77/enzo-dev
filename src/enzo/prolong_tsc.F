@@ -61,8 +61,8 @@ c
           do i=1, ddim1
             x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
             i1 = int(x,IKIND) + 1
-            dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))
-            dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))
+            dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
+            dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
             dx0 = 1._RKIND - dxp - dxm
             dest(i,1,1) = source(i1-1,1,1)*dxm +
      &                    source(i1  ,1,1)*dx0 +
@@ -76,14 +76,14 @@ c
           do j=1, ddim2
             y = (REAL(j+start2,RKIND)-0.5_RKIND)*fact2 + 0.5_RKIND
             j1 = int(y,IKIND) + 1
-            dym = 0.5_RKIND*(        -y+REAL(j1,RKIND))
-            dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))
+            dym = 0.5_RKIND*(        -y+REAL(j1,RKIND))**2
+            dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))**2
             dy0 = 1._RKIND - dyp - dym
             do i=1, ddim1
               x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
               i1 = int(x,IKIND) + 1
-              dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))
-              dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))
+              dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
+              dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
               dx0 = 1._RKIND - dxp - dxm
               dest(i,j,1) = source(i1-1,j1-1,1)*dxm*dym +
      &                      source(i1  ,j1-1,1)*dx0*dym +

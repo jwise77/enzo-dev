@@ -47,7 +47,7 @@ Eint EnzoVector::exchange() {
   // some local variables
   Eint i, j, k, l, idx;
   int myrank;
-  MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype FDataType = enzo::mpi_type<Real>();
   Eint x0len = Nx0 + Ng0l + Ng0r;
   Eint x1len = Nx1 + Ng1l + Ng1r;
   Eint x2len = Nx2 + Ng2l + Ng2r;
@@ -701,7 +701,7 @@ Eint EnzoVector::exchange_component(Eint ivar) {
   // some local variables
   Eint i, j, k, idx;
   int myrank;
-  MPI_Datatype FDataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype FDataType = enzo::mpi_type<Real>();
   Eint x0len = Nx0 + Ng0l + Ng0r;
   Eint x1len = Nx1 + Ng1l + Ng1r;
   Eint x2len = Nx2 + Ng2l + Ng2r;

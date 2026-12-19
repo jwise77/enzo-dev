@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <cstdint>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -178,6 +180,16 @@ Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], Eint T
 
     /* Post receives */
 
+    std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(EndGrid - StartGrid), 0);
+    if (RandomForcing) {  //AK
+      for (i = StartGrid; i < EndGrid; i++) {
+        if (Grids[i]->GridData->ReturnProcessorNumber() != RootProcessors[i]) {
+          Grids[i]->GridData->AppendForcingToBaryonFields();
+          appended_forcing[static_cast<std::size_t>(i - StartGrid)] = 1;
+        }
+      }
+    }
+
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -192,8 +204,6 @@ Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], Eint T
 
     for (i = StartGrid; i < EndGrid; i++)
       if (Grids[i]->GridData->ReturnProcessorNumber() != RootProcessors[i]) {
-        if (RandomForcing)  //AK
-          Grids[i]->GridData->AppendForcingToBaryonFields();
         Grids[i]->GridData->CommunicationMoveGrid(RootProcessors[i], TRUE);
       }
 
@@ -206,8 +216,7 @@ Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], Eint T
 
     for (i = StartGrid; i < EndGrid; i++) {
       Grids[i]->GridData->SetProcessorNumber(RootProcessors[i]);
-      if (RandomForcing)  //AK
-
+      if (appended_forcing[static_cast<std::size_t>(i - StartGrid)])  //AK
         Grids[i]->GridData->RemoveForcingFromBaryonFields();
     }
 

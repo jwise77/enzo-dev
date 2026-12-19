@@ -34,7 +34,7 @@ Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
                MAX_NUMBER_OF_BARYON_FIELDS);
   }
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   if (BaryonField[slot] != NULL) {
     this->FreeBaryonFieldSlot(slot);

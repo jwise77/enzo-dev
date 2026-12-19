@@ -658,11 +658,11 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
             } else if (InitStyle == 2 && GridRank > 1) {
               Pos = (Real)(j - GridStartIndex[1]) / (GridDimension[1] - 2 * NumberOfGhostZones) *
                         (GridRightEdge[1] - GridLeftEdge[1]) +
-                    GridLeftEdge[1] + 0.5 * CellWidth[1][i];
+                    GridLeftEdge[1] + 0.5 * CellWidth[1][j];
             } else if (InitStyle == 3 && GridRank > 2) {
               Pos = (Real)(k - GridStartIndex[2]) / (GridDimension[2] - 2 * NumberOfGhostZones) *
                         (GridRightEdge[2] - GridLeftEdge[2]) +
-                    GridLeftEdge[2] + 0.5 * CellWidth[2][i];
+                    GridLeftEdge[2] + 0.5 * CellWidth[2][k];
             }
             Amp = sin(2 * pi * Pos);
 
@@ -812,12 +812,12 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
                   Pos = (Real)(j - GridStartIndex[1]) /
                             (GridDimension[1] - 2 * NumberOfGhostZones) *
                             (GridRightEdge[1] - GridLeftEdge[1]) +
-                        GridLeftEdge[1] + 0.5 * CellWidth[1][i];
+                        GridLeftEdge[1] + 0.5 * CellWidth[1][j];
                 } else if (InitStyle == 3 && GridRank > 2) {
                   Pos = (Real)(k - GridStartIndex[2]) /
                             (GridDimension[2] - 2 * NumberOfGhostZones) *
                             (GridRightEdge[2] - GridLeftEdge[2]) +
-                        GridLeftEdge[2] + 0.5 * CellWidth[2][i];
+                        GridLeftEdge[2] + 0.5 * CellWidth[2][k];
                 }
                 Amp = sin(2 * pi * Pos);
                 //Amp = (which == 0)?-1:1;
@@ -826,6 +826,7 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
                   MagneticField[B2num][index] += PerturbAmplitude * Right[5][wave] * Amp;
                 if (field == B3num)
                   MagneticField[B3num][index] += PerturbAmplitude * Right[6][wave] * Amp;
+                break;
 
                 //Characteristics: Step Function
               case 80:

@@ -131,6 +131,9 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     enzo::print("Opening ./be.dat\n");
     FILE *fptr = fopen(filename, "r");
+    if (fptr == NULL) {
+      ENZO_VFAIL("Grid_CollapseMHD3DInitializeGrid: cannot open {}\n", filename);
+    }
     char line[MAX_LINE_LENGTH];
     for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
@@ -152,6 +155,9 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   if (sphere_type[0] == 5) {
     filename = "sit.dat";
     FILE *fptr = fopen(filename, "r");
+    if (fptr == NULL) {
+      ENZO_VFAIL("Grid_CollapseMHD3DInitializeGrid: cannot open {}\n", filename);
+    }
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
     fgets(line, MAX_LINE_LENGTH, fptr);

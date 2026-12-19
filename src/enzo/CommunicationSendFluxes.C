@@ -73,7 +73,7 @@ Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields, E
 
 #ifdef USE_MPI
 
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
 
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();

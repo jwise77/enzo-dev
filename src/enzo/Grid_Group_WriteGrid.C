@@ -249,16 +249,6 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
       enzo::print(log_fptr, "  File {}\n", groupfilename);
     if (io_log)
       enzo::print(log_fptr, "  Group {}\n", name);
-
-    /* 
-    char *procmap = new char[MAX_LINE_LENGTH];
-    strcpy(procmap, base_name);
-    strcat(procmap, ".procmap");
-    procmap_fptr = fopen(procmap, "a");
-    fprintf(procmap_fptr, "%8" ISYM"  %s  Grid%8.8" ISYM"\n", grid_id, procfilename, grid_id);
-    fclose(procmap_fptr);
-    delete [] procmap;
-*/
   }
 
   /* Open HDF file for writing. */
@@ -781,7 +771,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           if (io_log)
             enzo::print(log_fptr, "H5Dcreate with Name = {}\n", DataLabelN[field]);
 
-          dset_id = H5Dcreate(file_id, DataLabelN[field], file_type_id, file_dsp_id, H5P_DEFAULT);
+          dset_id = H5Dcreate(group_id, DataLabelN[field], file_type_id, file_dsp_id, H5P_DEFAULT);
           if (io_log)
             enzo::print(log_fptr, "H5Dcreate id: {}\n", dset_id);
           if (dset_id == h5_error) {
@@ -791,7 +781,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
           /* set datafield name and units, etc. */
 
           WriteStringAttr(dset_id, "Label", DataLabelN[field], log_fptr);
-          WriteStringAttr(dset_id, "Units", NULL, log_fptr);
+          WriteStringAttr(dset_id, "Units", "None", log_fptr);
           WriteStringAttr(dset_id, "Format", "e10.4", log_fptr);
           WriteStringAttr(dset_id, "Geometry", "Cartesian", log_fptr);
 

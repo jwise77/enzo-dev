@@ -189,7 +189,7 @@ Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level, TopGrid
   if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
 
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
 
     /* allocate a seperate buffer (include one increase spot for the
        integrated star formation) */

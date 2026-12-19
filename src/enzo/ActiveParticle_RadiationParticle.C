@@ -114,6 +114,9 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
    * First lets see if its time to create this particle yet 
    * If a particle is ready mark it as alive
    */
+#ifdef TRANSFER
+  bool any_node_active = false;
+#endif
   while (node != NULL) {
     // creation time is given w.r.t. the current time
     if (current_redshift > node->Redshift) {
@@ -140,37 +143,41 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
       } else {
         node->Create = true;
       }
-      /* Set up radiative transfer variables */
 #ifdef TRANSFER
-      if (CallEvolvePhotons) {
-        const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
-        ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
-        RadiationSourceEntry *source;
-        ActiveParticleType_RadiationParticle *ThisParticle;
-        for (ipart = 0; ipart < nParticles; ipart++) {
-          if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-            ThisParticle =
-                static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
-            source = ThisParticle->RadiationSourceInitialize();
-            source->LifeTime = RadiationLifetime;
-            source->Luminosity = RadiationPhotonsPerSecond * LConv;
-            source->EnergyBins = RadiationSEDNumberOfBins;
-            source->Energy = new Real[RadiationSEDNumberOfBins];
-            source->SED = new Real[RadiationSEDNumberOfBins];
-            source->Type = Isotropic;  //Can be Isotropic, Beamed or Episodic
-            source->IsActiveParticle = true;
-            for (Eint j = 0; j < RadiationSEDNumberOfBins; j++) {
-              source->Energy[j] = RadiationEnergyBins[j];
-              source->SED[j] = RadiationSED[j];
-            }
-            ActiveParticleHelpers::InsertGlobalRadiationSource(source);
-          }
-        }
-      }
+      any_node_active = true;
 #endif
     }
     node = node->next;
   }
+
+#ifdef TRANSFER
+  if (any_node_active && CallEvolvePhotons) {
+    const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+    nParticles = 0;
+    ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
+    RadiationSourceEntry *source;
+    ActiveParticleType_RadiationParticle *ThisParticle;
+    for (ipart = 0; ipart < nParticles; ipart++) {
+      if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
+        ThisParticle =
+            static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
+        source = ThisParticle->RadiationSourceInitialize();
+        source->LifeTime = RadiationLifetime;
+        source->Luminosity = RadiationPhotonsPerSecond * LConv;
+        source->EnergyBins = RadiationSEDNumberOfBins;
+        source->Energy = new Real[RadiationSEDNumberOfBins];
+        source->SED = new Real[RadiationSEDNumberOfBins];
+        source->Type = Isotropic;  //Can be Isotropic, Beamed or Episodic
+        source->IsActiveParticle = true;
+        for (Eint j = 0; j < RadiationSEDNumberOfBins; j++) {
+          source->Energy[j] = RadiationEnergyBins[j];
+          source->SED[j] = RadiationSED[j];
+        }
+        ActiveParticleHelpers::InsertGlobalRadiationSource(source);
+      }
+    }
+  }
+#endif
 
   if (APDEBUG) {
     ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);

@@ -18,27 +18,5 @@ void flow_trace2(const char *name) {
 }
 
 void print_flow_trace(const char *io, const char *name) {
-  /*
-char line[132];
-const char pad[2] = ".";
-int ll;
- 
-  if (strlen(name)+strlen(io)+flow_trace_level < 132)
-  {
- 
-    line[0] = NULL;
- 
-    for (ll = 0; ll < flow_trace_level; ll++)
-    {
-      strcat(line, pad);
-    }
- 
-    strcat(line, io);
-    strcat(line, name);
- 
-    fprintf(flow_trace_fptr, "%8d : %s\n", flow_trace_level, line);
-  }
-*/
-
   enzo::print(flow_trace_fptr, "{:8d} {}\n", flow_trace_level, name);
 }

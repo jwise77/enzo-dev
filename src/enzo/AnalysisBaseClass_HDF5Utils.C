@@ -123,14 +123,14 @@ void AnalysisBaseClass::HDF5ReadDataset(hid_t group_id, char *dset_name, Real *d
     my_exit(EXIT_FAILURE);
   }
 
-  h5_status = H5Dread(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
+  h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
 
   if (h5_status == h5_error) {
     enzo::print(stderr, "AnalysisBaseClass::HDF5ReadDataset, cannot read dataset {}\n", dset_name);
     my_exit(EXIT_FAILURE);
   }
   if (debug)
-    enzo::print(stderr, "AnalysisBaseClass::HDF5ReadDataset, successfully wrote {}.\n", dset_name);
+    enzo::print(stderr, "AnalysisBaseClass::HDF5ReadDataset, successfully read {}.\n", dset_name);
   h5_status = H5Dclose(dset_id);
 
   if (h5_status == h5_error) {

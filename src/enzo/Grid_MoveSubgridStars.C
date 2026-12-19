@@ -38,7 +38,7 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
   }
   /* If there are no stars to move, we're done. */
 
-  if (NumberOfStars == 0 || NumberOfSubgrids == 0)
+  if ((NumberOfStars == 0 && AllLocal == TRUE) || NumberOfSubgrids == 0)
     return SUCCESS;
 
   Star *cstar, *MoveStar;
@@ -51,7 +51,8 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
 
   /* Error check. */
 
-  if (BaryonField[NumberOfBaryonFields] == NULL && MyProcessorNumber == ProcessorNumber) {
+  if (NumberOfStars > 0 && BaryonField[NumberOfBaryonFields] == NULL &&
+      MyProcessorNumber == ProcessorNumber) {
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
@@ -120,7 +121,10 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
 
   for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
     const Eint nmove = StarsToMove[static_cast<std::size_t>(subgrid)];
-    if (ProcessorNumber != ToGrids[subgrid]->ProcessorNumber && nmove > 0) {
+    if (nmove <= 0)
+      continue;
+    const bool same_proc = (ProcessorNumber == ToGrids[subgrid]->ProcessorNumber);
+    if (!same_proc) {
       if (MyProcessorNumber == ProcessorNumber ||
           MyProcessorNumber == ToGrids[subgrid]->ProcessorNumber) {
         grid send_grid;
@@ -137,9 +141,11 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
         send_grid.NumberOfStars = 0;
       }
       ToGrids[subgrid]->NumberOfStars += nmove;
-      if (AllLocal == FALSE && MyProcessorNumber != ProcessorNumber) {
-        this->NumberOfStars -= nmove;
-      }
+    } else if (AllLocal == FALSE && MyProcessorNumber != ProcessorNumber) {
+      ToGrids[subgrid]->NumberOfStars += nmove;
+    }
+    if (AllLocal == FALSE && MyProcessorNumber != ProcessorNumber) {
+      this->NumberOfStars -= nmove;
     }
   }
 

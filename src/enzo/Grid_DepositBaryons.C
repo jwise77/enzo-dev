@@ -517,7 +517,7 @@ Eint grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 #ifdef USE_MPI
 
     MPI_Status status;
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
 
     double time1 = MPI_Wtime();
 

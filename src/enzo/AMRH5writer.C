@@ -66,6 +66,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
       enzo::print(stderr,
                   "AMRHDF5Writer: Only relative refinement factors of 2,2,2 are supported yet. \n");
       error = true;
+      return;
     }
   }
 
@@ -74,6 +75,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   if (fileId < 0) {
     enzo::print(stderr, "Can't open file {} for writing.\n", fileName);
     error = true;
+    return;
   }
 
   /* Write time data to a text file */
@@ -92,7 +94,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   Eint iField = 0;
   char **HDF5_FieldNames = new char *[NumberOfAllFields];
   for (i = 0; i < NumberOfAllFields; i++)
-    HDF5_FieldNames[i] = new char[64];
+    HDF5_FieldNames[i] = new char[64]();
 
   if (ParticlesOn == TRUE) {
     for (i = 0; i < 3; i++)
@@ -138,6 +140,10 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   if ((index_file = fopen(str, "w")) == NULL) {
     enzo::print(stderr, "Error opening movie index file {}\n", str);
     error = true;
+    for (i = 0; i < NumberOfAllFields; i++)
+      delete[] HDF5_FieldNames[i];
+    delete[] HDF5_FieldNames;
+    return;
   }
 
   // The pi header is to test the endian since this is a binary
@@ -167,7 +173,11 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
     else
       fptr = fopen("MovieTimes.dat", "a");
 
-    assert(fptr != NULL);
+    if (fptr == NULL) {
+      enzo::print(stderr, "AMRHDF5Writer: Error opening MovieTimes.dat.\n");
+      error = true;
+      return;
+    }
 
     if (overwrite)
       enzo::print(fptr, "# {:>10s} {:>20s} {:>20s}\n", "Cycle", "Time", "Redshift");

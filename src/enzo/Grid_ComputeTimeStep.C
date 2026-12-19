@@ -523,24 +523,16 @@ Real grid::ComputeTimeStep() {
     if (HydroMethod == MHD_Li) {
       /* 1.5) Calculate minimum dt due to MHD: Maximum Fast MagnetoSonic Shock Speed */
 
-      //Cosmos nees this, for some reason.
-      if (GridRank < 3) {
-        if (CellWidth[2] == NULL)
-          CellWidth[2] = new FLOAT;
-        CellWidth[2][0] = 1.0;
-        if (GridRank < 2) {
-          if (CellWidth[1] == NULL)
-            CellWidth[1] = new FLOAT;
-          CellWidth[1][0] = 1.0;
-        }
-      }
+      FLOAT dummy_dy = 1.0, dummy_dz = 1.0;
+      FLOAT *dy_ptr = (CellWidth[1] != NULL) ? CellWidth[1] : &dummy_dy;
+      FLOAT *dz_ptr = (CellWidth[2] != NULL) ? CellWidth[2] : &dummy_dz;
       Eint Rank_Hack = 3;  //MHD needs a 3d timestep always.
       FORTRAN_NAME(mhd_dt)(
           BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num], BaryonField[Vel1Num],
           BaryonField[Vel2Num], BaryonField[Vel3Num], BaryonField[DensNum], pressure_field, &Gamma,
-          &dtMHD, CellWidth[0], CellWidth[1], CellWidth[2], GridDimension, GridDimension + 1,
-          GridDimension + 2, &Rank_Hack, GridStartIndex, GridEndIndex, GridStartIndex + 1,
-          GridEndIndex + 1, GridStartIndex + 2, GridEndIndex + 2, BaryonField[TENum]);
+          &dtMHD, CellWidth[0], dy_ptr, dz_ptr, GridDimension, GridDimension + 1, GridDimension + 2,
+          &Rank_Hack, GridStartIndex, GridEndIndex, GridStartIndex + 1, GridEndIndex + 1,
+          GridStartIndex + 2, GridEndIndex + 2, BaryonField[TENum]);
 
       dtMHD *= CourantSafetyNumber;
       dtMHD *= afloat;
@@ -659,20 +651,20 @@ Real grid::ComputeTimeStep() {
           temp1 = cs2 + B2 / rho;
 
           ca2 = Bx * Bx / rho;
-          cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+          cf2 = 0.5 * (temp1 + sqrt(enzo::max(temp1 * temp1 - 4.0 * cs2 * ca2, Real(0.0))));
           cf = sqrt(cf2);
           v_signal_x = (cf + fabs(vx));
 
           if (GridRank > 1) {
             ca2 = By * By / rho;
-            cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+            cf2 = 0.5 * (temp1 + sqrt(enzo::max(temp1 * temp1 - 4.0 * cs2 * ca2, Real(0.0))));
             cf = sqrt(cf2);
             v_signal_y = (cf + fabs(vy));
           }
 
           if (GridRank > 2) {
             ca2 = Bz * Bz / rho;
-            cf2 = 0.5 * (temp1 + sqrt(temp1 * temp1 - 4.0 * cs2 * ca2));
+            cf2 = 0.5 * (temp1 + sqrt(enzo::max(temp1 * temp1 - 4.0 * cs2 * ca2, Real(0.0))));
             cf = sqrt(cf2);
             v_signal_z = (cf + fabs(vz));
           }

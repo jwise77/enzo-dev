@@ -48,6 +48,7 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
   iden = schema.find_or_zero(Density);
   ivx = schema.find_or_zero(Velocity1);
   ivy = schema.find_or_zero(Velocity2);
+  ivz = schema.find_or_zero(Velocity3);
   ietot = schema.find_or_zero(TotalEnergy);
   if (DualEnergyFormalism) {
     ieint = schema.find_or_zero(InternalEnergy);
@@ -55,6 +56,7 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
   if (HydroMethod == MHD_RK) {
     iBx = schema.find_or_zero(Bfield1);
     iBy = schema.find_or_zero(Bfield2);
+    iBz = schema.find_or_zero(Bfield3);
   }
 
   /* Return if this doesn't concern us. */
@@ -164,7 +166,7 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
           FLOAT delx = radius * 0.1;
 
           Real r = sqrt(x * x + y * y);
-          Real theta = atan(y / x);
+          Real theta = atan2(y, x);
 
           Real vx = r * sin(theta);
           Real vy = r * cos(theta);
@@ -204,7 +206,7 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
             Bnaught = InitialBField * sin(2 * pi * x);
 
           BaryonField[iBz][n] = Bnaught;
-          BaryonField[ietot][n] += 0.5 * pow(Bnaught, 2) / rho;
+          BaryonField[ietot][n] += 0.5 * pow(Bnaught, 2) / rhoActual;
         }
 
       }  // end loop over grid
@@ -231,8 +233,13 @@ Eint grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
 
           //BaryonField[iden][igrid] += drho;
 
+          const Real old_ke = 0.5 * (BaryonField[ivx][igrid] * BaryonField[ivx][igrid] +
+                                     BaryonField[ivy][igrid] * BaryonField[ivy][igrid]);
           BaryonField[ivx][igrid] += dvx;
           BaryonField[ivy][igrid] += dvy;
+          const Real new_ke = 0.5 * (BaryonField[ivx][igrid] * BaryonField[ivx][igrid] +
+                                     BaryonField[ivy][igrid] * BaryonField[ivy][igrid]);
+          BaryonField[ietot][igrid] += (new_ke - old_ke);
         }
       }
     }

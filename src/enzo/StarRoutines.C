@@ -167,6 +167,7 @@ Star::Star(StarBuffer buffer) {
   deltaZ = buffer.deltaZ;
   last_accretion_rate = buffer.last_accretion_rate;
   NotEjectedMass = buffer.NotEjectedMass;
+  AddedEmissivity = buffer.AddedEmissivity;
   FeedbackFlag = buffer.FeedbackFlag;
   Identifier = buffer.Identifier;
   level = buffer.level;

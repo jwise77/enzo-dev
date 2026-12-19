@@ -209,7 +209,8 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
     /* Look-up temperature and compute temperature bins to interpolate from. */
 
     temp = enzo::min(enzo::max(temp, temp1), temp2 * 0.999);
-    j = Eint((temp - temp1) / deltemp);
+    j = enzo::min(enzo::max(Eint((temp - temp1) / deltemp), Eint(0)),
+                  static_cast<Eint>(NumberOfTemperatureBins) - 2);
     frac = (temp - (temp1 + j * deltemp)) / deltemp;
 
     if (frac < -0.01 || frac > 1.01) {
@@ -221,7 +222,7 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
        by n_e * n_H (assuming complete ionization!),
        in units of 10^-23 erg cm^-3 s^-1. */
 
-    xray_emissivity[i] = TotalEmissivity[j] * frac + TotalEmissivity[j + 1] * (1.0 - frac);
+    xray_emissivity[i] = TotalEmissivity[j] * (1.0 - frac) + TotalEmissivity[j + 1] * frac;
     xray_emissivity[i] *= ne * nH;
     xray_emissivity[i] = enzo::max(xray_emissivity[i], 1e-20);
   }

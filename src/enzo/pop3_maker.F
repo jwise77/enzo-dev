@@ -169,6 +169,7 @@ c              Create a star particle
 c
               call pop3_properties(starmass, lum, lifetime)
 
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
               if (iradtrans .eq. 0) then
                 mp_val  = 0._RKIND
@@ -211,7 +212,6 @@ c     &                           tdp(ii)*t1,d(i,j,k)*d1,z,metalf(ii)
 c
 c              Do not generate more star particles than available
 c
-              if (ii .eq. nmax) goto 20
 c
    10         continue
 c

@@ -128,11 +128,17 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       FILE *fptr = fopen("cool_rates.out", "w");
+      if (fptr == NULL) {
+        ENZO_FAIL("InitializeEquilibriumCoolData: cannot open cool_rates.out for writing.");
+      }
+      const Real inv_bins = (CoolData.NumberOfTemperatureBins > 1)
+                                ? Real(1.0) / Real(CoolData.NumberOfTemperatureBins - 1)
+                                : Real(0.0);
       for (index = 0; index < CoolData.NumberOfTemperatureBins; index++)
         enzo::print(fptr, "{:g} {:g}\n",
                     log10(CoolData.TemperatureStart) +
                         (log10(CoolData.TemperatureEnd) - log10(CoolData.TemperatureStart)) *
-                            Real(index) / Real(CoolData.NumberOfTemperatureBins - 1),
+                            Real(index) * inv_bins,
                     CoolData.EquilibriumRate[index]);
       fclose(fptr);
     }  // end rootgrid if

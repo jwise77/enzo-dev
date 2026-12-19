@@ -1732,3 +1732,19 @@ void grid::CommitBaryonSubsetFromHost(const Eint *field_indices, Eint count) {
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);
 }
+
+void grid::CreateDensitySquaredField() {
+  if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
+    ENZO_FAIL("CreateDensitySquaredField: MAX_NUMBER_OF_BARYON_FIELDS exceeded.");
+  }
+  Eint size = 1;
+  for (Eint dim = 0; dim < GridRank; dim++) {
+    size *= GridDimension[dim];
+  }
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+  this->EnsureBaryonSlabCapacity(NumberOfBaryonFields + 1, size, NumberOfBaryonFields);
+  for (Eint i = 0; i < size; i++) {
+    BaryonField[NumberOfBaryonFields][i] = BaryonField[0][i] * BaryonField[0][i];
+  }
+  FieldType[NumberOfBaryonFields++] = Density;
+}

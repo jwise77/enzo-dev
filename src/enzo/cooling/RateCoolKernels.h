@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
@@ -693,17 +694,11 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   if (p.ispecies > 1) {
     const Real nH2 = Real(0.5) * (H2I + H2II);
     const Real nother = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
-    Real gamma2 = Real(2.5);
-    if (nH2 / nother > Real(1.0e-3)) {
-      const Real x = Real(6100.0) / tgas;
-      if (x <= Real(10.0)) {
-        const Real ex = enzo::exp(x);
-        const Real exm1 = ex - Real(1.0);
-        gamma2 = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
-      }
+    const Real gamma2 = enzo::eos::compute_h2_gamma_eff(tgas, nother, nH2, p.gamma);
+    const Real gm1 = p.gamma - Real(1.0);
+    if (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon) {
+      tgas = tgas * (gamma2 - Real(1.0)) / gm1;
     }
-    gamma2 = Real(1.0) + (nH2 + nother) / (nH2 * gamma2 + nother / (p.gamma - Real(1.0)));
-    tgas = tgas * (gamma2 - Real(1.0)) / (p.gamma - Real(1.0));
   }
 
   const Real tgasold = (iter == 1) ? tgas : tgasold_in;

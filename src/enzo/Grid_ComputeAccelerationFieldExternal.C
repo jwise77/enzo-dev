@@ -640,18 +640,24 @@ Eint grid::ComputeAccelerationFieldExternal() {
       for (dim = 0; dim < GridRank; dim++) {
         n = 0;
         for (Eint k = 0; k < GridDimension[2]; k++) {
-          z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
-          zpos = z - zc;
-
-          if (dim == 2 && HydroMethod == Zeus_Hydro)
-            zpos -= 0.5 * CellWidth[2][k];
+          if (GridRank > 2) {
+            z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
+            zpos = z - zc;
+            if (dim == 2 && HydroMethod == Zeus_Hydro)
+              zpos -= 0.5 * CellWidth[2][k];
+          } else {
+            zpos = 0.0;
+          }
 
           for (Eint j = 0; j < GridDimension[1]; j++) {
-            y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
-            ypos = y - yc;
-
-            if (dim == 1 && HydroMethod == Zeus_Hydro)
-              ypos -= 0.5 * CellWidth[1][j];
+            if (GridRank > 1) {
+              y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
+              ypos = y - yc;
+              if (dim == 1 && HydroMethod == Zeus_Hydro)
+                ypos -= 0.5 * CellWidth[1][j];
+            } else {
+              ypos = 0.0;
+            }
 
             for (Eint i = 0; i < GridDimension[0]; i++, n++) {
               x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -671,13 +677,13 @@ Eint grid::ComputeAccelerationFieldExternal() {
               }
               g = GravConst * M / enzo::pow(r * LengthUnits, 2);
               g /= AccelerationUnits;
-              if (dim == 0) {
+              if (dim == 0 && AccelerationField[0] != NULL) {
                 AccelerationField[0][n] += -g * xpos / r;
               }
-              if (dim == 1) {
+              if (dim == 1 && AccelerationField[1] != NULL) {
                 AccelerationField[1][n] += -g * ypos / r;
               }
-              if (dim == 2) {
+              if (dim == 2 && AccelerationField[2] != NULL) {
                 AccelerationField[2][n] += -g * zpos / r;
               }
             }
@@ -685,28 +691,32 @@ Eint grid::ComputeAccelerationFieldExternal() {
         }
       }
 
-      for (Eint i = 0; i < NumberOfParticles; i++) {
-        x = ParticlePosition[0][i];
-        y = ParticlePosition[1][i];
-        z = ParticlePosition[2][i];
-        xpos = x - xc;
-        ypos = y - yc;
-        zpos = z - zc;
-        r = sqrt(xpos * xpos + ypos * ypos + zpos * zpos);
-        r = enzo::max(r, CellWidth[0][0]);
+      if (ParticleAcceleration[0] != NULL) {
+        for (Eint i = 0; i < NumberOfParticles; i++) {
+          x = ParticlePosition[0][i];
+          y = (GridRank > 1) ? ParticlePosition[1][i] : FLOAT(0.0);
+          z = (GridRank > 2) ? ParticlePosition[2][i] : FLOAT(0.0);
+          xpos = x - xc;
+          ypos = (GridRank > 1) ? (y - yc) : FLOAT(0.0);
+          zpos = (GridRank > 2) ? (z - zc) : FLOAT(0.0);
+          r = sqrt(xpos * xpos + ypos * ypos + zpos * zpos);
+          r = enzo::max(r, CellWidth[0][0]);
 
-        if (r < rvir / LengthUnits) {
-          x1 = r * LengthUnits / rs;
-          M = 4.0 * pi * rhoc * enzo::pow(rs, 3) * (log(1.0 + x1) - x1 / (1.0 + x1));
-        } else {
-          M = Mvir;
+          if (r < rvir / LengthUnits) {
+            x1 = r * LengthUnits / rs;
+            M = 4.0 * pi * rhoc * enzo::pow(rs, 3) * (log(1.0 + x1) - x1 / (1.0 + x1));
+          } else {
+            M = Mvir;
+          }
+          g = GravConst * M / enzo::pow(r * LengthUnits, 2);
+          g /= AccelerationUnits;
+
+          ParticleAcceleration[0][i] += -g * xpos / r;
+          if (GridRank > 1 && ParticleAcceleration[1] != NULL)
+            ParticleAcceleration[1][i] += -g * ypos / r;
+          if (GridRank > 2 && ParticleAcceleration[2] != NULL)
+            ParticleAcceleration[2][i] += -g * zpos / r;
         }
-        g = GravConst * M / enzo::pow(r * LengthUnits, 2);
-        g /= AccelerationUnits;
-
-        ParticleAcceleration[0][i] += -g * xpos / r;
-        ParticleAcceleration[1][i] += -g * ypos / r;
-        ParticleAcceleration[2][i] += -g * zpos / r;
       }
 
     }  // end if (ExternalGravity == 1)

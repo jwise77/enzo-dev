@@ -118,7 +118,7 @@ Eint grid::PhotonTestInitializeGrid(
   std::vector<Real> density_vec, HII_vec, HeII_vec, HeIII_vec, Temperature_vec;
   if (ReadData && DensityFilename != NULL) {
     hsize_t OutDims[MAX_DIMENSION];
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
+    for (dim = 0; dim < GridRank; dim++)
       OutDims[GridRank - dim - 1] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
 
     auto read_profile_hdf5 = [&](const char *filename, std::vector<Real> &out_vec,
@@ -128,12 +128,13 @@ Eint grid::PhotonTestInitializeGrid(
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         char buf[MAX_LINE_LENGTH];
         std::snprintf(buf, sizeof(buf), "%s", filename);
-        char *saveptr = NULL;
-        char *data_filename = strtok_r(buf, "/", &saveptr);
-        char *dataset_name = strtok_r(NULL, "/", &saveptr);
-        if (data_filename == NULL || dataset_name == NULL) {
+        char *slash = strrchr(buf, '/');
+        if (slash == NULL || slash == buf || slash[1] == '\0') {
           ENZO_VFAIL("Invalid {} profile specification '{}'.\n", label, filename);
         }
+        *slash = '\0';
+        char *data_filename = buf;
+        char *dataset_name = slash + 1;
         hid_t file_id = H5Fopen(data_filename, H5F_ACC_RDONLY, H5P_DEFAULT);
         if (file_id == -1) {
           ENZO_VFAIL("Error opening {} field.", label);

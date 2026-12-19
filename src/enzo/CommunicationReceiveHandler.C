@@ -336,26 +336,34 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
         } else if (nwave > 1) {
           Eint failed_idx = -1;
           enzo_omp::ScopedNestedGuard recv_guard(nwave, 1);
+          enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 1)
 #endif
           for (Eint wi = 0; wi < nwave; wi++) {
             const Eint ridx = wave[wi];
-            if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
-                FAIL) {
+            exc_guard.run([&]() -> Eint {
+              if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
+                  FAIL) {
 #ifdef _OPENMP
 #pragma omp critical
 #endif
-              {
-                if (failed_idx < 0 || ridx < failed_idx) {
-                  failed_idx = ridx;
+                {
+                  if (failed_idx < 0 || ridx < failed_idx) {
+                    failed_idx = ridx;
+                  }
                 }
+                return FAIL;
               }
-            }
+              return SUCCESS;
+            });
           }
-          if (failed_idx >= 0) {
-            ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
-                       CommunicationReceiveCallType[failed_idx])
+          if (exc_guard.check_or_rethrow() == FAIL || failed_idx >= 0) {
+            if (failed_idx >= 0) {
+              ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
+                         CommunicationReceiveCallType[failed_idx])
+            }
+            ENZO_FAIL("Error in CommunicationReceiveHandler parallel receive wave.\n");
           }
           for (Eint wi = 0; wi < nwave; wi++) {
             CommunicationReceiveGridOne[wave[wi]] = NULL;

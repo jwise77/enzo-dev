@@ -33,9 +33,15 @@ Eint grid::OldStarFeedback() {
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-      FAIL)  ///this or thisgrid
-    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  if (UseMHD) {
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num) == FAIL)
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  } else {
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL)
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  }
 
   //ClusterSMBHBCG is M_* here
   //EllipticalGalaxyRe is Re in kpc
@@ -80,13 +86,30 @@ Eint grid::OldStarFeedback() {
         rho_star =
             ClusterSMBHBCG * SolarMass * 1.0e11 * a /
             (2.0 * pi * r * enzo::pow((r + a) * LengthUnits, 3));  //both r and a are in code units
-        BaryonField[TENum][GRIDINDEX_NOGHOST(i, j, k)] +=
+        const Eint idx = GRIDINDEX_NOGHOST(i, j, k);
+        const Real old_rho = BaryonField[DensNum][idx];
+        const Real drho =
+            rho_star * (dtFixed * TimeUnits) * OldStarFeedbackAlpha * 1.0e-19 / DensityUnits;
+        const Real new_rho = old_rho + drho;
+        const Real dE_vol =
             (0.000475 * rho_star * (dtFixed * TimeUnits) * SNIaFeedbackEnergy  //SNIa
              + rho_star * (dtFixed * TimeUnits) * OldStarFeedbackAlpha * 1.0e-19 *
                    enzo::pow(300.0 * 1.0e5, 2))  //Stellar
-            / (EnergyUnits * BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)]);
-        BaryonField[DensNum][GRIDINDEX_NOGHOST(i, j, k)] +=
-            rho_star * (dtFixed * TimeUnits) * OldStarFeedbackAlpha * 1.0e-19 / DensityUnits;
+            / EnergyUnits;
+        Real b2_half = Real(0.0);
+        if (UseMHD && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
+          const Real bx = BaryonField[B1Num][idx];
+          const Real by = BaryonField[B2Num][idx];
+          const Real bz = BaryonField[B3Num][idx];
+          b2_half = Real(0.5) * (bx * bx + by * by + bz * bz);
+        }
+        const Real te_hydro_old =
+            (old_rho > Real(0.0)) ? (BaryonField[TENum][idx] - b2_half / old_rho) : Real(0.0);
+        BaryonField[TENum][idx] = (old_rho * te_hydro_old + dE_vol) / new_rho + b2_half / new_rho;
+        if (DualEnergyFormalism && GENum >= 0) {
+          BaryonField[GENum][idx] = (old_rho * BaryonField[GENum][idx] + dE_vol) / new_rho;
+        }
+        BaryonField[DensNum][idx] = new_rho;
       }
 
   return SUCCESS;

@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <cstdint>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -182,6 +184,17 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
       /* Post receives */
 
       CommunicationReceiveIndex = 0;
+      std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids[lvl]), 0);
+      if (RandomForcing) {  //AK
+        index = index2;
+        for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
+          if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
+            Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
+            appended_forcing[static_cast<std::size_t>(i)] = 1;
+          }
+        }
+      }
+
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
@@ -200,8 +213,6 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
       index = index2;
       for (i = 0; i < NumberOfGrids[lvl]; i++, index++)
         if (Grids[lvl][i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[index]) {
-          if (RandomForcing)  //AK
-            Grids[lvl][i]->GridData->AppendForcingToBaryonFields();
           Grids[lvl][i]->GridData->CommunicationMoveGrid(NewProcessorNumber[index], FALSE, FALSE,
                                                          TRUE);
         }
@@ -216,7 +227,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
       index = index2;
       for (i = 0; i < NumberOfGrids[lvl]; i++, index++) {
         Grids[lvl][i]->GridData->SetProcessorNumber(NewProcessorNumber[index]);
-        if (RandomForcing)  //AK
+        if (appended_forcing[static_cast<std::size_t>(i)])  //AK
           Grids[lvl][i]->GridData->RemoveForcingFromBaryonFields();
       }
 

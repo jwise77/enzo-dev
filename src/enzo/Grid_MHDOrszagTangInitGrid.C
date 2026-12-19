@@ -118,7 +118,7 @@ Eint grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0
           BaryonField[TENum][index] = TotalEnergy / DensityIn;
         }
         if (DualEnergyFormalism)
-          BaryonField[GENum][index] = GasEnergy;
+          BaryonField[GENum][index] = GasEnergy / DensityIn;
         BaryonField[Vel1Num][index] = Vx;
         BaryonField[Vel2Num][index] = Vy;
         BaryonField[Vel3Num][index] = 0.0;

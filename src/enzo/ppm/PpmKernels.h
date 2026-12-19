@@ -611,7 +611,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
   }
 
   /* intpos.F (W-reconstruction positivity limiting when iconsrec == 0 && iposrec == 1) */
-  if (sp.cons_rec == 0 && sp.pos_rec == 1 && (i_idx == is_idx || i_idx == is_idx + 1)) {
+  if (sp.cons_rec == 0 && sp.pos_rec == 1) {
     const Real dd_p = pp.dr - pp.dl;
     if (dd_p > Real(0.5) * d_p) {
       const Real drho = Real(0.5) * d_p;
@@ -628,8 +628,9 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
       ula = u_p - Real(0.5) * du_p;
       ura = u_p + Real(0.5) * du_p;
     }
+    const Real dp_p = pp.pr - pp.pl;
     const Real p_lim = p_p * g1i;
-    if (du_p > p_lim) {
+    if (dp_p > p_lim) {
       const Real dp_l = p_lim;
       pla = p_p - Real(0.5) * dp_l;
       pra = p_p + Real(0.5) * dp_l;

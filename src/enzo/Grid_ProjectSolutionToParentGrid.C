@@ -482,11 +482,13 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     }
   } else if (enzo::target::gpu_active()) {
     if (ProcessorNumber == MyProcessorNumber) {
-      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                          enzo::target::AccessMode::kReadWrite);
     }
     if (ParentGrid.ProcessorNumber == MyProcessorNumber &&
         CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-      ParentGrid.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      ParentGrid.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
+                               enzo::target::AccessMode::kReadWrite);
     }
   }
 

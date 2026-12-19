@@ -45,7 +45,7 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
                                    Eint RegionStart[], Eint RegionDim[]) {
 #ifdef USE_MPI
   MPI_Status Status;
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
 
   /* Return if not on processor. */
 

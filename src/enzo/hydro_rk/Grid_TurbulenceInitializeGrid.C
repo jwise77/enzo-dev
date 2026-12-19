@@ -117,7 +117,7 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
   for (dim = 0; dim < GridRank; dim++) {
     TurbulenceVelocity[dim] = new Real[size];
     DrivingField[dim] = new Real[size];
-    for (n = 0; n < activesize; n++) {
+    for (n = 0; n < size; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
       DrivingField[dim][n] = 0.0;
     }
@@ -394,8 +394,8 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     if (level > 0)
       VelocityNormalization = CloudMachNumber;
     enzo::print("Cloud Mach Number = {:g} \n", CloudMachNumber);
-    for (i = 0; i < 3; i++) {
-      for (n = 0; n < activesize; n++) {
+    for (i = 0; i < GridRank; i++) {
+      for (n = 0; n < size; n++) {
         TurbulenceVelocity[i][n] *= VelocityNormalization;
       }
     }
@@ -418,12 +418,16 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
           r = enzo::max(r, 0.1 * CellWidth[0][0]);
 
           if (r < CloudRadius) {
+            const Real old_ke = 0.5 * (BaryonField[ivx][igrid] * BaryonField[ivx][igrid] +
+                                       BaryonField[ivy][igrid] * BaryonField[ivy][igrid] +
+                                       BaryonField[ivz][igrid] * BaryonField[ivz][igrid]);
             BaryonField[ivx][igrid] += TurbulenceVelocity[0][n];
             BaryonField[ivy][igrid] += TurbulenceVelocity[1][n];
             BaryonField[ivz][igrid] += TurbulenceVelocity[2][n];
-            BaryonField[ietot][igrid] +=
-                0.5 * (pow(TurbulenceVelocity[0][n], 2) + pow(TurbulenceVelocity[1][n], 2) +
-                       pow(TurbulenceVelocity[2][n], 2));
+            const Real new_ke = 0.5 * (BaryonField[ivx][igrid] * BaryonField[ivx][igrid] +
+                                       BaryonField[ivy][igrid] * BaryonField[ivy][igrid] +
+                                       BaryonField[ivz][igrid] * BaryonField[ivz][igrid]);
+            BaryonField[ietot][igrid] += (new_ke - old_ke);
           }
         }
       }

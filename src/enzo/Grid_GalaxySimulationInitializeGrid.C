@@ -370,15 +370,22 @@ Eint grid::GalaxySimulationInitializeGrid(
 
           /* Normalize the vector r_perp = unit vector pointing along plane of disk */
 
-          rp_hat[0] = rp_hat[0] / rcyl;
-          rp_hat[1] = rp_hat[1] / rcyl;
-          rp_hat[2] = rp_hat[2] / rcyl;
+          if (rcyl > tiny_number) {
+            rp_hat[0] = rp_hat[0] / rcyl;
+            rp_hat[1] = rp_hat[1] / rcyl;
+            rp_hat[2] = rp_hat[2] / rcyl;
+          } else {
+            rp_hat[0] = 0.0;
+            rp_hat[1] = 0.0;
+            rp_hat[2] = 0.0;
+          }
 
           /* If requested, calculate velocity for CGM halo.
 	   * Will be replaced wtih disk velocity later if appropriate */
           if (UseHaloRotation) {
             /* polar angle as measured from the angular momentum vector*/
-            theta = acos(zheight / r_sph);
+            theta = (r_sph > tiny_number) ? acos(enzo::min(enzo::max(zheight / r_sph, -1.0), 1.0))
+                                          : 0.0;
 
             halo_vmag = RotationScaleVelocity  // code units
                         * enzo::pow(r_sph / RotationScaleRadius, RotationPowerLawIndex);
@@ -569,10 +576,10 @@ Eint grid::GalaxySimulationInitializeGrid(
           }
         }  // if(MultiSpecies)
 
-      }  // end loop over grids
+        if (CRModel)
+          BaryonField[CRNum][n] = BaryonField[DensNum][n] * GalaxySimulationCR;
 
-  if (CRModel)
-    BaryonField[CRNum][n] = BaryonField[DensNum][n] * GalaxySimulationCR;
+      }  // end loop over grids
 
   return SUCCESS;
 

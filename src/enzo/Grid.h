@@ -1159,13 +1159,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* hack: add density squared field to grid (used in ExtractSection). */
 
-  void CreateDensitySquaredField() {
-    Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-    BaryonField[NumberOfBaryonFields] = new Real[size];
-    for (Eint i = 0; i < size; i++)
-      BaryonField[NumberOfBaryonFields][i] = BaryonField[0][i] * BaryonField[0][i];
-    FieldType[NumberOfBaryonFields++] = Density;
-  };
+  void CreateDensitySquaredField();
 
   void PrintBaryonFieldValues(Eint field, Eint index) {
     enzo::print(stdout, "Baryonfield[field = {}][index = {}] = {:g}\n", field, index,

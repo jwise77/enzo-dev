@@ -17,6 +17,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoScratchPool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -60,10 +61,14 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
   for (n = 0; n < MAX_PEAKS; n++)
     OutputAlready[n] = FALSE;
 
+  if (MyProcessorNumber != ProcessorNumber || GridRank != 3)
+    return SUCCESS;
+
   /* Allocate field and compute temperature. */
 
   Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Real *temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
   }
@@ -225,7 +230,5 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
   /* Close file. */
 
   fclose(fptr);
-  delete[] temperature;
-
   return SUCCESS;
 }

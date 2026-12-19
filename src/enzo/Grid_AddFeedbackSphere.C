@@ -298,12 +298,15 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     maxGE = MAX_TEMPERATURE / (TemperatureUnits * (Gamma - 1.0) * 0.6);
 
     for (k = 0; k < GridDimension[2]; k++) {
-      delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
+      delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2])
+                            : FLOAT(0.0);
       if (periodic_axis[2])
         delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
-        dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
+        dely = (GridRank > 1)
+                   ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1])
+                   : FLOAT(0.0);
         if (periodic_axis[1])
           dely = enzo::min(dely, DomainWidth[1] - dely);
 
@@ -391,8 +394,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
 
     Real CellWidthTemp = Real(CellWidth[0][0]);
     i = (Eint)((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidthTemp);
-    j = (Eint)((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidthTemp);
-    k = (Eint)((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidthTemp);
+    j = (GridRank > 1) ? (Eint)((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidthTemp) : 0;
+    k = (GridRank > 2) ? (Eint)((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidthTemp) : 0;
 
     /* Note that we need to inject feedback only for the finest grid the MBH belongs to */
 
@@ -479,7 +482,7 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
         MaximumNoiseAngle = 90.0;  //launching in random direction
 
       //find angles in spherical coordinate; n_L's are already normalized
-      theta = atan(ny_L / nx_L);
+      theta = atan2(ny_L, nx_L);
       phi = acos(nz_L);
       enzo::print("before: n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g})\n", nx_L, ny_L,
                   nz_L, theta, phi);
@@ -635,7 +638,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     index = 0;
 
     for (k = 0; k < GridDimension[2]; k++) {
-      delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
+      delz = (GridRank > 2) ? (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2])
+                            : FLOAT(0.0);
       Eint sz = enzo::sign(delz);
       delz = std::fabs(delz);
       if (periodic_axis[2] && DomainWidth[2] - delz < delz) {
@@ -644,7 +648,8 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
       }
 
       for (j = 0; j < GridDimension[1]; j++) {
-        dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
+        dely = (GridRank > 1) ? (CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1])
+                              : FLOAT(0.0);
         Eint sy = enzo::sign(dely);
         dely = std::fabs(dely);
         if (periodic_axis[1] && DomainWidth[1] - dely < dely) {
@@ -721,12 +726,15 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
                                     kphHMNum, kdissH2IINum);
 
     for (k = 0; k < GridDimension[2]; k++) {
-      delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
+      delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2])
+                            : FLOAT(0.0);
       if (periodic_axis[2])
         delz = enzo::min(delz, DomainWidth[2] - delz);
 
       for (j = 0; j < GridDimension[1]; j++) {
-        dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
+        dely = (GridRank > 1)
+                   ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1])
+                   : FLOAT(0.0);
         if (periodic_axis[1])
           dely = enzo::min(dely, DomainWidth[1] - dely);
 
@@ -810,13 +818,16 @@ Eint grid::AddFeedbackSphere(Star *cstar, Eint level, Real radius, Real DensityU
     index = 0;
 
     for (k = 0; k < GridDimension[2]; k++) {
-      delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2]);
+      delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2])
+                            : FLOAT(0.0);
       if (periodic_axis[2]) {
         delz = enzo::min(delz, DomainWidth[2] - delz);
       }
 
       for (j = 0; j < GridDimension[1]; j++) {
-        dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1]);
+        dely = (GridRank > 1)
+                   ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1])
+                   : FLOAT(0.0);
         if (periodic_axis[1]) {
           dely = enzo::min(dely, DomainWidth[1] - dely);
         }

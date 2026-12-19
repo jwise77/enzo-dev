@@ -82,6 +82,30 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
   Eint int_pos[3];
   if (!enzo_rt::LocateGridCell(new_pos, this->GridLeftEdge, inv_dx_vec, GridStartIndex,
                                GridDimension, int_pos)) {
+    if (RadiativeTransferPeriodicBoundary == TRUE) {
+      bool wrapped = false;
+      for (Eint dim = 0; dim < GridRank; dim++) {
+        const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
+        const FLOAT delta = enzo_rt::PeriodicDomainWrapDelta(new_pos[dim], DomainLeftEdge[dim],
+                                                             DomainRightEdge[dim], width);
+        if (delta != FLOAT(0.0)) {
+          new_pos[dim] += delta;
+          if (dim == 0)
+            ray.SourcePositionX += delta;
+          else if (dim == 1)
+            ray.SourcePositionY += delta;
+          else
+            ray.SourcePositionZ += delta;
+          wrapped = true;
+        }
+      }
+      if (wrapped && enzo_rt::LocateGridCell(new_pos, this->GridLeftEdge, inv_dx_vec,
+                                             GridStartIndex, GridDimension, int_pos)) {
+        DeltaLevel = 0;
+        *MoveToGrid = this;
+        return SUCCESS;
+      }
+    }
     DeltaLevel = -1;
     *MoveToGrid = ParentGrid;
     if (ParentGrid == NULL)

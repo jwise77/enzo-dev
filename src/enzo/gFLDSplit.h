@@ -192,14 +192,11 @@ class gFLDSplit : public virtual ImplicitProblemABC {
   Real intSigESigHeIInu;  // int_{nu0}^{inf} sigma_E(nu)*sigma_HeII(nu)/nu d nu
 
   // access to Enzo data
-  Real *vx;         // x0-directional velocity
-  Real *vy;         // x1-directional velocity
-  Real *vz;         // x2-directional velocity
-  Real *Bx = NULL;  // x0-directional magnetic field (when UseMHD)
-  Real *By = NULL;  // x1-directional magnetic field (when UseMHD)
-  Real *Bz = NULL;  // x2-directional magnetic field (when UseMHD)
-  Real *rho;        // density
-  Real *eh;         // fluid energy (total or internal, see DualEnergyFormalism)
+  Real *vx;   // x0-directional velocity
+  Real *vy;   // x1-directional velocity
+  Real *vz;   // x2-directional velocity
+  Real *rho;  // density
+  Real *eh;   // fluid energy (total or internal, see DualEnergyFormalism)
 
   // stored arrays for increased efficiency
   Real *Temperature;            // gas 'Temperature' (for black-body radiation)

@@ -141,7 +141,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
                           (fabs(BaryonField[field][index + Offsets[dimk] + Offsets[diml]]) +
                            fabs(BaryonField[field][index + Offsets[dimk] - Offsets[diml]]) +
                            fabs(BaryonField[field][index - Offsets[dimk] + Offsets[diml]]) +
-                           fabs(BaryonField[field][index - Offsets[dimk] - Offsets[dimk]])),
+                           fabs(BaryonField[field][index - Offsets[dimk] - Offsets[diml]])),
                   2.0);
             }
           }
@@ -149,7 +149,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
 
     /* flag field based on second derivative */
     for (i = 0; i < size; i++) {
-      TopBuffer[i] = sqrt(TopBuffer[i] / BottomBuffer[i]);
+      TopBuffer[i] = (BottomBuffer[i] > Real(0.0)) ? sqrt(TopBuffer[i] / BottomBuffer[i]) : Real(0);
       FlaggingField[i] += (TopBuffer[i] > MinimumSecondDerivativeForRefinementThis) ? 1 : 0;
     }
   }  // end loop over field

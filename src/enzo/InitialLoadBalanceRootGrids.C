@@ -175,12 +175,12 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank, E
         H5Dclose(dset_id);
 
         dset_id = H5Dopen(group_id, "GridLeftEdge");
-        H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+        H5Dread(dset_id, enzo::hdf5_mem_type<FLOAT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                 (void *)LeftEdge);
         H5Dclose(dset_id);
 
         dset_id = H5Dopen(group_id, "GridRightEdge");
-        H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+        H5Dread(dset_id, enzo::hdf5_mem_type<FLOAT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                 (void *)RightEdge);
         H5Dclose(dset_id);
 
@@ -201,7 +201,7 @@ Eint InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, Eint TopGridRank, E
             H5Dclose(dset_id);
 
             for (dim = 0, size = 1; dim < Rank; dim++)
-              size *= GridDims[dim];
+              size *= DaughterGridDims[dim];
 
             NumberOfSubgridCells[i] += size;
             H5Gclose(daughter_group_id);

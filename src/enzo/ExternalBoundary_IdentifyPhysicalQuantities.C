@@ -64,7 +64,7 @@ Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Ei
   /* Find Velocity3, if possible. */
 
   if (BoundaryRank > 2)
-    if ((Vel3Num = FindField(Velocity3, BoundaryFieldType, NumberOfBaryonFields)) == 0) {
+    if ((Vel3Num = FindField(Velocity3, BoundaryFieldType, NumberOfBaryonFields)) < 0) {
       ENZO_FAIL("Cannot find Velocity3.\n");
     }
 
@@ -130,7 +130,7 @@ Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Ei
   /* Find Velocity3, if possible. */
 
   if (BoundaryRank > 2 || HydroMethod == MHD_RK)
-    if ((Vel3Num = FindField(Velocity3, BoundaryFieldType, NumberOfBaryonFields)) == 0) {
+    if ((Vel3Num = FindField(Velocity3, BoundaryFieldType, NumberOfBaryonFields)) < 0) {
       ENZO_FAIL("Cannot find Velocity3.");
     }
 

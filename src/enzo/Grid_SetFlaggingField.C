@@ -89,6 +89,9 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
               ENZO_FAIL("Error in grid->FlagCellsToBeRefinedByMass (2).");
             }
           } else {
+            if (enzo::target::gpu_active()) {
+              this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            }
             /* allocate and clear mass flagging field */
 
             this->ClearMassFlaggingField();
@@ -386,8 +389,8 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
     ENZO_FAIL("No valid CellFlaggingMethod specified.");
   }
 
-  /* RebuildHierarchy reads FlaggingField on host only when cells are flagged. */
-  if (enzo::target::gpu_active() && NumberOfFlaggedCells > 0) {
+  /* RebuildHierarchy reads FlaggingField on host even when 0 cells were flagged. */
+  if (enzo::target::gpu_active()) {
     this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
   }
 

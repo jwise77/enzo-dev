@@ -117,7 +117,7 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   double l_char = 0.0, N_H2 = 0.0;
   double H2ISigma = 3.71e-18;
 
-  if (MyProcessorNumber != ProcessorNumber)
+  if (MyProcessorNumber != ProcessorNumber || GridRank != 3)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -235,10 +235,14 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
               radius2 = radius2_yz + ddr2[0][i];
               const double eff_r2 = (radius2 < dilRadius2) ? dilRadius2 : radius2;
               Real kdiss_add = static_cast<Real>(kdiss_r2 / eff_r2);
-              BaryonField[kdissH2IINum][index] += static_cast<Real>(kdiss_H2II / eff_r2);
-              BaryonField[kphHMNum][index] += static_cast<Real>(kph_hm / eff_r2);
+              if (kdissH2IINum >= 0) {
+                BaryonField[kdissH2IINum][index] += static_cast<Real>(kdiss_H2II / eff_r2);
+              }
+              if (kphHMNum >= 0) {
+                BaryonField[kphHMNum][index] += static_cast<Real>(kph_hm / eff_r2);
+              }
               /* Include Shielding on this source/bin's incremental LW contribution only */
-              if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0)) {
+              if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0) && H2INum >= 0) {
 #if JEANS_LENGTH
                 l_char = JeansLength(BaryonField[TemperatureField][index],
                                      BaryonField[DensNum][index], DensityUnits) *

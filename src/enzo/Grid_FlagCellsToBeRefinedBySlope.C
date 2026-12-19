@@ -113,6 +113,10 @@ Eint grid::FlagCellsToBeRefinedBySlope() {
     flag_ptr = this->GetDeviceFlaggingField();
     fstride = this->GetBaryonFieldStride();
   } else {
+    if (enzo::target::gpu_active()) {
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+    }
     bslab = this->GetBaryonSlabHost();
     flag_ptr = FlaggingField;
     fstride = this->GetBaryonFieldStride();
@@ -173,6 +177,10 @@ Eint grid::FlagCellsToBeRefinedBySlope() {
   }
 
   /* Fallback for non-slab legacy host grids (still fused without TempBuffer). */
+  if (use_gpu) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+  }
   for (Eint dim = 0; dim < GridRank; dim++) {
     if (GridDimension[dim] > 1) {
       const Eint off = (dim == 0) ? 1 : ((dim == 1) ? d0 : d0 * d1);

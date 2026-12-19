@@ -16,6 +16,8 @@
 #endif
 #include <stdio.h>
 #include <string.h>
+#include <cstdint>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -256,6 +258,16 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
 
   /* Post receives */
 
+  std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids), 0);
+  if (RandomForcing) {  //AK
+    for (i = 0; i < NumberOfGrids; i++) {
+      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+        GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
+        appended_forcing[static_cast<std::size_t>(i)] = 1;
+      }
+    }
+  }
+
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -271,8 +283,6 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
 
   for (i = 0; i < NumberOfGrids; i++)
     if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
-      if (RandomForcing)  //AK
-        GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
       GridHierarchyPointer[i]->GridData->CommunicationMoveGrid(NewProcessorNumber[i],
                                                                MoveParticles);
     }
@@ -286,7 +296,7 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
 
   for (i = 0; i < NumberOfGrids; i++) {
     GridHierarchyPointer[i]->GridData->SetProcessorNumber(NewProcessorNumber[i]);
-    if (RandomForcing)  //AK
+    if (appended_forcing[static_cast<std::size_t>(i)])  //AK
       GridHierarchyPointer[i]->GridData->RemoveForcingFromBaryonFields();
   }
 

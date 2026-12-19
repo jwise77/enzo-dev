@@ -127,6 +127,9 @@ Eint grid::GalaxyDiskInitializeGrid(
   m200 = 0;
   //NFWPressure[0] = MediumDensity * DensityUnits * kboltz * MediumTemperature / (mu * mh);
   FILE *fptr = fopen("NFWProfile.out", "w");
+  if (fptr == NULL) {
+    ENZO_FAIL("Grid_GalaxyDiskInitializeGrid: cannot open NFWProfile.out for writing.");
+  }
   Real rhomean = 0.0;
   for (i = 0; i < NFW_POINTS; i++) {
     NFWRadius[i] = HaloRadius[sphere] * pow(10, -3 * (Real(i) / NFW_POINTS));
@@ -270,6 +273,9 @@ Eint grid::GalaxyDiskInitializeGrid(
     double rhoc, SigmaR, Omega, Mdr, hr, Vrot, ToomreQ, yd, vphidisk, vdm, vpress;
     if (GalaxyType[sphere] == 5) {
       fptr = fopen("DiskProfile.out", "w");
+      if (fptr == NULL) {
+        ENZO_FAIL("Grid_GalaxyDiskInitializeGrid: cannot open DiskProfile.out for writing.");
+      }
       enzo::print(
           "#mdisk= {:g}, r_disk = {:g} kpc, T_disk={:g} K, central height h_0={:g} kpc, "
           "\nrho_0={:g} [g/cm3], c_s={:g} km/s, Sigma_0={:g} Msun/pc^2\n",

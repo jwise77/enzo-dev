@@ -346,7 +346,7 @@ Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum) {
 
   // Broadcast values to all processors
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     MPI_Bcast(GridDims[dim], Layout[dim], DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);
     MPI_Bcast(StartIndex[dim], Layout[dim], DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);

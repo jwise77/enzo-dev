@@ -37,7 +37,7 @@ void StochasticForcing::CommunicationBroadcastFlags(void) {
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
   int stat;
 
   stat = MPI_Bcast(mask, NumModes, DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);

@@ -181,7 +181,7 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
 
       MPI_Request RequestHandle;
       MPI_Status status;
-      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = enzo::mpi_type<Real>();
       int Count;
       int RecvCount;
       int Source;
@@ -610,7 +610,7 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
 
       MPI_Request RequestHandle;
       MPI_Status Status;
-      MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+      MPI_Datatype DataType = enzo::mpi_type<Real>();
       int Count;
       int RecvCount;
       int Source;
@@ -732,7 +732,7 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
   MPI_Request RequestHandle[PROCS_PER_LOOP];
   MPI_Status ListOfStatuses[PROCS_PER_LOOP];
   int ListOfIndices[PROCS_PER_LOOP];
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int RecvCount;
   int Source;

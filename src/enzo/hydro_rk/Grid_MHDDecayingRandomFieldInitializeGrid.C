@@ -108,6 +108,9 @@ Eint grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium,
           BaryonField[iBy][n] = 0.0;
           BaryonField[iBz][n] = Bnaught;
           BaryonField[iPhi][n] = 0.0;
+          if (BaryonField[iden][n] > Real(0.0)) {
+            BaryonField[ietot][n] += Real(0.5) * Bnaught * Bnaught / BaryonField[iden][n];
+          }
         }
       }
     }
@@ -121,14 +124,16 @@ Eint grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium,
       for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
         igrid = i + GridDimension[0] * (j + k * GridDimension[1]);
 
+        const Real old_b2 = BaryonField[iBx][igrid] * BaryonField[iBx][igrid] +
+                            BaryonField[iBy][igrid] * BaryonField[iBy][igrid] +
+                            BaryonField[iBz][igrid] * BaryonField[iBz][igrid];
         BaryonField[iBx][igrid] += RandomBField[0][n];
         BaryonField[iBy][igrid] += RandomBField[1][n];
         BaryonField[iBz][igrid] += RandomBField[2][n];
-        BaryonField[ietot][igrid] +=
-            0.5 *
-            (RandomBField[0][n] * RandomBField[0][n] + RandomBField[1][n] * RandomBField[1][n] +
-             RandomBField[2][n] * RandomBField[2][n]) /
-            BaryonField[iden][igrid];
+        const Real new_b2 = BaryonField[iBx][igrid] * BaryonField[iBx][igrid] +
+                            BaryonField[iBy][igrid] * BaryonField[iBy][igrid] +
+                            BaryonField[iBz][igrid] * BaryonField[iBz][igrid];
+        BaryonField[ietot][igrid] += Real(0.5) * (new_b2 - old_b2) / BaryonField[iden][igrid];
       }
     }
   }

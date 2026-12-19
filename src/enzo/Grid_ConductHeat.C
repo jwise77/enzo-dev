@@ -105,15 +105,17 @@ Eint grid::ConductHeat() {
 
       for (i = 0; i < size; i++) {
         e[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
-        if (GridRank > 1)
+        if (GridRank > 1 || UseMHD)
           e[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
-        if (GridRank > 2)
+        if (GridRank > 2 || UseMHD)
           e[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
-        e[i] -= 0.5 *
-                (enzo::pow(BaryonField[b1_idx][i], 2.0) + enzo::pow(BaryonField[b2_idx][i], 2.0) +
-                 enzo::pow(BaryonField[b3_idx][i], 2.0)) /
-                BaryonField[DensNum][i];
+        if (BaryonField[DensNum][i] > tiny_number) {
+          e[i] -= 0.5 *
+                  (enzo::pow(BaryonField[b1_idx][i], 2.0) + enzo::pow(BaryonField[b2_idx][i], 2.0) +
+                   enzo::pow(BaryonField[b3_idx][i], 2.0)) /
+                  BaryonField[DensNum][i];
+        }
       }
     }
 
@@ -157,17 +159,19 @@ Eint grid::ConductHeat() {
           // energy needs to be updated here if hydro is PPM or MHD
           if (HydroMethod != Zeus_Hydro) {
             BaryonField[TENum][idx] = e[idx] + 0.5 * enzo::pow(BaryonField[Vel1Num][idx], 2.0);
-            if (GridRank > 1)
+            if (GridRank > 1 || UseMHD)
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel2Num][idx], 2.0);
-            if (GridRank > 2)
+            if (GridRank > 2 || UseMHD)
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
             if (UseMHD) {
-              BaryonField[TENum][idx] += 0.5 *
-                                         (enzo::pow(BaryonField[b1_idx][idx], 2.0) +
-                                          enzo::pow(BaryonField[b2_idx][idx], 2.0) +
-                                          enzo::pow(BaryonField[b3_idx][idx], 2.0)) /
-                                         BaryonField[DensNum][idx];
+              if (BaryonField[DensNum][idx] > tiny_number) {
+                BaryonField[TENum][idx] += 0.5 *
+                                           (enzo::pow(BaryonField[b1_idx][idx], 2.0) +
+                                            enzo::pow(BaryonField[b2_idx][idx], 2.0) +
+                                            enzo::pow(BaryonField[b3_idx][idx], 2.0)) /
+                                           BaryonField[DensNum][idx];
+              }
               if (DualEnergyFormalism && GENum >= 0) {
                 BaryonField[GENum][idx] = e[idx];
               }

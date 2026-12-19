@@ -402,7 +402,7 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
             for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++)
               temp[(i - GridStartIndex[0]) + (j - GridStartIndex[1]) * ActiveDim[0] +
                    (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]] =
-                  io_type(dust_temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
+                  io_type(temperature[(k * GridDimension[1] + j) * GridDimension[0] + i]);
 
         file_dsp_id = H5Screate_simple((std::int32_t)GridRank, OutDims, NULL);
         if (io_log)
@@ -685,13 +685,13 @@ Eint grid::WriteGrid(FILE *fptr, char *base_name, Eint grid_id) {
               temp_VelAnyl = div;
               break;
             case 1:
-              temp_VelAnyl = curlz;
+              temp_VelAnyl = curlx;
               break;
             case 2:
               temp_VelAnyl = curly;
               break;
             case 3:
-              temp_VelAnyl = curlx;
+              temp_VelAnyl = curlz;
               break;
           }
 

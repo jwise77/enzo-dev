@@ -221,14 +221,19 @@
 
             do i = is+1, ie+1
               if ( bi_itmask(i) ) then
-
                 bi_t_mid(i) = 0.5_RKIND * (tdustnow(i) + bi_t_high(i))
                 if (iter .eq. 1) then
                   bi_t_mid(i) = min(bi_t_mid(i), t_subl)
                 endif
+              endif
+            enddo
 
-                call calc_kappa_gr(bi_t_mid, kgr, bi_itmask,
-     &               in, is, ie, t_subl)
+            call calc_kappa_gr(bi_t_mid, kgr, bi_itmask,
+     &           in, is, ie, t_subl)
+
+            do i = is+1, ie+1
+              if ( bi_itmask(i) ) then
+
                 sol(i) = radf * kgr(i) *
      &               (trad4 - bi_t_mid(i)**4) +
      &               (gasgr(i) * nh(i) *
@@ -258,7 +263,7 @@
           enddo
 
 !     If iteration count exceeded with bisection, end of the line.
-          if (iter .gt. itmax) then
+          if (iter .gt. bi_itmax) then
             write(6,*) 'CALC_TDUST failed using both methods for ',
      &           (c_total - c_done), 'cells.'
             ERROR_MESSAGE

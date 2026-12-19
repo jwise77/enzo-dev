@@ -72,6 +72,10 @@ Eint grid::FlagRefinedCells(grid *Subgrid) {
 
   /* Now that there is overlap, set the flagging field to true. */
 
+  if (enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+  }
+
   for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
     for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
       index = (k * GridDimension[1] + j) * GridDimension[0];

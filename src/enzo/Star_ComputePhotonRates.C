@@ -101,8 +101,14 @@ Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], doubl
           Q[3] = pow(10.0, 44.03 + 4.59 * x - 0.77 * x2);
         }
       } else {
-        for (i = 0; i < nbins; i++)
+        for (i = 0; i < 4; i++)
           Q[i] = 0.0;
+      }
+      if (nbins == 2) {
+        // Helium ionization off and !RadiativeTransferOpticallyThinH2: pack LW into slot 1
+        // while keeping slot 3 populated for legacy index-[3] callers.
+        E[1] = E[3];
+        Q[1] = Q[3];
       }
       break;
 
@@ -131,6 +137,12 @@ Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], doubl
         Q[2] = 0.0;
       }
       Q[3] = EnergyFractionLW * Q[0];
+      if (nbins == 2) {
+        // Helium ionization off and !RadiativeTransferOpticallyThinH2: pack LW into slot 1
+        // while keeping slot 3 populated for legacy index-[3] callers.
+        E[1] = E[3];
+        Q[1] = Q[3];
+      }
       break;
 
       /* Approximation to the multi-color disk and power law of an

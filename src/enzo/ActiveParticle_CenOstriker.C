@@ -158,11 +158,21 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
         //    exceeds the mininimum particle mass
         if (StochasticStarFormation) {
           if (StarFraction * BaryonMass < MinimumStarMass) {
-            UnfulfilledStarFormationMass += StarFraction * BaryonMass;
-            if (UnfulfilledStarFormationMass < MinimumStarMass)
+            bool skip_cell = false;
+#ifdef _OPENMP
+#pragma omp critical(cen_ostriker_unfulfilled_mass)
+#endif
+            {
+              UnfulfilledStarFormationMass += StarFraction * BaryonMass;
+              if (UnfulfilledStarFormationMass < MinimumStarMass) {
+                skip_cell = true;
+              } else {
+                StarFraction = enzo::min(MinimumStarMass / BaryonMass, 0.5);
+                UnfulfilledStarFormationMass -= StarFraction * BaryonMass;
+              }
+            }
+            if (skip_cell)
               continue;
-            StarFraction = enzo::min(MinimumStarMass / BaryonMass, 0.5);
-            UnfulfilledStarFormationMass -= StarFraction * BaryonMass;
           }
         }
 

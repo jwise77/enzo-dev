@@ -64,7 +64,7 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
 
 #ifdef USE_MPI
   Eint i, dim, size = 1, proc;
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int Source;
   Real *buffer = NULL;

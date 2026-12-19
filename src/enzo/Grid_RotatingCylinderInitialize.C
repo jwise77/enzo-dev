@@ -118,8 +118,13 @@ Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
             BaryonField[MetalNum][cellindex] =
                 BaryonField[DensNum][cellindex] * TestProblemData.MetallicityField_Fraction;
 
-          sintheta = (y - RotatingCylinderCenterPosition[1]) / radius;
-          costheta = (x - RotatingCylinderCenterPosition[0]) / radius;
+          if (radius > tiny_number) {
+            sintheta = (y - RotatingCylinderCenterPosition[1]) / radius;
+            costheta = (x - RotatingCylinderCenterPosition[0]) / radius;
+          } else {
+            sintheta = 0.0;
+            costheta = 0.0;
+          }
 
           // x,y, and maybe z velocity.
           BaryonField[Vel1Num][cellindex] = -1.0 * sintheta * omega * radius;
@@ -127,6 +132,10 @@ Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
           BaryonField[Vel2Num][cellindex] = costheta * omega * radius;
 
           BaryonField[Vel3Num][cellindex] = 0.0;
+
+          if (DualEnergyFormalism) {
+            BaryonField[GENum][cellindex] = outside_TE / RotatingCylinderOverdensity;
+          }
 
           if (HydroMethod == 2) {
             // ZEUS

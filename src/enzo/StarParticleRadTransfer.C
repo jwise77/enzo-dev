@@ -89,12 +89,11 @@ Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star
 
 #ifdef USE_MEAN_ENERGY
       double meanEnergy = 0;
-      nbins = 1;
       for (j = 0; j < nbins; j++)
         meanEnergy += energies[j] * Q[j];
-      meanEnergy /= QTotal;
+      nbins = 1;
       energies[0] = meanEnergy;
-      Q[0] = QTotal;
+      Q[0] = 1.0;
 #endif /* USE_MEAN_ENERGY */
 
       /* (TODO) If requested, calculate ramping time for the luminosity */

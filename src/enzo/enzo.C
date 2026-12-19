@@ -436,7 +436,8 @@ int MAIN_NAME(int argc, char *argv[]) {
   // If we need to read the parameter file as a restart file, do it now
 
   if (restart || OutputAsParticleDataFlag || extract || InformationOutput || project || velanyl ||
-      WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly) {
+      WritePotentialOnly || WriteCoolingTimeOnly || SmoothedDarkMatterOnly ||
+      WriteDustTemperatureOnly) {
     SetDefaultGlobalValues(MetaData);
 
     if (debug)

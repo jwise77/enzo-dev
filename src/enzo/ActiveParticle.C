@@ -100,6 +100,7 @@ Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name
   hid_t file_dsp_id;
   hid_t dset_id;
   herr_t h5_error = -1;
+  herr_t h5_status;
   /* get data into temporary array */
 
   file_dsp_id = H5Screate_simple((std::int32_t)ndims, dims, NULL);
@@ -111,16 +112,16 @@ Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name
   if (dset_id == h5_error)
     ENZO_VFAIL("Error opening {}", name)
 
-  H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)read_to);
-  if (dset_id == h5_error)
+  h5_status = H5Dread(dset_id, data_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)read_to);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error reading {}", name)
 
-  H5Sclose(file_dsp_id);
-  if (dset_id == h5_error)
+  h5_status = H5Sclose(file_dsp_id);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error closing dataspace {}", name)
 
-  H5Dclose(dset_id);
-  if (dset_id == h5_error)
+  h5_status = H5Dclose(dset_id);
+  if (h5_status == h5_error)
     ENZO_VFAIL("Error closing {}", name)
 
   return SUCCESS;

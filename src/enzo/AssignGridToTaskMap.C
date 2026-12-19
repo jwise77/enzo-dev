@@ -103,7 +103,8 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
   int nn;
   int lname;
   int node_number;
-  MPI_Datatype DataTypeInt = (sizeof(std::int64_t) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeEint = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeI64 = enzo::mpi_type<std::int64_t>();
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
   if (err != 0) {
@@ -163,9 +164,9 @@ Eint AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], Eint N
     free_input[id / MAX_TASKS_PER_NODE] = free;
   }
 
-  MPI_Allreduce(node_input, actual_node, nn, DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(node_input, actual_node, nn, DataTypeEint, MPI_SUM, MPI_COMM_WORLD);
 
-  MPI_Allreduce(free_input, actual_free, nn, DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(free_input, actual_free, nn, DataTypeI64, MPI_SUM, MPI_COMM_WORLD);
 
   // Define node properties
   // As long as the total number of freecpu[] is > nt this should work

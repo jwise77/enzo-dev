@@ -123,14 +123,14 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
   }
 
   for (k = 0; k < GridDimension[2]; k++) {
-    delz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2];
-    delz = std::fabs(delz);
+    delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - cstar->pos[2])
+                          : FLOAT(0.0);
     if (periodic_axis[2])
       delz = enzo::min(delz, DomainWidth[2] - delz);
 
     for (j = 0; j < GridDimension[1]; j++) {
-      dely = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1];
-      dely = std::fabs(dely);
+      dely = (GridRank > 1) ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - cstar->pos[1])
+                            : FLOAT(0.0);
       if (periodic_axis[1])
         dely = enzo::min(dely, DomainWidth[1] - dely);
 

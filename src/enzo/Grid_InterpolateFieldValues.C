@@ -968,6 +968,13 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
                      : ((GridRank > 2 && CellWidth[2] != NULL) ? CellWidth[2][0] * Refinement[2]
                                                                : FLOAT(1.0));
 
+      if (enzo::target::gpu_active()) {
+        if (ParentGrid->ProcessorNumber == MyProcessorNumber) {
+          ParentGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
+
       if (MagneticField[0] == NULL || MagneticField[1] == NULL || MagneticField[2] == NULL) {
         this->EnsureMHDSlabAdopted();
         if (MHDFieldSlab_ == NULL) {

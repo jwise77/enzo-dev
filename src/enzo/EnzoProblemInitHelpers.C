@@ -152,9 +152,9 @@ FieldSchema BuildShearingBox3DFieldSchema() {
 
 FieldSchema BuildShearingBox2DFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 2, false, DualEnergyFormalism != 0);
+  schema.add_hydro(HydroFieldOrder::VelocityFirst, 2, true, DualEnergyFormalism != 0);
   if (HydroMethod == MHD_RK) {
-    schema.add(Bfield1, "Bx").add(Bfield2, "By").add(PhiField, "Phi");
+    schema.add(Bfield1, "Bx").add(Bfield2, "By").add(Bfield3, "Bz").add(PhiField, "Phi");
   }
   schema.add_if(UsePoissonDivergenceCleaning != 0, Phi_pField, "Phip");
   return schema;

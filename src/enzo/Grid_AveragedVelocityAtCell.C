@@ -23,6 +23,9 @@
 
 std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(Eint index, Eint DensNum,
                                                              Eint Vel1Num) {
+  if (enzo::target::gpu_active() && MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
   Eint gsize = 1;
   for (Eint dim = 0; dim < GridRank; dim++) {
@@ -82,6 +85,9 @@ std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell(Eint index, Eint De
 
 std::array<Real, MAX_DIMENSION> grid::AveragedVelocityAtCell3D(Eint index, Eint DensNum,
                                                                Eint Vel1Num) {
+  if (enzo::target::gpu_active() && MyProcessorNumber == ProcessorNumber) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
   constexpr Eint kLeft = -2;
   constexpr Eint kRight = 2;
   constexpr Eint kNumNeighbours = 125;

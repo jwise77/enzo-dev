@@ -128,8 +128,8 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
 
   int Sendcount = 1;
   int Recvcount = 1;
-  MPI_Datatype DataTypeInt1 = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
-  MPI_Datatype DataTypeInt2 = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt1 = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt2 = enzo::mpi_type<Eint>();
 
   MPI_Allgather(&GridsToSend, Sendcount, DataTypeInt1, SharedListCount, Recvcount, DataTypeInt2,
                 MPI_COMM_WORLD);

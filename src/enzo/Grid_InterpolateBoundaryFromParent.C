@@ -1855,6 +1855,16 @@ Eint grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       // the field loop
       //
 
+      if (enzo::target::gpu_active()) {
+        if (ParentGrid->ProcessorNumber == MyProcessorNumber) {
+          const std::uint32_t mhd_pmask = (Time == ParentGrid->Time)
+                                              ? enzo::target::kMhdCt
+                                              : (enzo::target::kMhdCt | enzo::target::kOldMhdCt);
+          ParentGrid->RequireOnHost(mhd_pmask, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
+
       for (field = 0; field < 3; field++) {
         for (dim = 0; dim < 3; dim++) {
           //Also saved for CID

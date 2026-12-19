@@ -251,7 +251,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     Real epsilon = this->eta_disk;
     double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);
     eddrate = eddrate * yr_s / SolarMass;  // in Msolar/yr
-    accrate = enzo::max(accrate, 1e-6);
+    accrate = enzo::min(enzo::max(accrate, 1e-6), 1e3);
     Eint arrayindex = CalculateArrayIndex(BHMass, accrate);
     this->LuminosityPerSolarMass = BHArray[arrayindex][0] / BHMass;  // photons/s/Msun
 
@@ -323,8 +323,9 @@ static Eint CalculateArrayIndex(Real Mass, Real AccRate) {
   Real logmass = log10(Mass), logaccrate = log10(AccRate);
   Eint rowlength = 10;
   Eint accrate_offset = 5;
-  Eint column = floor(logaccrate) + accrate_offset + 1;
-  Eint row = floor(logmass) + 1;
+  Eint column = enzo::min(
+      enzo::max(static_cast<Eint>(floor(logaccrate)) + accrate_offset + 1, Eint(0)), rowlength - 1);
+  Eint row = enzo::min(enzo::max(static_cast<Eint>(floor(logmass)), Eint(0)), rowlength - 1);
   Eint index = rowlength * row + column;
   //printf("%s: Row: %" ISYM " Column: %" ISYM " Index: %" ISYM "\n", __FUNCTION__, row, column, index);
   return index;

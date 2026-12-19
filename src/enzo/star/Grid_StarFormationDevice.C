@@ -256,8 +256,6 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
   enzo::Real *const f_d = bslab + static_cast<std::int64_t>(prm.f_dens) * fs;
   enzo::Real *const f_te = bslab + static_cast<std::int64_t>(prm.f_te) * fs;
   enzo::Real *const f_vx = bslab + static_cast<std::int64_t>(prm.f_vx) * fs;
-  enzo::Real *const f_vy = bslab + static_cast<std::int64_t>(prm.f_vy) * fs;
-  enzo::Real *const f_vz = bslab + static_cast<std::int64_t>(prm.f_vz) * fs;
 
   const enzo::Real d0 = f_d[idx];
   const enzo::Real dnew = d0 + drho;
@@ -282,11 +280,19 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
   }
 
   const enzo::Real vx_new = (f_vx[idx] * d0 + delta[2 * ds + idx]) * inv_dnew;
-  const enzo::Real vy_new = (f_vy[idx] * d0 + delta[3 * ds + idx]) * inv_dnew;
-  const enzo::Real vz_new = (f_vz[idx] * d0 + delta[4 * ds + idx]) * inv_dnew;
   f_vx[idx] = vx_new;
-  f_vy[idx] = vy_new;
-  f_vz[idx] = vz_new;
+  enzo::Real vy_new = enzo::Real(0);
+  if (prm.f_vy >= 0 && prm.f_vy != prm.f_dens) {
+    enzo::Real *const f_vy = bslab + static_cast<std::int64_t>(prm.f_vy) * fs;
+    vy_new = (f_vy[idx] * d0 + delta[3 * ds + idx]) * inv_dnew;
+    f_vy[idx] = vy_new;
+  }
+  enzo::Real vz_new = enzo::Real(0);
+  if (prm.f_vz >= 0 && prm.f_vz != prm.f_dens) {
+    enzo::Real *const f_vz = bslab + static_cast<std::int64_t>(prm.f_vz) * fs;
+    vz_new = (f_vz[idx] * d0 + delta[4 * ds + idx]) * inv_dnew;
+    f_vz[idx] = vz_new;
+  }
   f_d[idx] = dnew;
 
   if (prm.hydro_method != Zeus_Hydro && prm.dual_energy == 1 && prm.f_ge >= 0) {
@@ -384,23 +390,30 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
             : static_cast<enzo::Real>(ramp * factor * prm.ejecta_thermal_energy);
 
     enzo::Real *const f_te = bslab + static_cast<std::int64_t>(prm.f_te) * fs;
+    enzo::Real ke = enzo::Real(0.0);
+    if (prm.hydro_method != static_cast<Eint>(Zeus_Hydro)) {
+      const enzo::Real vx = bslab[static_cast<std::int64_t>(prm.f_vx) * fs + idx];
+      const enzo::Real vy = (prm.f_vy >= 0 && prm.f_vy != prm.f_dens)
+                                ? bslab[static_cast<std::int64_t>(prm.f_vy) * fs + idx]
+                                : enzo::Real(0.0);
+      const enzo::Real vz = (prm.f_vz >= 0 && prm.f_vz != prm.f_dens)
+                                ? bslab[static_cast<std::int64_t>(prm.f_vz) * fs + idx]
+                                : enzo::Real(0.0);
+      ke = enzo::Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    }
     if (prm.f_ge >= 0 && prm.dual_energy) {
       enzo::Real *const f_ge = bslab + static_cast<std::int64_t>(prm.f_ge) * fs;
       const enzo::Real new_ge = enzo::min((old_rho * f_ge[idx] + dE_vol) / new_rho, prm.max_ge);
       f_ge[idx] = new_ge;
       if (prm.hydro_method != static_cast<Eint>(Zeus_Hydro)) {
-        const enzo::Real vx = bslab[static_cast<std::int64_t>(prm.f_vx) * fs + idx];
-        const enzo::Real vy = bslab[static_cast<std::int64_t>(prm.f_vy) * fs + idx];
-        const enzo::Real vz = bslab[static_cast<std::int64_t>(prm.f_vz) * fs + idx];
-        f_te[idx] = new_ge + enzo::Real(0.5) * (vx * vx + vy * vy + vz * vz) + b2_half / new_rho;
+        f_te[idx] = new_ge + ke + b2_half / new_rho;
       } else {
         f_te[idx] = new_ge;
       }
     } else {
-      const enzo::Real te_hydro_old = f_te[idx] - b2_half / old_rho;
-      const enzo::Real new_te_hydro =
-          enzo::min((old_rho * te_hydro_old + dE_vol) / new_rho, prm.max_ge);
-      f_te[idx] = new_te_hydro + b2_half / new_rho;
+      const enzo::Real ge_old = f_te[idx] - ke - b2_half / old_rho;
+      const enzo::Real new_ge = enzo::min((old_rho * ge_old + dE_vol) / new_rho, prm.max_ge);
+      f_te[idx] = new_ge + ke + b2_half / new_rho;
     }
 
     const double added_metals =

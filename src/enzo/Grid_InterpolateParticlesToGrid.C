@@ -56,7 +56,7 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
 
 #ifdef USE_MPI
   Eint proc;
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int Source;
   int Tag;

@@ -120,7 +120,7 @@ Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
      values need to be shares with all processors. */
 
   MPI_Barrier(MPI_COMM_WORLD);
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   MPI_Bcast(&PointSourceGravityConstant, 1, DataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(&PointSourceGravityCoreRadius, 1, DataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(&PointSourceGravityPosition, 1, DataType, ROOT_PROCESSOR, MPI_COMM_WORLD);

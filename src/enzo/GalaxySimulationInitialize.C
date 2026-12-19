@@ -462,7 +462,7 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   // parameters between processors.  If this is not done, things go to pieces!
 
   MPI_Barrier(MPI_COMM_WORLD);
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   MPI_Bcast(&PointSourceGravityConstant, 1, DataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(&PointSourceGravityCoreRadius, 1, DataType, ROOT_PROCESSOR, MPI_COMM_WORLD);
 

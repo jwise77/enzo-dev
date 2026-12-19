@@ -60,9 +60,14 @@ Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &Partic
   for (i = 0; i < nParticles; i++) {
     pos = ParticleList[i]->ReturnPosition();
     for (dim = 0; dim < 3; dim++) {
-      pos1[dim] = fmod(pos[dim], period[dim]);
-      if (pos1[dim] < 0) {
-        pos1[dim] += period[dim];
+      if (IsDomainPeriodicAxis(dim) && period[dim] > FLOAT(0.0)) {
+        FLOAT rel = fmod(pos[dim] - DomainLeftEdge[dim], period[dim]);
+        if (rel < FLOAT(0.0)) {
+          rel += period[dim];
+        }
+        pos1[dim] = DomainLeftEdge[dim] + rel;
+      } else {
+        pos1[dim] = pos[dim];
       }
     }
     // Find the grid and processor this particle lives on
@@ -111,14 +116,13 @@ Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &Partic
         ENZO_FAIL("Active particle grid assignment failed!\n");
     } else {
 #ifdef USE_MPI
-      /* Find the processor which has the maximum value of
-	  LevelMax and assign the particle to the
-	  SavedGrid on that processor.  */
-      struct {
-        std::int32_t value;
-        std::int32_t rank;
-      } sendbuf;
-      MPI_Comm_rank(MPI_COMM_WORLD, &sendbuf.rank);
+      if (GlobalLevelMax < 0 || SavedGridOffProc < 0) {
+        ENZO_VFAIL(
+            "AssignActiveParticlesToGrids: particle ID {} at ({:g}, {:g}, {:g}) fell outside all "
+            "grids (GlobalLevelMax={}, SavedGridOffProc={}).\n",
+            ParticleList[i]->ReturnID(), pos1[0], pos1[1], pos1[2], GlobalLevelMax,
+            SavedGridOffProc)
+      }
       NumberOfGrids = GenerateGridArray(LevelArray, GlobalLevelMax, &LevelGrids);
       // We're moving it, make sure that the particle position is fixed (if required).
       ParticleList[i]->SetPositionPeriod(period);

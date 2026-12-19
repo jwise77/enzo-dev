@@ -29,7 +29,7 @@
         INTG_PREC, intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
-        integer(kind=8) :: power_of_2
+        INTG_PREC :: power_of_2
 
         real*4 :: factor
         real*4 :: scale
@@ -68,7 +68,7 @@
         INTG_PREC, intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
-        integer(kind=8) :: power_of_2
+        INTG_PREC :: power_of_2
 
         real(kind=real64) :: factor
         real(kind=real64) :: scale

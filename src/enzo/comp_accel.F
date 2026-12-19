@@ -98,7 +98,7 @@ c
      &               + 1._RKIND*source(i+start1-2,j+start2,k+start3))
 
 
-                dest2(i,j,k) = fact1*(
+                dest2(i,j,k) = fact2*(
      &               - 1._RKIND*source(i+start1,j+start2+2,k+start3)
      &               + 8._RKIND*source(i+start1,j+start2+1,k+start3)
      &               - 8._RKIND*source(i+start1,j+start2-1,k+start3)
@@ -129,14 +129,14 @@ c
      &               + 1._RKIND*source(i+start1-2,j+start2,k+start3))
 
 
-                dest2(i,j,k) = fact1*(
+                dest2(i,j,k) = fact2*(
      &          - 1._RKIND*source(i+start1,j+start2+2,k+start3)
      &          + 8._RKIND*source(i+start1,j+start2+1,k+start3)
      &          - 8._RKIND*source(i+start1,j+start2-1,k+start3)
      &          + 1._RKIND*source(i+start1,j+start2-2,k+start3))
 
 
-                dest3(i,j,k) = fact1*(
+                dest3(i,j,k) = fact3*(
      &          - 1._RKIND*source(i+start1,j+start2,k+start3+2)
      &                + 8._RKIND*source(i+start1,j+start2,k+start3+1)
      &          - 8._RKIND*source(i+start1,j+start2,k+start3-1)
@@ -198,7 +198,7 @@ c
      &               -1._RKIND * source(i+start1-3,j+start2,k+start3))
 
 
-                dest2(i,j,k) = fact1*(
+                dest2(i,j,k) = fact2*(
      &                1._RKIND * source(i+start1,j+start2+3,k+start3)
      &               -9._RKIND * source(i+start1,j+start2+2,k+start3)
      &              +45._RKIND * source(i+start1,j+start2+1,k+start3)
@@ -233,7 +233,7 @@ c
      &               -1._RKIND * source(i+start1-3,j+start2,k+start3))
 
 
-                dest2(i,j,k) = fact1*(
+                dest2(i,j,k) = fact2*(
      &                1._RKIND * source(i+start1,j+start2+3,k+start3)
      &               -9._RKIND * source(i+start1,j+start2+2,k+start3)
      &              +45._RKIND * source(i+start1,j+start2+1,k+start3)
@@ -242,7 +242,7 @@ c
      &               -1._RKIND * source(i+start1,j+start2-3,k+start3))
 
 
-                dest3(i,j,k) = fact1*(
+                dest3(i,j,k) = fact3*(
      &                1._RKIND * source(i+start1,j+start2,k+start3+3)
      &               -9._RKIND * source(i+start1,j+start2,k+start3+2)
      &              +45._RKIND * source(i+start1,j+start2,k+start3+1)

@@ -810,6 +810,13 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
         MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ? 1 : 0);
       }
 
+    if (enzo::target::gpu_active()) {
+      if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
+        OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      }
+      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    }
+
     for (field = 0; field < 3; field++) {
       if (MagneticField[field] == NULL)
         ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);

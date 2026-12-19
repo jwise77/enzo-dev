@@ -167,19 +167,6 @@ Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry
         //	    "Radius = %e pc, changed %" ISYM" cells.\n",
         //	    cstar->ReturnID(), level, influenceRadius*LengthUnits/pc, CellsModified);
 
-#ifdef UNUSED
-        temp_int = CellsModified;
-        MPI_Reduce(&temp_int, &CellsModified, 1, MPI_INT, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-
-        if (debug) {
-          if (cstar->ReturnFeedbackFlag() != FORMATION)
-            enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: Radius = {:g} pc\n",
-                        cstar->ReturnID(), level, influenceRadius * LengthUnits / pc_cm);
-          enzo::print(stdout, "StarParticleSubtractAccretedMass[{}][{}]: changed {} cells.\n",
-                      cstar->ReturnID(), level, CellsModified);
-        }
-#endif
-
         break;
 
     }  // ENDSWITCH ReturnType()

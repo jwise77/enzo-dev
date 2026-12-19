@@ -817,6 +817,8 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
 
   /* Check whether GPU Moray wavefront offload is eligible for this step */
   bool use_gpu_moray = enzo::target::gpu_active();
+  if (RadiativeTransferTraceSpectrum == TRUE)
+    use_gpu_moray = false;
 #if USE_H2II_LOOKUP
   if (RadiativeTransferH2IIDiss == TRUE)
     use_gpu_moray = false;
@@ -2047,18 +2049,31 @@ Eint grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
                             cur_grid->IndexOfMaximumkph = index;
                           }
                         } else {
+                          Real local_kph = Real(0.0);
                           Real cur_max_kph = Real(0.0);
 #ifdef _OPENMP
 #pragma omp atomic read
 #endif
+                          local_kph = acc_kph[0][index];
+#ifdef _OPENMP
+#pragma omp atomic read
+#endif
                           cur_max_kph = cur_grid->MaximumkphIfront;
-                          if (acc_kph[0][index] > cur_max_kph) {
+                          if (local_kph > cur_max_kph) {
 #ifdef _OPENMP
 #pragma omp critical(moray_max_kph)
 #endif
                             {
-                              if (acc_kph[0][index] > cur_grid->MaximumkphIfront) {
-                                cur_grid->MaximumkphIfront = acc_kph[0][index];
+                              Real recheck_max = Real(0.0);
+#ifdef _OPENMP
+#pragma omp atomic read
+#endif
+                              recheck_max = cur_grid->MaximumkphIfront;
+                              if (local_kph > recheck_max) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                                cur_grid->MaximumkphIfront = local_kph;
                                 cur_grid->IndexOfMaximumkph = index;
                               }
                             }

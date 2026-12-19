@@ -197,6 +197,10 @@ c
      &             starfraction, sformsum, make_star)
               if (make_star .eq. 0) goto 10
 c
+c              Do not generate more star particles than available
+c
+              if (ii .ge. nmax) goto 20
+c
 c              Create a star particle
 c
               ii = ii + 1
@@ -216,7 +220,6 @@ c
 c
 c              Do not generate more star particles than available
 c
-              if (ii .eq. nmax) goto 20
 
    10         continue
 
@@ -515,7 +518,7 @@ c
      &              *(u(i+ind_x(nn),j+ind_y(nn),k+ind_z(nn))**2 +
      &                v(i+ind_x(nn),j+ind_y(nn),k+ind_z(nn))**2 +
      &                w(i+ind_x(nn),j+ind_y(nn),k+ind_z(nn))**2) +
-     &                ge(i,j,k)
+     &                ge(i+ind_x(nn),j+ind_y(nn),k+ind_z(nn))
                 endif
 c
               enddo

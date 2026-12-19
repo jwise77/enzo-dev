@@ -79,7 +79,7 @@ c
 c  error check
 c
         if (refine1 .gt. MAX_REFINE .or. refine2 .gt. MAX_REFINE .or.
-     &      refine2 .gt. MAX_REFINE) then
+     &      refine3 .gt. MAX_REFINE) then
           write (6,*) "tscint3d: Error: refine1,2 or 3 > MAX_REFINE"
           ERROR_MESSAGE
         endif
@@ -294,7 +294,7 @@ c
 c
                 if (abs(del2right) .lt. tiny)
      &               del2right = sign(REAL(tiny,RKIND), del2right)
-                fraction(i) =  max(max(min(del1right/del2right, 0._RKIND),
+                fraction(i) =  max(min(max(del1right/del2right, 0._RKIND),
      &               1._RKIND), fraction(i)                             )
               enddo
 c
@@ -371,7 +371,7 @@ c
 c
                 if (abs(del2right) .lt. tiny)
      &               del2right = sign(REAL(tiny,RKIND), del2right)
-                fraction(j) =  max(max(min(del1right/del2right, 0._RKIND),
+                fraction(j) =  max(min(max(del1right/del2right, 0._RKIND),
      &                             1._RKIND), fraction(j)               )
               enddo
 c
@@ -440,7 +440,7 @@ c
 c
                 if (abs(del2right) .lt. tiny)
      &               del2right = sign(REAL(tiny,RKIND), del2right)
-                fraction(k) =  max(max(min(del1right/del2right, 0._RKIND),
+                fraction(k) =  max(min(max(del1right/del2right, 0._RKIND),
      &                             1._RKIND), fraction(k)                )
               enddo
 c

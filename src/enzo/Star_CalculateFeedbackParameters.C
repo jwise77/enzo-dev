@@ -85,8 +85,11 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
           MetalMass = 0.1077 + 0.3383 * (this->Mass - 11.0);  // Fit to Nomoto+06
         } else {  // Hypernova (should we add the "failed" SNe?)
           bin = search_lower_bound((Real *)SNExplosionMass, this->Mass, 0, 5, 5);
-          frac = (SNExplosionMass[bin + 1] - this->Mass) /
-                 (SNExplosionMass[bin + 1] - SNExplosionMass[bin]);
+          bin = enzo::min(enzo::max(bin, Eint(0)), Eint(3));
+          frac = enzo::min(enzo::max((this->Mass - SNExplosionMass[bin]) /
+                                         (SNExplosionMass[bin + 1] - SNExplosionMass[bin]),
+                                     Real(0)),
+                           Real(1));
           SNEnergy = 1e51 * (SNExplosionEnergy[bin] +
                              frac * (SNExplosionEnergy[bin + 1] - SNExplosionEnergy[bin]));
           MetalMass = (SNExplosionMetals[bin] +

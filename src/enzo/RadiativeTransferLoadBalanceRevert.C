@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <cstdint>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -85,6 +87,18 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
+    std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids[level]), 0);
+    if (RandomForcing) {  //AK
+      for (i = 0; i < NumberOfGrids[level]; i++) {
+        ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
+        temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
+        if (ori_proc != temp_proc) {
+          Grids[level][i]->GridData->AppendForcingToBaryonFields();
+          appended_forcing[static_cast<std::size_t>(i)] = 1;
+        }
+      }
+    }
+
     for (i = 0; i < NumberOfGrids[level]; i++) {
       ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
@@ -101,8 +115,6 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
       ori_proc = Grids[level][i]->GridData->ReturnOriginalProcessorNumber();
       temp_proc = Grids[level][i]->GridData->ReturnProcessorNumber();
       if (ori_proc != temp_proc) {
-        if (RandomForcing)  //AK
-          Grids[level][i]->GridData->AppendForcingToBaryonFields();
         Grids[level][i]->GridData->CommunicationMoveGrid(ori_proc, FALSE, FALSE);
       }
     }
@@ -111,6 +123,14 @@ Eint RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], Eint *NumberOf
 
     if (CommunicationReceiveHandler() == FAIL)
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+
+    if (RandomForcing) {
+      for (i = 0; i < NumberOfGrids[level]; i++) {
+        if (appended_forcing[static_cast<std::size_t>(i)]) {
+          Grids[level][i]->GridData->RemoveForcingFromBaryonFields();
+        }
+      }
+    }
 
     CommunicationBarrier();
 

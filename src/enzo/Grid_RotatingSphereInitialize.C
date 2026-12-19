@@ -404,15 +404,20 @@ Eint grid::RotatingSphereInitializeGrid(
 
         Real sin_theta, cos_theta, sin_phi;
 
-        sin_theta = x / radius_in_plane;
-        cos_theta = y / radius_in_plane;
-        sin_phi = radius_in_plane / radius;
+        if (radius_in_plane > tiny_number) {
+          sin_theta = x / radius_in_plane;
+          cos_theta = y / radius_in_plane;
+        } else {
+          sin_theta = 0.0;
+          cos_theta = 0.0;
+        }
+        sin_phi = (radius > tiny_number) ? (radius_in_plane / radius) : 0.0;
 
         // Figure out which radial bin contains this cell
         bin_index = 0;
 
         for (Eint n = 1; n < N_RADIAL_BINS; n++) {
-          if (bin_left_edge[n - 1] < radius && bin_left_edge[n] > radius)
+          if (bin_left_edge[n - 1] <= radius && radius < bin_left_edge[n])
             bin_index = n;
         }
 
@@ -472,8 +477,16 @@ Eint grid::RotatingSphereInitializeGrid(
               turbulence_field_vz[pert_index[2]][pert_index[1]][pert_index[0]];
         }
 
+        if (HydroMethod != Zeus_Hydro) {
+          const Real vx_tot = BaryonField[Vel1Num][cell_index];
+          const Real vy_tot = BaryonField[Vel2Num][cell_index];
+          const Real vz_tot = BaryonField[Vel3Num][cell_index];
+          BaryonField[TENum][cell_index] +=
+              Real(0.5) * (vx_tot * vx_tot + vy_tot * vy_tot + vz_tot * vz_tot);
+        }
+
         // Set up the chemistry.
-        if (TestProblemData.UseMetallicityField > 0 && MetalNum != FALSE)
+        if (TestProblemData.UseMetallicityField > 0 && MetalNum >= 0)
           BaryonField[MetalNum][cell_index] =
               BaryonField[DensNum][cell_index] * TestProblemData.MetallicityField_Fraction;
 

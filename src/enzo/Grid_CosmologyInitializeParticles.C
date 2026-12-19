@@ -84,13 +84,13 @@ Eint grid::CosmologyReadGridParticlesImpl(
   for (region = 0; region < MAX_STATIC_REGIONS; region++) {
     skip = false;
     if (StaticRefineRegionLevel[region] == level) {
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
+      for (dim = 0; dim < GridRank; dim++)
         if (enzo::max(StaticRefineRegionLeftEdge[region][dim], GridLeftEdge[dim]) >=
             enzo::min(StaticRefineRegionRightEdge[region][dim], GridRightEdge[dim]))
           skip = true;
       if (skip)
-        break;
-      for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        continue;
+      for (dim = 0; dim < GridRank; dim++) {
         StartRegion[dim] = (Eint)enzo::nint(
             (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
         EndRegion[dim] = (Eint)enzo::nint(

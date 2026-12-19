@@ -140,7 +140,9 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
           }
 
           Prim1[0][s] = rho;
-          Prim1[1][s] = enzo::max(Prim1[1][s], min_coeff * rho);
+          Prim1[1][s] =
+              enzo::max(Prim1[1][s], (EOSType > 0) ? (min_coeff * rho * rho * (Gamma - Real(1.0)))
+                                                   : (min_coeff * rho));
           Prim1[2][s] = vx;
           Prim1[3][s] = vy;
           Prim1[4][s] = vz;

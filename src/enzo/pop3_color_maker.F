@@ -133,6 +133,7 @@ c
 c
 c              Create a star particle
 c
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
 
               type(ii) = -ctype
@@ -237,7 +238,6 @@ c     &                           tdp(ii)*t1,d(i,j,k)*d1,z,metalf(ii)
 c
 c              Do not generate more star particles than available
 c
-              if (ii .ge. nmax) goto 20
 c
    10         continue
 c

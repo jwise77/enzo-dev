@@ -67,7 +67,7 @@ Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc, Eint NumberOfFiel
   /* Receive into buffer. */
 
   MPI_Status status;
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
 
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();

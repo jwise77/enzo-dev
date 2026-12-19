@@ -259,6 +259,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       if (NumberOfProcessors == 1) {
+        enzo_omp::ScopedNestedGuard nested_guard(EndGrid - StartGrid, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
@@ -447,6 +448,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
       if (NumberOfProcessors == 1) {
+        enzo_omp::ScopedNestedGuard nested_guard(EndGrid - StartGrid, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid >= 6 && !use_gpu_pdf) schedule(dynamic, 1)
@@ -552,6 +554,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       CommunicationDirection = COMMUNICATION_SEND;
 #ifdef FAST_SIB
       if (NumberOfProcessors == 1) {
+        enzo_omp::ScopedNestedGuard nested_guard(EndGrid - StartGrid, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)
@@ -646,6 +649,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
       }
 #else
       {
+        enzo_omp::ScopedNestedGuard nested_guard(EndGrid - StartGrid, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfProcessors == 1 && EndGrid - StartGrid > 1 && !use_gpu_pdf) \
@@ -799,6 +803,7 @@ Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridD
         }
       }
       {
+        enzo_omp::ScopedNestedGuard nested_guard(EndGrid - StartGrid, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && !use_gpu_pdf) schedule(dynamic, 1)

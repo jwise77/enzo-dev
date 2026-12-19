@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
+#include "EnzoEOS.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -56,36 +57,20 @@ Eint grid::ComputeGammaField(Real *GammaField) {
 
     this->ComputeTemperatureField(GammaField);
 
-    /* Compute Gamma with molecular Hydrogen formula from Omukau \& Nishi
-       astro-ph/9811308. */
+    /* Compute Gamma with molecular Hydrogen formula from Omukai & Nishi
+       astro-ph/9811308 via centralized enzo::eos::compute_h2_gamma_eff. */
 
-    Real x, nH2, number_density, GammaH2Inverse, GammaInverse = 1 / (Gamma - 1.0);
     for (Eint i = 0; i < size; i++) {
-      /* Compute relative number abundence of molecular hydrogen. */
-
-      number_density =
-          0.25 * (BaryonField[sp_ctx.species.HeI][i] + BaryonField[sp_ctx.species.HeII][i] +
-                  BaryonField[sp_ctx.species.HeIII][i]) +
+      const Real number_density =
+          Real(0.25) * (BaryonField[sp_ctx.species.HeI][i] + BaryonField[sp_ctx.species.HeII][i] +
+                        BaryonField[sp_ctx.species.HeIII][i]) +
           BaryonField[sp_ctx.species.HI][i] + BaryonField[sp_ctx.species.HII][i] +
           BaryonField[sp_ctx.species.De][i];
 
-      nH2 = 0.5 * (BaryonField[sp_ctx.species.H2I][i] + BaryonField[sp_ctx.species.H2II][i]);
+      const Real nH2 =
+          Real(0.5) * (BaryonField[sp_ctx.species.H2I][i] + BaryonField[sp_ctx.species.H2II][i]);
 
-      /* Only do full computation if there is a reasonable amount of H2.
-         The second term in GammaH2Inverse accounts for the vibrational
-         degrees of freedom. */
-
-      GammaH2Inverse = 0.5 * 5.0;
-      if (nH2 / number_density > 1e-3) {
-        x = 6100.0 / GammaField[i];
-        if (x < 10.0)
-          GammaH2Inverse = 0.5 * (5 + 2.0 * x * x * exp(x) / enzo::pow(exp(x) - 1.0, 2));
-      }
-
-      /* Add in H2. */
-
-      GammaField[i] =
-          1.0 + (nH2 + number_density) / (nH2 * GammaH2Inverse + number_density * GammaInverse);
+      GammaField[i] = enzo::eos::compute_h2_gamma_eff(GammaField[i], number_density, nH2, Gamma);
     }
 
   }  // end: if (MultiSpecies < 2)

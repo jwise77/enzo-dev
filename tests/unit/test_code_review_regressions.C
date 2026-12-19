@@ -72,6 +72,8 @@
 #include "FOF_allvars.h"
 #include "FOF_forcetree.h"
 #include "FOF_proto.h"
+#include "RadiationSource.h"
+#include "Star.h"
 #include "cooling/RateCoolKernels.h"
 #include "hydro_rk/HydroMHDRiemannCommon.h"
 #include "ppm/PpmKernels.h"
@@ -80,7 +82,16 @@
 Eint InitializeHM12Photorates();
 #ifdef TRANSFER
 Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG);
+Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                               std::int32_t &OutLeafID);
 #endif
+extern "C" void FORTRAN_NAME(prolong_tsc)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
+                                          Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
+                                          Eint *ddim3, Eint *start1, Eint *start2, Eint *start3,
+                                          Eint *refine1, Eint *refine2, Eint *refine3);
+extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, Eint *ndim,
+                                     Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *nsmooth);
+extern "C" Eint FORTRAN_NAME(power_of_2)(Eint *in);
 
 Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
                        Eint StaticLevelZero, TopGridData *MetaData, Eint level);
@@ -1704,6 +1715,184 @@ void test_round5_regressions() {
   std::printf("  [PASS] test_round5_regressions\n");
 }
 
+void test_round6_regressions() {
+#ifdef TRANSFER
+  // 1. C-R6-1: DeleteEmissivity with sparse NULL slot after Emissivity0 must not crash.
+  {
+    const Eint saved_rt = RadiativeTransfer;
+    const Eint saved_fld = RadiativeTransferFLD;
+    RadiativeTransfer = TRUE;
+    RadiativeTransferFLD = TRUE;
+    grid g;
+    Eint dims[3] = {6, 6, 6};
+    FLOAT left[3] = {0.0, 0.0, 0.0};
+    FLOAT right[3] = {1.0, 1.0, 1.0};
+    g.SetProcessorNumber(MyProcessorNumber);
+    g.PrepareGrid(3, dims, left, right, 0);
+    Eint ftypes[4] = {Density, Emissivity0, TotalEnergy, Velocity1};
+    ENZO_TEST_REQUIRE(g.AddFields(ftypes, 4) != FAIL);
+    const Eint gsize = dims[0] * dims[1] * dims[2];
+    std::fill_n(g.AccessBaryonField(0), gsize, Real(2.0));
+    std::fill_n(g.AccessBaryonField(1), gsize, Real(9.0));
+    std::fill_n(g.AccessBaryonField(3), gsize, Real(7.0));
+    // Simulate sparse NULL slot in between Emissivity0 and Velocity1.
+    g.FreeBaryonFieldSlot(2);
+    ENZO_TEST_REQUIRE(g.DeleteEmissivity() == SUCCESS);
+    ENZO_TEST_REQUIRE(g.ReturnNumberOfBaryonFields() == 3);
+    ENZO_TEST_NEAR(g.AccessBaryonField(0)[0], Real(2.0), Real(10));
+    ENZO_TEST_NEAR(g.AccessBaryonField(2)[0], Real(7.0), Real(10));
+    RadiativeTransfer = saved_rt;
+    RadiativeTransferFLD = saved_fld;
+  }
+
+  // 2. C-R6-3: FindSuperSourceByPosition overload 1 uses live SourceClusteringTree
+  //    and never returns negative INT_UNDEFINED for terminal leaves when Radius == 0.
+  {
+    SuperSourceEntry *saved_new = SourceClusteringTree;
+    SuperSourceEntry *saved_old = OldSourceClusteringTree;
+    const Real saved_merge = RadiativeTransferPhotonMergeRadius;
+    RadiativeTransferPhotonMergeRadius = Real(1.0);
+    SuperSourceEntry root{};
+    SuperSourceEntry leaf0{};
+    SuperSourceEntry leaf1{};
+    root.LeafID = 0;
+    root.Position[0] = FLOAT(0.5);
+    root.ClusteringRadius = Real(0.5);
+    root.ParentSource = NULL;
+    root.ChildSource[0] = &leaf0;
+    root.ChildSource[1] = &leaf1;
+    leaf0.LeafID = INT_UNDEFINED;
+    leaf0.ClusteringRadius = Real(0.0);
+    leaf0.ParentSource = &root;
+    leaf1.LeafID = INT_UNDEFINED;
+    leaf1.ClusteringRadius = Real(0.0);
+    leaf1.ParentSource = &root;
+    SourceClusteringTree = &root;
+    OldSourceClusteringTree = NULL;
+    FLOAT spos[MAX_DIMENSION] = {FLOAT(0.2), FLOAT(0.5), FLOAT(0.5)};
+    std::int32_t out_id = -999;
+    ENZO_TEST_REQUIRE(FindSuperSourceByPosition(spos, FLOAT(0.0), out_id) == SUCCESS);
+    ENZO_TEST_REQUIRE(out_id == 0);
+    SourceClusteringTree = saved_new;
+    OldSourceClusteringTree = saved_old;
+    RadiativeTransferPhotonMergeRadius = saved_merge;
+  }
+
+  // 3. C-R6-19: Star::ComputePhotonRates packs LW into slot 1 when Helium ionization is off
+  //    and !RadiativeTransferOpticallyThinH2 while preserving slot 3.
+  {
+    const Eint saved_opt_thin = RadiativeTransferOpticallyThinH2;
+    const Eint saved_h_only = RadiativeTransferHydrogenOnly;
+    const Eint saved_he_pop2 = StarClusterHeliumIonization;
+    const Eint saved_ms = MultiSpecies;
+    const double saved_lum = StarClusterIonizingLuminosity;
+    RadiativeTransferOpticallyThinH2 = FALSE;
+    RadiativeTransferHydrogenOnly = TRUE;
+    StarClusterHeliumIonization = FALSE;
+    MultiSpecies = 2;
+    StarClusterIonizingLuminosity = 1.0e46;
+    StarBuffer sb{};
+    sb.type = PopII;
+    sb.Mass = 100.0;
+    sb.FinalMass = 100.0;
+    sb.BirthTime = Real(0.0);
+    sb.LifeTime = Real(1.0);
+    sb.AddedEmissivity = true;
+    Star s(sb);
+    ENZO_TEST_REQUIRE(s.ReturnEmissivityFlag() == true);  // Y-R6-4
+    Eint nbins = 0;
+    Real E[MAX_ENERGY_BINS] = {0};
+    double Q[MAX_ENERGY_BINS] = {0};
+    ENZO_TEST_REQUIRE(s.ComputePhotonRates(Real(1.0), nbins, E, Q) == SUCCESS);
+    ENZO_TEST_REQUIRE(nbins == 2);
+    ENZO_TEST_NEAR(E[1], Real(12.8), Real(10));
+    ENZO_TEST_REQUIRE(Q[1] > 0.0);
+    ENZO_TEST_NEAR(Q[1], Q[3], 10.0);
+    RadiativeTransferOpticallyThinH2 = saved_opt_thin;
+    RadiativeTransferHydrogenOnly = saved_h_only;
+    StarClusterHeliumIonization = saved_he_pop2;
+    MultiSpecies = saved_ms;
+    StarClusterIonizingLuminosity = saved_lum;
+  }
+#endif
+
+  // 4. C-R6-4: CreateDensitySquaredField uses slab ownership.
+  {
+    grid g;
+    Eint dims[3] = {4, 4, 4};
+    FLOAT left[3] = {0.0, 0.0, 0.0};
+    FLOAT right[3] = {1.0, 1.0, 1.0};
+    g.SetProcessorNumber(MyProcessorNumber);
+    g.PrepareGrid(3, dims, left, right, 0);
+    Eint ftypes[1] = {Density};
+    ENZO_TEST_REQUIRE(g.AddFields(ftypes, 1) != FAIL);
+    const Eint gsize = dims[0] * dims[1] * dims[2];
+    std::fill_n(g.AccessBaryonField(0), gsize, Real(3.0));
+    g.CreateDensitySquaredField();
+    ENZO_TEST_REQUIRE(g.ReturnNumberOfBaryonFields() == 2);
+    ENZO_TEST_REQUIRE(g.IsSlabOwnedBaryonPtr(g.AccessBaryonField(1)));
+    ENZO_TEST_NEAR(g.AccessBaryonField(1)[0], Real(9.0), Real(10));
+  }
+
+  // 5. C-R6-7: compute_h2_gamma_eff safe at ultra-high T (FP32 x -> 0), num_dens == 0, Gamma == 1.
+  {
+    const Real g_hi =
+        enzo::eos::compute_h2_gamma_eff(Real(1.0e11), Real(1.0), Real(1.0), Real(5.0 / 3.0));
+    ENZO_TEST_REQUIRE(std::isfinite(g_hi));
+    ENZO_TEST_REQUIRE(g_hi > Real(1.0) && g_hi < Real(2.0));
+    const Real g_z =
+        enzo::eos::compute_h2_gamma_eff(Real(1000.0), Real(0.0), Real(1.0), Real(5.0 / 3.0));
+    ENZO_TEST_NEAR(g_z, Real(5.0 / 3.0), Real(10));
+    const Real g_iso =
+        enzo::eos::compute_h2_gamma_eff(Real(1000.0), Real(1.0), Real(1.0), Real(1.0));
+    ENZO_TEST_NEAR(g_iso, Real(1.0), Real(10));
+  }
+
+  // 6. C-R6-12: power_of_2 ABI matches Eint under both Int32 and Int64.
+  {
+    Eint v1 = 1, v8 = 8, v6 = 6, v0 = 0;
+    ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v1) == 0);
+    ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v8) == 0);
+    ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v6) == 1);
+    ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v0) == -1);
+  }
+
+  // 7. C-R6-14: prolong_tsc 1D/2D partition of unity and smooth nsmooth=3 constant preservation.
+  {
+    std::vector<Real> src1d(8, Real(3.5));
+    std::vector<Real> dst1d(8, Real(0.0));
+    Eint ndim = 1, s1 = 8, s2 = 1, s3 = 1, d1 = 8, d2 = 1, d3 = 1;
+    Eint st1 = 2, st2 = 0, st3 = 0, r1 = 2, r2 = 1, r3 = 1;
+    FORTRAN_NAME(prolong_tsc)(src1d.data(), dst1d.data(), &ndim, &s1, &s2, &s3, &d1, &d2, &d3, &st1,
+                              &st2, &st3, &r1, &r2, &r3);
+    for (Eint i = 0; i < d1; ++i) {
+      ENZO_TEST_NEAR(dst1d[i], Real(3.5), Real(100));
+    }
+
+    std::vector<Real> src2d(8 * 8, Real(2.25));
+    std::vector<Real> dst2d(8 * 8, Real(0.0));
+    ndim = 2;
+    s2 = 8;
+    d2 = 8;
+    st2 = 2;
+    r2 = 2;
+    FORTRAN_NAME(prolong_tsc)(src2d.data(), dst2d.data(), &ndim, &s1, &s2, &s3, &d1, &d2, &d3, &st1,
+                              &st2, &st3, &r1, &r2, &r3);
+    for (Eint i = 0; i < d1 * d2; ++i) {
+      ENZO_TEST_NEAR(dst2d[i], Real(2.25), Real(100));
+    }
+
+    std::vector<Real> sm(12, Real(4.0));
+    Eint ns = 3, sm_dim = 12, one = 1, sm_ndim = 1;
+    FORTRAN_NAME(smooth)(sm.data(), sm.data(), sm.data(), &sm_ndim, &sm_dim, &one, &one, &ns);
+    for (Eint i = 1; i < sm_dim; ++i) {
+      ENZO_TEST_NEAR(sm[i], Real(4.0), Real(100));
+    }
+  }
+
+  std::printf("  [PASS] test_round6_regressions\n");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1733,6 +1922,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_round3_must_refine_sibling_uuid_and_cr_fail();
   test_round4_regressions();
   test_round5_regressions();
+  test_round6_regressions();
   std::printf("ALL test_code_review_regressions PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

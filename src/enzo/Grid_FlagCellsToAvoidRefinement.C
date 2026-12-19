@@ -48,12 +48,12 @@ Eint grid::FlagCellsToAvoidRefinement() {
   if (ColorField == -1)
     ENZO_FAIL("Can't avoid refinement without ForbiddenRefinement field!");
   Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-  if (ColorField == -1)
+  if (DensNum == -1)
     ENZO_FAIL("Can't find Density field.");
 
   for (i = 0; i < size; i++)
     if (BaryonField[ColorField][i] > 0.125 * BaryonField[DensNum][i]) {
-      FlaggingField[i] = 0.0;
+      FlaggingField[i] = 0;
       //NumberOfFlaggedCells++;
     }
 

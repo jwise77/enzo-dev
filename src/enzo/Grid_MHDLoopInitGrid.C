@@ -52,7 +52,16 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
   //for both MHDCT and Dedner.  Temporarily, we make this code think that MHD-CT is on.
-  if (HydroMethod == MHD_RK) {
+  const bool temp_mhdct = (HydroMethod == MHD_RK);
+  struct RestoreMhdctGuard {
+    bool active;
+    ~RestoreMhdctGuard() {
+      if (active) {
+        UseMHDCT = FALSE;
+      }
+    }
+  } restore_mhdct{temp_mhdct};
+  if (temp_mhdct) {
     UseMHDCT = TRUE;
     MHD_SetupDims();  //this only sets some variables that won't be used
   }
@@ -122,7 +131,7 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
         X = (i - GridStartIndex[0]) * Scale[0];
         Y = (j - GridStartIndex[1]) * Scale[1];
 
-        LoopTotalEnergy = GasEnergy + 0.5 * (Vx * Vx + Vy * Vy + Vz * Vz) +
+        LoopTotalEnergy = GasEnergy / LoopDensity + 0.5 * (Vx * Vx + Vy * Vy + Vz * Vz) +
                           0.5 *
                               (BaryonField[BxNum][index] * BaryonField[BxNum][index] +
                                BaryonField[ByNum][index] * BaryonField[ByNum][index] +

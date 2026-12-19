@@ -52,7 +52,7 @@ Eint grid::CollectParticleMassFlaggingField(void) {
 
   /* Collect the sum on the grid's main processor */
 
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count = size;
 
   Real *buffer = new Real[size];

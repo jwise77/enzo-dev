@@ -47,7 +47,7 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
                                       Eint IncludeBoundary) {
 #ifdef USE_MPI
   MPI_Status Status;
-  MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+  MPI_Datatype DataType = enzo::mpi_type<Real>();
 
   Eint i, index, field, dim, Zero[] = {0, 0, 0};
 
@@ -374,7 +374,7 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
   /* If this is the to processor, unpack fields */
 
   Eint GridSize = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Eint ActiveDims[MAX_DIMENSION], ActiveSize = 1;
+  Eint ActiveDims[MAX_DIMENSION] = {1, 1, 1}, ActiveSize = 1;
   for (dim = 0; dim < GridRank; dim++) {
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     ActiveSize *= ActiveDims[dim];
@@ -453,11 +453,6 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
       }
       for (field = 0; field < NumberOfBaryonFields; field++)
         if (field == SendField || SendField == ALL_FIELDS || SendAllBaryonFields == TRUE) {
-          if (OldBaryonField[field] == NULL) {
-            OldBaryonField[field] = new Real[GridSize];
-            for (i = 0; i < GridSize; i++)
-              OldBaryonField[field][i] = 0;
-          }
           FORTRAN_NAME(copy3d)(&buffer[index], OldBaryonField[field], RegionDim, RegionDim + 1,
                                RegionDim + 2, GridDimension, GridDimension + 1, GridDimension + 2,
                                RegionStart, RegionStart + 1, RegionStart + 2, Zero, Zero + 1,

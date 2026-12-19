@@ -108,9 +108,13 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
         /* note: minus sign is because 'coolrate' is actual backwards: when coolrate is 
 	 * negative, gas is cooling (which is the opposite of how it's defined in Springel
 	 * & Hernquist 2003, MNRAS, 339, 289, eqtn. 16 */
+        const Real denom =
+            beta * usn - (1.0 - beta) * 1.5 * kb * supp_data.Temperature[index] / 0.6 / mproton;
+        if (denom <= Real(0.0) || density[index] <= Real(0.0)) {
+          continue;
+        }
         y = -1.0 * tstar * supp_data.CoolingRate[index] /
-            (density[index] * supp_data.DensityUnits) /
-            (beta * usn - (1.0 - beta) * 1.5 * kb * supp_data.Temperature[index] / 0.6 / mproton);
+            (density[index] * supp_data.DensityUnits) / denom;
 
         // Calculate the fraction of mass in cold clouds.
         if (y <= 0) {

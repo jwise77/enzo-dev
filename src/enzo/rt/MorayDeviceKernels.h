@@ -785,18 +785,47 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
   rr.ipix = Vec2PixNest64Inline(HealpixNside(new_lvl), vx, vy, vz);
 
   const RayDirData nrd = LookupRayDirDevice(prm.ray_table, rr.level, rr.ipix);
-  const enzo::Coord npx = rr.sx + nrd.u[0] * rr.radius;
-  const enzo::Coord npy = rr.sy + nrd.u[1] * rr.radius;
-  const enzo::Coord npz = rr.sz + nrd.u[2] * rr.radius;
+  enzo::Coord npx = rr.sx + nrd.u[0] * rr.radius;
+  enzo::Coord npy = rr.sy + nrd.u[1] * rr.radius;
+  enzo::Coord npz = rr.sz + nrd.u[2] * rr.radius;
   const enzo::Coord idxc = static_cast<enzo::Coord>(dx_inv);
-  const std::int32_t ix = ctx.GridStartIndex[0] +
-                          static_cast<std::int32_t>(std::floor((npx - ctx.GridLeftEdge[0]) * idxc));
-  const std::int32_t iy = ctx.GridStartIndex[1] +
-                          static_cast<std::int32_t>(std::floor((npy - ctx.GridLeftEdge[1]) * idxc));
-  const std::int32_t iz = ctx.GridStartIndex[2] +
-                          static_cast<std::int32_t>(std::floor((npz - ctx.GridLeftEdge[2]) * idxc));
+  std::int32_t ix = ctx.GridStartIndex[0] +
+                    static_cast<std::int32_t>(std::floor((npx - ctx.GridLeftEdge[0]) * idxc));
+  std::int32_t iy = ctx.GridStartIndex[1] +
+                    static_cast<std::int32_t>(std::floor((npy - ctx.GridLeftEdge[1]) * idxc));
+  std::int32_t iz = ctx.GridStartIndex[2] +
+                    static_cast<std::int32_t>(std::floor((npz - ctx.GridLeftEdge[2]) * idxc));
   if (ix < ctx.GridStartIndex[0] || ix > ctx.GridEndIndex[0] || iy < ctx.GridStartIndex[1] ||
       iy > ctx.GridEndIndex[1] || iz < ctx.GridStartIndex[2] || iz > ctx.GridEndIndex[2]) {
+    if (prm.RadiativeTransferPeriodicBoundary) {
+      const enzo::Coord dxw = PeriodicDomainWrapDelta(npx, prm.DomainLeftEdge[0],
+                                                      prm.DomainRightEdge[0], prm.DomainWidth[0]);
+      const enzo::Coord dyw = PeriodicDomainWrapDelta(npy, prm.DomainLeftEdge[1],
+                                                      prm.DomainRightEdge[1], prm.DomainWidth[1]);
+      const enzo::Coord dzw = PeriodicDomainWrapDelta(npz, prm.DomainLeftEdge[2],
+                                                      prm.DomainRightEdge[2], prm.DomainWidth[2]);
+      if (dxw != enzo::Coord(0) || dyw != enzo::Coord(0) || dzw != enzo::Coord(0)) {
+        npx += dxw;
+        npy += dyw;
+        npz += dzw;
+        rr.sx += dxw;
+        rr.sy += dyw;
+        rr.sz += dzw;
+        ix = ctx.GridStartIndex[0] +
+             static_cast<std::int32_t>(std::floor((npx - ctx.GridLeftEdge[0]) * idxc));
+        iy = ctx.GridStartIndex[1] +
+             static_cast<std::int32_t>(std::floor((npy - ctx.GridLeftEdge[1]) * idxc));
+        iz = ctx.GridStartIndex[2] +
+             static_cast<std::int32_t>(std::floor((npz - ctx.GridLeftEdge[2]) * idxc));
+        if (ix >= ctx.GridStartIndex[0] && ix <= ctx.GridEndIndex[0] &&
+            iy >= ctx.GridStartIndex[1] && iy <= ctx.GridEndIndex[1] &&
+            iz >= ctx.GridStartIndex[2] && iz <= ctx.GridEndIndex[2]) {
+          rr.dst_fid = cur_fid;
+          rr.alive = true;
+          return rr;
+        }
+      }
+    }
     if (ctx.parent_fid < 0)
       return rr;
     rr.dst_fid = ctx.parent_fid;

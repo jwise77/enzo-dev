@@ -45,7 +45,7 @@ void RecordTotalActiveParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
 #ifdef USE_MPI
   /* Get counts from each processor to get total list of new particles. */
 
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
 
   int GridCount = NumberOfGrids;
 

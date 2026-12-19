@@ -67,7 +67,7 @@ c=======================================================================
 c
 c     Density
 c
-        do i = i1, i1+1
+        do i = i1-1, i2+1
           if (drho(i) .gt. 0.5_RKIND*dslice(i)) then
             drho(i) = 0.5_RKIND*dslice(i)
             dla(i) = dslice(i) - 0.5_RKIND*drho(i)
@@ -83,7 +83,7 @@ c
 c     Velocity1
 c
         gamma1i = 1._RKIND / (gamma + 1._RKIND)
-        do i = i1, i1+1
+        do i = i1-1, i2+1
           limit = 2._RKIND * gamma1i * dxdt2(i)
           if (du(i) .gt. limit) then
             du(i) = limit
@@ -99,9 +99,9 @@ c
 c
 c     Pressure
 c
-        do i = i1, i1+1
+        do i = i1-1, i2+1
           limit = pslice(i) * gamma1i
-          if (du(i) .gt. limit) then
+          if (dp(i) .gt. limit) then
             dp(i) = limit
             pla(i) = pslice(i) - 0.5_RKIND*dp(i)
             pra(i) = pslice(i) + 0.5_RKIND*dp(i)

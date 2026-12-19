@@ -87,15 +87,16 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
   grid_num = 0;
   WorkLeft = TotalWork;
   for (i = 0; i < NumberOfProcessors - 1; i++) {
+    const Eint start_grid_num = grid_num;
     WorkThisProcessor = 0;
     WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
-    while (WorkThisProcessor < WorkPerProcessor) {
+    while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
       WorkThisProcessor += GridWork[grid_num];
       grid_num++;
     }  // ENDWHILE
 
     // Determine if removing the last grid results in a closer match
-    if (grid_num > 1)
+    if (grid_num > start_grid_num + 1)
       if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
           enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
         WorkThisProcessor -= GridWork[grid_num - 1];
@@ -141,17 +142,18 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
     MinWork = 0x7FFFFFFF;
     MaxWork = -1;
     for (i = 0; i < NumberOfProcessors - 1; i++) {
+      MinWork = enzo::min(MinWork, ProcessorWork[i]);
+      MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
+      if (BlockDivisions[i] <= 0 || BlockDivisions[i] >= NumberOfGrids - 1)
+        continue;
+
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
-      if (i == 0)
-        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[0].hkey);
-      else
-        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[BlockDivisions[i - 1]].hkey);
-      max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[BlockDivisions[i + 1]].hkey - div_hkey);
-      //      if (debug)
-      //	printf("div%" ISYM ": Hilbert fuzzy range = %lf -> %lf -> %lf\n",
-      //	       i, min_hkey, div_hkey, max_hkey);
+      const Eint prev_div = (i == 0) ? 0 : enzo::max<Eint>(BlockDivisions[i - 1], 0);
+      const Eint next_div = enzo::min<Eint>(BlockDivisions[i + 1], NumberOfGrids - 1);
+      min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
+      max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
 
       // Which processor has more work?
       if (ProcessorWork[i] > ProcessorWork[i + 1]) {
@@ -170,24 +172,23 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
 	 reach the Hilbert key boundary */
 
       grid_num = BlockDivisions[i] + direction;
-      while (direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
+      while (grid_num >= 0 && grid_num < NumberOfGrids &&
+             direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
         WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
-        if (2 * GridWork[grid_num] < WorkDifference) {
-          //	  if (debug)
-          //	    printf("Moving grid %" ISYM " (work=%" ISYM ") from P%" ISYM " -> P%" ISYM "\n",
-          //		   grid_num, GridWork[grid_num], LoadedBlock, UnloadedBlock);
+        if (2 * GridWork[grid_num] < WorkDifference &&
+            RootProcessors[HilbertData[grid_num].grid_num] == LoadedBlock) {
           ProcessorWork[LoadedBlock] -= GridWork[grid_num];
           ProcessorWork[UnloadedBlock] += GridWork[grid_num];
           RootProcessors[HilbertData[grid_num].grid_num] = UnloadedBlock;
         }
         grid_num += direction;
       }  // ENDWHILE move grids
-      MinWork = enzo::min(MinWork, ProcessorWork[i]);
-      MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
     }  // ENDFOR processors
 
     MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
     MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
+    if (MinWork <= 0)
+      break;
     WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
     if (WorkImbalance < CriticalBalance)
       break;

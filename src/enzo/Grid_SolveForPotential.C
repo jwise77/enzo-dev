@@ -447,6 +447,11 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
   Real *sol_ptrs[kMaxBatch];
   std::size_t off = 0;
   for (Eint b = 0; b < nb; b++) {
+    if (enzo::target::gpu_active()) {
+      active_grids[b]->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      active_grids[b]->RequireOnHost(enzo::target::kPotential,
+                                     enzo::target::AccessMode::kReadWrite);
+    }
     rhs_ptrs[b] = batch_rhs_buf.data() + off;
     sol_ptrs[b] = active_grids[b]->PotentialField;
     off += static_cast<std::size_t>(sizes[b]);

@@ -32,10 +32,10 @@ Eint ExternalBoundary::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfO
   Eint NumberOfDeletions = 0;
 
   for (field = 0; field < NumberOfObsoleteFields; field++)
-    for (i = 0; i < NumberOfBaryonFields; i++)
+    for (i = 0; i < NumberOfBaryonFields - NumberOfDeletions; i++)
       if (BoundaryFieldType[i] == ObsoleteFields[field]) {
-        /* Delete values and shift BoundaryFieldType and BoundaryType
-	   back */
+        /* Delete values and shift BoundaryFieldType, BoundaryType, and
+	   BoundaryValue back */
 
         for (j = i; j < MAX_NUMBER_OF_BARYON_FIELDS - 1; j++)
           BoundaryFieldType[j] = BoundaryFieldType[j + 1];
@@ -45,9 +45,13 @@ Eint ExternalBoundary::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfO
           if (BoundaryDimension[dim] > 1) {
             for (j = 0; j < 2; j++) {
               delete[] BoundaryType[i][dim][j];
-              for (k = i; k < MAX_NUMBER_OF_BARYON_FIELDS - 1; k++)
+              delete[] BoundaryValue[i][dim][j];
+              for (k = i; k < MAX_NUMBER_OF_BARYON_FIELDS - 1; k++) {
                 BoundaryType[k][dim][j] = BoundaryType[k + 1][dim][j];
+                BoundaryValue[k][dim][j] = BoundaryValue[k + 1][dim][j];
+              }
               BoundaryType[MAX_NUMBER_OF_BARYON_FIELDS - 1][dim][j] = NULL;
+              BoundaryValue[MAX_NUMBER_OF_BARYON_FIELDS - 1][dim][j] = NULL;
 
             }  // ENDFOR direction (face)
           }  // ENDIF dimension > 1

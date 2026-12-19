@@ -34,10 +34,11 @@ extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint
                                       Eint *sdim2, Eint *sdim3);
 
 Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
-                        enzo::target::AccessMode::kReadWrite);
+  if (MyProcessorNumber != ProcessorNumber) {
+    return SUCCESS;
   }
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
+                      enzo::target::AccessMode::kReadWrite);
   /* declarations */
 
   Eint i;
@@ -108,7 +109,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
     Phi[i] = BaryonField[GPotNum][i];
   //    Phi[i] = BaryonField[GPotNum][i];
 
-  Eint Off[3];
+  Eint Off[MAX_DIMENSION] = {0, 0, 0};
   for (Eint dim = 0; dim < GridRank; dim++)
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
 
@@ -128,55 +129,56 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   //  printf("GpotNum : %" ISYM "\n", GPotNum);
   rhox = rhoy = rhoz = 0.;
   Eint ci, cj, ck, cind;
-  for (k = GridStartIndex[2] + 1; k < GridEndIndex[2]; k++) {
-    for (j = GridStartIndex[1] + 1; j < GridEndIndex[1]; j++) {
-      for (i = GridStartIndex[0] + 1; i < GridEndIndex[0]; i++) {
-        index = GRIDINDEX_NOGHOST(i, j, k);
+  if (GridRank == 3) {
+    const Eint ks = enzo::max<Eint>(GridStartIndex[2], 1);
+    const Eint ke = enzo::min<Eint>(GridEndIndex[2], GridDimension[2] - 2);
+    const Eint js = enzo::max<Eint>(GridStartIndex[1], 1);
+    const Eint je = enzo::min<Eint>(GridEndIndex[1], GridDimension[1] - 2);
+    const Eint is = enzo::max<Eint>(GridStartIndex[0], 1);
+    const Eint ie = enzo::min<Eint>(GridEndIndex[0], GridDimension[0] - 2);
+    for (k = ks; k <= ke; k++) {
+      for (j = js; j <= je; j++) {
+        for (i = is; i <= ie; i++) {
+          index = GRIDINDEX_NOGHOST(i, j, k);
 
-        ci = i;
-        cj = j;
-        ck = k;
-        cind = index;  //  <-  would do this if BC would be correct
+          ci = i;
+          cj = j;
+          ck = k;
+          cind = index;  //  <-  would do this if BC would be correct
 
-        rhox = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck)] + Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck)] -
-                2. * Phi[cind]);
-        rhoy = (Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck)] + Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck)] -
-                2. * Phi[cind]);
-        rhoz = (Phi[GRIDINDEX_NOGHOST(ci, cj, ck + 1)] + Phi[GRIDINDEX_NOGHOST(ci, cj, ck - 1)] -
-                2. * Phi[cind]);
-        rhoxy = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj + 1, ck)] +
-                 Phi[GRIDINDEX_NOGHOST(ci - 1, cj - 1, ck)] -
-                 Phi[GRIDINDEX_NOGHOST(ci + 1, cj - 1, ck)] -
-                 Phi[GRIDINDEX_NOGHOST(ci - 1, cj + 1, ck)]) /
-                4;
-        rhoyz = (Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck + 1)] +
-                 Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck - 1)] -
-                 Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck + 1)] -
-                 Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck - 1)]) /
-                4;
-        rhoxz = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck + 1)] +
-                 Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck - 1)] +
-                 Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck - 1)] -
-                 Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck + 1)]) /
-                4;
+          rhox = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck)] + Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck)] -
+                  2. * Phi[cind]);
+          rhoy = (Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck)] + Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck)] -
+                  2. * Phi[cind]);
+          rhoz = (Phi[GRIDINDEX_NOGHOST(ci, cj, ck + 1)] + Phi[GRIDINDEX_NOGHOST(ci, cj, ck - 1)] -
+                  2. * Phi[cind]);
+          rhoxy = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj + 1, ck)] +
+                   Phi[GRIDINDEX_NOGHOST(ci - 1, cj - 1, ck)] -
+                   Phi[GRIDINDEX_NOGHOST(ci + 1, cj - 1, ck)] -
+                   Phi[GRIDINDEX_NOGHOST(ci - 1, cj + 1, ck)]) /
+                  4;
+          rhoyz = (Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck + 1)] +
+                   Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck - 1)] -
+                   Phi[GRIDINDEX_NOGHOST(ci, cj - 1, ck + 1)] -
+                   Phi[GRIDINDEX_NOGHOST(ci, cj + 1, ck - 1)]) /
+                  4;
+          rhoxz = (Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck + 1)] +
+                   Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck - 1)] -
+                   Phi[GRIDINDEX_NOGHOST(ci + 1, cj, ck - 1)] -
+                   Phi[GRIDINDEX_NOGHOST(ci - 1, cj, ck + 1)]) /
+                  4;
 
-        double det = 0.;
-        det = rhox * rhoy * rhoz + rhoxy * rhoyz * rhoxz + rhoxz * rhoxy * rhoyz -
-              rhoxz * rhoy * rhoxz - rhoxy * rhoxy * rhoz - rhox * rhoyz * rhoyz;
-        //	MaxDensity[index] = max(max(rhox, max(rhoy, rhoz)), tiny_number)/ GravitationalConstant/CellWidthSquared;
-        if (det > 0.)
-          MaxDensity[index] = pow(det, 0.33334) / GravitationalConstant / CellWidthSquared;
+          double det = 0.;
+          det = rhox * rhoy * rhoz + rhoxy * rhoyz * rhoxz + rhoxz * rhoxy * rhoyz -
+                rhoxz * rhoy * rhoxz - rhoxy * rhoxy * rhoz - rhox * rhoyz * rhoyz;
+          if (det > 0.)
+            MaxDensity[index] = pow(det, 0.33334) / GravitationalConstant / CellWidthSquared;
 
-        // divergence without negative values
-        //	MaxDensity[index] = (max(rhox, 0)+max(rhoy, 0)+max(rhoz, 0))/ GravitationalConstant/CellWidthSquared ;
-
-        // largest component
-        //MaxDensity[index] = max(rhoxz, max(rhoyz, max(rhoxy,max(max(rhox, max(rhoy, rhoz)),tiny_number))))/ GravitationalConstant/CellWidthSquared ;
-
-        MaxDensity[index] = enzo::max(MaxDensity[index], BaryonField[DensNum][index]);
+          MaxDensity[index] = enzo::max(MaxDensity[index], BaryonField[DensNum][index]);
+        }
       }
     }
-  };
+  }
 
   /* Compute constant for Jean's length computation.
      l_j = sqrt((pi*k*T) / (G \rho m_p))  . */
@@ -209,9 +211,9 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
 
   /* Loop over grid. */
 
-  for (k = GridStartIndex[2]; k < GridEndIndex[2]; k++) {
-    for (j = GridStartIndex[1]; j < GridEndIndex[1]; j++) {
-      for (i = GridStartIndex[0]; i < GridEndIndex[0]; i++) {
+  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
         index = GRIDINDEX_NOGHOST(i, j, k);
         if (EOSType == 0) {
           const Real temp_val = (temperature != NULL) ? temperature[index] : Real(1);

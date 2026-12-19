@@ -989,6 +989,65 @@ void TestMoveSubgridStarsMultiRank() {
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
+
+  // C-R6-2: Same-owner parent+child transfer (both on rank 0) with AllLocal=FALSE.
+  // Non-owner rank 1 must update both parent and child NumberOfStars and stay deadlock-free.
+  if (NumberOfProcessors >= 2) {
+    grid p_same, c_same;
+    Eint dims_same[3] = {10, 10, 10};
+    FLOAT left_same[3] = {0.0, 0.0, 0.0};
+    FLOAT right_same[3] = {1.0, 1.0, 1.0};
+    FLOAT cleft_same[3] = {0.5, 0.0, 0.0};
+    FLOAT cright_same[3] = {1.0, 1.0, 1.0};
+    p_same.SetProcessorNumber(0);
+    c_same.SetProcessorNumber(0);
+    p_same.PrepareGrid(3, dims_same, left_same, right_same, 0);
+    c_same.PrepareGrid(3, dims_same, cleft_same, cright_same, 0);
+    Eint ftype = Density;
+    REQUIRE(p_same.AddFields(&ftype, 1) != FAIL);
+    if (MyProcessorNumber == 0) {
+      const Eint gsize = dims_same[0] * dims_same[1] * dims_same[2];
+      std::fill_n(p_same.AccessBaryonField(0), gsize, Real(1.0));
+      StarBuffer sb_mv{};
+      sb_mv.pos[0] = FLOAT(0.75);
+      sb_mv.pos[1] = FLOAT(0.5);
+      sb_mv.pos[2] = FLOAT(0.5);
+      sb_mv.Identifier = 6001;
+      sb_mv.Mass = 10.0;
+      sb_mv.level = 0;
+      sb_mv.GridID = p_same.GetGridID();
+      sb_mv.type = PopIII;
+      Star *mv = new Star(sb_mv);
+      mv->AssignCurrentGrid(&p_same);
+      p_same.SetStarPointer(mv);
+    }
+    p_same.SetNumberOfStars(1);
+    c_same.SetNumberOfStars(0);
+    REQUIRE(p_same.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
+    REQUIRE(p_same.ZeroSolutionUnderSubgrid(&c_same, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    grid *to_same[1] = {&c_same};
+    REQUIRE(p_same.MoveSubgridStars(1, to_same, FALSE) == SUCCESS);
+    // Both rank 0 and non-owner rank 1 must now agree: parent=0, child=1.
+    REQUIRE(p_same.ReturnNumberOfStars() == 0);
+    REQUIRE(c_same.ReturnNumberOfStars() == 1);
+    // Second call with parent=0 (AllLocal=FALSE) must not deadlock across ranks.
+    REQUIRE(p_same.MoveSubgridStars(1, to_same, FALSE) == SUCCESS);
+    if (MyProcessorNumber == 0) {
+      Star *s = c_same.ReturnStarPointer();
+      while (s != nullptr) {
+        Star *next = s->NextStar;
+        delete s;
+        s = next;
+      }
+      c_same.SetStarPointer(nullptr);
+    }
+    p_same.SetNumberOfStars(0);
+    c_same.SetNumberOfStars(0);
+#ifdef USE_MPI
+    MPI_Barrier(MPI_COMM_WORLD);
+#endif
+  }
 }
 
 }  // namespace

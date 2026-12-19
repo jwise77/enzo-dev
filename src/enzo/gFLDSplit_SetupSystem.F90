@@ -260,7 +260,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_zl = E0(i, j, k) - E0(i, j, k - 1)
         Ed_zl = E(i, j, k) - E(i, j, k - 1)
         D0_zl = gFLD_limiter(E0(i, j, k), E0(i, j, k - 1), kappa(i, j, k), &
-                             kappa(i, j, k - 1), nUn0, lUn0, dzi)
+                             kappa(i, j, k - 1), nUn0, lUn0, dzi0)
         D_zl = gFLD_limiter(E(i, j, k), E(i, j, k - 1), kappa(i, j, k), &
                             kappa(i, j, k - 1), nUn, lUn, dzi)
 
@@ -270,7 +270,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_yl = E0(i, j, k) - E0(i, j - 1, k)
         Ed_yl = E(i, j, k) - E(i, j - 1, k)
         D0_yl = gFLD_limiter(E0(i, j, k), E0(i, j - 1, k), kappa(i, j, k), &
-                             kappa(i, j - 1, k), nUn0, lUn0, dyi)
+                             kappa(i, j - 1, k), nUn0, lUn0, dyi0)
         D_yl = gFLD_limiter(E(i, j, k), E(i, j - 1, k), kappa(i, j, k), &
                             kappa(i, j - 1, k), nUn, lUn, dyi)
 
@@ -280,7 +280,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_xl = E0(i, j, k) - E0(i - 1, j, k)
         Ed_xl = E(i, j, k) - E(i - 1, j, k)
         D0_xl = gFLD_limiter(E0(i, j, k), E0(i - 1, j, k), kappa(i, j, k), &
-                             kappa(i - 1, j, k), nUn0, lUn0, dxi)
+                             kappa(i - 1, j, k), nUn0, lUn0, dxi0)
         D_xl = gFLD_limiter(E(i, j, k), E(i - 1, j, k), kappa(i, j, k), &
                             kappa(i - 1, j, k), nUn, lUn, dxi)
 
@@ -290,7 +290,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_xr = E0(i + 1, j, k) - E0(i, j, k)
         Ed_xr = E(i + 1, j, k) - E(i, j, k)
         D0_xr = gFLD_limiter(E0(i, j, k), E0(i + 1, j, k), kappa(i, j, k), &
-                             kappa(i + 1, j, k), nUn0, lUn0, dxi)
+                             kappa(i + 1, j, k), nUn0, lUn0, dxi0)
         D_xr = gFLD_limiter(E(i, j, k), E(i + 1, j, k), kappa(i, j, k), &
                             kappa(i + 1, j, k), nUn, lUn, dxi)
 
@@ -300,7 +300,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_yr = E0(i, j + 1, k) - E0(i, j, k)
         Ed_yr = E(i, j + 1, k) - E(i, j, k)
         D0_yr = gFLD_limiter(E0(i, j, k), E0(i, j + 1, k), kappa(i, j, k), &
-                             kappa(i, j + 1, k), nUn0, lUn0, dyi)
+                             kappa(i, j + 1, k), nUn0, lUn0, dyi0)
         D_yr = gFLD_limiter(E(i, j, k), E(i, j + 1, k), kappa(i, j, k), &
                             kappa(i, j + 1, k), nUn, lUn, dyi)
 
@@ -310,7 +310,7 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
         E0d_zr = E0(i, j, k + 1) - E0(i, j, k)
         Ed_zr = E(i, j, k + 1) - E(i, j, k)
         D0_zr = gFLD_limiter(E0(i, j, k), E0(i, j, k + 1), kappa(i, j, k), &
-                             kappa(i, j, k + 1), nUn0, lUn0, dzi)
+                             kappa(i, j, k + 1), nUn0, lUn0, dzi0)
         D_zr = gFLD_limiter(E(i, j, k), E(i, j, k + 1), kappa(i, j, k), &
                             kappa(i, j, k + 1), nUn, lUn, dzi)
 
@@ -566,7 +566,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       E0d_yl = E0(i, j) - E0(i, j - 1)
       Ed_yl = E(i, j) - E(i, j - 1)
       D0_yl = gFLD_limiter(E0(i, j), E0(i, j - 1), kappa(i, j), &
-                           kappa(i, j - 1), nUn0, lUn0, dyi)
+                           kappa(i, j - 1), nUn0, lUn0, dyi0)
       D_yl = gFLD_limiter(E(i, j), E(i, j - 1), kappa(i, j), &
                           kappa(i, j - 1), nUn, lUn, dyi)
 
@@ -576,7 +576,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       E0d_xl = E0(i, j) - E0(i - 1, j)
       Ed_xl = E(i, j) - E(i - 1, j)
       D0_xl = gFLD_limiter(E0(i, j), E0(i - 1, j), kappa(i, j), &
-                           kappa(i - 1, j), nUn0, lUn0, dxi)
+                           kappa(i - 1, j), nUn0, lUn0, dxi0)
       D_xl = gFLD_limiter(E(i, j), E(i - 1, j), kappa(i, j), &
                           kappa(i - 1, j), nUn, lUn, dxi)
 
@@ -586,7 +586,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       E0d_xr = E0(i + 1, j) - E0(i, j)
       Ed_xr = E(i + 1, j) - E(i, j)
       D0_xr = gFLD_limiter(E0(i, j), E0(i + 1, j), kappa(i, j), &
-                           kappa(i + 1, j), nUn0, lUn0, dxi)
+                           kappa(i + 1, j), nUn0, lUn0, dxi0)
       D_xr = gFLD_limiter(E(i, j), E(i + 1, j), kappa(i, j), &
                           kappa(i + 1, j), nUn, lUn, dxi)
 
@@ -596,7 +596,7 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
       E0d_yr = E0(i, j + 1) - E0(i, j)
       Ed_yr = E(i, j + 1) - E(i, j)
       D0_yr = gFLD_limiter(E0(i, j), E0(i, j + 1), kappa(i, j), &
-                           kappa(i, j + 1), nUn0, lUn0, dyi)
+                           kappa(i, j + 1), nUn0, lUn0, dyi0)
       D_yr = gFLD_limiter(E(i, j), E(i, j + 1), kappa(i, j), &
                           kappa(i, j + 1), nUn, lUn, dyi)
 
@@ -776,7 +776,7 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
     !    compute gradients of E0, Ediff
     E0d_xl = E0(i) - E0(i - 1)
     Ed_xl = E(i) - E(i - 1)
-    D0_xl = gFLD_limiter(E0(i), E0(i - 1), kappa(i), kappa(i - 1), nUn0, lUn0, dxi)
+    D0_xl = gFLD_limiter(E0(i), E0(i - 1), kappa(i), kappa(i - 1), nUn0, lUn0, dxi0)
     D_xl = gFLD_limiter(E(i), E(i - 1), kappa(i), kappa(i - 1), nUn, lUn, dxi)
 
     !--------------
@@ -784,7 +784,7 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
     !    compute gradients of E0, Ediff
     E0d_xr = E0(i + 1) - E0(i)
     Ed_xr = E(i + 1) - E(i)
-    D0_xr = gFLD_limiter(E0(i), E0(i + 1), kappa(i), kappa(i + 1), nUn0, lUn0, dxi)
+    D0_xr = gFLD_limiter(E0(i), E0(i + 1), kappa(i), kappa(i + 1), nUn0, lUn0, dxi0)
     D_xr = gFLD_limiter(E(i), E(i + 1), kappa(i), kappa(i + 1), nUn, lUn, dxi)
 
     ! opacity values in this cell

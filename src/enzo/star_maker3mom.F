@@ -144,6 +144,7 @@ c
 c
 c              Create a star particle
 c
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
               call sm_populate_new_star(nx, ny, nz, d, u, v, w, metal,
      &             i, j, k, imetal, imethod, dx, t,
@@ -170,7 +171,6 @@ c
 c
 c              Do not generate more star particles than available
 c
-              if (ii .eq. nmax) goto 20
 
    10         continue
 

@@ -595,7 +595,7 @@ Eint grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, Eint De
     }
 
     MPI_Status status;
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int Count = size;
     int Source = ProcessorNumber;
     int Dest = TargetGrid->ProcessorNumber;

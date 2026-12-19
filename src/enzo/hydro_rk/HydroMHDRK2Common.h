@@ -164,7 +164,8 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
         for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
           Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
-            Prim[field][igrid] = enzo::min(1.0, enzo::max((Prim[field][igrid] / D[n]), SmallX));
+            const Real val = (D[n] > Real(0.0)) ? (Prim[field][igrid] / D[n]) : SmallX;
+            Prim[field][igrid] = enzo::min(Real(1.0), enzo::max(val, SmallX));
             sum[n] += Prim[field][igrid];
           }
         }
@@ -177,7 +178,9 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
         for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
           Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
           for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
-            Prim[field][igrid] /= sum[n];
+            if (sum[n] > Real(0.0)) {
+              Prim[field][igrid] /= sum[n];
+            }
           }
         }
       }

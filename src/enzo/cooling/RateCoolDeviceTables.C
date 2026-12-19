@@ -1331,18 +1331,11 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
                                       rc_load_field(bslab, fstride, df.h2ii, cell));
         const Real nd_h = (nother == Real(0.0)) ? dp.tiny_val : nother;
         const Real temp_h2 = enzo::max(dp.utem * pres / (nd_h + nH2), Real(1.0));
-        Real gamma2 = Real(2.5);
-        if (nH2 / nd_h > Real(1.0e-3)) {
-          const Real x = Real(6100.0) / temp_h2;
-          if (x < Real(10.0)) {
-            const Real ex = enzo::exp(x);
-            const Real exm1 = ex - Real(1.0);
-            gamma2 = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
-          }
+        const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp_h2, nd_h, nH2, dp.gamma);
+        const Real gm1 = dp.gamma - Real(1.0);
+        if (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon) {
+          pres *= (gamma1 - Real(1.0)) / gm1;
         }
-        const Real gamma_inv = Real(1.0) / (dp.gamma - Real(1.0));
-        const Real gamma1 = Real(1.0) + (nH2 + nd_h) / (nH2 * gamma2 + nd_h * gamma_inv);
-        pres *= (gamma1 - Real(1.0)) / (dp.gamma - Real(1.0));
         nd += rc_load_field(bslab, fstride, df.hm, cell) + nH2;
       }
       if (dp.imetal == 1) {

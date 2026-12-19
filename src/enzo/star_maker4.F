@@ -145,6 +145,7 @@ c            but we really don't want millions and millions of star particles.
 c
 c              If both of these criteria are met, create a star particle
 c
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
 
 c            fill in star particle attributes
@@ -161,7 +162,6 @@ c            fill in star particle attributes
 c
 c              Do not generate more star particles than available
 c
-              if (ii .eq. nmax) goto 20
 
    10         continue
 

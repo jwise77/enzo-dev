@@ -51,7 +51,7 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data *&SendList,
   SharedList = NULL;
 
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
   MPI_Datatype DataTypeByte = MPI_BYTE;
   int Count;
   int SendCount;

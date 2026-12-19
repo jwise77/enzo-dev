@@ -543,7 +543,7 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
                                  kappaE(i + 1), dxi, LimType, EgUnits)
 
     ! correct diffusion coefficient for Marshak boundaries
-    if ((Model <= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
+    if ((Model >= 20) .and. (Model < 30) .and. (i == Nx) .and. (xrface == 1)) then
       sigT = max((kappaE(i) + kappaE(i + 1))*0.5_RKIND, 1.0e-30_RKIND)
       DEgR = 2.0_RKIND*DEgR/(1.0_RKIND + 4.0_RKIND/3.0_RKIND*dxi/sigT)
     end if

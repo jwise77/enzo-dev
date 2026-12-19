@@ -498,6 +498,7 @@ c     $                 gasfrac, starmass, StarFormationMinimumMass
      $             'M/Msun = ', starmass_in_Msun, starmass
 #endif
 
+              if (ii .ge. nmax) goto 20
               ii = ii + 1
 
 
@@ -615,7 +616,6 @@ c
 c
 c              Do not generate more star particles than available
 c
-              if (ii .eq. nmax) goto 20
 
    10         continue
 

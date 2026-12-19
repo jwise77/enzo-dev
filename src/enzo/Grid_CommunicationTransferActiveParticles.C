@@ -73,13 +73,17 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
     }
 
     // Periodic boundaries
-    for (dim = 0; dim < GridRank; dim++)
+    for (dim = 0; dim < GridRank; dim++) {
+      if (!IsDomainPeriodicAxis(dim) || DomainWidth[dim] <= FLOAT(0.0)) {
+        continue;
+      }
       for (i = 0; i < this->NumberOfActiveParticles; i++) {
-        if (this->ActiveParticles[i]->pos[dim] > DomainRightEdge[dim])
+        while (this->ActiveParticles[i]->pos[dim] >= DomainRightEdge[dim])
           this->ActiveParticles[i]->pos[dim] -= DomainWidth[dim];
-        else if (ActiveParticles[i]->pos[dim] < DomainLeftEdge[dim])
+        while (this->ActiveParticles[i]->pos[dim] < DomainLeftEdge[dim])
           this->ActiveParticles[i]->pos[dim] += DomainWidth[dim];
       }
+    }
 
     for (i = 0; i < this->NumberOfActiveParticles; i++) {
       for (dim = 0; dim < GridRank; dim++) {
@@ -91,8 +95,8 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
                      DomainWidthInv[dim]);
 
           GridPosition[dim] =
-              search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
-          GridPosition[dim] = enzo::min(GridPosition[dim], Layout[dim] - 1);
+              search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim] - 1, Layout[dim]);
+          GridPosition[dim] = enzo::max(enzo::min(GridPosition[dim], Layout[dim] - 1), Eint(0));
 
         }  // ENDELSE Layout
 

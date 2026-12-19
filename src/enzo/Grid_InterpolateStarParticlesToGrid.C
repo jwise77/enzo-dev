@@ -98,31 +98,26 @@ Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields) {
   /*                       NOW GRID STAR PARTICLES                       */
   /* ------------------------------------------------------------------- */
 
+  if (GridRank < 3) {
+    return SUCCESS;
+  }
+
   if (NumberOfParticles > 0) {
     for (i = 0; i < NumberOfParticles; i++) {
-#define PARTICLE_IN_GRID_CHECK
-
-#ifdef PARTICLE_IN_GRID_CHECK
-
-      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
-      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
-
-      if (xindex < 0 || xindex > GridDimension[0] || yindex < 0 || yindex > GridDimension[1] ||
-          zindex < 0 || zindex > GridDimension[2])
-        enzo::print(stdout, "particle out of grid (C level); xind, yind, zind = {}, {}, {}\n",
-                    xindex, yindex, zindex);
-#endif
-
       /* Now store particle info */
 
       if (ParticleType[i] == PARTICLE_TYPE_STAR) {
+        xindex = static_cast<Eint>(
+            std::floor((ParticlePosition[0][i] - GridLeftEdge[0]) / CellWidthTemp));
+        yindex = static_cast<Eint>(
+            std::floor((ParticlePosition[1][i] - GridLeftEdge[1]) / CellWidthTemp));
+        zindex = static_cast<Eint>(
+            std::floor((ParticlePosition[2][i] - GridLeftEdge[2]) / CellWidthTemp));
+        if (xindex < 0 || xindex >= ActiveDim[0] || yindex < 0 || yindex >= ActiveDim[1] ||
+            zindex < 0 || zindex >= ActiveDim[2]) {
+          continue;
+        }
         NumberOfStarParticlesInGrid++;
-
-        // now different [xyz]index
-        xindex = (Eint)((ParticlePosition[0][i] - GridLeftEdge[0]) / CellWidthTemp);
-        yindex = (Eint)((ParticlePosition[1][i] - GridLeftEdge[1]) / CellWidthTemp);
-        zindex = (Eint)((ParticlePosition[2][i] - GridLeftEdge[2]) / CellWidthTemp);
 
         index = xindex + ActiveDim[0] * (yindex + ActiveDim[1] * zindex);
 

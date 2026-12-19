@@ -15,6 +15,7 @@
 #include <math.h>
 
 #include "macros_and_parameters.h"
+#include "EnzoScratchPool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
@@ -85,7 +86,8 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
 {
   Eint iprim;
   const Eint offset = NumberOfGhostZones - 1;
-  Real sum[MAX_ANY_SINGLE_DIRECTION];
+  enzo::ScratchScope scratch;
+  Real *sum = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(ActiveSize + 1));
 
   for (Eint field = 0; field < NSpecies; field++) {
     iprim = offset;
@@ -111,8 +113,11 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
     }
 
     for (Eint field = 0; field < NSpecies; field++) {
-      for (Eint n = 0; n < ActiveSize + 1; n++)
-        species[field][n] /= sum[n];
+      for (Eint n = 0; n < ActiveSize + 1; n++) {
+        if (sum[n] > Real(0.0)) {
+          species[field][n] /= sum[n];
+        }
+      }
     }
   }
 

@@ -39,6 +39,10 @@ Eint ExternalBoundary::AddField(Eint FieldType) {
   boundary_type *bt_buffer0, *bt_buffer1;
 #endif
 
+  if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
+    ENZO_FAIL("ExternalBoundary::AddField: MAX_NUMBER_OF_BARYON_FIELDS exceeded.");
+  }
+
   ifield = NumberOfBaryonFields;
   BoundaryFieldType[ifield] = FieldType;
 
@@ -76,7 +80,7 @@ Eint ExternalBoundary::AddField(Eint FieldType) {
               NumberOfBaryonFields);
 
       // Overwrite the boundary type file with the added field
-      for (field = 0; field < NumberOfBaryonFields + 1; field) {
+      for (Eint field = 0; field < NumberOfBaryonFields + 1; field++) {
         WRITE_BT(bt_buffer0, field, dim, 0, slabsize, BoundaryDimension, BoundaryRank,
                  NumberOfBaryonFields + 1);
         WRITE_BT(bt_buffer1, field, dim, 1, slabsize, BoundaryDimension, BoundaryRank,

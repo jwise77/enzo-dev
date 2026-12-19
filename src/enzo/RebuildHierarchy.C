@@ -276,19 +276,32 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       } else if (ngroups > 1) {
         const Eint move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
         enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (move_outer > 1 && !use_gpu_move) schedule(dynamic, 1)
 #endif
         for (Eint gi = 0; gi < ngroups; gi++) {
-          const Eint nc = mg_counts[gi];
-          grid **clist = mg_children + mg_offsets[gi];
-          mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
-          if (!gpu_moved_particles) {
-            mg_parents[gi]->MoveAllParticles(nc, clist);
-          }
+          exc_guard.run([&]() -> Eint {
+            const Eint nc = mg_counts[gi];
+            grid **clist = mg_children + mg_offsets[gi];
+            if (mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]) == FAIL) {
+              return FAIL;
+            }
+            if (!gpu_moved_particles) {
+              if (mg_parents[gi]->MoveAllParticles(nc, clist) == FAIL) {
+                return FAIL;
+              }
+            }
 #ifdef TRANSFER
-          mg_parents[gi]->MoveAllPhotonPackages(nc, clist);
+            if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
+              return FAIL;
+            }
 #endif
+            return SUCCESS;
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
       }
 
@@ -407,12 +420,19 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         }
       }
       const Eint n_clean = static_cast<Eint>(cleanup_grids.size());
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
       const bool use_gpu_clean = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (n_clean > 1 && !use_gpu_clean) schedule(dynamic, 1)
 #endif
       for (Eint ci = 0; ci < n_clean; ci++) {
-        cleanup_grids[ci]->CleanUp();
+        exc_guard.run([&]() -> Eint {
+          cleanup_grids[ci]->CleanUp();
+          return SUCCESS;
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        return FAIL;
       }
     }
 
@@ -510,12 +530,23 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
                                                           enzo::target::kBaryons,
                                                           enzo::target::AccessMode::kReadOnly);
           }
+          enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
     reduction(+ : TotalFlaggedCells, FlaggedGrids)
 #endif
-          for (j = 0; j < grids; j++)
-            FindSubgrids(GridHierarchyPointer[fs_order[j]], i, TotalFlaggedCells, FlaggedGrids);
+          for (j = 0; j < grids; j++) {
+            Eint local_cells = 0;
+            Eint local_grids = 0;
+            exc_guard.run([&]() -> Eint {
+              return FindSubgrids(GridHierarchyPointer[fs_order[j]], i, local_cells, local_grids);
+            });
+            TotalFlaggedCells += local_cells;
+            FlaggedGrids += local_grids;
+          }
+          if (exc_guard.check_or_rethrow() == FAIL) {
+            return FAIL;
+          }
         }
       }
       Eint FlaggedCounts[2] = {TotalFlaggedCells, FlaggedGrids};
@@ -603,7 +634,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         const Eint interp_max_t = static_cast<Eint>(enzo_omp::max_threads());
         const bool use_gpu_rh = enzo::level::LevelPipeline::DeviceOffloadActive();
 
-        auto run_interp = [&](Eint sg) {
+        auto run_interp = [&](Eint sg) -> Eint {
           SubgridHierarchyPointer[sg]->ParentGrid->GridData->DebugCheck("Rebuild parent");
 
           if (RandomForcing) {  //AK
@@ -611,8 +642,11 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
             SubgridHierarchyPointer[sg]->ParentGrid->GridData->AppendForcingToBaryonFields();
           }
 
-          SubgridHierarchyPointer[sg]->GridData->InterpolateFieldValues(
-              SubgridHierarchyPointer[sg]->ParentGrid->GridData, TempLevelArray[i + 1], MetaData);
+          if (SubgridHierarchyPointer[sg]->GridData->InterpolateFieldValues(
+                  SubgridHierarchyPointer[sg]->ParentGrid->GridData, TempLevelArray[i + 1],
+                  MetaData) == FAIL) {
+            return FAIL;
+          }
 
           if (RandomForcing) {  //AK
             SubgridHierarchyPointer[sg]->GridData->RemoveForcingFromBaryonFields();
@@ -623,6 +657,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
               SubgridHierarchyPointer[sg]->ParentGrid->GridData);
 
           SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
+          return SUCCESS;
         };
 
         /* Pass 1: Cross-rank subgrids must execute serially in deterministic global
@@ -718,11 +753,16 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
             const Eint interp_outer =
                 par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
             enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
-            for (Eint idx = 0; idx < nlight_interp; idx++)
-              run_interp(light_interp[idx]);
+            for (Eint idx = 0; idx < nlight_interp; idx++) {
+              exc_guard.run([&]() -> Eint { return run_interp(light_interp[idx]); });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
+            }
           }
         }
       }

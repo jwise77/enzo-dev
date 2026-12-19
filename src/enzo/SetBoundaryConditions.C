@@ -104,11 +104,17 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
           safe_parallel_ext = false;
 #endif
           if (safe_parallel_ext && !enzo::level::LevelPipeline::DeviceOffloadActive()) {
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1) schedule(dynamic, 1)
 #endif
             for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-              Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+              exc_guard.run([&]() -> Eint {
+                return Grids[grid1]->GridData->SetExternalBoundaryValues(Exterior);
+              });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
             }
           } else {
             for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
@@ -186,12 +192,19 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             } else if (nlight_sbc > 1) {
               const Eint sbc_outer = (nlight_sbc < sbc_max_t) ? nlight_sbc : sbc_max_t;
               enzo_omp::ScopedNestedGuard sbc_guard(sbc_outer, 1);
+              enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
 #endif
               for (Eint idx = 0; idx < nlight_sbc; idx++) {
-                Eint g1 = light_sbc[idx];
-                Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData);
+                const Eint g1 = light_sbc[idx];
+                exc_guard.run([&]() -> Eint {
+                  return Grids[g1]->GridData->InterpolateBoundaryFromParent(
+                      Grids[g1]->ParentGrid->GridData);
+                });
+              }
+              if (exc_guard.check_or_rethrow() == FAIL) {
+                return FAIL;
               }
             }
           }
@@ -293,20 +306,28 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             return wa > wb;
           });
         }
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc_sib > 1 && total_local_sib_pairs >= 6) \
-    schedule(dynamic, 1) private(grid2)
+#pragma omp parallel for if (nloc_sib > 1 && total_local_sib_pairs >= 6) schedule(dynamic, 1)
 #endif
         for (Eint idx = 0; idx < nloc_sib; idx++) {
           const Eint g1 = local_sib_grids[idx];
-          for (grid2 = 0; grid2 < SiblingList[g1].NumberOfSiblings; grid2++) {
-            grid *sib = SiblingList[g1].GridList[grid2];
-            if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
-              Grids[g1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
-                                                   MetaData->RightFaceBoundaryCondition,
-                                                   &grid::CopyZonesFromGrid);
+          exc_guard.run([&]() -> Eint {
+            for (Eint g2 = 0; g2 < SiblingList[g1].NumberOfSiblings; g2++) {
+              grid *sib = SiblingList[g1].GridList[g2];
+              if (sib->ReturnProcessorNumber() == MyProcessorNumber) {
+                if (Grids[g1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                         MetaData->RightFaceBoundaryCondition,
+                                                         &grid::CopyZonesFromGrid) == FAIL) {
+                  return FAIL;
+                }
+              }
             }
-          }
+            return SUCCESS;
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
 #else
         if (NumberOfProcessors > 1) {
@@ -328,20 +349,30 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
             total_local_sib_pairs += SiblingList[grid1].NumberOfSiblings;
           }
         }
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid - StartGrid > 1 && total_local_sib_pairs >= 6) \
-    schedule(dynamic, 1) private(grid2)
+    schedule(dynamic, 1)
 #endif
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-            continue;
-          for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-            if (Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-              Grids[grid1]->GridData->CheckForOverlap(
-                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          exc_guard.run([&]() -> Eint {
+            if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              return SUCCESS;
             }
-          }
+            for (Eint g2 = 0; g2 < NumberOfGrids; g2++) {
+              if (Grids[g2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+                if (Grids[grid1]->GridData->CheckForOverlap(
+                        Grids[g2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                        MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid) == FAIL) {
+                  return FAIL;
+                }
+              }
+            }
+            return SUCCESS;
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
 #endif
 
@@ -370,13 +401,20 @@ Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
       }
     }
     if (has_reflecting_bc) {
+      enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
       const bool use_gpu = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(static)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-        Grids[grid1]->GridData->CheckForExternalReflections(MetaData->LeftFaceBoundaryCondition,
-                                                            MetaData->RightFaceBoundaryCondition);
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        exc_guard.run([&]() -> Eint {
+          return Grids[grid1]->GridData->CheckForExternalReflections(
+              MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition);
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        return FAIL;
+      }
     }
 
 #ifdef FORCE_MSG_PROGRESS

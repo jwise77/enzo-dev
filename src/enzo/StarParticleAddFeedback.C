@@ -244,26 +244,6 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
 
     AddedFeedback[count] = true;
 
-#ifdef UNUSED
-    temp_int = CellsModified;
-    MPI_Reduce(&temp_int, &CellsModified, 1, MPI_INT, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
-
-    if (debug) {
-      if (cstar->ReturnFeedbackFlag() != FORMATION)
-        enzo::print(stdout, "StarParticleAddFeedback[{}][{}]: Radius = {:g} pc\n",
-                    cstar->ReturnID(), level, influenceRadius * LengthUnits / pc_cm);
-      if (cstar->ReturnFeedbackFlag() == DEATH ||
-
-          cstar->ReturnFeedbackFlag() == CONT_SUPERNOVA ||
-          cstar->ReturnFeedbackFlag() == MBH_THERMAL || cstar->ReturnFeedbackFlag() == MBH_JETS)
-        enzo::print(stdout, "StarParticleAddFeedback[{}][{}]: Energy = {:g}  , skip = {}\n",
-                    cstar->ReturnID(), level, EjectaThermalEnergy, SkipMassRemoval);
-      enzo::print(stdout,
-                  "StarParticleAddFeedback[{}][{}]: changed {} cells.  AddedFeedback[{}] = {}\n",
-                  cstar->ReturnID(), level, CellsModified, count, AddedFeedback[count]);
-    }
-#endif
-
   }  // ENDFOR stars
 
   LCAPERF_STOP("StarParticleAddFeedback");

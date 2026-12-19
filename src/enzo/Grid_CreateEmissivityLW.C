@@ -112,8 +112,23 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
         else
           TimeFraction = 1.0;
 
-        E_LW = RS->Energy[3];
-        L_LW = RS->Luminosity * RS->SED[3] / LConv;
+        Eint lw_bin = -1;
+        for (Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
+          if (RS->Energy[ebin] >= 11.2 && RS->Energy[ebin] < 13.6) {
+            lw_bin = ebin;
+            break;
+          }
+        }
+        if (lw_bin >= 0) {
+          E_LW = RS->Energy[lw_bin];
+          L_LW = RS->Luminosity * RS->SED[lw_bin] / LConv;
+        } else if (RS->EnergyBins > 3) {
+          E_LW = RS->Energy[3];
+          L_LW = RS->Luminosity * RS->SED[3] / LConv;
+        } else {
+          E_LW = 12.8;
+          L_LW = RS->LWLuminosity / LConv;
+        }
 
         i = Eint((RS->Position[0] - GridLeftEdge[0]) / CellWidth[0][0]);
         j = Eint((RS->Position[1] - GridLeftEdge[1]) / CellWidth[1][0]);

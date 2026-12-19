@@ -94,6 +94,9 @@ Eint grid::Collapse3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
 
   if (sphere_type[0] == 3 || sphere_type[0] == 4) {
     FILE *fptr = fopen(filename, "r");
+    if (fptr == NULL) {
+      ENZO_VFAIL("Grid_Collapse3DInitializeGrid: cannot open {}\n", filename);
+    }
     char line[MAX_LINE_LENGTH];
     for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {

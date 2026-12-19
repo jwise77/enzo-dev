@@ -153,11 +153,13 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
   radius1_2 = radius1 * radius1;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
+    delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2])
+                          : FLOAT(0.0);
     if (periodic_axis[2])
       delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1]);
+      dely = (GridRank > 1) ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1])
+                            : FLOAT(0.0);
       if (periodic_axis[1])
         dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];

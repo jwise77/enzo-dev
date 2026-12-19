@@ -80,7 +80,16 @@ Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
       for (dim = 0; dim < MAX_DIMENSION; dim++)
         SourceList[i].Position[dim] = RadSource->Position[dim];
       SourceList[i].Luminosity = RadSource->Luminosity;
-      if (RadSource->EnergyBins > LymanWernerBin)
+      Eint lw_bin = -1;
+      for (Eint ebin = 0; ebin < RadSource->EnergyBins; ebin++) {
+        if (RadSource->Energy[ebin] >= 11.2 && RadSource->Energy[ebin] < 13.6) {
+          lw_bin = ebin;
+          break;
+        }
+      }
+      if (lw_bin >= 0)
+        SourceList[i].LWLuminosity = RadSource->Luminosity * RadSource->SED[lw_bin];
+      else if (RadSource->EnergyBins > LymanWernerBin)
         SourceList[i].LWLuminosity = RadSource->Luminosity * RadSource->SED[LymanWernerBin];
       else
         SourceList[i].LWLuminosity = RadSource->LWLuminosity;

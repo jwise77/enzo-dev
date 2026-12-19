@@ -43,6 +43,9 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
 
   if (sphere_type == 3) {
     FILE *fptr = fopen(filename, "r");
+    if (fptr == NULL) {
+      ENZO_VFAIL("Grid_Collapse1DInitializeGrid: cannot open {}\n", filename);
+    }
     char line[MAX_LINE_LENGTH];
     for (Eint i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {

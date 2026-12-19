@@ -17,6 +17,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoScratchPool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -79,10 +80,11 @@ Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level) {
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  Real *temperature = new Real[size];
+  enzo::ScratchScope scratch;
+  Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     enzo::print(stderr, "Error in grid->ComputeTemperatureField.\n");
-    return FAIL;
+    return -1;
   }
   Real Csound;
   for (i = 0; i < size; i++) {

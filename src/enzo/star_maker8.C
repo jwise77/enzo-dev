@@ -201,8 +201,7 @@ static Eint star_maker8_impl(
               if (radius > 4.0 * (*dx))
                 weight_cell[n_cell] = 0.0;
               else {
-                weight_cell[n_cell] =
-                    d[ind_cell[n_cell]] * exp((-radius2_cell[n_cell]) / enzo::pow(r_k, 2));
+                weight_cell[n_cell] = exp((-radius2_cell[n_cell]) / enzo::pow(r_k, 2));
                 density_sum += d[ind_cell[n_cell]] * weight_cell[n_cell];
                 ugridc += u[ind_cell[n_cell]] * weight_cell[n_cell];
                 vgridc += v[ind_cell[n_cell]] * weight_cell[n_cell];
@@ -320,35 +319,21 @@ static Eint star_maker8_impl(
         /* Subtract mass from Grid */
         DensityFloor = 1.e-34 / (*d1);
         dens_sum = 0.0;
-        for (Eint ic = 0; ic < n_cell; ic++) {
-          //printf(" ic = %" ISYM"\n", ic);
-          //printf("ind_cell[ic]  = %" ISYM"\n",ind_cell[ic]);
-          //printf("d[ind_cell[ic]] = %g = %g cgs \n",d[ind_cell[ic]],d[ind_cell[ic]]*(*d1)  );
-          //printf("weight_cell[ic]  = %g\n",weight_cell[ic] );
-          //printf("DensityFloor =%g = %g cgs \n",DensityFloor, DensityFloor*(*d1));
-          if (d[ind_cell[ic]] - (weight_cell[ic] / weight_total) * drho < DensityFloor)
-            enzo::print(
-                "DENSITY lower limit reached,d[ind_cell[ic]]-(weight_cell[ic]/weight_total)*drho = "
-                "{}, d[ind_cell[ic]] = {:g}, (weight_cell[ic]/weight_total)*drho = {},DensityFloor "
-                "= "
-                "{:g}\n",
-                enzo::full_prec(d[ind_cell[ic]] - (weight_cell[ic] / weight_total) * drho),
-                d[ind_cell[ic]], enzo::full_prec((weight_cell[ic] / weight_total) * drho),
-                DensityFloor);
-          del_rho =
-              enzo::min((weight_cell[ic] / weight_total) * drho, d[ind_cell[ic]] - DensityFloor);
-          d[ind_cell[ic]] =
-              enzo::max(DensityFloor, d[ind_cell[ic]] - (weight_cell[ic] / weight_total) * drho);
-          //printf("DEL_RHO = %g \n",del_rho );
-          dens_sum += del_rho;
+        if (weight_total > 0.0) {
+          for (Eint ic = 0; ic < n_cell; ic++) {
+            const Real w_frac = weight_cell[ic] / weight_total;
+            del_rho = enzo::min(w_frac * drho, enzo::max(d[ind_cell[ic]] - DensityFloor, Real(0)));
+            d[ind_cell[ic]] = enzo::max(DensityFloor, d[ind_cell[ic]] - del_rho);
+            dens_sum += del_rho;
+          }
         }
-        /* printf("   star_maker8 CHECK: dens_sum/drho = %" FSYM"\n", dens_sum/drho );
-      printf("star_maker8: Accretion routine, mass added = %g = %g SolarMass, drho = %g\n",drho*POW(*dx,3),drho*POW(*dx,3)*umass,drho );
-      printf("   star_maker8 CHECK: dens_sum/mpold[bb] = %g\n", dens_sum/mpold[bb] ); */
-        upold[bb] = 0.0;  //(mpold[bb]*usink + drho*ugridc) / (mpold[bb] + drho);
-        vpold[bb] = 0.0;  //(mpold[bb]*vsink + drho*vgridc) / (mpold[bb] + drho);
-        wpold[bb] = 0.0;  //(mpold[bb]*wsink + drho*wgridc) / (mpold[bb] + drho);
-        mpold[bb] += dens_sum;
+        const Real new_mass_dens = mpold[bb] + dens_sum;
+        if (new_mass_dens > 0.0) {
+          upold[bb] = (mpold[bb] * usink + dens_sum * ugridc) / new_mass_dens;
+          vpold[bb] = (mpold[bb] * vsink + dens_sum * vgridc) / new_mass_dens;
+          wpold[bb] = (mpold[bb] * wsink + dens_sum * wgridc) / new_mass_dens;
+        }
+        mpold[bb] = new_mass_dens;
         dmold[bb] += dens_sum * enzo::pow(*dx, 3);
 
         //      d[index]  -= drho;
@@ -564,15 +549,19 @@ static Eint star_maker8_impl(
           continue;
         }
 
-        v_wind = 1.e5 *
-                 (-355.554 + 892.32 * log10(mpold[bb] * enzo::pow(*dx, 3) * umass - 5.24765)) /
-                 (*v1);
-        mdot_wind1 =
-            (enzo::pow(10, -9.47) * enzo::pow(mpold[bb] * enzo::pow(*dx, 3) * umass, 2.2427)) *
-            ((*t1) * (*dx) / v_wind) / (yr_s * umass);
+        const Real mass_msun = mpold[bb] * enzo::pow(*dx, 3) * umass;
+        if (mass_msun <= 5.24765) {
+          continue;
+        }
+        const Real v_wind_kms = -355.554 + 892.32 * log10(mass_msun - 5.24765);
+        if (v_wind_kms <= 0.0) {
+          continue;
+        }
+        v_wind = 1.e5 * v_wind_kms / (*v1);
+        mdot_wind1 = (enzo::pow(10, -9.47) * enzo::pow(mass_msun, 2.2427)) *
+                     ((*t1) * (*dx) / v_wind) / (yr_s * umass);
         mdot_wind2 =
-            (enzo::pow(10, -9.47) * enzo::pow(mpold[bb] * enzo::pow(*dx, 3) * umass, 2.2427)) *
-            (*dt) * (*t1) / (yr_s * umass);
+            (enzo::pow(10, -9.47) * enzo::pow(mass_msun, 2.2427)) * (*dt) * (*t1) / (yr_s * umass);
         mdot_wind = enzo::max(mdot_wind1, mdot_wind2);
         //(POW(10,-9.47)*POW(mpold[bb]*POW(*dx,3)*umass,2.2427)) - mass loss in SolarMass/yr (from N. Smith 2006 table 1)
         mdot_wind = mdot_wind / (4.0 * pi); /* mass Per solid angle */
@@ -671,18 +660,16 @@ static Eint star_maker8_impl(
           w[ind_cell[ic]] = nz_cell[ic] * v_wind;
 
           if (*imethod != 2) {
-            te[ind_cell[ic]] -= 0.5 * (u1 * u1 + v1 * v1 + w1 * w1);
-            te[ind_cell[ic]] += 0.5 * v_wind * v_wind;
+            const Real old_ke = 0.5 * (u1 * u1 + v1 * v1 + w1 * w1);
+            const Real e_int = enzo::max(te[ind_cell[ic]] - old_ke, Real(0.0));
+            te[ind_cell[ic]] = e_int + 0.5 * v_wind * v_wind;
+            if (*idual == 1 && ge != NULL) {
+              ge[ind_cell[ic]] = e_int;
+            }
           }
         }
 
-        // if (m_wind > 0.0) printf("  density in cells changed, dt = %e, t = %e\n",(*dt),(*t));
-        /* Substract the ejected mass and set dm to be zero */
-        /*printf("Iso-wind injected: dt = %e s, vwind=%g, n_cell=%" ISYM", xp=(%g, %g, %g),m_star = %e, m_cell=%e, m_wind=%e, rho=%e, umass = %e\n", 
-	     (*dt)*(*t1),v_wind*(*v1), n_cell, xpold[bb], ypold[bb], zpold[bb],mpold[bb]*umass , m_cell*umass,m_wind*umass, rho_wind*(*d1),umass);
-      printf("Iso-wind injected: volume = %e code, %e cgs\n",cells_volume, cells_volume*POW((*x1),3));*/
-
-        mpold[bb] += (m_cell - m_wind) / enzo::pow(*dx, 3);
+        mpold[bb] = enzo::max(mpold[bb] + (m_cell - m_wind) / enzo::pow(*dx, 3), Real(0.0));
       }
     }
   }  // end if (!big_star_mode)
@@ -772,6 +759,11 @@ static Eint star_maker8_impl(
                         total_density;
               }
 
+              if (ii >= *nmax) {
+                enzo::print(stdout, "{}: reached max new particle count",
+                            big_star_mode ? "star_maker9" : "star_maker8");
+                return FAIL;
+              }
               if (big_star_mode) {
                 enzo::print("star_maker9: making new star, type = {}\n", *ctype);
                 mp[ii] = 0.0;
@@ -806,11 +798,6 @@ static Eint star_maker8_impl(
   const char *maker_name = big_star_mode ? "star_maker9" : "star_maker8";
   if (ii > 0)
     enzo::print("P({}): {}[add]: {} new sink particles\n", *nproc, maker_name, ii);
-
-  if (ii >= *nmax) {
-    enzo::print(stdout, "{}: reached max new particle count", maker_name);
-    return FAIL;
-  }
 
   *np = ii;
   return SUCCESS;

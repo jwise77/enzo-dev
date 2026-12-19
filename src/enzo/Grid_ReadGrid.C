@@ -547,7 +547,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
           for (dim = 0; dim < GridRank; dim++)
             MHDOutDims[GridRank - dim - 1] = MHDActive[dim];
 
-          file_dsp_id = H5Screate_simple(3, MHDOutDims, NULL);
+          file_dsp_id = H5Screate_simple((std::int32_t)GridRank, MHDOutDims, NULL);
           if (io_log)
             enzo::print(log_fptr, "H5Screate file_dsp_id: {}\n", file_dsp_id);
 
@@ -584,6 +584,7 @@ Eint grid::ReadGrid(FILE *fptr, Eint GridID, char DataFilename[], Eint ReadText,
               }
 
         }  //End Read Magnetic Field
+        delete[] MHDtmp;
         //allocate centeredB and ElectricFeel
 
         if (this->CenterMagneticField() == FAIL)

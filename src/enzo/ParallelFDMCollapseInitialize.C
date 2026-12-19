@@ -102,6 +102,7 @@ Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
 
     if (dummy[0] != 0) {
       dummy = new char[MAX_LINE_LENGTH];
+      dummy[0] = 0;
       ret++;
     }
 
@@ -110,6 +111,7 @@ Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     if (ret == 0 && strstr(line, "=") && strstr(line, "FDMCollapse") && line[0] != '#')
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
   }
+  delete[] dummy;
 
   /* -------------------------------------------------------------------- */
   /* Generate the root grid and set-up the hierarchy. */

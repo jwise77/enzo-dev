@@ -25,6 +25,7 @@
 
 #include <vector>
 
+#include "EnzoScratchPool.h"
 #include "gFLDSplit.h"
 #include "CosmologyParameters.h"
 
@@ -98,18 +99,11 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   rho = ThisGrid->GridData->AccessDensity();
   if (rho == NULL)
     ENZO_FAIL("gFLDSplit Evolve: could not obtain density");
-  Bx = NULL;
-  By = NULL;
-  Bz = NULL;
-  if (UseMHD) {
-    Eint B1Num = -1, B2Num = -1, B3Num = -1;
-    if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
-        B2Num >= 0 && B3Num >= 0) {
-      Bx = ThisGrid->GridData->AccessBaryonField(B1Num);
-      By = ThisGrid->GridData->AccessBaryonField(B2Num);
-      Bz = ThisGrid->GridData->AccessBaryonField(B3Num);
-    }
-  }
+  enzo::ScratchScope eh_scratch;
+  struct EhResetGuard {
+    Real *&ptr;
+    ~EhResetGuard() { ptr = NULL; }
+  } eh_reset{eh};
   if (DualEnergyFormalism) {
     eh = ThisGrid->GridData->AccessGasEnergy();
     if (eh == NULL)
@@ -118,6 +112,27 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     eh = ThisGrid->GridData->AccessTotalEnergy();
     if (eh == NULL)
       ENZO_FAIL("gFLDSplit Evolve: could not obtain fluid energy");
+    if (UseMHD) {
+      Eint B1Num = -1, B2Num = -1, B3Num = -1;
+      if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
+          B2Num >= 0 && B3Num >= 0) {
+        const Real *Bx = ThisGrid->GridData->AccessBaryonField(B1Num);
+        const Real *By = ThisGrid->GridData->AccessBaryonField(B2Num);
+        const Real *Bz = ThisGrid->GridData->AccessBaryonField(B3Num);
+        if (Bx != NULL && By != NULL && Bz != NULL) {
+          const Eint sz = ArrDims[0] * ArrDims[1] * ArrDims[2];
+          Real *eh_hydro = eh_scratch.alloc<Real>(static_cast<std::size_t>(sz));
+          for (i = 0; i < sz; i++) {
+            const Real e_mag =
+                (rho[i] > tiny_number)
+                    ? Real(0.5) * (Bx[i] * Bx[i] + By[i] * By[i] + Bz[i] * Bz[i]) / rho[i]
+                    : Real(0.0);
+            eh_hydro[i] = eh[i] - e_mag;
+          }
+          eh = eh_hydro;
+        }
+      }
+    }
   }
   RadiationEnergy = ThisGrid->GridData->AccessRadiationFrequency0();
   if (RadiationEnergy == NULL)

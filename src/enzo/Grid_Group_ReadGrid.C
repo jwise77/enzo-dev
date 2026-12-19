@@ -396,46 +396,6 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
       enzo::device_pool::pin_host_slab(BaryonSlab_);
     }
 
-    if (HydroMethod ==
-        MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
-
-      Eint activesize = 1;
-      for (Eint dim = 0; dim < GridRank; dim++)
-        activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
-
-      /* if we restart from a different solvers output without a PhiField create here and set to zero */
-      Eint PhiNum;
-      if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
-        enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
-        enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
-        char *PhiName = "Phi";
-        PhiNum = NumberOfBaryonFields;
-        Eint PhiToAdd = PhiField;
-        this->AddFields(&PhiToAdd, 1);
-        DataLabel[PhiNum] = PhiName;
-      } else {
-        if (0)
-          for (Eint n = 0; n < size; n++)
-            BaryonField[PhiNum][n] = 0.;
-      }
-
-      /* if we restart from a different solvers output without a Phi_pField 
-	 and yet want to use the divergence cleaning, create here and set to zero */
-      if (UsePoissonDivergenceCleaning) {
-        Eint Phi_pNum;
-        if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
-          enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
-          enzo::print(stderr, "Adding it in Grid_ReadGrid.C \n");
-          char *Phi_pName = "Phi_p";
-          Phi_pNum = NumberOfBaryonFields;
-          Eint Phi_pToAdd = Phi_pField;
-          this->AddFields(&Phi_pToAdd, 1);
-          DataLabel[Phi_pNum] = Phi_pName;
-        }
-      }
-
-    } /* if HydroMethod == MHD */
-
     if (UseMHDCT) {
       if (MHDLabel[0] == NULL)
         MHDLabel[0] = "BxF";
@@ -527,9 +487,19 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
           dset_id = H5Dopen(group_id, MHDLabel[field]);
           if (io_log)
             enzo::print(log_fptr, "H5Dopen id: {}\n", dset_id);
+          if (dset_id == h5_error) {
+            delete[] MHDtmp;
+            ENZO_VFAIL("Grid_Group_ReadGrid: cannot open {}\n", MHDLabel[field]);
+          }
 
           h5_status =
               H5Dread(dset_id, float_type_id, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)MHDtmp);
+          if (h5_status == h5_error) {
+            H5Sclose(file_dsp_id);
+            H5Dclose(dset_id);
+            delete[] MHDtmp;
+            ENZO_VFAIL("Grid_Group_ReadGrid: cannot read {}\n", MHDLabel[field]);
+          }
 
           h5_status = H5Sclose(file_dsp_id);
           if (io_log)
@@ -554,6 +524,7 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
               }
 
         }  //End Read Magnetic Field
+        delete[] MHDtmp;
 
         if (this->CenterMagneticField() == FAIL)
           ENZO_FAIL("error with CenterMagneticField , second call");
@@ -561,28 +532,57 @@ Eint grid::Group_ReadGrid(FILE *fptr, Eint GridID, hid_t file_id, char DataFilen
       }  //processor
     }
 
-    /* Check if potential field needs to be added because ComputePotential was
-     turned on in after restart */
+    delete[] temp;
 
+  }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&
+  //      (MyProcessorNumber == ProcessorNumber)) {
+
+  if (NumberOfBaryonFields > 0 && ReadData) {
+    /* Add missing Dedner/divergence-cleaning/potential fields on ALL ranks so
+       NumberOfBaryonFields and FieldType stay synchronized across MPI. */
+    if (HydroMethod == MHD_RK) {
+      Eint PhiNum;
+      if ((PhiNum = FindField(PhiField, FieldType, NumberOfBaryonFields)) < 0) {
+        if (MyProcessorNumber == ProcessorNumber) {
+          enzo::print(stderr, "Starting with Dedner MHD method with no Phi field. \n");
+          enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
+        }
+        static char PhiName[] = "Phi";
+        PhiNum = NumberOfBaryonFields;
+        Eint PhiToAdd = PhiField;
+        this->AddFields(&PhiToAdd, 1);
+        DataLabel[PhiNum] = PhiName;
+      }
+      if (UsePoissonDivergenceCleaning) {
+        Eint Phi_pNum;
+        if ((Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields)) < 0) {
+          if (MyProcessorNumber == ProcessorNumber) {
+            enzo::print(stderr, "Want to use divergence cleaning with no Phi_p field. \n");
+            enzo::print(stderr, "Adding it in Grid_Group_ReadGrid.C \n");
+          }
+          static char Phi_pName[] = "Phi_p";
+          Phi_pNum = NumberOfBaryonFields;
+          Eint Phi_pToAdd = Phi_pField;
+          this->AddFields(&Phi_pToAdd, 1);
+          DataLabel[Phi_pNum] = Phi_pName;
+        }
+      }
+    }
     if (WritePotential || ComputePotential) {
       Eint GravNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
       if (GravNum < 0) {
-        char *GPotName = "Grav_Potential";
+        static char GPotName[] = "Grav_Potential";
         Eint GravToAdd = GravPotential;
         GravNum = NumberOfBaryonFields;
         this->AddFields(&GravToAdd, 1);
         if (DataLabel[GravNum] == NULL) {
-          if (debug)
+          if (debug && MyProcessorNumber == ProcessorNumber)
             enzo::print(stdout, "Adding Grav_Potential field.\n");
           DataLabel[GravNum] = GPotName;
         }
       }
     }
-
-    delete[] temp;
-
-  }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&
-  //      (MyProcessorNumber == ProcessorNumber)) {
+  }
 
   /* Compute Flux quantities */
 

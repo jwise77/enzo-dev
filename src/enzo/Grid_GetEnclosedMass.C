@@ -130,16 +130,19 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
   Real gasmass, dr2, radius2 = radius * radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2]);
+    delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star->pos[2])
+                          : FLOAT(0.0);
     if (periodic_axis[2])
       delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1]);
+      dely = (GridRank > 1) ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star->pos[1])
+                            : FLOAT(0.0);
       if (periodic_axis[1])
         dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        if (BaryonField[NumberOfBaryonFields][index] != 0.0)
+        if (BaryonField[NumberOfBaryonFields] != NULL &&
+            BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
         delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star->pos[0]);
@@ -272,16 +275,19 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
   Real gasmass, dr2, radius2 = radius * radius;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    delz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star_pos[2]);
+    delz = (GridRank > 2) ? std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - star_pos[2])
+                          : FLOAT(0.0);
     if (periodic_axis[2])
       delz = enzo::min(delz, DomainWidth[2] - delz);
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      dely = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star_pos[1]);
+      dely = (GridRank > 1) ? std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - star_pos[1])
+                            : FLOAT(0.0);
       if (periodic_axis[1])
         dely = enzo::min(dely, DomainWidth[1] - dely);
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        if (BaryonField[NumberOfBaryonFields][index] != 0.0)
+        if (BaryonField[NumberOfBaryonFields] != NULL &&
+            BaryonField[NumberOfBaryonFields][index] != 0.0)
           continue;
 
         delx = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - star_pos[0]);

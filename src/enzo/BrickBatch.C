@@ -670,6 +670,9 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
     for (auto &pr : kv.second) {
       pr.blk.src_slab = get_slab(pr.local_grid);
       pr.blk.src_stride = get_stride(pr.local_grid);
+      if (pr.blk.total_elems > 0 && pr.blk.src_slab == nullptr) {
+        ENZO_FAIL("CoalescedHaloBatch: null source slab for non-empty MPI send block.");
+      }
       pr.blk.buf_offset = total_send_elems;
       total_send_elems += pr.blk.total_elems;
       send_blocks.push_back(pr.blk);
@@ -685,6 +688,9 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
     for (auto &pr : kv.second) {
       pr.blk.dst_slab = get_slab(pr.local_grid);
       pr.blk.dst_stride = get_stride(pr.local_grid);
+      if (pr.blk.total_elems > 0 && pr.blk.dst_slab == nullptr) {
+        ENZO_FAIL("CoalescedHaloBatch: null destination slab for non-empty MPI recv block.");
+      }
       pr.blk.buf_offset = total_recv_elems;
       total_recv_elems += pr.blk.total_elems;
       recv_blocks.push_back(pr.blk);

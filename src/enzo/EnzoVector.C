@@ -59,7 +59,7 @@ EnzoVector::EnzoVector(Eint N0, Eint N1, Eint N2, Eint G0l, Eint G0r, Eint G1l, 
     Nglobal = Nlocal;
   } else {
     int one = 1;
-    MPI_Datatype DataType = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    MPI_Datatype DataType = enzo::mpi_type<Eint>();
     MPI_Allreduce(&Nlocal, &Nglobal, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
 #else
@@ -140,7 +140,7 @@ EnzoVector::EnzoVector(Eint N0, Eint N1, Eint N2, Eint G0l, Eint G0r, Eint G1l, 
     Nglobal = Nlocal;
   } else {
     int one = 1;
-    MPI_Datatype DataType = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    MPI_Datatype DataType = enzo::mpi_type<Eint>();
     MPI_Allreduce(&Nlocal, &Nglobal, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
 #else
@@ -220,7 +220,7 @@ EnzoVector::EnzoVector(Eint N0, Eint N1, Eint N2, Eint G0l, Eint G0r, Eint G1l, 
     Nglobal = Nlocal;
   } else {
     int one = 1;
-    MPI_Datatype DataType = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+    MPI_Datatype DataType = enzo::mpi_type<Eint>();
     MPI_Allreduce(&Nlocal, &Nglobal, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
 #else
@@ -803,7 +803,7 @@ Real EnzoVector::dot(EnzoVector *x) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -832,7 +832,7 @@ Real EnzoVector::rmsnorm() const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -864,7 +864,7 @@ Real EnzoVector::rmsnorm_component(Eint idat) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -907,7 +907,7 @@ Real EnzoVector::wl2norm(EnzoVector *w) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -933,7 +933,7 @@ Real EnzoVector::l1norm() const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -962,7 +962,7 @@ Real EnzoVector::infnorm() const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -995,7 +995,7 @@ Real EnzoVector::infnorm_component(Eint var) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -1030,7 +1030,7 @@ Real EnzoVector::relative_difference(Real *x, Eint var) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gmax = max;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&max, &gmax, one, DataType, MPI_MAX, MPI_COMM_WORLD);
   }
@@ -1065,7 +1065,7 @@ Real EnzoVector::relative_vol_difference(Real *x, Eint var) const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gsum = sum;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&sum, &gsum, one, DataType, MPI_SUM, MPI_COMM_WORLD);
   }
@@ -1095,7 +1095,7 @@ Real EnzoVector::minval() const {
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
     gmin = min;
   else {
-    MPI_Datatype DataType = (sizeof(Real) == 4) ? MPI_FLOAT : MPI_DOUBLE;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
     int one = 1;
     MPI_Allreduce(&min, &gmin, one, DataType, MPI_MIN, MPI_COMM_WORLD);
   }

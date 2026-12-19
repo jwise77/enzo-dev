@@ -71,7 +71,7 @@ Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
 
   int GridCount = NumberOfGrids;
 

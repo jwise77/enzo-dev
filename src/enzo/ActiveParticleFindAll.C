@@ -133,7 +133,7 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
 
       nCount = new Eint[NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = (sizeof(Eint) == 4) ? MPI_INT : MPI_LONG_LONG_INT;
+      MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
 
       MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, nCount, 1, DataTypeInt,
                     MPI_COMM_WORLD);
