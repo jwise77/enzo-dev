@@ -1027,7 +1027,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     const double now_t = ReturnWallTime();
     if (now_t - last_trim_t >= 30.0) {
       last_trim_t = now_t;
-      (void)malloc_trim(0);
+      [[maybe_unused]] const int trim_rc = malloc_trim(0);
     }
   }
 #endif

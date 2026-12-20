@@ -146,9 +146,9 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   std::vector<int> cell_counts(static_cast<std::size_t>(msize), 0);
   int outside_total = 0;
 
-  const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
 #ifdef _OPENMP
-#pragma omp parallel for if (par_build) schedule(dynamic, 16) reduction(+ : outside_total)
+  const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
+#pragma omp parallel for if (par_build) schedule(dynamic, 16)
 #endif
   for (int g = 0; g < NumberOfGrids; ++g) {
     grid *gd = Grids[g];
@@ -187,27 +187,27 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     b.inside = static_cast<std::uint8_t>(inside);
     b.outside = static_cast<std::uint8_t>(outside);
     boxes[static_cast<std::size_t>(g)] = b;
-    if (inside) {
+  }
+
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    if (Grids[g] == NULL) {
+      continue;
+    }
+    const GridBoxBounds &b = boxes[static_cast<std::size_t>(g)];
+    if (b.inside) {
       for (int k = b.istart[2]; k <= b.iend[2]; ++k) {
-        const int k1 = (rank > 2) ? (k % m2) : k;
+        const int k1 = (b.rank > 2) ? (k % m2) : k;
         for (int j = b.istart[1]; j <= b.iend[1]; ++j) {
-          const int j1 = (rank > 1) ? (j % m1) : j;
+          const int j1 = (b.rank > 1) ? (j % m1) : j;
           const int row = (k1 * m1 + j1) * m0;
           for (int i = b.istart[0]; i <= b.iend[0]; ++i) {
             const int idx = row + (i % m0);
-            if (par_build) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-              cell_counts[static_cast<std::size_t>(idx)] += 1;
-            } else {
-              cell_counts[static_cast<std::size_t>(idx)] += 1;
-            }
+            cell_counts[static_cast<std::size_t>(idx)] += 1;
           }
         }
       }
     }
-    if (outside) {
+    if (b.outside) {
       outside_total += 1;
     }
   }
@@ -231,11 +231,8 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   std::vector<int> write_pos(Mesh->ChainOffsets, Mesh->ChainOffsets + msize);
   int out_pos = 0;
 
-  // Deterministic fill when single-threaded or small; atomic scatter when large/parallel.
-#ifdef _OPENMP
-#pragma omp parallel for if (par_build) schedule(dynamic, 16)
-#endif
-  for (int g = 0; g < NumberOfGrids; ++g) {
+  // Deterministic reverse fill preserves legacy linked-list LIFO prepend order.
+  for (int g = NumberOfGrids - 1; g >= 0; --g) {
     grid *gd = Grids[g];
     if (gd == NULL) {
       continue;
@@ -249,31 +246,13 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
           const int row = (k1 * m1 + j1) * m0;
           for (int i = b.istart[0]; i <= b.iend[0]; ++i) {
             const int idx = row + (i % m0);
-            int dst = 0;
-            if (par_build) {
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-              dst = write_pos[static_cast<std::size_t>(idx)]++;
-            } else {
-              dst = write_pos[static_cast<std::size_t>(idx)]++;
-            }
-            Mesh->ChainGrids[dst] = gd;
+            Mesh->ChainGrids[write_pos[static_cast<std::size_t>(idx)]++] = gd;
           }
         }
       }
     }
     if (b.outside) {
-      int od = 0;
-      if (par_build) {
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-        od = out_pos++;
-      } else {
-        od = out_pos++;
-      }
-      Mesh->OutsideGrids[od] = gd;
+      Mesh->OutsideGrids[out_pos++] = gd;
     }
   }
 

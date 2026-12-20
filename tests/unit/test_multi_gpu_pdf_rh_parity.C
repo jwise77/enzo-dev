@@ -1057,46 +1057,49 @@ void TestCpuHaloCtpAndCsrFsl() {
     REQUIRE(global_sum == ngrids * 20);
   }
 
-  // 7c. Flat-CSR FastSiblingLocatorAddGrids vs linked-list FastSiblingLocatorAddGrid (incl. wrap).
+  // 7c. Flat-CSR FastSiblingLocatorAddGrids vs linked-list FastSiblingLocatorAddGrid (exact LIFO
+  //     sibling order, incl. periodic wrap and NumberOfGrids >= 32 parallel box-build path).
   {
-    int fdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
-    const int nf = 8;
-    grid fg[nf];
-    grid *fgptrs[nf];
-    for (int i = 0; i < nf; ++i) {
-      fg[i].SetProcessorNumber(i % NumberOfProcessors);
-      const FLOAT x0 = FLOAT(0.125 * i);
-      const FLOAT y0 = FLOAT(0.125 * ((i * 3) % 8));
-      FLOAT fl[3] = {x0, y0, FLOAT(0.0)};
-      FLOAT fr[3] = {x0 + FLOAT(0.25), y0 + FLOAT(0.25), FLOAT(0.25)};
-      fg[i].PrepareGrid(3, fdims, fl, fr, 0);
-      fg[i].InitializeGravitatingMassField(RefineBy);
-      fgptrs[i] = &fg[i];
-    }
-    int tgdims[3] = {16, 16, 16};
-    ChainingMeshStructure mesh_ll{}, mesh_csr{};
-    REQUIRE(FastSiblingLocatorInitialize(&mesh_ll, 3, tgdims) != FAIL);
-    REQUIRE(FastSiblingLocatorInitialize(&mesh_csr, 3, tgdims) != FAIL);
-    for (int i = 0; i < nf; ++i) {
-      REQUIRE(fg[i].FastSiblingLocatorAddGrid(&mesh_ll) != FAIL);
-    }
-    REQUIRE(FastSiblingLocatorAddGrids(&mesh_csr, fgptrs, nf) != FAIL);
+    auto verify_fsl_order = [&](int nf) {
+      int fdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+      std::vector<grid> fg(static_cast<std::size_t>(nf));
+      std::vector<grid *> fgptrs(static_cast<std::size_t>(nf));
+      for (int i = 0; i < nf; ++i) {
+        fg[i].SetProcessorNumber(i % NumberOfProcessors);
+        const FLOAT x0 = FLOAT(0.125 * (i % 8));
+        const FLOAT y0 = FLOAT(0.125 * ((i * 3) % 8));
+        const FLOAT z0 = FLOAT(0.125 * ((i / 8) % 8));
+        FLOAT fl[3] = {x0, y0, z0};
+        FLOAT fr[3] = {x0 + FLOAT(0.25), y0 + FLOAT(0.25), z0 + FLOAT(0.25)};
+        fg[i].PrepareGrid(3, fdims, fl, fr, 0);
+        fg[i].InitializeGravitatingMassField(RefineBy);
+        fgptrs[i] = &fg[i];
+      }
+      int tgdims[3] = {16, 16, 16};
+      ChainingMeshStructure mesh_ll{}, mesh_csr{};
+      REQUIRE(FastSiblingLocatorInitialize(&mesh_ll, 3, tgdims) != FAIL);
+      REQUIRE(FastSiblingLocatorInitialize(&mesh_csr, 3, tgdims) != FAIL);
+      for (int i = 0; i < nf; ++i) {
+        REQUIRE(fg[i].FastSiblingLocatorAddGrid(&mesh_ll) != FAIL);
+      }
+      REQUIRE(FastSiblingLocatorAddGrids(&mesh_csr, fgptrs.data(), nf) != FAIL);
 
-    boundary_type bc[MAX_DIMENSION] = {periodic, periodic, periodic};
-    for (int i = 0; i < nf; ++i) {
-      SiblingGridList sl_ll{}, sl_csr{};
-      REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_ll, &sl_ll, bc, bc) != FAIL);
-      REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_csr, &sl_csr, bc, bc) != FAIL);
-      std::vector<grid *> v_ll(sl_ll.GridList, sl_ll.GridList + sl_ll.NumberOfSiblings);
-      std::vector<grid *> v_csr(sl_csr.GridList, sl_csr.GridList + sl_csr.NumberOfSiblings);
-      std::sort(v_ll.begin(), v_ll.end());
-      std::sort(v_csr.begin(), v_csr.end());
-      REQUIRE(v_ll == v_csr);
-      delete[] sl_ll.GridList;
-      delete[] sl_csr.GridList;
-    }
-    REQUIRE(FastSiblingLocatorFinalize(&mesh_ll) != FAIL);
-    REQUIRE(FastSiblingLocatorFinalize(&mesh_csr) != FAIL);
+      boundary_type bc[MAX_DIMENSION] = {periodic, periodic, periodic};
+      for (int i = 0; i < nf; ++i) {
+        SiblingGridList sl_ll{}, sl_csr{};
+        REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_ll, &sl_ll, bc, bc) != FAIL);
+        REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_csr, &sl_csr, bc, bc) != FAIL);
+        std::vector<grid *> v_ll(sl_ll.GridList, sl_ll.GridList + sl_ll.NumberOfSiblings);
+        std::vector<grid *> v_csr(sl_csr.GridList, sl_csr.GridList + sl_csr.NumberOfSiblings);
+        REQUIRE(v_ll == v_csr);
+        delete[] sl_ll.GridList;
+        delete[] sl_csr.GridList;
+      }
+      REQUIRE(FastSiblingLocatorFinalize(&mesh_ll) != FAIL);
+      REQUIRE(FastSiblingLocatorFinalize(&mesh_csr) != FAIL);
+    };
+    verify_fsl_order(8);
+    verify_fsl_order(40);
   }
 
   if (MyProcessorNumber == 0) {
