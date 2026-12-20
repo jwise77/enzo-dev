@@ -1509,6 +1509,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   /* Now we know which hydro solver we're using and the file's VersionNumber.
      Evaluate legacy deprecated keys, apply compatibility aliases, and validate. */
+  if (HydroMethod == -1) {
+    HydroMethod = NoHydro;
+    deprecations.record(enzo::hydro::DeprecatedParamId::kHydroMethodLegacyNoHydro);
+  }
   if (ReconstructionMethod == 7) {
     ReconstructionMethod = ZERO;
     deprecations.record(enzo::hydro::DeprecatedParamId::kReconstructionMethod7);

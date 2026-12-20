@@ -223,6 +223,7 @@ enum class DeprecatedParamId : int {
   kPositiveReconstruction,
   kMixSpeciesAndColors,
   kReconstructionMethod7,
+  kHydroMethodLegacyNoHydro,
   kCount
 };
 
@@ -282,6 +283,8 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
     {DeprecatedParamId::kReconstructionMethod7, "ReconstructionMethod = 7",
      "Undocumented MHD_Li integer value 7 was redundant with typedefs.h ZERO = 5 "
      "(piecewise-constant reconstruction)."},
+    {DeprecatedParamId::kHydroMethodLegacyNoHydro, "HydroMethod = -1",
+     "Legacy sentinel replaced by HydroMethod = 5 (NoHydro) to disable hydrodynamics."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {
