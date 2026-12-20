@@ -994,7 +994,8 @@ bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept {
   const std::uint64_t win_bytes = in.win_h2d_bytes + in.win_d2h_bytes;
   const double win_xfer_s = in.win_h2d_s + in.win_d2h_s;
   const bool pct_hit =
-      (in.warn_pct_threshold > 0.0 && in.window_wall_s > 0.0 && win_bytes >= kMiB &&
+      (in.warn_pct_threshold > 0.0 && (in.final_summary || in.window_wall_s >= 0.25) &&
+       in.window_wall_s > 0.0 && win_bytes >= kMiB &&
        (100.0 * win_xfer_s / in.window_wall_s) >= in.warn_pct_threshold);
   const std::size_t usable_vram = (in.vram_info_valid && in.vram_initial_free_bytes > 0)
                                       ? in.vram_initial_free_bytes

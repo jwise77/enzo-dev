@@ -264,6 +264,18 @@ void TestDevicePoolHelpers() {
   in.cum.pressure_eviction_bytes = 512ull * kMiB;
   REQUIRE(should_emit_swap_warning(in));
 
+  // Sub-250ms startup window must not trigger pct_hit alone (when evictions=0, uvm=0).
+  SwapWarningInputs short_in = in;
+  short_in.window_wall_s = 0.025;
+  short_in.win_h2d_s = 0.005;
+  short_in.win_d2h_s = 0.005;
+  short_in.win_evictions = 0;
+  short_in.win_evict_bytes = 0;
+  short_in.win_managed_fallbacks = 0;
+  REQUIRE(!should_emit_swap_warning(short_in));
+  short_in.final_summary = true;
+  REQUIRE(should_emit_swap_warning(short_in));
+
   char msg[4096];
   std::memset(msg, 0, sizeof(msg));
   REQUIRE(format_vram_swap_warning(in, msg, sizeof(msg)));
@@ -598,6 +610,51 @@ void TestMultiRankPDFStages() {
   run_case(HD_RK, 0, FLOAT(0.5));
   HydroMethod = PPM_DirectEuler;
   RK2SecondStepBaryonDeposit = 0;
+
+  // Regression check: remote proxy grids must have GMF/GMFP metadata initialized
+  // before CopyOverlappingMassField runs (prevents FLOAT_UNDEFINED heap corruption).
+  if (NumberOfProcessors > 1) {
+    grid lg, rg;
+    const int ngh = NumberOfGhostZones;
+    int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+    lg.SetProcessorNumber(0);
+    rg.SetProcessorNumber(1);
+    FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT l1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    lg.PrepareGrid(3, dims, l0, r0, 0);
+    rg.PrepareGrid(3, dims, l1, r1, 0);
+    lg.SetGravityParameters(TopGridPeriodic);
+    rg.SetGravityParameters(TopGridPeriodic);
+    REQUIRE(lg.InitializeGravitatingMassField(RefineBy) != FAIL);
+    REQUIRE(rg.InitializeGravitatingMassField(RefineBy) != FAIL);
+    REQUIRE(lg.InitializeGravitatingMassFieldParticles(RefineBy) != FAIL);
+    REQUIRE(rg.InitializeGravitatingMassFieldParticles(RefineBy) != FAIL);
+    REQUIRE(lg.ReturnGravitatingMassFieldCellSize() > FLOAT(0.0));
+    REQUIRE(rg.ReturnGravitatingMassFieldCellSize() > FLOAT(0.0));
+    if (MyProcessorNumber == 0) {
+      lg.ClearGravitatingMassField();
+    } else if (MyProcessorNumber == 1) {
+      rg.ClearGravitatingMassField();
+    }
+    FLOAT zero_off[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    CommunicationReceiveIndex = 0;
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    if (MyProcessorNumber == 0) {
+      REQUIRE(lg.CopyOverlappingMassField(&rg, zero_off) != FAIL);
+    } else if (MyProcessorNumber == 1) {
+      REQUIRE(rg.CopyOverlappingMassField(&lg, zero_off) != FAIL);
+    }
+    CommunicationDirection = COMMUNICATION_SEND;
+    if (MyProcessorNumber == 0 || MyProcessorNumber == 1) {
+      REQUIRE(lg.CopyOverlappingMassField(&rg, zero_off) != FAIL);
+      REQUIRE(rg.CopyOverlappingMassField(&lg, zero_off) != FAIL);
+    }
+    CommunicationReceiveHandler();
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+  }
 
   if (MyProcessorNumber == 0) {
     std::fprintf(stdout, "  [PASS] Group 3: Multi-rank PDF_* 5 stages\n");

@@ -275,6 +275,10 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
             DepositParticleMassField(Grids[grid1], EvaluateTime);
+          } else {
+            if (Grids[grid1]->GridData->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+              ENZO_FAIL("Error in grid->InitializeGravitatingMassFieldParticles.\n");
+            }
           }
         }
       }
@@ -550,6 +554,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           grid *g1 = Grids[grid1]->GridData;
           if (g1->ReturnProcessorNumber() != MyProcessorNumber) {
+            if (g1->InitializeGravitatingMassField(RefineBy) == FAIL) {
+              ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
+            }
             continue;
           }
           const int pp = (Grids[grid1]->ParentGrid != NULL)

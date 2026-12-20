@@ -168,6 +168,10 @@ inline bool iequals_ascii(const char *a, const char *b) noexcept {
 }
 
 inline DeviceMode parse_env_device_mode() noexcept {
+  const char *omp_offload = std::getenv("OMP_TARGET_OFFLOAD");
+  if (omp_offload != nullptr && iequals_ascii(omp_offload, "disabled")) {
+    return DeviceMode::kCpu;
+  }
   const char *env = std::getenv("ENZO_DEVICE_MODE");
   if (env == nullptr || env[0] == '\0' || iequals_ascii(env, "auto")) {
     return DeviceMode::kAuto;
@@ -199,6 +203,10 @@ inline std::atomic<bool> &runtime_initialized_flag() noexcept {
 }
 
 inline void apply_runtime_mode(RuntimeState &st, DeviceMode mode, int local_mpi_rank) noexcept {
+  const char *omp_offload = std::getenv("OMP_TARGET_OFFLOAD");
+  if (omp_offload != nullptr && iequals_ascii(omp_offload, "disabled")) {
+    mode = DeviceMode::kCpu;
+  }
   st.initialized.store(true, std::memory_order_release);
   st.mode.store(mode, std::memory_order_release);
   const int safe_rank = (local_mpi_rank >= 0) ? local_mpi_rank : 0;
