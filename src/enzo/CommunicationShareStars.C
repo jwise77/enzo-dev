@@ -28,7 +28,7 @@
 void my_exit(Eint status);
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled_CSS = TRUE;
 static MPI_Datatype MPI_StarMoveList;
 #endif
 
@@ -66,14 +66,14 @@ Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &Num
 
     /* Generate a new MPI type corresponding to the StarMoveList data. */
 
-    if (FirstTimeCalled) {
+    if (FirstTimeCalled_CSS) {
       Count = sizeof(star_data);
       //  fprintf(stderr, "Size of StarMoveList %" ISYM"\n", Count);
       stat = MPI_Type_contiguous(Count, DataTypeByte, &MPI_StarMoveList);
       stat |= MPI_Type_commit(&MPI_StarMoveList);
       if (stat != MPI_SUCCESS)
         ENZO_FAIL("");
-      FirstTimeCalled = FALSE;
+      FirstTimeCalled_CSS = FALSE;
     }
 
     /* Get counts from each processor to allocate buffers. */

@@ -1,3 +1,6 @@
+#ifndef ANALYZE_CLUSTERS_H_
+#define ANALYZE_CLUSTERS_H_
+
 /***********************************************************************
 /  
 / MACRO DEFINITIONS AND PARAMETERS FOR ANALYSIS ROUTINES
@@ -77,3 +80,5 @@ struct AnalyzeClusterParameters {
 
   Eint PrintGlobalProfileValues;
 };
+
+#endif  // ANALYZE_CLUSTERS_H_

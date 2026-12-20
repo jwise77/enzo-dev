@@ -1168,3 +1168,4 @@ Eint ComputeRadialVelocity(Real density, double mass, Real r_init, double Veloci
 
   return SUCCESS;
 }
+#undef NFW_POINTS

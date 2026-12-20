@@ -27,6 +27,7 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "CosmologyParameters.h"
 
 /* function prototypes */

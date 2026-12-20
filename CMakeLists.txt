@@ -93,6 +93,32 @@ include(EnzoOptions)
 option(ENZO_USE_CCACHE "Auto-enable ccache/sccache compiler launcher on host C/C++ builds" ON)
 option(ENZO_ENABLE_PCH "Enable CMake precompiled headers for C++ on host builds" ON)
 option(ENZO_USE_FAST_LINKER "Use mold/lld/gold linker when available" ON)
+option(ENZO_BUILD_TOOLS "Build auxiliary Enzo tools (inits, enzohop, ring, anyl, P-GroupFinder, lcaperf)" ON)
+option(ENZO_UNITY_BUILD "Enable CMake unity builds for faster clean C++ compiles" OFF)
+set(ENZO_UNITY_BUILD_BATCH_SIZE 16 CACHE STRING "Unity build batch size for C++ sources")
+
+function(enzo_enable_cxx_pch target pch_file)
+    if (NOT ENZO_ENABLE_PCH OR CMAKE_CXX_COMPILER MATCHES "nvcc")
+        return()
+    endif()
+    target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${pch_file}>")
+    if (ENZO_CCACHE_ACTIVE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>)
+    elseif (ENZO_CCACHE_ACTIVE AND (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"))
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:-Xclang;-fno-pch-timestamp>")
+    endif()
+endfunction()
+
+function(enzo_enable_unity_build target)
+    if (ENZO_UNITY_BUILD)
+        set_target_properties(${target} PROPERTIES
+            UNITY_BUILD ON
+            UNITY_BUILD_BATCH_SIZE "${ENZO_UNITY_BUILD_BATCH_SIZE}"
+        )
+    endif()
+endfunction()
 
 # Auto-detect ccache or sccache on host C/C++ builds when no explicit launcher
 # is configured and CUDA is inactive. Probe an actual cached compile so builds

@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "hydro_rk/SuperNova.h"
 #ifdef TRANSFER
 #include "PhotonPackage.h"
 #endif

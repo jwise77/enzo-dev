@@ -20,6 +20,7 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 
 namespace {
 

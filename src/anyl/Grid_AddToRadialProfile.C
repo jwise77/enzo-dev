@@ -22,6 +22,7 @@
 #include "../enzo/GridList.h"
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
+#include "AnalyzeClusters.h"
 #include "../enzo/CosmologyParameters.h"
 #include "EnzoPhysConstants.h"
 #include "../enzo/units.h"

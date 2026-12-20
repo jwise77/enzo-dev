@@ -32,6 +32,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "CosmologyParameters.h"
 #include "RadiativeTransferParameters.h"
 #include "phys_constants.h"
@@ -436,3 +437,4 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
   return dt;
 }
+#undef MAX_CHANGE

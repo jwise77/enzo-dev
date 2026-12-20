@@ -128,8 +128,10 @@ foreach(_enzo_src IN LISTS ENZO_ALL_LIB_SOURCES)
     endif()
 endforeach()
 
-# Precompile standard C/C++, MPI, and enzo_core precision/format headers on host C++ builds.
-# Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per translation unit.
+# Precompile standard C/C++, MPI, enzo_core precision/format, and stable
+# Enzo core headers on host C++ builds.
+# Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per TU.
+# Keep Grid.h excluded so routine method edits do not invalidate the PCH.
 if (ENZO_ENABLE_PCH
     AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
     include(WriteIfDifferent)
@@ -161,20 +163,85 @@ if (ENZO_ENABLE_PCH
     if (ENZO_USE_OPENMP)
         string(APPEND _enzo_pch_content "#include <omp.h>\n")
     endif()
-    string(APPEND _enzo_pch_content "#endif\n")
+    string(APPEND _enzo_pch_content
+"#include \"performance.h\"
+#include \"ErrorExceptions.h\"
+#include \"macros_and_parameters.h\"
+#include \"typedefs.h\"
+#include \"Fluxes.h\"
+#include \"GridList.h\"
+#include \"ExternalBoundary.h\"
+#endif
+")
     set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")
     write_if_different("${_enzo_pch_file}" "${_enzo_pch_content}")
-    target_precompile_headers(enzo_lib PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_enzo_pch_file}>")
-    if (ENZO_CCACHE_ACTIVE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_compile_options(enzo_lib PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>)
-    elseif (ENZO_CCACHE_ACTIVE AND (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"))
-        target_compile_options(enzo_lib PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:-Xclang;-fno-pch-timestamp>")
+    enzo_enable_cxx_pch(enzo_lib "${_enzo_pch_file}")
+    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/InitializePythonInterface.C")
+        set_source_files_properties(InitializePythonInterface.C PROPERTIES
+            SKIP_PRECOMPILE_HEADERS ON
+        )
     endif()
     message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: ON")
 else()
     message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: OFF")
+endif()
+
+if (ENZO_UNITY_BUILD)
+    enzo_enable_unity_build(enzo_lib)
+    set(_enzo_unity_skip_sources
+        hydro_rk/MHD2DTestInitialize.C
+        ImplosionInitialize.C
+        ProtostellarCollapseInitialize.C
+        RadiatingShockInitialize.C
+        SedovBlastInitialize.C
+        SphericalInfallInitialize.C
+        TestGravitySphereInitialize.C
+        ShockPoolInitialize.C
+        WavePoolInitialize.C
+        InitializePythonInterface.C
+        FOF_ngbtree.C
+        FOF_forcetree.C
+        FOF_iindexx.C
+        FOF_indexx.C
+        FOF_selectb.C
+        FOF_sort2_flt_int.C
+        FOF_sort2_int.C
+        FOF_sort_int.C
+        CommunicationLoadBalanceGrids.C
+        CommunicationLoadBalancePhotonGrids.C
+        CommunicationLoadBalanceRootGrids.C
+        ComputePotentialFieldLevelZero.C
+        ConstructFeedbackZone.C
+        CopyZonesFromOldGrids.C
+        CreateSmoothedDarkMatterFields.C
+        DepositParticleMassFlaggingField.C
+        DistributeFeedbackZone.C
+        EvolveHierarchy.C
+        LoadBalanceHilbertCurve.C
+        PrepareDensityField.C
+        RadiativeTransferLoadBalanceRevert.C
+        SetBoundaryConditions.C
+        SetSubgridMarker.C
+        UpdateFromFinerGrids.C
+        Group_WriteDataHierarchy.C
+        OutputDustTemperatureOnly.C
+        OutputFromEvolveLevel.C
+        OutputPotentialFieldOnly.C
+        OutputSmoothedDarkMatterOnly.C
+        ProjectToPlane.C
+        ProjectToPlane2.C
+        ReportMemoryUsage.C
+        WriteAllData.C
+        ${ENZO_AUTOGEN_SOURCES}
+        ${ENZO_CXX_COMPAT_C_SOURCES}
+    )
+    if (ENZO_OMP_OFFLOAD)
+        list(APPEND _enzo_unity_skip_sources ${ENZO_OMP_OFFLOAD_SOURCES})
+    endif()
+    set_source_files_properties(${_enzo_unity_skip_sources} PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION ON
+    )
+    message(STATUS "Unity Build for enzo_lib: ON (batch=${ENZO_UNITY_BUILD_BATCH_SIZE})")
 endif()
 
 # Build main enzo executable

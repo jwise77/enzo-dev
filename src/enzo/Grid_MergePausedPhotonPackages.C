@@ -21,6 +21,7 @@
 #include "GridList.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
+#include "PhotonSort.h"
 #include "RadiativeTransferRayTables.h"
 
 Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_in) {

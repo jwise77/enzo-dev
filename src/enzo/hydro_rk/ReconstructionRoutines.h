@@ -1,3 +1,6 @@
+#ifndef RECONSTRUCTION_ROUTINES_H_
+#define RECONSTRUCTION_ROUTINES_H_
+
 //#include "macros_and_parameters.h"
 //#include <math.h>
 //#include <stdio.h>
@@ -66,3 +69,5 @@ inline Eint which_MIN(Real a, Real b, Real c) {
       return 1;
   }
 }
+
+#endif  // RECONSTRUCTION_ROUTINES_H_

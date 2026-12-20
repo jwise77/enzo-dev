@@ -65,6 +65,7 @@ if (ENZO_USE_MPI)
 endif()
 enzo_add_unit_test(test_table_bcast_and_param_roundtrip
     unit/test_table_bcast_and_param_roundtrip.C
+    "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
 )
 enzo_add_unit_test(test_problem_init_helpers
     unit/test_problem_init_helpers.C

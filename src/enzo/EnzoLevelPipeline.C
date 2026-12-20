@@ -29,7 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "ppm/PpmKernels.h"
+#include "ppm/PpmTypes.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"

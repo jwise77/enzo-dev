@@ -31,7 +31,7 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled_GCSS = TRUE;
 static MPI_Datatype MPI_STAR;
 #endif /* USE_MPI */
 Star *StarBufferToList(StarBuffer *buffer, Eint n);
@@ -79,10 +79,10 @@ Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor) {
   /* only send if processor numbers are not identical */
 
   if (ProcessorNumber != ToProcessor) {
-    if (FirstTimeCalled) {
+    if (FirstTimeCalled_GCSS) {
       MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
       MPI_Type_commit(&MPI_STAR);
-      FirstTimeCalled = FALSE;
+      FirstTimeCalled_GCSS = FALSE;
     }
 
     MPI_Status status;

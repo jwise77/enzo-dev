@@ -45,6 +45,7 @@
 #undef DEFINE_STORAGE
 extern "C" {
 #include "kd.h"
+#include "EnzoParamIO.h"
 }
 
 /* function prototypes */

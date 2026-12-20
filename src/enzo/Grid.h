@@ -21,8 +21,9 @@
 #include "StarParticleData.h"
 #include "ActiveParticleList.h"
 #include "GridDeviceState.h"
-#include "hydro_rk/SuperNova.h"
-#include "EnzoGridContext.h"
+#include "EnzoGridContextFwd.h"
+
+class SuperNova;
 
 namespace enzo {
 class ScratchScope;
@@ -53,7 +54,7 @@ class EnzoArray;
 #endif
 
 //#ifdef ANALYSIS_TOOLS
-#include "../anyl/AnalyzeClusters.h"
+struct AnalyzeClusterParameters;
 //#endif
 
 #ifdef TRANSFER

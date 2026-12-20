@@ -1,3 +1,6 @@
+#ifndef ACTIVE_PARTICLE_GALAXY_PARTICLE_H_
+#define ACTIVE_PARTICLE_GALAXY_PARTICLE_H_
+
 /***********************************************************************
 /
 /  GALAXY PARTICLE TYPE
@@ -9,6 +12,7 @@
 /
 ************************************************************************/
 
+#include <vector>
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -170,3 +174,5 @@ Eint ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], Top
 
   return SUCCESS;
 }
+
+#endif  // ACTIVE_PARTICLE_GALAXY_PARTICLE_H_

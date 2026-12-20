@@ -7,11 +7,6 @@ void icol(Eint *x, Eint n, Eint m, FILE *log_fptr) {
   Eint nrow, mrow;
   Eint i, j;
 
-#ifdef IO_LOG
-  Eint io_log = 1;
-#else
-#endif
-
   //if (io_log)
   //{
   nrow = n / m;

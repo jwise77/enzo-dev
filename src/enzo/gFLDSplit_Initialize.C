@@ -27,6 +27,7 @@
 #include "EnzoTableBroadcast.h"
 
 #include "phys_constants.h"
+#include "EnzoParamIO.h"
 
 // #ifdef _OPENMP
 // #include <omp.h>

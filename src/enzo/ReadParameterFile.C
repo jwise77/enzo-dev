@@ -25,6 +25,7 @@
 #include <unistd.h>
 #include <vector>
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"

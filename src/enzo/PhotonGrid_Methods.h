@@ -168,21 +168,7 @@ static Eint EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const Eint *nGrids,
 
 Eint MoveFinishedPhotonsBack(void);
 
-Real ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
-  if (RaySegNum < 0 || MyProcessorNumber != ProcessorNumber) {
-    return Real(0.0);
-  }
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-  Real result = 0.0;
-  Eint i, j, k, index;
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++)
-        result += BaryonField[RaySegNum][index];
-    }  // loop over grid
-  return result;
-}
+Real ReturnTotalNumberOfRaySegments(Eint RaySegNum);
 
 /************************************************************************
    FUNCTIONS FOR DEBUGGING PHOTON COUNTS
@@ -196,62 +182,9 @@ Eint CountPhotonNumber(void);
 
 Eint CountRadiationCells(void);
 
-Real Max_kph(Eint &ncells) {
-  if (MyProcessorNumber != ProcessorNumber)
-    return 0;
+Real Max_kph(Eint &ncells);
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-
-  Eint i, dim, size = 1;
-  Real max_kph = 0;
-
-  ncells = 0;
-
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                      kphHMNum, kdissH2IINum) == FAIL) {
-    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
-    return 0;
-  }
-
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-  for (i = 0; i < size; i++) {
-    if (BaryonField[kphHINum][i] > 0)
-      ncells++;
-    max_kph = enzo::max(max_kph, BaryonField[kphHINum][i]);
-  }
-
-  return max_kph;
-};
-
-Real Min_kph(Eint &ncells) {
-  if (MyProcessorNumber != ProcessorNumber)
-    return 0;
-
-  Eint i, dim, size = 1;
-  Real min_kph = 1e20;
-
-  ncells = 0;
-
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                      kphHMNum, kdissH2IINum) == FAIL) {
-    enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
-    return 0;
-  }
-
-  for (dim = 0; dim < GridRank; dim++)
-    size *= GridDimension[dim];
-  for (i = 0; i < size; i++) {
-    if (BaryonField[kphHINum][i] > 0) {
-      ncells++;
-      min_kph = enzo::min(min_kph, BaryonField[kphHINum][i]);
-    }
-  }
-
-  return min_kph;
-};
+Real Min_kph(Eint &ncells);
 
 Real ReturnMaximumkphIfront(void) {
   if (MyProcessorNumber == ProcessorNumber)

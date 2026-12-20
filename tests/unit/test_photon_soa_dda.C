@@ -38,6 +38,7 @@
 #include "EnzoTarget.h"
 #include "GroupPhotonList.h"
 #include "PhotonPackage.h"
+#include "PhotonSort.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 #include "RadiativeTransferRayTables.h"
 #include "rt/MorayDeviceKernels.h"

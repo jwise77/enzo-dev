@@ -14,6 +14,7 @@ http://www.sns.ias.edu/~eisenste/hop/hop_doc.html */
 #include <float.h>
 #include <stddef.h>
 #include "macros.h"
+#include "EnzoParamIO.h"
 
 /* #define MINDENS (-FLT_MAX/3.0) */
 #define MINDENS (-1.e+30 / 3.0)

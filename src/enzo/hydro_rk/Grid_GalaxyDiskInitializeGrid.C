@@ -637,3 +637,4 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   return SUCCESS;
 }
+#undef NFW_POINTS

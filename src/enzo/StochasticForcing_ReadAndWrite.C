@@ -14,6 +14,7 @@
 #include "preincludes.h"
 #include "StochasticForcing.h"
 #include "global_data.h"
+#include "EnzoParamIO.h"
 
 Eint StochasticForcing::ReadSpectrum(char *fname) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {

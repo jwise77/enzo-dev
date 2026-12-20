@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"

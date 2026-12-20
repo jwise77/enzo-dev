@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "units.h"
 
 Eint WriteUnits(FILE *fptr) {

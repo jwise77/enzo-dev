@@ -423,3 +423,4 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
 
   return SUCCESS;
 }
+#undef N

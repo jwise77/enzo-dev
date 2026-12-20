@@ -31,6 +31,7 @@
 #include "EnzoTableBroadcast.h"
 
 #include "phys_constants.h"
+#include "EnzoParamIO.h"
 
 // character strings
 EXTERN char outfilename[];

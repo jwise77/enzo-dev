@@ -38,6 +38,7 @@
 #include "ErrorExceptions.h"
 #include "global_data.h"
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "typedefs.h"
 
 Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);

@@ -91,6 +91,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#include "hydro_rk/SuperNova.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"

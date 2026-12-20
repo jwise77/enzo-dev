@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "EnzoScratchPool.h"
 
 /* function prototypes */

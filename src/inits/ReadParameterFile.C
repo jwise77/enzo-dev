@@ -21,6 +21,7 @@
 #include <math.h>
 
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "global_data.h"
 #include "Parameters.h"
 

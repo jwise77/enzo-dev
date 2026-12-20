@@ -24,6 +24,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
 #include "phys_constants.h"

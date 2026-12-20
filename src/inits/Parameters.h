@@ -1,3 +1,6 @@
+#ifndef INITS_PARAMETERS_H_
+#define INITS_PARAMETERS_H_
+
 /***********************************************************************
 /
 /  STRUCTURE FOR PARAMETERS
@@ -59,3 +62,5 @@ struct parmstruct {
 
   Eint WaveNumberCutoff;
 };
+
+#endif  // INITS_PARAMETERS_H_

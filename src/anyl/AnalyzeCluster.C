@@ -38,6 +38,7 @@
 #include "../enzo/GridList.h"
 #include "../enzo/ExternalBoundary.h"
 #include "../enzo/Grid.h"
+#include "AnalyzeClusters.h"
 #include "../enzo/Hierarchy.h"
 #include "../enzo/LevelHierarchy.h"
 #include "../enzo/TopGridData.h"

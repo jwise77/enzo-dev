@@ -31,6 +31,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "Hierarchy.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"

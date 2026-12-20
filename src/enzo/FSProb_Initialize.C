@@ -31,6 +31,7 @@
 #include "FSProb.h"
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
+#include "EnzoParamIO.h"
 
 // character strings
 EXTERN char outfilename[];

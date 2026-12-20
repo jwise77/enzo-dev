@@ -18,7 +18,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTarget.h"
-#include "cooling/RateCoolKernels.h"
+#include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -26,6 +26,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
 #include "Gadget.h"

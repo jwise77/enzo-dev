@@ -20,6 +20,7 @@
 #include "../enzo/global_data.h"
 #include "../enzo/CosmologyParameters.h"
 #include "AnalyzeClusters.h"
+#include "EnzoParamIO.h"
 
 /* function prototypes */
 

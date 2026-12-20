@@ -16,14 +16,9 @@
 #ifndef __PHOTONPACKAGE_H
 #define __PHOTONPACKAGE_H
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <new>
-#include <numeric>
-#include <vector>
+#include <utility>
 
 #include "EnzoTypes.h"
 #include "EnzoTarget.h"
@@ -98,40 +93,6 @@ struct PhotonRaySlot {
 
 ENZO_END_DECLARE_TARGET
 
-namespace enzo_rt_detail {
-
-inline constexpr std::size_t kPhotonSoAAlign = 64;
-
-template <typename T>
-inline T *alloc_aligned(std::size_t count) {
-  if (count == 0)
-    return nullptr;
-  void *ptr = nullptr;
-  const std::size_t bytes = count * sizeof(T);
-  if (posix_memalign(&ptr, kPhotonSoAAlign, bytes) != 0 || ptr == nullptr) {
-    throw std::bad_alloc();
-  }
-  return static_cast<T *>(ptr);
-}
-
-template <typename T>
-inline void realloc_aligned(T *&ptr, std::size_t old_size, std::size_t new_cap) {
-  T *new_ptr = alloc_aligned<T>(new_cap);
-  if (old_size > 0 && ptr != nullptr) {
-    std::memcpy(new_ptr, ptr, old_size * sizeof(T));
-  }
-  std::free(ptr);
-  ptr = new_ptr;
-}
-
-template <typename T>
-inline void free_aligned(T *&ptr) noexcept {
-  std::free(ptr);
-  ptr = nullptr;
-}
-
-}  // namespace enzo_rt_detail
-
 class PhotonPackageSoA {
  public:
 #define ENZO_PHOTON_SOA_MEMBER(Type, Name, Default) Type *Name = nullptr;
@@ -139,7 +100,7 @@ class PhotonPackageSoA {
 #undef ENZO_PHOTON_SOA_MEMBER
 
   PhotonPackageSoA() noexcept = default;
-  ~PhotonPackageSoA() noexcept { free_arrays(); }
+  ~PhotonPackageSoA() noexcept;
 
   PhotonPackageSoA(const PhotonPackageSoA &) = delete;
   PhotonPackageSoA &operator=(const PhotonPackageSoA &) = delete;
@@ -159,25 +120,9 @@ class PhotonPackageSoA {
 
   inline void clear() noexcept { size_ = 0; }
 
-  void free_arrays() noexcept {
-#define ENZO_PHOTON_FREE_FIELD(Type, Name, Default) enzo_rt_detail::free_aligned(Name);
-    ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_FREE_FIELD)
-#undef ENZO_PHOTON_FREE_FIELD
-    size_ = 0;
-    capacity_ = 0;
-  }
+  void free_arrays() noexcept;
 
-  void reserve(std::size_t min_cap) {
-    if (min_cap <= capacity_)
-      return;
-    std::size_t new_cap = std::max(min_cap, capacity_ + (capacity_ >> 1) + 16);
-    new_cap = (new_cap + 7u) & ~std::size_t(7u);
-#define ENZO_PHOTON_REALLOC_FIELD(Type, Name, Default) \
-  enzo_rt_detail::realloc_aligned(Name, size_, new_cap);
-    ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_REALLOC_FIELD)
-#undef ENZO_PHOTON_REALLOC_FIELD
-    capacity_ = new_cap;
-  }
+  void reserve(std::size_t min_cap);
 
   inline void resize_uninit(std::size_t new_size) {
     if (new_size > capacity_)
@@ -195,25 +140,10 @@ class PhotonPackageSoA {
     return idx;
   }
 
-  void append_all(const PhotonPackageSoA &src) {
-    const std::size_t n = src.size_;
-    if (n == 0)
-      return;
-    const std::size_t dst_off = size_;
-    reserve(dst_off + n);
-    src.copy_payload_into(view(), dst_off);
-    std::memcpy(GridFlatID + dst_off, src.GridFlatID, n * sizeof(std::int32_t));
-    size_ = dst_off + n;
-  }
+  void append_all(const PhotonPackageSoA &src);
 
   void copy_into_at(const PhotonSoAView &dst, std::size_t dst_off,
-                    std::int32_t grid_flat_id) const noexcept {
-    const std::size_t n = size_;
-    if (n == 0)
-      return;
-    copy_payload_into(dst, dst_off);
-    std::fill_n(dst.GridFlatID + dst_off, n, grid_flat_id);
-  }
+                    std::int32_t grid_flat_id) const noexcept;
 
   inline void swap_remove(std::size_t idx) noexcept {
     if (idx >= size_)
@@ -260,13 +190,7 @@ class PhotonPackageSoA {
   std::size_t size_ = 0;
   std::size_t capacity_ = 0;
 
-  void copy_payload_into(const PhotonSoAView &dst, std::size_t dst_off) const noexcept {
-    const std::size_t n = size_;
-#define ENZO_PHOTON_COPY_PAYLOAD(Type, Name, Default) \
-  std::memcpy(dst.Name + dst_off, Name, n * sizeof(Type));
-    ENZO_PHOTON_SOA_PAYLOAD_FIELDS(ENZO_PHOTON_COPY_PAYLOAD)
-#undef ENZO_PHOTON_COPY_PAYLOAD
-  }
+  void copy_payload_into(const PhotonSoAView &dst, std::size_t dst_off) const noexcept;
 
   void move_from(PhotonPackageSoA &other) noexcept {
 #define ENZO_PHOTON_MOVE_FIELD(Type, Name, Default) \
@@ -313,33 +237,7 @@ inline bool PhotonOrderLess(const PhotonSoAConstView &v, std::int32_t a, std::in
   return v.Photons[a] < v.Photons[b];
 }
 
-inline void BuildPhotonSortPermutation(const PhotonSoAConstView &v, std::size_t n,
-                                       std::vector<std::int32_t> &perm) {
-  perm.resize(n);
-  std::iota(perm.begin(), perm.end(), std::int32_t(0));
-  std::sort(perm.begin(), perm.end(),
-            [&](std::int32_t a, std::int32_t b) { return PhotonOrderLess(v, a, b); });
-}
-
-inline void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
-  const std::size_t n = soa.size();
-  if (n <= 1)
-    return;
-
-  const PhotonSoAConstView v = soa.const_view();
-  std::vector<std::int32_t> perm;
-  BuildPhotonSortPermutation(v, n, perm);
-
-  PhotonPackageSoA sorted;
-  sorted.resize_uninit(n);
-  PhotonSoAView dst = sorted.view();
-  for (std::size_t i = 0; i < n; i++) {
-    PhotonRaySlot slot;
-    slot.load(v, static_cast<std::size_t>(perm[i]));
-    slot.store(dst, i);
-  }
-  soa.swap(sorted);
-}
+void SortPhotonSoAInPlace(PhotonPackageSoA &soa);
 
 }  // namespace enzo_rt
 

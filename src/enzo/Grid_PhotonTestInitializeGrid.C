@@ -876,3 +876,4 @@ double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma) {
   double x1 = mean + stdev * sqrt(-2 * log(u1)) * cos(2 * pi * u2);
   return (x1 / vel_unit);
 }
+#undef NFW_POINTS

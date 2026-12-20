@@ -149,3 +149,4 @@ Eint CommunicationTransferPhotonsSoA(
 
   return SUCCESS;
 }
+#undef DEBUG

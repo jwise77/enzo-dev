@@ -1,3 +1,4 @@
+#include <vector>
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"

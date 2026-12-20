@@ -10,6 +10,7 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "EnzoScratchPool.h"
 
 namespace enzo {

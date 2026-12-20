@@ -1,3 +1,6 @@
+#ifndef SORT_COMPARE_FUNCTIONS_H_
+#define SORT_COMPARE_FUNCTIONS_H_
+
 // comparer functions for std::sort
 
 struct cmp_grid {
@@ -62,3 +65,5 @@ struct cmp_proc1 {
       return false;
   }
 };
+
+#endif  // SORT_COMPARE_FUNCTIONS_H_

@@ -1,6 +1,10 @@
 
 /* Grid methods used in Analyze routines. */
 
+#ifndef MAX_PROFILES
+#define MAX_PROFILES 200
+#endif
+
 Eint AddToRadialProfile(FLOAT SpherePosition[MAX_DIMENSION], Real SphereRadius,
                         FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
                         FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],

@@ -12,16 +12,11 @@
 #ifndef ENZO_GRID_CONTEXT_DEFINED__
 #define ENZO_GRID_CONTEXT_DEFINED__
 
+#include "EnzoGridContextFwd.h"
 #include "EnzoTypes.h"
 
 namespace enzo {
 namespace ctx {
-
-enum class TimeEvalPolicy {
-  AtGridTime,
-  AtHalfStep,
-  AtCustomTime,
-};
 
 inline constexpr enzo::Coord compute_eval_time(TimeEvalPolicy policy, enzo::Coord grid_time,
                                                enzo::Real dt,

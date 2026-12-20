@@ -1,5 +1,6 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"

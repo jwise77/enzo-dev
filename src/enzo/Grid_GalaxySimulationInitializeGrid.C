@@ -1172,9 +1172,9 @@ double trapzd(double (*func)(double), double a, double b, Eint n) {
   return s;
 }  // end trapezoid
 
-#define K 7  // FIXME
-FLOAT polint_c[K + 1];
-FLOAT polint_d[K + 1];
+constexpr int kPolintOrder = 7;  // FIXME
+FLOAT polint_c[kPolintOrder + 1];
+FLOAT polint_d[kPolintOrder + 1];
 
 /* also called by qromb */
 void polint(double xa[], double ya[], Eint n, double x, double *y, double *dy) {
@@ -1227,8 +1227,8 @@ double qromb(double (*func)(double), double a, double b) {
     s[j] = trapzd(func, a, b, j);
     if (isnan(s[j]))
       ENZO_FAIL("NaN's during pressure integration in GalaxySimulationInitialize");
-    if (j >= K) {
-      polint(&h[j - K], &s[j - K], K, 0.0, &ss, &dss);
+    if (j >= kPolintOrder) {
+      polint(&h[j - kPolintOrder], &s[j - kPolintOrder], kPolintOrder, 0.0, &ss, &dss);
       if (fabs(dss) < EPS * fabs(ss))
         return ss;
     }
@@ -1243,6 +1243,10 @@ double qromb(double (*func)(double), double a, double b) {
   ENZO_FAIL("FAILED IN QROMB IN GRID_GALAXYSIMULATIONINIALIZE\n");
   return -1.0;
 }
+#undef FUNC
+#undef EPS
+#undef JMAX
+#undef JMAXP
 
 /* -------------------- END of Functions for thermal pressure balance in the disk -------------------- */
 

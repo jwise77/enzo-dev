@@ -28,7 +28,7 @@
 void my_exit(Eint status);
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static Eint FirstTimeCalled_CSP = TRUE;
 static MPI_Datatype MPI_ParticleMoveList;
 #endif
 
@@ -66,14 +66,14 @@ Eint CommunicationShareParticles(Eint *NumberToMove, particle_data *&SendList,
 
     /* Generate a new MPI type corresponding to the ParticleMoveList data. */
 
-    if (FirstTimeCalled) {
+    if (FirstTimeCalled_CSP) {
       Count = sizeof(particle_data);
       //  fprintf(stderr, "Size of ParticleMoveList %" ISYM"\n", Count);
       stat = MPI_Type_contiguous(Count, DataTypeByte, &MPI_ParticleMoveList);
       stat |= MPI_Type_commit(&MPI_ParticleMoveList);
       if (stat != MPI_SUCCESS)
         ENZO_FAIL("");
-      FirstTimeCalled = FALSE;
+      FirstTimeCalled_CSP = FALSE;
     }
 
     /* Get counts from each processor to allocate buffers. */

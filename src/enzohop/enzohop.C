@@ -12,6 +12,7 @@ on enzo datasets. It reads in the particle data and hands it off to HOP.
 #define hssize_t hsize_t
 #include "macros.h"
 #include "kd.h"
+#include "EnzoParamIO.h"
 
 /* return calls */
 #define SUCCESS 1
@@ -508,7 +509,7 @@ int NumberOfGrids(char *hierfilename) {
 
   FILE *hierfile;
   char *line = new char[MAX_LINE_LENGTH];
-  int numgrids = 0, npartthisgrid;
+  int numgrids = 0, npartthisgrid = 0;
   int starparttemp = 0;
 
   if (debug)
@@ -528,8 +529,8 @@ int NumberOfGrids(char *hierfilename) {
       numgrids++;
 
     if (strncmp(line, "NumberOfParticles", 17) == 0) {
-      enzo::read_param(line, "NumberOfParticles", npartthisgrid);
-      total_number_particles += npartthisgrid;
+      if (enzo::read_param(line, "NumberOfParticles", npartthisgrid) == 1)
+        total_number_particles += npartthisgrid;
     }
 
     if (strncmp(line, "NumberOfStarParticles", 21) == 0) {

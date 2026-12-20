@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 
 Eint grid::FlagCellsToBeRefinedByMetallicity(Eint level) {
   /* declarations */

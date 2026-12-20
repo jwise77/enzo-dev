@@ -23,6 +23,7 @@
 #include "CosmologyParameters.h"
 #include "LevelHierarchy.h"
 #include "RadiationSource.h"
+#include "EnzoParamIO.h"
 
 #define APDEBUG 0
 #define NUMPARAMS 5

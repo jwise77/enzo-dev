@@ -17,6 +17,7 @@
 #include <stdio.h>
 
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 #include "CosmologyParameters.h"
 
 Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);

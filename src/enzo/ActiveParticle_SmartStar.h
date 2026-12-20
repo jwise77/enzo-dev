@@ -1,3 +1,6 @@
+#ifndef ACTIVE_PARTICLE_SMART_STAR_H_
+#define ACTIVE_PARTICLE_SMART_STAR_H_
+
 /***********************************************************************
 /
 / Smart Star Particle
@@ -10,6 +13,7 @@
 #ifdef USE_MPI
 #endif
 
+#include <vector>
 #include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -320,3 +324,5 @@ Real R_ISCO(Real a) {
   return Z;
 }
 Real MadauFit(Real a, Real mdot, Real medddot);
+
+#endif  // ACTIVE_PARTICLE_SMART_STAR_H_

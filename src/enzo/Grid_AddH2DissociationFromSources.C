@@ -32,6 +32,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "RadiationSource.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
@@ -609,3 +610,4 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
 
   return SUCCESS;
 }
+#undef DEBUG

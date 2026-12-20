@@ -12,6 +12,7 @@
 #include "ActiveParticle_GalaxyParticle.h"
 #include "EnzoTableBroadcast.h"
 #include "LevelHierarchy.h"
+#include "EnzoParamIO.h"
 
 namespace {
 struct GalaxyCandidateRow {

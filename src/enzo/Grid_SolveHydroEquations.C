@@ -23,7 +23,7 @@
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
-#include "ppm/PpmKernels.h"
+#include "ppm/PpmTypes.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"

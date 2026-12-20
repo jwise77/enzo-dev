@@ -34,6 +34,8 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
+#include "ppm/PpmTypes.h"
+
 namespace enzo::ppm {
 
 struct PpmSweepParams {
@@ -1169,10 +1171,6 @@ inline PpmDualSyncOut ppm_dual_energy_sync_cell(Real d_c, Real e_c, Real ge_c, R
 }
 
 ENZO_END_DECLARE_TARGET
-
-/* Host-side test/debug toggle for direct comparison against legacy Fortran PPM_DE. */
-bool ForceLegacyFortranPPM() noexcept;
-void SetForceLegacyFortranPPM(bool force) noexcept;
 
 }  // namespace enzo::ppm
 

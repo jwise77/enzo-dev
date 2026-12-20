@@ -3,17 +3,9 @@
 
 #include "EnzoFormat.h"
 
-#include <array>
-#include <cctype>
-#include <cerrno>
-#include <charconv>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -22,141 +14,57 @@ namespace enzo {
 
 namespace detail {
 
-inline const char *skip_ws(const char *p) noexcept {
-  while (p != nullptr && (*p == ' ' || *p == '\t')) {
-    ++p;
-  }
-  return p;
-}
+// Non-template helpers compiled once in EnzoParamIO.C.
+const char *skip_ws(const char *p) noexcept;
+bool match_param_name(const char *line, std::string_view name, const char *&value_out) noexcept;
+bool match_indexed_param_name(const char *line, std::string_view name, std::ptrdiff_t &idx_out,
+                              const char *&value_out) noexcept;
+void warn_indexed_oob(std::string_view name, std::ptrdiff_t idx, std::size_t max_count);
 
-// Exact parameter name match: `<ws><name><ws>=<ws><value>`
-// Ensures "Gamma" never matches "GammaDust" or "Gamma[0]".
-inline bool match_param_name(const char *line, std::string_view name,
-                             const char *&value_out) noexcept {
-  if (line == nullptr) {
-    return false;
-  }
-  const char *p = skip_ws(line);
-  if (std::strncmp(p, name.data(), name.size()) != 0) {
-    return false;
-  }
-  p += name.size();
-  // Require whitespace or '=' immediately after the parameter name
-  if (*p != ' ' && *p != '\t' && *p != '=') {
-    return false;
-  }
-  p = skip_ws(p);
-  if (*p != '=') {
-    return false;
-  }
-  value_out = skip_ws(p + 1);
-  return true;
-}
+bool parse_bool_token(const char *p, bool &out, const char *&next_out) noexcept;
+bool parse_i64_token(const char *p, std::int64_t &out, const char *&next_out) noexcept;
+bool parse_u64_token(const char *p, std::uint64_t &out, const char *&next_out) noexcept;
+bool parse_f32_token(const char *p, float &out, const char *&next_out) noexcept;
+bool parse_f64_token(const char *p, double &out, const char *&next_out) noexcept;
+bool parse_f128_token(const char *p, long double &out, const char *&next_out) noexcept;
 
-// Indexed parameter match: `<ws><name>[<idx>]<ws>=<ws><value>`
-inline bool match_indexed_param_name(const char *line, std::string_view name,
-                                     std::ptrdiff_t &idx_out, const char *&value_out) noexcept {
-  if (line == nullptr) {
-    return false;
-  }
-  const char *p = skip_ws(line);
-  if (std::strncmp(p, name.data(), name.size()) != 0) {
-    return false;
-  }
-  p += name.size();
-  if (*p != '[') {
-    return false;
-  }
-  ++p;
-  p = skip_ws(p);
-  char *endptr = nullptr;
-  errno = 0;
-  long long idx = std::strtoll(p, &endptr, 10);
-  if (endptr == p || errno == ERANGE) {
-    return false;
-  }
-  p = skip_ws(endptr);
-  if (*p != ']') {
-    return false;
-  }
-  p = skip_ws(p + 1);
-  if (*p != '=') {
-    return false;
-  }
-  idx_out = static_cast<std::ptrdiff_t>(idx);
-  value_out = skip_ws(p + 1);
-  return true;
-}
+bool parse_string_token(const char *p, std::string &out, const char *&next_out);
+bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
+                      const char *&next_out) noexcept;
+bool read_file_token(std::FILE *fp, std::string &tok);
 
 template <typename T>
 inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noexcept {
-  p = skip_ws(p);
-  if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
-    return false;
-  }
-
   if constexpr (std::is_same_v<T, bool>) {
-    long long v = 0;
-    const char *start = p;
-    // Match numeric 0/1 or true/false
-    if (std::strncmp(p, "true", 4) == 0 &&
-        (p[4] == '\0' || std::isspace(static_cast<unsigned char>(p[4])))) {
-      out = true;
-      next_out = p + 4;
-      return true;
-    }
-    if (std::strncmp(p, "false", 5) == 0 &&
-        (p[5] == '\0' || std::isspace(static_cast<unsigned char>(p[5])))) {
-      out = false;
-      next_out = p + 5;
-      return true;
-    }
-    char *endptr = nullptr;
-    v = std::strtoll(start, &endptr, 10);
-    if (endptr == start) {
+    return parse_bool_token(p, out, next_out);
+  } else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+    std::int64_t tmp = 0;
+    if (!parse_i64_token(p, tmp, next_out)) {
       return false;
     }
-    out = (v != 0);
-    next_out = endptr;
-    return true;
-  } else if constexpr (std::is_integral_v<T>) {
-    // Use std::from_chars for fast, locale-independent integer parsing (strip leading '+' if any)
-    if (*p == '+') {
-      ++p;
-    }
-    const char *end = p;
-    while (*end != '\0' && !std::isspace(static_cast<unsigned char>(*end))) {
-      ++end;
-    }
-    T tmp{};
-    auto [ptr, ec] = std::from_chars(p, end, tmp);
-    if (ec != std::errc() || ptr == p) {
+    const T narrowed = static_cast<T>(tmp);
+    if (static_cast<std::int64_t>(narrowed) != tmp) {
       return false;
     }
-    out = tmp;
-    next_out = ptr;
+    out = narrowed;
     return true;
-  } else if constexpr (std::is_floating_point_v<T>) {
-    char *endptr = nullptr;
-    errno = 0;
-    if constexpr (std::is_same_v<T, float>) {
-      float tmp = std::strtof(p, &endptr);
-      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0f))
-        return false;
-      out = tmp;
-    } else if constexpr (std::is_same_v<T, double>) {
-      double tmp = std::strtod(p, &endptr);
-      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0))
-        return false;
-      out = tmp;
-    } else {
-      long double tmp = std::strtold(p, &endptr);
-      if (endptr == p || !std::isfinite(tmp) || (errno == ERANGE && tmp != 0.0L))
-        return false;
-      out = tmp;
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T>) {
+    std::uint64_t tmp = 0;
+    if (!parse_u64_token(p, tmp, next_out)) {
+      return false;
     }
-    next_out = endptr;
+    const T narrowed = static_cast<T>(tmp);
+    if (static_cast<std::uint64_t>(narrowed) != tmp) {
+      return false;
+    }
+    out = narrowed;
     return true;
+  } else if constexpr (std::is_same_v<T, float>) {
+    return parse_f32_token(p, out, next_out);
+  } else if constexpr (std::is_same_v<T, double>) {
+    return parse_f64_token(p, out, next_out);
+  } else if constexpr (std::is_same_v<T, long double>) {
+    return parse_f128_token(p, out, next_out);
   } else if constexpr (std::is_enum_v<T>) {
     std::underlying_type_t<T> tmp{};
     if (!parse_scalar_token(p, tmp, next_out)) {
@@ -167,49 +75,6 @@ inline bool parse_scalar_token(const char *p, T &out, const char *&next_out) noe
   } else {
     static_assert(!std::is_same_v<T, T>, "Unsupported scalar type for parse_scalar_token");
   }
-}
-
-inline bool parse_string_token(const char *p, std::string &out, const char *&next_out) {
-  p = skip_ws(p);
-  if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
-    return false;
-  }
-  const char *end = p;
-  while (*end != '\0' && !std::isspace(static_cast<unsigned char>(*end))) {
-    ++end;
-  }
-  if (end == p) {
-    return false;
-  }
-  out.assign(p, static_cast<std::size_t>(end - p));
-  next_out = end;
-  return true;
-}
-
-inline bool parse_cstr_token(const char *p, char *buf, std::size_t buf_size,
-                             const char *&next_out) noexcept {
-  if (buf == nullptr || buf_size == 0) {
-    return false;
-  }
-  p = skip_ws(p);
-  if (p == nullptr || *p == '\0' || *p == '\n' || *p == '\r') {
-    return false;
-  }
-  const char *end = p;
-  while (*end != '\0' && !std::isspace(static_cast<unsigned char>(*end))) {
-    ++end;
-  }
-  if (end == p) {
-    return false;
-  }
-  const std::size_t len = static_cast<std::size_t>(end - p);
-  if (len >= buf_size) {
-    return false;
-  }
-  std::memcpy(buf, p, len);
-  buf[len] = '\0';
-  next_out = end;
-  return true;
 }
 
 template <typename T>
@@ -225,28 +90,6 @@ inline bool parse_one_arg(const char *&p, T &out) {
     p = next;
   }
   return ok;
-}
-
-inline bool read_file_token(std::FILE *fp, std::string &tok) {
-  tok.clear();
-  if (fp == nullptr) {
-    return false;
-  }
-  int c = std::fgetc(fp);
-  while (c != EOF && std::isspace(static_cast<unsigned char>(c))) {
-    c = std::fgetc(fp);
-  }
-  if (c == EOF) {
-    return false;
-  }
-  while (c != EOF && !std::isspace(static_cast<unsigned char>(c))) {
-    tok.push_back(static_cast<char>(c));
-    c = std::fgetc(fp);
-  }
-  if (c != EOF) {
-    std::ungetc(c, fp);
-  }
-  return !tok.empty();
 }
 
 }  // namespace detail
@@ -266,25 +109,13 @@ inline int read_param(const char *line, std::string_view name, T &out) {
   }
 }
 
+int read_param_str(const char *line, std::string_view name, char *buf,
+                   std::size_t buf_size) noexcept;
+
 // Fixed-size char buffer overload (bounds-safe replacement for `sscanf(line, "Name = %s", buf)`)
 template <std::size_t N>
 inline int read_param(const char *line, std::string_view name, char (&buf)[N]) noexcept {
-  const char *val = nullptr;
-  if (!detail::match_param_name(line, name, val)) {
-    return 0;
-  }
-  const char *next = nullptr;
-  return detail::parse_cstr_token(val, buf, N, next) ? 1 : 0;
-}
-
-inline int read_param_str(const char *line, std::string_view name, char *buf,
-                          std::size_t buf_size) noexcept {
-  const char *val = nullptr;
-  if (!detail::match_param_name(line, name, val)) {
-    return 0;
-  }
-  const char *next = nullptr;
-  return detail::parse_cstr_token(val, buf, buf_size, next) ? 1 : 0;
+  return read_param_str(line, name, buf, N);
 }
 
 // --- Array / Vector Parameter Reader ---
@@ -328,8 +159,7 @@ inline int read_param_indexed(const char *line, std::string_view name, T *arr,
     return 0;
   }
   if (idx < 0 || static_cast<std::size_t>(idx) >= max_count) {
-    enzo::print(stderr, "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
-                name, idx, max_count - 1);
+    detail::warn_indexed_oob(name, idx, max_count);
     return 0;
   }
   const char *next = nullptr;
@@ -358,8 +188,7 @@ inline int read_param_indexed_array(const char *line, std::string_view name, T (
     return 0;
   }
   if (idx < 0 || static_cast<std::size_t>(idx) >= max_count) {
-    enzo::print(stderr, "Warning: Parameter '{}[{}]' index out of bounds (valid range: 0..{}).\n",
-                name, idx, max_count - 1);
+    detail::warn_indexed_oob(name, idx, max_count);
     return 0;
   }
   int parsed = 0;
@@ -502,53 +331,30 @@ inline int fscan_param_line(std::FILE *fp, std::string_view name, Args &...args)
 
 // Reads lines from fp (skipping leading whitespace-only lines) and parses `Name = token` into buf.
 // Restores stream position on mismatch.
-inline int fscan_param_str(std::FILE *fp, std::string_view name, char *buf,
-                           std::size_t buf_size) noexcept {
-  if (fp == nullptr || buf == nullptr || buf_size == 0) {
-    return 0;
-  }
-  std::fpos_t pos{};
-  const bool have_pos = (std::fgetpos(fp, &pos) == 0);
-  char line[4096];
-  while (std::fgets(line, sizeof(line), fp) != nullptr) {
-    const char *p = detail::skip_ws(line);
-    if (*p == '\n' || *p == '\r' || *p == '\0') {
-      continue;
-    }
-    const int res = read_param_str(line, name, buf, buf_size);
-    if (res == 0 && have_pos) {
-      std::fsetpos(fp, &pos);
-    }
-    return res;
-  }
-  if (have_pos) {
-    std::fsetpos(fp, &pos);
-  }
-  return 0;
-}
+int fscan_param_str(std::FILE *fp, std::string_view name, char *buf, std::size_t buf_size) noexcept;
 
 // --- Parameter Writers ---
 namespace detail {
 
+// Non-template writers compiled once in EnzoParamIO.C.
+void write_param_prefix(std::FILE *fp, std::string_view name);
+void write_param_indexed_prefix(std::FILE *fp, std::string_view name, std::int64_t idx);
+void print_param_value(std::FILE *fp, bool val);
+void print_param_value(std::FILE *fp, int val);
+void print_param_value(std::FILE *fp, unsigned int val);
+void print_param_value(std::FILE *fp, long val);
+void print_param_value(std::FILE *fp, unsigned long val);
+void print_param_value(std::FILE *fp, long long val);
+void print_param_value(std::FILE *fp, unsigned long long val);
+void print_param_value(std::FILE *fp, float val);
+void print_param_value(std::FILE *fp, double val);
+void print_param_value(std::FILE *fp, long double val);
+void print_param_value(std::FILE *fp, const char *val);
+void print_param_value(std::FILE *fp, char *val);
+void print_param_value(std::FILE *fp, const std::string &val);
+
 template <typename T>
 inline void print_param_value(std::FILE *fp, const T &val) {
-  using U = std::remove_cv_t<T>;
-  if constexpr (std::is_same_v<U, bool>) {
-    enzo::print(fp, "{}", val ? 1 : 0);
-  } else if constexpr (std::is_same_v<U, float>) {
-    enzo::print(fp, "{:.7g}", val);
-  } else if constexpr (std::is_same_v<U, double>) {
-    enzo::print(fp, "{:.14g}", val);
-  } else if constexpr (std::is_floating_point_v<U>) {
-    enzo::print(fp, "{:.21g}", val);
-  } else if constexpr (std::is_same_v<U, char *> || std::is_same_v<U, const char *>) {
-    enzo::print(fp, "{}", static_cast<const char *>(val));
-  } else {
-    enzo::print(fp, "{}", val);
-  }
-}
-
-inline void print_param_value(std::FILE *fp, const char *val) {
   enzo::print(fp, "{}", val);
 }
 
@@ -556,20 +362,14 @@ inline void print_param_value(std::FILE *fp, const char *val) {
 
 template <typename T>
 inline void write_param(std::FILE *fp, std::string_view name, const T &val) {
-  enzo::print(fp, "{} = ", name);
+  detail::write_param_prefix(fp, name);
+  std::fputc(' ', fp);
   detail::print_param_value(fp, val);
   std::fputc('\n', fp);
 }
 
-inline void write_param(std::FILE *fp, std::string_view name, const char *val) {
-  enzo::print(fp, "{} = {}\n", name, val);
-}
-
-inline void write_param_if_set(std::FILE *fp, std::string_view name, const char *val) {
-  if (val != nullptr) {
-    write_param(fp, name, val);
-  }
-}
+void write_param(std::FILE *fp, std::string_view name, const char *val);
+void write_param_if_set(std::FILE *fp, std::string_view name, const char *val);
 
 template <typename T>
 inline void write_param_full(std::FILE *fp, std::string_view name, const T &val) {
@@ -579,7 +379,7 @@ inline void write_param_full(std::FILE *fp, std::string_view name, const T &val)
 template <typename T>
 inline void write_param_array(std::FILE *fp, std::string_view name, const T *arr,
                               std::size_t count) {
-  enzo::print(fp, "{} =", name);
+  detail::write_param_prefix(fp, name);
   if (arr != nullptr) {
     for (std::size_t i = 0; i < count; ++i) {
       std::fputc(' ', fp);
@@ -596,21 +396,25 @@ inline void write_param_array(std::FILE *fp, std::string_view name, const T (&ar
 
 template <typename... Args>
 inline void write_param_multi(std::FILE *fp, std::string_view name, const Args &...args) {
-  enzo::print(fp, "{} =", name);
+  detail::write_param_prefix(fp, name);
   ((std::fputc(' ', fp), detail::print_param_value(fp, args)), ...);
   std::fputc('\n', fp);
 }
 
 template <typename IdxT, typename T>
 inline void write_param_indexed(std::FILE *fp, std::string_view name, IdxT idx, const T &val) {
-  enzo::print(fp, "{}[{}] = ", name, idx);
+  detail::write_param_indexed_prefix(fp, name, static_cast<std::int64_t>(idx));
+  std::fputc(' ', fp);
   detail::print_param_value(fp, val);
   std::fputc('\n', fp);
 }
 
 template <typename IdxT>
 inline void write_param_indexed(std::FILE *fp, std::string_view name, IdxT idx, const char *val) {
-  enzo::print(fp, "{}[{}] = {}\n", name, idx, val);
+  detail::write_param_indexed_prefix(fp, name, static_cast<std::int64_t>(idx));
+  std::fputc(' ', fp);
+  detail::print_param_value(fp, val);
+  std::fputc('\n', fp);
 }
 
 template <typename IdxT, typename T>
@@ -621,7 +425,7 @@ inline void write_param_indexed_full(std::FILE *fp, std::string_view name, IdxT 
 template <typename IdxT, typename T>
 inline void write_param_indexed_array(std::FILE *fp, std::string_view name, IdxT idx, const T *arr,
                                       std::size_t count) {
-  enzo::print(fp, "{}[{}] =", name, idx);
+  detail::write_param_indexed_prefix(fp, name, static_cast<std::int64_t>(idx));
   if (arr != nullptr) {
     for (std::size_t i = 0; i < count; ++i) {
       std::fputc(' ', fp);

@@ -29,7 +29,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "ppm/PpmKernels.h"
+#include "ppm/PpmTypes.h"
 #include "EnzoScratchPool.h"
 
 Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],

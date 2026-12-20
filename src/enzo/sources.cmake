@@ -159,6 +159,7 @@ set(ENZO_CORE_SOURCES
     ealFloat.C
     ealInt.C
     Enzo_Dims_create.C
+    ErrorExceptions.C
     EnzoDevicePool.C
     EnzoLevelPipeline.C
     EnzoVector.C
@@ -1193,7 +1194,6 @@ set(ENZO_TRANSFER_SOURCES
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
 set(ENZO_OMP_OFFLOAD_SOURCES
     BrickBatch.C
-    CommunicationInitialize.C
     EnzoDevicePool.C
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
@@ -1223,7 +1223,6 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_ProjectSolutionToParentGrid.C
     Grid_RestoreEnergyConsistency.C
     Grid_SetExternalBoundaryValues.C
-    Grid_SlabManagement.C
     Grid_SolveForPotential.C
     Grid_SolveHydroEquations.C
     Grid_UpdateParticlePosition.C

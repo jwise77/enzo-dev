@@ -2,10 +2,8 @@
 #define __macros_and_parameters_h_
 #include "string.h"
 
-#include <bit>
 #include <cassert>
 #include <cstdint>
-#include <vector>
 
 /***********************************************************************
 /  
@@ -32,7 +30,6 @@
 #include "EnzoTypes.h"
 #include "EnzoTraits.h"
 #include "EnzoFormat.h"
-#include "EnzoParamIO.h"
 
 using enzo::Coord;
 using enzo::Real;
@@ -175,7 +172,11 @@ using FLOAT = enzo::Coord;
 #endif
 
 inline constexpr std::size_t enzo_ceil_pow2(std::size_t n) noexcept {
-  return (n > 1) ? std::bit_ceil(n) : 1;
+  std::size_t p = 1;
+  while (p < n && (p << 1) > p) {
+    p <<= 1;
+  }
+  return p;
 }
 #define ceil_log2(size) enzo_ceil_pow2(static_cast<std::size_t>((size) > 1 ? (size) : 1))
 

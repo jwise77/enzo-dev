@@ -36,6 +36,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 #include "RadiativeTransferParameters.h"

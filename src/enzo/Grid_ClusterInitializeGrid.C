@@ -326,3 +326,4 @@ Eint grid::ClusterInitializeGrid(
 
   return SUCCESS;
 }
+#undef NFW_POINTS

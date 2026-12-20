@@ -18,6 +18,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoParamIO.h"
 
 #define MT_LEN 624
 

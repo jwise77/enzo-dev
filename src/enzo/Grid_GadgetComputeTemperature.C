@@ -25,6 +25,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "EnzoEOS.h"
 
 Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {

@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoGridContext.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "EnzoEOS.h"

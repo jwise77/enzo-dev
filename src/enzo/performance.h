@@ -1,7 +1,3 @@
-#ifdef __macros_and_parameters_h_
-ERROR : need performance.h to be included before macros_and_parameters.h
-#endif
-
 /*****************************************************************************
  *                                                                           *
  * Copyright 2006 James Bordner
@@ -15,6 +11,10 @@ ERROR : need performance.h to be included before macros_and_parameters.h
  *****************************************************************************/
 #ifndef PERFORMANCE_H
 #define PERFORMANCE_H
+
+#ifdef __macros_and_parameters_h_
+ERROR : need performance.h to be included before macros_and_parameters.h
+#endif
 
 //======================================================================
 //

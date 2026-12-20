@@ -61,7 +61,7 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
                             LevelHierarchyEntry *LevelArray[]);
 Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *TopGrid, char *gridbasename, Eint &GridID,
                     FLOAT WriteTime);
-Eint WriteConfigure(FILE *optr);
+void WriteConfigure(FILE *optr);
 Eint WriteTaskMap(FILE *fptr, HierarchyEntry *TopGrid, char *gridbasename, Eint &GridID,
                   FLOAT WriteTime);
 Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename);

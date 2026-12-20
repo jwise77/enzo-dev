@@ -2,14 +2,13 @@
 #define ENZO_INCLUDE_ENZO_FORMAT_H_
 
 // Type-safe string formatting and stdio output built on std::format / {fmt}.
+// Format string validation stays compile-time in this header; formatting
+// execution is type-erased and compiled once inside enzo_core (EnzoFormat.C).
 
 #if defined(ENZO_USE_STD_FORMAT)
 #include <format>
 #define ENZO_FMT_NS std
 #elif defined(ENZO_USE_FMTLIB)
-#ifndef FMT_HEADER_ONLY
-#define FMT_HEADER_ONLY
-#endif
 #include <fmt/core.h>
 #include <fmt/format.h>
 #define ENZO_FMT_NS fmt
@@ -31,7 +30,6 @@
 
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -52,6 +50,12 @@ inline constexpr int coord_print_digits = 14;
 inline constexpr int pfloat_digits = detail::coord_print_digits;
 
 namespace detail {
+
+// Out-of-line type-erased formatting entrypoints implemented in EnzoFormat.C.
+std::string vformat_impl(std::string_view fmt, ENZO_FMT_NS::format_args args);
+void vprint_impl(std::FILE *fp, std::string_view fmt, ENZO_FMT_NS::format_args args);
+std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fmt,
+                                ENZO_FMT_NS::format_args args);
 
 template <typename T>
 using remove_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
@@ -86,6 +90,29 @@ inline decltype(auto) adapt_arg(T &&v) noexcept {
   }
 }
 
+template <typename Sv>
+inline std::string_view to_std_sv(Sv sv) noexcept {
+  return std::string_view(sv.data(), sv.size());
+}
+
+// Trampolines materialize adapted arguments as named lvalues so
+// std::make_format_args (DR P2905) binds cleanly for both lvalues and rvalues.
+template <typename... Ts>
+inline std::string call_vformat(std::string_view fmt, const Ts &...args) {
+  return vformat_impl(fmt, ENZO_FMT_NS::make_format_args(args...));
+}
+
+template <typename... Ts>
+inline void call_vprint(std::FILE *fp, std::string_view fmt, const Ts &...args) {
+  vprint_impl(fp, fmt, ENZO_FMT_NS::make_format_args(args...));
+}
+
+template <typename... Ts>
+inline std::size_t call_vformat_to_buf(char *buf, std::size_t size, std::string_view fmt,
+                                       const Ts &...args) {
+  return vformat_to_buf_impl(buf, size, fmt, ENZO_FMT_NS::make_format_args(args...));
+}
+
 }  // namespace detail
 
 // Type-agnostic full-precision wrapper replacing GOUTSYM and (FLOAT) casts.
@@ -103,16 +130,15 @@ constexpr FullPrec<std::remove_cv_t<T>> full_prec(T v) noexcept {
 template <typename... Args>
 inline std::string format(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                           Args &&...args) {
-  return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
+  return detail::call_vformat(detail::to_std_sv(fmt.get()),
+                              detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
 inline void print(std::FILE *fp, ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                   Args &&...args) {
-  const std::string s = ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
-  if (!s.empty()) {
-    std::fwrite(s.data(), 1, s.size(), fp);
-  }
+  detail::call_vprint(fp, detail::to_std_sv(fmt.get()),
+                      detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
@@ -125,78 +151,35 @@ inline std::size_t format_to_buf(char (&buf)[N],
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args &&...args) {
   static_assert(N > 0, "Buffer size must be > 0");
-  auto res =
-      ENZO_FMT_NS::format_to_n(buf, N - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
-  *res.out = '\0';
-  return static_cast<std::size_t>(res.out - buf);
+  return detail::call_vformat_to_buf(buf, N, detail::to_std_sv(fmt.get()),
+                                     detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
 inline std::size_t format_to_buf(char *buf, std::size_t size,
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args &&...args) {
-  if (buf == nullptr || size == 0) {
-    return 0;
-  }
-  auto res =
-      ENZO_FMT_NS::format_to_n(buf, size - 1, fmt, detail::adapt_arg(std::forward<Args>(args))...);
-  *res.out = '\0';
-  return static_cast<std::size_t>(res.out - buf);
+  return detail::call_vformat_to_buf(buf, size, detail::to_std_sv(fmt.get()),
+                                     detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
 inline std::string format_error_msg(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                     Args &&...args) {
-  return ENZO_FMT_NS::format(fmt, detail::adapt_arg(std::forward<Args>(args))...);
+  return detail::call_vformat(detail::to_std_sv(fmt.get()),
+                              detail::adapt_arg(std::forward<Args>(args))...);
 }
 
-// Bounded, overlap-safe string copy and concatenation helpers.
+// Bounded, overlap-safe string copy and concatenation helpers (compiled in EnzoFormat.C).
 // Passing a raw `char *` without an explicit capacity fails to compile.
-inline std::size_t copy_str(char *dst, std::size_t cap, const char *src) {
-  if (dst == nullptr || cap == 0) {
-    return 0;
-  }
-  if (src == nullptr) {
-    dst[0] = '\0';
-    return 0;
-  }
-  const std::size_t len = std::strlen(src);
-  const std::size_t n = (len < cap - 1) ? len : (cap - 1);
-  if (n > 0) {
-    std::memmove(dst, src, n);
-  }
-  dst[n] = '\0';
-  return n;
-}
+std::size_t copy_str(char *dst, std::size_t cap, const char *src);
 
 template <std::size_t N>
 inline std::size_t copy_str(char (&dst)[N], const char *src) {
   return copy_str(dst, N, src);
 }
 
-inline std::size_t append_str(char *dst, std::size_t cap, const char *src) {
-  if (dst == nullptr || cap == 0) {
-    return 0;
-  }
-  const void *nul = std::memchr(dst, '\0', cap);
-  const std::size_t cur =
-      (nul != nullptr) ? static_cast<std::size_t>(static_cast<const char *>(nul) - dst) : cap;
-  if (cur >= cap) {
-    dst[cap - 1] = '\0';
-    return cap - 1;
-  }
-  if (src == nullptr) {
-    return cur;
-  }
-  const std::size_t avail = (cap - 1) - cur;
-  const std::size_t slen = std::strlen(src);
-  const std::size_t n = (slen < avail) ? slen : avail;
-  if (n > 0) {
-    std::memmove(dst + cur, src, n);
-  }
-  dst[cur + n] = '\0';
-  return cur + n;
-}
+std::size_t append_str(char *dst, std::size_t cap, const char *src);
 
 template <std::size_t N>
 inline std::size_t append_str(char (&dst)[N], const char *src) {
