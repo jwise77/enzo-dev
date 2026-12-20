@@ -81,31 +81,6 @@ inline FaceSlice make_face_slice(bool is_send, int dim, int side, const int len[
   return s;
 }
 
-inline void copy_self_periodic_face(Real *const *data, int s_beg, int s_end, int dim, int recv_side,
-                                    const int len[3], const int ngl[3], const int ngr[3]) {
-  const FaceSlice src = make_face_slice(/*is_send=*/true, dim, 1 - recv_side, len, ngl, ngr);
-  const FaceSlice dst = make_face_slice(/*is_send=*/false, dim, recv_side, len, ngl, ngr);
-  const int nx = dst.end[0] - dst.beg[0];
-  const int ny = dst.end[1] - dst.beg[1];
-  const int nz = dst.end[2] - dst.beg[2];
-  for (int l = s_beg; l < s_end; ++l) {
-    Real *f = data[l];
-    for (int k = 0; k < nz; ++k) {
-      for (int j = 0; j < ny; ++j) {
-        const std::size_t d_row =
-            (static_cast<std::size_t>(k + dst.beg[2]) * len[1] + (j + dst.beg[1])) * len[0] +
-            dst.beg[0];
-        const std::size_t s_row =
-            (static_cast<std::size_t>(k + src.beg[2]) * len[1] + (j + src.beg[1])) * len[0] +
-            src.beg[0];
-        for (int i = 0; i < nx; ++i) {
-          f[d_row + i] = f[s_row + i];
-        }
-      }
-    }
-  }
-}
-
 }  // namespace
 
 struct PlannedFace {
@@ -142,6 +117,7 @@ struct PeerLayout {
 struct ExchangeChannel {
   std::vector<Real> send_buf;
   std::vector<Real> recv_buf;
+  std::vector<Real> self_buf;
   int active_comp = -1;
   bool in_flight = false;
 #ifdef USE_MPI
@@ -159,6 +135,8 @@ struct EnzoVectorExchangeState {
 
   PeerLayout send_plan;
   PeerLayout recv_plan;
+  PeerLayout self_send_plan;
+  PeerLayout self_recv_plan;
   ExchangeChannel chan_all;
   ExchangeChannel chan_comp;
 
@@ -192,27 +170,44 @@ struct EnzoVectorExchangeState {
 
     // Build canonical per-peer face lists so sends (dim=0..2, side=1,0) match
     // receives (dim=0..2, side=0,1) 1-to-1, even for 2-rank periodic and
-    // multi-axis shared neighbors. Self-periodic faces are handled locally.
+    // multi-axis shared neighbors. Self-periodic faces use the same simultaneous
+    // pack-before-unpack PeerLayout so 1-rank and multi-rank exchanges agree.
     std::map<int, std::vector<FaceSlice>> send_map;
     std::map<int, std::vector<FaceSlice>> recv_map;
+    std::map<int, std::vector<FaceSlice>> self_send_map;
+    std::map<int, std::vector<FaceSlice>> self_recv_map;
 
     for (int dim = 0; dim < 3; ++dim) {
       for (int s : {1, 0}) {
         const int p = nbors[dim][s];
-        if (p != proc_null && p != myrank) {
-          send_map[p].push_back(make_face_slice(/*is_send=*/true, dim, s, len, ngl, ngr));
+        if (p == proc_null) {
+          continue;
+        }
+        FaceSlice sl = make_face_slice(/*is_send=*/true, dim, s, len, ngl, ngr);
+        if (p == myrank) {
+          self_send_map[0].push_back(sl);
+        } else {
+          send_map[p].push_back(sl);
         }
       }
       for (int s : {0, 1}) {
         const int p = nbors[dim][s];
-        if (p != proc_null && p != myrank) {
-          recv_map[p].push_back(make_face_slice(/*is_send=*/false, dim, s, len, ngl, ngr));
+        if (p == proc_null) {
+          continue;
+        }
+        FaceSlice sl = make_face_slice(/*is_send=*/false, dim, s, len, ngl, ngr);
+        if (p == myrank) {
+          self_recv_map[0].push_back(sl);
+        } else {
+          recv_map[p].push_back(sl);
         }
       }
     }
 
     send_plan.build(send_map);
     recv_plan.build(recv_map);
+    self_send_plan.build(self_send_map);
+    self_recv_plan.build(self_recv_map);
 
 #ifdef USE_MPI
     graph.build(recv_plan.peers, send_plan.peers, MPI_COMM_WORLD);
@@ -256,8 +251,7 @@ struct EnzoVectorExchangeState {
     }
   }
 
-  void start_range(ExchangeChannel &chan, [[maybe_unused]] Real *const *data,
-                   [[maybe_unused]] int s_beg, [[maybe_unused]] int s_end,
+  void start_range(ExchangeChannel &chan, Real *const *data, int s_beg, int s_end,
                    [[maybe_unused]] int tag) {
 #ifdef USE_MPI
     chan.reqs.clear();
@@ -283,11 +277,11 @@ struct EnzoVectorExchangeState {
                            enzo::mpi_type<Real>(), tag, chan.reqs);
     }
 #endif
+    transfer_faces<true>(data, s_beg, s_end, chan.self_buf, self_send_plan);
     chan.in_flight = true;
   }
 
-  void end_range(ExchangeChannel &chan, Real *const *data, int s_beg, int s_end,
-                 const int nbors[3][2]) {
+  void end_range(ExchangeChannel &chan, Real *const *data, int s_beg, int s_end) {
 #ifdef USE_MPI
     if (!chan.reqs.empty()) {
       MPI_Waitall(static_cast<int>(chan.reqs.size()), chan.reqs.data(), MPI_STATUSES_IGNORE);
@@ -295,13 +289,7 @@ struct EnzoVectorExchangeState {
     }
 #endif
     transfer_faces<false>(data, s_beg, s_end, chan.recv_buf, recv_plan);
-    for (int dim = 0; dim < 3; ++dim) {
-      for (int side = 0; side < 2; ++side) {
-        if (nbors[dim][side] == myrank) {
-          copy_self_periodic_face(data, s_beg, s_end, dim, side, len, ngl, ngr);
-        }
-      }
-    }
+    transfer_faces<false>(data, s_beg, s_end, chan.self_buf, self_recv_plan);
     chan.in_flight = false;
     chan.active_comp = -1;
   }
@@ -327,7 +315,7 @@ int EnzoVector::exchange_end() {
   if (exchange_state_ == nullptr || !exchange_state_->chan_all.in_flight) {
     return SUCCESS;
   }
-  exchange_state_->end_range(exchange_state_->chan_all, data, 0, Nspecies, Nbors);
+  exchange_state_->end_range(exchange_state_->chan_all, data, 0, Nspecies);
   return SUCCESS;
 }
 
@@ -359,7 +347,7 @@ int EnzoVector::exchange_end_component(int ivar) {
     return SUCCESS;
   }
   const int c = (ivar >= 0 && ivar < Nspecies) ? ivar : exchange_state_->chan_comp.active_comp;
-  exchange_state_->end_range(exchange_state_->chan_comp, data, c, c + 1, Nbors);
+  exchange_state_->end_range(exchange_state_->chan_comp, data, c, c + 1);
   return SUCCESS;
 }
 

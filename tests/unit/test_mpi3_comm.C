@@ -449,9 +449,18 @@ void test_enzo_vector_periodic() {
         }
       }
     }
-    // Check y/z self-periodic faces too.
-    for (int k = 0; k < lz; ++k) {
+    // Check y/z self-periodic faces (simultaneous pack-before-unpack fills the 6 faces).
+    for (int k = ng; k < ng + nz; ++k) {
       for (int j = 0; j < ly; ++j) {
+        for (int i = ng; i < ng + nx; ++i) {
+          if (vec(i, j, k, s) != expected_val(g_rank * nx + (i - ng), j - ng, k - ng, s)) {
+            full_ok = false;
+          }
+        }
+      }
+    }
+    for (int k = 0; k < lz; ++k) {
+      for (int j = ng; j < ng + ny; ++j) {
         for (int i = ng; i < ng + nx; ++i) {
           if (vec(i, j, k, s) != expected_val(g_rank * nx + (i - ng), j - ng, k - ng, s)) {
             full_ok = false;
