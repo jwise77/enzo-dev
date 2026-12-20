@@ -61,7 +61,7 @@ int grid::ComputeAccelerationFieldExternal() {
   } else {
     this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
   }
-  if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
+  if ((NumberOfParticles > 0 || NumberOfActiveParticles > 0) && ParticleAcceleration[0] != NULL) {
     this->RequireOnHost(enzo::target::kParticleAccel | enzo::target::kParticles,
                         enzo::target::AccessMode::kReadWrite);
   }
@@ -69,6 +69,15 @@ int grid::ComputeAccelerationFieldExternal() {
     for (dim = 0; dim < GridRank; dim++) {
       for (i = 0; i < size; i++) {
         AccelerationField[dim][i] = 0;
+      }
+    }
+    if (NumberOfParticles > 0 && ParticleAcceleration[0] != NULL) {
+      for (dim = 0; dim < GridRank; dim++) {
+        if (ParticleAcceleration[dim] != NULL) {
+          for (i = 0; i < NumberOfParticles; i++) {
+            ParticleAcceleration[dim][i] = 0;
+          }
+        }
       }
     }
   }

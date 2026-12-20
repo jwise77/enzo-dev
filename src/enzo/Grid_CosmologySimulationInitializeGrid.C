@@ -674,10 +674,6 @@ int grid::CosmologySimulationInitializeGridImpl(
               BaryonField[iPhi][i] = 0.0;
             }
           }
-        } else if (HydroMethod == MHD_RK) {
-          for (i = 0; i < size; i++) {
-            BaryonField[iPhi][i] = 0.0;
-          }
         }
 
         if (enzo::hydro::is_mhd_ct(HydroMethod)) {

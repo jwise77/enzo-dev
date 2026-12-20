@@ -20,6 +20,7 @@
 #include <time.h>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "EnzoHydroConfig.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -987,8 +988,12 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "ViscosityCoefficient", ViscosityCoefficient);
   enzo::write_param(fptr, "UseAmbipolarDiffusion", UseAmbipolarDiffusion);
   enzo::write_param(fptr, "UseResistivity", UseResistivity);
-  enzo::write_param(fptr, "DensityFloor", DensityFloor);
-  enzo::write_param(fptr, "TemperatureFloor", TemperatureFloor);
+  if (!enzo::hydro::is_mhd_ct(HydroMethod) || DensityFloorExplicit) {
+    enzo::write_param(fptr, "DensityFloor", DensityFloor);
+  }
+  if (!enzo::hydro::is_mhd_ct(HydroMethod) || TemperatureFloorExplicit) {
+    enzo::write_param(fptr, "TemperatureFloor", TemperatureFloor);
+  }
   enzo::write_param(fptr, "Coordinate", Coordinate);
   enzo::write_param(fptr, "EOSType", EOSType);
   enzo::write_param(fptr, "EOSCriticalDensity", EOSCriticalDensity);
@@ -1108,7 +1113,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "MHD_WriteElectric", MHD_WriteElectric);
   enzo::write_param(fptr, "MHD_CT_Method", MHD_CT_Method);
   enzo::write_param(fptr, "NumberOfGhostZones", NumberOfGhostZones);
-  enzo::write_param(fptr, "IsothermalSoundSpeed", IsothermalSoundSpeed);
   enzo::write_param(fptr, "MHD_ProjectB", MHD_ProjectB);
   enzo::write_param(fptr, "MHD_ProjectE", MHD_ProjectE);
   for (dim = 0; dim < 3; dim++) {

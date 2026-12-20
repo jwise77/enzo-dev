@@ -1424,12 +1424,12 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
   /* ---------- CPU OpenMP Path (single-source RkKernels.h) ---------- */
   const int nloc = static_cast<int>(loc_grids.size());
   const FLOAT ref_time = loc_grids[0]->ReturnTime();
-  const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(stage, /*fallback=*/0, ref_time,
-                                                                  grids[0]->PPMFlatteningParameter,
-                                                                  grids[0]->PPMSteepeningParameter);
+  const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
+      stage, /*fallback=*/0, ref_time, loc_grids[0]->PPMFlatteningParameter,
+      loc_grids[0]->PPMSteepeningParameter);
   const enzo::rk::RkStageParams sp_fb = enzo::rk::build_stage_params(
-      stage, /*fallback=*/1, ref_time, grids[0]->PPMFlatteningParameter,
-      grids[0]->PPMSteepeningParameter);
+      stage, /*fallback=*/1, ref_time, loc_grids[0]->PPMFlatteningParameter,
+      loc_grids[0]->PPMSteepeningParameter);
   int any_cpu_fail = 0;
   enzo_omp::ParallelExceptionGuard exc_guard;
 

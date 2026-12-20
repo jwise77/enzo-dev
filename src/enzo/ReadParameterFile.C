@@ -428,14 +428,24 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "UniformGravity", UniformGravity);
     ret += enzo::read_param(line, "UniformGravityDirection", UniformGravityDirection);
-    if (enzo::read_param_array(line, "UniformGravityConstant", UniformGravityConstant, 3) == 1) {
-      ug_vec_seen = true;
-      ug_scalar_seen = false;
-      ret++;
-    } else if (enzo::read_param(line, "UniformGravityConstant", ug_scalar_val) == 1) {
-      ug_scalar_seen = true;
-      ug_vec_seen = false;
-      ret++;
+    {
+      Real ug_tmp[3] = {Real(0.0), Real(0.0), Real(0.0)};
+      const int n_ug = enzo::read_param_array(line, "UniformGravityConstant", ug_tmp, 3);
+      if (n_ug == 3) {
+        UniformGravityConstant[0] = ug_tmp[0];
+        UniformGravityConstant[1] = ug_tmp[1];
+        UniformGravityConstant[2] = ug_tmp[2];
+        ug_vec_seen = true;
+        ug_scalar_seen = false;
+        ret++;
+      } else if (n_ug == 1) {
+        ug_scalar_val = ug_tmp[0];
+        ug_scalar_seen = true;
+        ug_vec_seen = false;
+        ret++;
+      } else if (n_ug == 2) {
+        ENZO_FAIL("UniformGravityConstant must have either 1 (scalar) or 3 (vector) components.\n");
+      }
     }
 
     ret += enzo::read_param(line, "PointSourceGravity", PointSourceGravity);
@@ -1137,10 +1147,15 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       deprecations.record(enzo::hydro::DeprecatedParamId::kUseConstantAcceleration);
       ret++;
     }
-    if (enzo::read_param_array(line, "ConstantAcceleration", legacy_const_accel, 3) == 1) {
-      legacy_const_accel_seen = true;
-      deprecations.record(enzo::hydro::DeprecatedParamId::kConstantAcceleration);
-      ret++;
+    {
+      const int n_ca = enzo::read_param_array(line, "ConstantAcceleration", legacy_const_accel, 3);
+      if (n_ca == 3) {
+        legacy_const_accel_seen = true;
+        deprecations.record(enzo::hydro::DeprecatedParamId::kConstantAcceleration);
+        ret++;
+      } else if (n_ca > 0) {
+        ENZO_VFAIL("Deprecated ConstantAcceleration expects 3 components (got {}).\n", n_ca);
+      }
     }
     ret += enzo::read_param(line, "Mu", Mu);
     ret += enzo::read_param(line, "DivBDampingLength", DivBDampingLength);
@@ -1384,8 +1399,6 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     extra params previously added to code (but not read_params) by others.*/
     if (strstr(line, "Cloudy"))
       ret++;
-    if (strstr(line, "IsothermalSoundSpeed"))
-      ret++;
     if (strstr(line, "dtPhoton"))
       ret++;
     if (strstr(line, "CurrentTimeIdentifier"))
@@ -1546,6 +1559,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (legacy_pos_recon != 0) {
     ENZO_FAIL(
         "PositiveReconstruction is no longer supported; use RiemannSolverFallback = 1 instead.\n");
+  }
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+    if (!DensityFloorExplicit) {
+      DensityFloor = Real(1.0e-6);
+    }
+    if (TemperatureFloorExplicit && (TemperatureFloor < Real(0.0) || Mu <= Real(0.0))) {
+      ENZO_VFAIL("Invalid TemperatureFloor={} or Mu={} for MHD_Li.\n", TemperatureFloor, Mu);
+    }
   }
 
   if (HydroMethod == PPM_DirectEuler) {

@@ -1499,8 +1499,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     }
   }
   /* Conservatively update all non-renormalized passive/colour fields (covers
-     MultiSpecies == 0 with NColor > 0, NoMultiSpeciesButColors == 1, and
-     MixSpeciesAndColors == 0 with metallicities/colours alongside species). */
+     MultiSpecies == 0 with NColor > 0 and NoMultiSpeciesButColors == 1). */
   const int unrenorm_start =
       (eq.nspecies_renorm > 0 && eq.no_ms_but_colors == 1) ? eq.neq : (eq.neq + eq.nspecies_renorm);
   if (eq.no_ms_but_colors == 1 && eq.nspecies_renorm > 0) {

@@ -56,14 +56,23 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
   const hydro_method saved_hydro_method = HydroMethod;
   const bool temp_mhdct = (HydroMethod == MHD_RK);
   struct RestoreMhdctGuard {
+    grid *self;
     bool active;
     hydro_method saved;
+    bool released = false;
     ~RestoreMhdctGuard() {
       if (active) {
         HydroMethod = saved;
+        if (!released) {
+          self->ReleaseMHDSlab();
+          for (int f = 0; f < 3; f++) {
+            self->MagneticSize[f] = 0;
+            self->ElectricSize[f] = 0;
+          }
+        }
       }
     }
-  } restore_mhdct{temp_mhdct, saved_hydro_method};
+  } restore_mhdct{this, temp_mhdct, saved_hydro_method, false};
   if (temp_mhdct) {
     HydroMethod = MHD_Li;
     MHD_SetupDims();  //this only sets some variables that won't be used
@@ -142,7 +151,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
                               LoopDensity;
 
         BaryonField[Eden][index] = LoopDensity;
-        if (!(HydroMethod == MHD_Li && EOSType == 3))
+        if (!(saved_hydro_method == MHD_Li && EOSType == 3))
           BaryonField[Eeng][index] = LoopTotalEnergy;
         if (DualEnergyFormalism)
           BaryonField[Egas][index] = GasEnergy / LoopDensity;
@@ -158,6 +167,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
       MagneticSize[field] = 0;
       ElectricSize[field] = 0;
     }
+    restore_mhdct.released = true;
   }  //HydroRK
 
   return SUCCESS;

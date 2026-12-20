@@ -624,7 +624,7 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
                                                  int include_crs = -1) noexcept {
   EOSParams ep{};
   ep.rank = grid_rank;
-  ep.max_vel_index = (grid_rank > 1) ? grid_rank : 1;
+  ep.max_vel_index = (MaxVelocityIndex >= grid_rank) ? MaxVelocityIndex : grid_rank;
   if (enzo::hydro::is_mhd(HydroMethod)) {
     ep.max_vel_index = 3;
   }

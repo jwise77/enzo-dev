@@ -193,11 +193,12 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                        "valid values: 0 (PLM), 5 (ZERO), 6 (Hancock).\n",
                        cfg.recon));
     }
-    if (cfg.riemann != FluxReconstruction && cfg.riemann != HLL && cfg.riemann != Marquina &&
-        cfg.riemann != LLF && cfg.riemann != HLLC && cfg.riemann != TwoShock &&
-        cfg.riemann != HLLD) {
-      return fail(enzo::format("RiemannSolver = {} is not supported by MHD_Li (HydroMethod = 6).\n",
-                               cfg.riemann));
+    if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLC &&
+        cfg.riemann != TwoShock && cfg.riemann != HLLD) {
+      return fail(
+          enzo::format("RiemannSolver = {} is not supported by MHD_Li (HydroMethod = 6); "
+                       "valid values: 1 (HLL), 3 (LLF), 4 (HLLC), 5 (TwoShock), 6 (HLLD).\n",
+                       cfg.riemann));
     }
   }
 
@@ -308,10 +309,10 @@ class DeprecationTracker {
       return;
     }
     if (file_version >= 3.099) {
-      std::string msg =
-          enzo::format("Unsupported deprecated parameter(s) for VersionNumber = {:.1f} "
-                       "(removed in Enzo 3.1):\n",
-                       file_version);
+      std::string msg = enzo::format(
+          "Unsupported deprecated parameter(s) for VersionNumber = {:.1f} "
+          "(removed in Enzo 3.1):\n",
+          file_version);
       for (DeprecatedParamId id : order_) {
         const auto &info = deprecated_param_info(id);
         msg += enzo::format("  - {}: {}\n", info.name, info.reason);

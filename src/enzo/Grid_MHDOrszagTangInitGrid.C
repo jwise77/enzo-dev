@@ -52,14 +52,23 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
   // allocates staggered CT buffers for both MHDCT and Dedner.
   const hydro_method saved_hydro_method = HydroMethod;
   struct RestoreMhdctGuard {
+    grid *self;
     bool active;
     hydro_method saved;
+    bool released = false;
     ~RestoreMhdctGuard() {
       if (active) {
         HydroMethod = saved;
+        if (!released) {
+          self->ReleaseMHDSlab();
+          for (int f = 0; f < 3; f++) {
+            self->MagneticSize[f] = 0;
+            self->ElectricSize[f] = 0;
+          }
+        }
       }
     }
-  } restore_mhdct{saved_hydro_method == MHD_RK, saved_hydro_method};
+  } restore_mhdct{this, saved_hydro_method == MHD_RK, saved_hydro_method, false};
   if (saved_hydro_method == MHD_RK) {
     HydroMethod = MHD_Li;
     MHD_SetupDims();  //this only sets some variables that won't be used
@@ -120,7 +129,7 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
 
         BaryonField[DensNum][index] = DensityIn;
 
-        if (!(HydroMethod == MHD_Li && EOSType == 3)) {
+        if (!(saved_hydro_method == MHD_Li && EOSType == 3)) {
           TotalEnergy = GasEnergy + 0.5 * DensityIn * (Vx * Vx + Vy * Vy) +
                         0.5 * (BaryonField[B1Num][index] * BaryonField[B1Num][index] +
                                BaryonField[B2Num][index] * BaryonField[B2Num][index] +
@@ -138,6 +147,11 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
     //Clean up.
     HydroMethod = saved_hydro_method;
     this->ReleaseMHDSlab();
+    for (int field = 0; field < 3; field++) {
+      MagneticSize[field] = 0;
+      ElectricSize[field] = 0;
+    }
+    restore_mhdct.released = true;
   }
 
   return SUCCESS;
