@@ -49,6 +49,8 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 int CopyPotentialFieldAverage = 0;
 
@@ -443,29 +445,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                                          [[maybe_unused]] Real *h_recv,
                                          [[maybe_unused]] Real *d_recv) {
 #ifdef USE_MPI
-  constexpr int kPotFaceTag = MPI_SENDREGION_TAG + 74;
+  constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  const bool usm = enzo::target::unified_memory_compiled();
+  const auto send_slab =
+      enzo::mpi::SendRecvSlabPair<Real>::borrow(h_send, d_send, plan.total_send_elems, true);
+  const auto recv_slab =
+      enzo::mpi::SendRecvSlabPair<Real>::borrow(h_recv, d_recv, plan.total_recv_elems, true);
   std::vector<MPI_Request> requests;
-  requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
 
-  // 1) Post 1 MPI_Irecv per incoming peer rank.
-  for (const PotPeerSpan &sp : plan.recv_spans) {
-    if (sp.count == 0) {
-      continue;
-    }
-    MPI_Request req = MPI_REQUEST_NULL;
-    Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
-#else
-        h_recv + sp.offset;
-#endif
-    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPotFaceTag, MPI_COMM_WORLD, &req);
-    requests.push_back(req);
-  }
-
-  // 2) Pack all outbound boundary faces in 1 batched GPU kernel + 1 D2H + 1 MPI_Isend per peer.
+  // 1) Pack all outbound boundary faces in 1 batched GPU kernel + 1 D2H.
   if (!plan.send_faces.empty() && plan.total_send_elems > 0) {
     int max_face_elems = 0;
     for (const PotFacePackDesc &fd : plan.send_faces) {
@@ -478,6 +466,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const std::size_t desc_bytes = plan.send_faces.size() * sizeof(PotFacePackDesc);
     const PotFacePackDesc *d_faces = nullptr;
     PotFacePackDesc *d_faces_alloc = nullptr;
+    const bool usm = enzo::target::unified_memory_compiled();
     if (usm) {
       d_faces = plan.send_faces.data();
     } else {
@@ -487,7 +476,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                                     enzo::target::FieldGroupIndex::kCount);
       d_faces = d_faces_alloc;
     }
-    Real *out_buf = usm ? h_send : d_send;
+    Real *out_buf = send_slab.device_ptr();
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     enzo::exec::parallel_for_1d(nfaces * max_face_elems, pol, [=](int w) {
@@ -513,28 +502,14 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     if (d_faces_alloc != nullptr) {
       enzo::device_pool::free_device_slab(d_faces_alloc, desc_bytes);
     }
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_d2h(h_send, d_send, plan.total_send_elems * sizeof(Real), level,
-                                    enzo::target::FieldGroupIndex::kPotential);
-    }
-#endif
-    for (const PotPeerSpan &sp : plan.send_spans) {
-      if (sp.count == 0) {
-        continue;
-      }
-      MPI_Request req = MPI_REQUEST_NULL;
-      Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
-#else
-          h_send + sp.offset;
-#endif
-      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPotFaceTag, MPI_COMM_WORLD,
-                &req);
-      requests.push_back(req);
-    }
+    send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
   }
+
+  // 2) Launch coalesced MPI-3 neighborhood exchange (MPI_Ineighbor_alltoallv).
+  enzo::mpi::exchange_peer_spans_collective_async(
+      enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kPotentialFace, level),
+      send_slab.mpi_ptr(), plan.send_spans, recv_slab.mpi_ptr(), plan.recv_spans, mpi_real,
+      kPotFaceTag, MPI_COMM_WORLD, requests);
 
   // 3) Overlap rank-local shell copies on GPU while MPI super-buffers are in flight.
   if (!plan.local_dests.empty()) {
@@ -554,13 +529,8 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
   // 5) 1 H2D + 1 batched GPU scatter/average kernel for all inbound cross-rank faces.
   if (!plan.recv_dests.empty() && plan.total_recv_elems > 0) {
-    Real *in_buf = usm ? h_recv : d_recv;
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_h2d(d_recv, h_recv, plan.total_recv_elems * sizeof(Real), level,
-                                    enzo::target::FieldGroupIndex::kPotential);
-    }
-#endif
+    Real *in_buf = recv_slab.device_ptr();
+    recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
     std::vector<PotOverlapDesc> bound_ovs = plan.recv_overlaps;
     for (std::size_t i = 0; i < bound_ovs.size(); ++i) {
       bound_ovs[i].d_src = in_buf + plan.recv_ov_buf_off[i];
@@ -712,12 +682,10 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
-      MyProcessorNumber == ProcessorNumber) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = OtherGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 9;
-    for (dim = 0; dim < GridRank; dim++)
-      CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = EdgeOffset[dim];
+      ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    enzo::mpi::stage_grid_edge_offset_receive(
+        this, OtherGrid, EdgeOffset, GridRank, 9, /*parallel_safe=*/true, /*g2_readonly=*/false,
+        [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyPotentialField(o, eo); });
   }
 #endif /* USE_MPI */
 

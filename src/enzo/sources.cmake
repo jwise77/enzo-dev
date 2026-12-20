@@ -75,6 +75,8 @@ set(ENZO_CORE_SOURCES
     CollapseTestInitialize.C
     coll_rates.F
     CommunicationBroadcastValue.C
+    mpi/EnzoMpi.C
+    mpi/EnzoMpiExchange.C
     CommunicationBufferedSend.C
     CommunicationCombineGrids.C
     CommunicationCollectParticles.C
@@ -164,8 +166,6 @@ set(ENZO_CORE_SOURCES
     EnzoLevelPipeline.C
     EnzoVector.C
     EnzoVector_Exchange.C
-    EnzoVector_ExchangeStart.C
-    EnzoVector_ExchangeEnd.C
     EnzoVector_test.C
     euler.F
     EvolveHierarchy.C

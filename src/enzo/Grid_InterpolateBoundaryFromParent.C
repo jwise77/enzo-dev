@@ -45,6 +45,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
@@ -1488,10 +1489,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-      CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-      CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ParentGrid;
-      CommunicationReceiveCallType[CommunicationReceiveIndex] = 1;
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+        ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+      grid *self = this;
+      enzo::mpi::stage_grid_receive(self, ParentGrid, 1, /*parallel_safe=*/true,
+                                    /*g2_readonly=*/!UseMHDCT,
+                                    [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
+                                      return self->InterpolateBoundaryFromParent(ParentGrid);
+                                    });
     }
 #endif /* USE_MPI */
 
@@ -1504,8 +1509,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       int NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
 #ifdef USE_MPI
       if (!UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
-        direct_recv_buf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+        direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
       } else
 #endif
       {
@@ -1558,7 +1562,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         prep.has_old[f] = ho ? 1 : 0;
       }
       const int ret = run_interp_boundary_batch_gpu(&prep, 1);
-      delete[] direct_recv_buf;
+      // direct_recv_buf is owned and freed by ExchangeContext after callback completes.
       return ret;
     }
 
@@ -1785,7 +1789,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         }  // end loop over fields
       }
     }
-    delete[] direct_recv_buf;
+    // direct_recv_buf is owned and freed by ExchangeContext after callback completes.
 
     if (interp_error) {
       enzo::print(

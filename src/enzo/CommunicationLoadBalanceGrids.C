@@ -31,6 +31,8 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 // Function prototypes
 
@@ -86,34 +88,35 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   }
 
   // Mode 1: Load balance over all processors.  Mode 2/3: Load balance
-  // only within a node.  Assumes scheduling in blocks (2) or
-  // round-robin (3).
-  int StartProc = 0, EndProc = 0;
-  int proc0 = -1, dproc = -1;
+  // only within this MPI-3 shared-memory node communicator.
+  std::vector<int> local_ranks;
+  std::vector<std::uint8_t> is_local_rank(static_cast<std::size_t>(NumberOfProcessors), 0);
   switch (LoadBalancing) {
-    case 1:
-      StartProc = 0;
-      EndProc = NumberOfProcessors;
-      break;
-    case 2:  // block scheduling (ranger)
-      if (CoresPerNode >= 1) {
-        StartProc = CoresPerNode * (MyProcessorNumber / CoresPerNode);
-        EndProc = enzo::min(StartProc + CoresPerNode, NumberOfProcessors);
-      } else {
-        StartProc = 0;
-        EndProc = NumberOfProcessors;
+    case 2:
+    case 3: {
+      const auto &topo = enzo::mpi::Topology::ensure_initialized();
+      local_ranks = topo.node_global_ranks();
+      if (local_ranks.empty()) {
+        local_ranks.push_back(MyProcessorNumber);
+      }
+      for (int r : local_ranks) {
+        if (r >= 0 && r < NumberOfProcessors) {
+          is_local_rank[static_cast<std::size_t>(r)] = 1;
+        }
       }
       break;
-    case 3:  // round-robin scheduling
-      dproc = enzo::max(int(1), NumberOfProcessors / enzo::max(int(1), CoresPerNode));
-      proc0 = MyProcessorNumber % dproc;
-      break;
+    }
     default:
-      if (debug)
-        enzo::print("Warning: unknown value for LoadBalancing.  Setting to 1.\n");
-      StartProc = 0;
-      EndProc = NumberOfProcessors;
-      LoadBalancing = 1;
+      if (LoadBalancing != 1) {
+        if (debug)
+          enzo::print("Warning: unknown value for LoadBalancing.  Setting to 1.\n");
+        LoadBalancing = 1;
+      }
+      local_ranks.reserve(static_cast<std::size_t>(NumberOfProcessors));
+      for (i = 0; i < NumberOfProcessors; i++) {
+        local_ranks.push_back(i);
+        is_local_rank[static_cast<std::size_t>(i)] = 1;
+      }
       break;
   }  // ENDSWITCH LoadBalancing
 
@@ -128,35 +131,17 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     MaxProc = -1;
     MinProc = -1;
 
-    if (LoadBalancing == 1 || LoadBalancing == 2) {
-      for (i = StartProc; i < EndProc; i++) {
-        if (ProcessorComputeTime[i] > MaxVal) {
-          MaxVal = ProcessorComputeTime[i];
-          MaxProc = i;
-        }
-      }
-      MinVal = 1.001 * MaxVal;
-      for (i = StartProc; i < EndProc; i++) {
-        if (ProcessorComputeTime[i] < MinVal) {
-          MinVal = ProcessorComputeTime[i];
-          MinProc = i;
-        }
+    for (int r : local_ranks) {
+      if (ProcessorComputeTime[r] > MaxVal) {
+        MaxVal = ProcessorComputeTime[r];
+        MaxProc = r;
       }
     }
-
-    else if (LoadBalancing == 3) {
-      for (i = proc0; i < NumberOfProcessors; i += dproc) {
-        if (ProcessorComputeTime[i] > MaxVal) {
-          MaxVal = ProcessorComputeTime[i];
-          MaxProc = i;
-        }
-      }
-      MinVal = 1.001 * MaxVal;
-      for (i = proc0; i < NumberOfProcessors; i += dproc) {
-        if (ProcessorComputeTime[i] < MinVal) {
-          MinVal = ProcessorComputeTime[i];
-          MinProc = i;
-        }
+    MinVal = 1.001 * MaxVal;
+    for (int r : local_ranks) {
+      if (ProcessorComputeTime[r] < MinVal) {
+        MinVal = ProcessorComputeTime[r];
+        MinProc = r;
       }
     }
 
@@ -225,27 +210,18 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
      numbers are only valid on the node.  Zero out other values and
      collect from remote nodes. */
 
-  for (i = 0; i < NumberOfProcessors; i++)
-    if (LoadBalancing == 2) {
-      if (i < StartProc || i >= EndProc)
-        ProcessorComputeTime[i] = 0;
-    } else if (LoadBalancing == 3) {
-      if (i % dproc != proc0)
-        ProcessorComputeTime[i] = 0;
+  for (i = 0; i < NumberOfProcessors; i++) {
+    if ((LoadBalancing == 2 || LoadBalancing == 3) && !is_local_rank[static_cast<std::size_t>(i)]) {
+      ProcessorComputeTime[i] = 0;
     }
+  }
 
   if (LoadBalancing == 2 || LoadBalancing == 3) {
     for (i = 0; i < NumberOfGrids; i++) {
-      if (LoadBalancing == 2)
-        if (NewProcessorNumber[i] < StartProc || NewProcessorNumber[i] >= EndProc)
-          NewProcessorNumber[i] = -1;
-
-      // Trash processor number for remote grids.
-      // dproc == # of nodes, proc0 == local node #
-      if (LoadBalancing == 3)
-        if (NewProcessorNumber[i] % dproc != proc0)
-          NewProcessorNumber[i] = -1;
-
+      const int np = NewProcessorNumber[i];
+      if (np < 0 || np >= NumberOfProcessors || !is_local_rank[static_cast<std::size_t>(np)]) {
+        NewProcessorNumber[i] = -1;
+      }
     }  // ENDFOR
 
 #ifdef USE_MPI
@@ -325,6 +301,10 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   delete[] NewProcessorNumber;
   delete[] ComputeTime;
   delete[] ProcessorComputeTime;
+
+  if (GridsMoved > 0) {
+    enzo::mpi::invalidate_level_neighborhood_plans();
+  }
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();

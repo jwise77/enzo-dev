@@ -46,9 +46,13 @@
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 /* function prototypes */
 void my_exit(int status);
+void CommunicationZeroNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
+void *CommunicationBeginSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
+int CommunicationFinishSyncNumberOfPhotons(void *handle, LevelHierarchyEntry *LevelArray[]);
 int RadiationFieldCalculateRates(FLOAT Time);
 int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGrids);
 int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
@@ -394,9 +398,15 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     }  // while still sources
     END_PERF(2);
 
+    enzo::mpi::AsyncReduction<int> fields_interp_red;
 #ifdef USE_MPI
-    if (RadiativeTransferInterpolateField)
-      CommunicationAllReduceValues(FieldsToInterpolate, MAX_NUMBER_OF_BARYON_FIELDS, MPI_MAX);
+    if (RadiativeTransferInterpolateField) {
+      int local_fti[MAX_NUMBER_OF_BARYON_FIELDS];
+      for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
+        local_fti[i] = FieldsToInterpolate[i];
+      fields_interp_red.start_allreduce(local_fti, FieldsToInterpolate, MAX_NUMBER_OF_BARYON_FIELDS,
+                                        MPI_MAX, MPI_COMM_WORLD);
+    }
 #endif /* USE_MPI */
 
     /* Initialize interpolated radiation fields */
@@ -422,6 +432,16 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     }
     TIMER_STOP("RayTracing");
     END_PERF(4);
+
+    /* Overlap EscapedPhotonCount reduction with DeletePhotonPackages / MoveFinishedPhotonsBack. */
+#ifdef USE_MPI
+    double global_esc_count[4] = {0.0, 0.0, 0.0, 0.0};
+    enzo::mpi::AsyncReduction<double> escaped_red;
+    if (RadiativeTransferPhotonEscapeRadius > 0) {
+      escaped_red.start_reduce(EscapedPhotonCount, global_esc_count, 4, MPI_SUM, ROOT_PROCESSOR,
+                               MPI_COMM_WORLD);
+    }
+#endif
 
     /* Move all finished photon packages back to their original place,
        PhotonPackages.  For the adaptive timestep, we don't carryover
@@ -452,13 +472,20 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     END_PERF(7);
     PrintMemoryUsage("EvolvePhotons -- deleted photons");
 
+    /* Wait for FieldsToInterpolate reduction launched right after Shine(). */
+    fields_interp_red.wait();
+
     /* If we're keeping track of photon escape fractions on multiple
        processors, collect photon counts from all processors */
 
     FILE *fptr;
 
     if (RadiativeTransferPhotonEscapeRadius > 0) {
-      CommunicationSumValues(EscapedPhotonCount, 4);
+#ifdef USE_MPI
+      escaped_red.wait();
+      for (i = 0; i < 4; i++)
+        EscapedPhotonCount[i] = global_esc_count[i];
+#endif
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         /* Open f_esc file for writing */
 
@@ -490,10 +517,16 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     PhotonTime += dtPhoton;
 
-    /* Sync photon counts after ray tracing */
+    /* Sync photon counts after ray tracing (zero MPI when adaptive timestep zeroed all counts;
+       non-blocking MPI_Iallreduce overlapped with finalization/chemistry otherwise). */
 
+    void *photon_sync_handle = nullptr;
     START_PERF();
-    CommunicationSyncNumberOfPhotons(LevelArray);
+    if (RadiativeTransferAdaptiveTimestep) {
+      CommunicationZeroNumberOfPhotons(LevelArray);
+    } else if (NumberOfProcessors > 1) {
+      photon_sync_handle = CommunicationBeginSyncNumberOfPhotons(LevelArray);
+    }
     END_PERF(11);
 
     /* Delete baryon fields on temporary "fake" grid on
@@ -502,6 +535,10 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
        packages must be moved back, too. */
 
     if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
+      if (photon_sync_handle != nullptr) {
+        CommunicationFinishSyncNumberOfPhotons(photon_sync_handle, LevelArray);
+        photon_sync_handle = nullptr;
+      }
       RadiativeTransferLoadBalanceRevert(Grids, nGrids);
       rebuild_local_grid_lists();
     }
@@ -532,6 +569,25 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
       }
     }
     END_PERF(8);
+
+    /* Launch MaximumkphIfront MPI_Iallreduce immediately after FinalizeRadiationFields
+       (which scales MaximumkphIfront by n_H * V) to overlap with LW, coupled chemistry,
+       and temperature field cleanup. */
+    enzo::mpi::AsyncReduction<Real> max_kph_red;
+    if (RadiativeTransferHIIRestrictedTimestep) {
+      Real LocalMaximumkph = -1e20;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_nottop > 1) schedule(static) reduction(max : LocalMaximumkph)
+#endif
+      for (int gi = 0; gi < n_nottop; gi++)
+        LocalMaximumkph =
+            enzo::max(LocalMaximumkph, AllLocalGridsNotTop[gi]->ReturnMaximumkphIfront());
+#ifdef USE_MPI
+      max_kph_red.start_allreduce_scalar(LocalMaximumkph, MPI_MAX, MPI_COMM_WORLD);
+#else
+      MetaData->GlobalMaximumkphIfront = LocalMaximumkph;
+#endif
+    }
 
     /* Set the optically-thin H2 dissociation rates */
 
@@ -684,20 +740,18 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 #endif
     debug = debug_store;
 
-    /* If we're using the HII restricted timestep, get the global
-       maximum kph in I-fronts. */
+    /* Complete overlapped photon count sync & HII restricted timestep max kph reduction. */
+
+    if (photon_sync_handle != nullptr) {
+      CommunicationFinishSyncNumberOfPhotons(photon_sync_handle, LevelArray);
+      photon_sync_handle = nullptr;
+    }
 
     START_PERF();
     if (RadiativeTransferHIIRestrictedTimestep) {
-      Real LocalMaximumkph = -1e20;
-#ifdef _OPENMP
-#pragma omp parallel for if (n_nottop > 1) schedule(static) reduction(max : LocalMaximumkph)
+#ifdef USE_MPI
+      MetaData->GlobalMaximumkphIfront = max_kph_red.value();
 #endif
-      for (int gi = 0; gi < n_nottop; gi++)
-        LocalMaximumkph =
-            enzo::max(LocalMaximumkph, AllLocalGridsNotTop[gi]->ReturnMaximumkphIfront());
-      LocalMaximumkph = CommunicationMaxValue(LocalMaximumkph);
-      MetaData->GlobalMaximumkphIfront = LocalMaximumkph;
     }
     END_PERF(12);
 
@@ -717,13 +771,10 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 #ifdef REPORT_PERF
   if (debug)
     enzo::print("EvolvePhotons: total time = {:g}\n", ReturnWallTime() - ep0);
-  for (int i = 0; i < 1; i++) {  // Only report on ROOT, not all
-    CommunicationBarrier();
-    if (MyProcessorNumber == i) {
-      enzo::print("P{}:", MyProcessorNumber);
-      fpcol(PerfCounter, 14, 14, stdout);
-      fflush(stdout);
-    }
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print("P{}:", MyProcessorNumber);
+    fpcol(PerfCounter, 14, 14, stdout);
+    fflush(stdout);
   }
 #endif
 

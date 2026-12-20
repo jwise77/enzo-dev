@@ -9,6 +9,7 @@
 #include <math.h>
 #include "hdf5.h"
 #include "macros_and_parameters.h"
+#include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "global_data.h"
 
@@ -362,31 +363,44 @@ int ReadEquilibriumTable(char *name, FLOAT Time) {
 
   }  // end not root
 
-  // broadcast
+  // Coalesce all equilibrium table broadcasts into a single packed MPI_Bcast.
 #ifdef USE_MPI
-  int table_size = EquilibriumTable.dim_size * EquilibriumTable.dim_size;
-  if (MultiSpecies) {
-    MPI_Bcast(EquilibriumTable.HI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    MPI_Bcast(EquilibriumTable.HII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    MPI_Bcast(EquilibriumTable.HeI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    MPI_Bcast(EquilibriumTable.HeII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    MPI_Bcast(EquilibriumTable.HeIII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    MPI_Bcast(EquilibriumTable.de, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    if (MultiSpecies > 1) {
-      MPI_Bcast(EquilibriumTable.HM, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-      MPI_Bcast(EquilibriumTable.H2I, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-      MPI_Bcast(EquilibriumTable.H2II, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  if (NumberOfProcessors > 1) {
+    const std::size_t d = static_cast<std::size_t>(EquilibriumTable.dim_size);
+    const std::size_t sq = d * d;
+    double *const species_tables[] = {
+        EquilibriumTable.HI,    EquilibriumTable.HII, EquilibriumTable.HeI, EquilibriumTable.HeII,
+        EquilibriumTable.HeIII, EquilibriumTable.de,  EquilibriumTable.HM,  EquilibriumTable.H2I,
+        EquilibriumTable.H2II,  EquilibriumTable.DI,  EquilibriumTable.DII, EquilibriumTable.HDI,
+    };
+    const int num_2d =
+        (MultiSpecies == 0) ? 0 : (MultiSpecies == 1 ? 6 : (MultiSpecies == 2 ? 9 : 12));
+    const std::size_t total = static_cast<std::size_t>(num_2d) * sq + 2 * d;
+    std::vector<double> packed(total);
+    auto pack_or_unpack = [&](bool do_pack) {
+      std::size_t off = 0;
+      auto transfer = [&](double *arr, std::size_t len) {
+        if (do_pack) {
+          std::memcpy(packed.data() + off, arr, len * sizeof(double));
+        } else {
+          std::memcpy(arr, packed.data() + off, len * sizeof(double));
+        }
+        off += len;
+      };
+      for (int s = 0; s < num_2d; ++s) {
+        transfer(species_tables[s], sq);
+      }
+      transfer(EquilibriumTable.density, d);
+      transfer(EquilibriumTable.temperature, d);
+    };
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      pack_or_unpack(true);
     }
-    if (MultiSpecies > 2) {
-      MPI_Bcast(EquilibriumTable.DI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-      MPI_Bcast(EquilibriumTable.DII, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-      MPI_Bcast(EquilibriumTable.HDI, table_size, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    enzo::mpi::bcast_large(packed.data(), total, MPI_DOUBLE, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (MyProcessorNumber != ROOT_PROCESSOR) {
+      pack_or_unpack(false);
     }
   }
-  MPI_Bcast(EquilibriumTable.density, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR,
-            MPI_COMM_WORLD);
-  MPI_Bcast(EquilibriumTable.temperature, EquilibriumTable.dim_size, MPI_DOUBLE, ROOT_PROCESSOR,
-            MPI_COMM_WORLD);
 #endif
 
   /* convert from cgs to code units */

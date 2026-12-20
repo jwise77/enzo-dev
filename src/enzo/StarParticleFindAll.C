@@ -38,11 +38,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
-
-#ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
-static MPI_Datatype MPI_STAR;
-#endif
+#include "mpi/EnzoMpi.h"
 
 /* Global communication buffers to avoid reallocations and 
    this memory fragmentation */
@@ -283,11 +279,7 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
     int i;
-    if (FirstTimeCalled) {
-      MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
-      MPI_Type_commit(&MPI_STAR);
-      FirstTimeCalled = FALSE;
-    }
+    const MPI_Datatype MPI_STAR = enzo::mpi::contiguous_type<StarBuffer>();
 
     /* Gather a list of particle counts on each processor */
 

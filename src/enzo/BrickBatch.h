@@ -357,7 +357,7 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool 
 // batched local D2D sibling copies (for non-shearing, !UseMHDCT levels).
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                   SiblingGridList SiblingList[], int NumberOfGrids,
-                                  TopGridData *MetaData, bool use_fast_sib);
+                                  TopGridData *MetaData, bool use_fast_sib, int level = 0);
 
 }  // namespace enzo::amr
 

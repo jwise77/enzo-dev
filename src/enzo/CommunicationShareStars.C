@@ -1,13 +1,10 @@
 /***********************************************************************
 /
-/  COMMUNICATION ROUTINE: DISTRIBUTE STARS IN LIST TO PROCESSORS
+/  COMMUNICATION ROUTINE: SHARE STARS (BACKED BY MPI-3 NBX)
 /
 /  written by: John Wise
-/  date:       May, 2009
-/  modified:   July, 2009 by John Wise -- adapted for stars
-/
-/  PURPOSE: Takes a list of star moves and sends/receives stars
-/           to all processors
+/  date:       December, 2009
+/  modified:   December, 2026 (MPI-3 SparseExchangeNBX, zero O(P) Alltoall)
 /
 ************************************************************************/
 
@@ -19,152 +16,43 @@
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <map>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "SortCompareFunctions.h"
-
-void my_exit(int status);
-
-#ifdef USE_MPI
-static int FirstTimeCalled_CSS = TRUE;
-static MPI_Datatype MPI_StarMoveList;
-#endif
-
-std::int32_t compare_star_proc(const void *a, const void *b);
-std::int32_t compare_star_grid(const void *a, const void *b);
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiSparseNBX.h"
 
 int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &NumberOfReceives,
                             star_data *&SharedList) {
-  int proc;
-
-  // In order to call Alltoallv, we need to sort the list by
-  // destination processor
-
-  int TotalNumberToMove = 0;
-  for (proc = 0; proc < NumberOfProcessors; proc++)
-    TotalNumberToMove += NumberToMove[proc];
-  //qsort(SendList, TotalNumberToMove, star_data_size, compare_star_proc);
-  std::sort(SendList, SendList + TotalNumberToMove, cmp_star_proc());
-
-  SharedList = NULL;
-
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-  MPI_Datatype DataTypeByte = MPI_BYTE;
-  int Count;
-  int SendCount;
-  int RecvCount;
-  int stat;
-#endif /* USE_MPI */
-
-  if (NumberOfProcessors > 1) {
-#ifdef USE_MPI
-
-    int i, NumberOfSends;
-
-    /* Generate a new MPI type corresponding to the StarMoveList data. */
-
-    if (FirstTimeCalled_CSS) {
-      Count = sizeof(star_data);
-      //  fprintf(stderr, "Size of StarMoveList %" ISYM"\n", Count);
-      stat = MPI_Type_contiguous(Count, DataTypeByte, &MPI_StarMoveList);
-      stat |= MPI_Type_commit(&MPI_StarMoveList);
-      if (stat != MPI_SUCCESS)
-        ENZO_FAIL("");
-      FirstTimeCalled_CSS = FALSE;
-    }
-
-    /* Get counts from each processor to allocate buffers. */
-
-    int *MPI_SendListCount = new int[NumberOfProcessors];
-    int *MPI_SendListDisplacements = new int[NumberOfProcessors];
-
-    int *RecvListCount = new int[NumberOfProcessors];
-    int *MPI_RecvListCount = new int[NumberOfProcessors];
-    int *MPI_RecvListDisplacements = new int[NumberOfProcessors];
-
-    int jjj;
-
-    for (jjj = 0; jjj < NumberOfProcessors; jjj++) {
-      RecvListCount[jjj] = 0;
-      MPI_RecvListCount[jjj] = 0;
-      MPI_RecvListDisplacements[jjj] = 0;
-    }
-
-    NumberOfSends = 0;
-    for (jjj = 0; jjj < NumberOfProcessors; jjj++) {
-      MPI_SendListDisplacements[jjj] = NumberOfSends;
-      NumberOfSends += NumberToMove[jjj];
-      MPI_SendListCount[jjj] = NumberToMove[jjj];
-    }
-
-    SendCount = 1;
-    RecvCount = 1;
-
 #ifdef MPI_INSTRUMENTATION
-    starttime = MPI_Wtime();
+  starttime = MPI_Wtime();
 #endif /* MPI_INSTRUMENTATION */
-
-    /**************************
-       Share the star counts
-    ***************************/
-
-    stat = MPI_Alltoall(NumberToMove, SendCount, DataTypeInt, RecvListCount, RecvCount, DataTypeInt,
-                        MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS)
-      ENZO_FAIL("");
-
-    /* Allocate buffers and generated displacement list. */
-
-    NumberOfReceives = 0;
-    for (i = 0; i < NumberOfProcessors; i++) {
-      MPI_RecvListDisplacements[i] = NumberOfReceives;
-      NumberOfReceives += RecvListCount[i];
-      MPI_RecvListCount[i] = RecvListCount[i];
-    }
-
-    SharedList = new star_data[NumberOfReceives];
-
-    /******************************
-          Share the stars
-    ******************************/
-
-    stat = MPI_Alltoallv(SendList, MPI_SendListCount, MPI_SendListDisplacements, MPI_StarMoveList,
-                         SharedList, MPI_RecvListCount, MPI_RecvListDisplacements, MPI_StarMoveList,
-                         MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS)
-      ENZO_FAIL("");
-
+  [[maybe_unused]] const std::size_t nrecv = enzo::mpi::share_items_by_proc(
+      NumberToMove, NumberOfProcessors, MyProcessorNumber, SendList, NumberOfReceives, SharedList,
+      enzo::mpi::Tag::kShareStarsNbx, MPI_COMM_WORLD, cmp_star_grid());
 #ifdef MPI_INSTRUMENTATION
+  if (NumberOfProcessors > 1) {
     endtime = MPI_Wtime();
     timer[9] += endtime - starttime;
     counter[9]++;
-    timer[10] += double(NumberOfReceives);
+    timer[10] += double(nrecv);
     GlobalCommunication += endtime - starttime;
     CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
-
-    delete[] MPI_SendListCount;
-    delete[] MPI_SendListDisplacements;
-
-    delete[] RecvListCount;
-    delete[] MPI_RecvListCount;
-    delete[] MPI_RecvListDisplacements;
-
-#endif /* USE_MPI */
-
-  }  // ENDIF multi-processor
-  else {
-    NumberOfReceives = TotalNumberToMove;
-    SharedList = SendList;
   }
-
-  // First sort the list by destination grid, so the searching for
-  // grids is more efficient.
-  //qsort(SharedList, NumberOfReceives, star_data_size, compare_star_grid);
+#endif /* MPI_INSTRUMENTATION */
+#else
+  int TotalNumberToMove = 0;
+  for (int proc = 0; proc < NumberOfProcessors; proc++) {
+    TotalNumberToMove += NumberToMove[proc];
+  }
+  NumberOfReceives = TotalNumberToMove;
+  SharedList = SendList;
   std::sort(SharedList, SharedList + NumberOfReceives, cmp_star_grid());
-
+#endif /* USE_MPI */
   return SUCCESS;
 }

@@ -31,6 +31,7 @@
 #include "Grid.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiExchange.h"
 
 // function prototypes
 
@@ -230,7 +231,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 
   Real *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
     buffer = new Real[TransferSize];
 
@@ -342,12 +343,10 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 	 in (the real) receive mode. */
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(buffer, TransferSize, DataType, FromProcessor, 0, MPI_COMM_WORLD,
-                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-            CommunicationReceiveCurrentDependsOn;
-        CommunicationReceiveIndex++;
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(buffer, TransferSize, DataType, FromProcessor, 0, MPI_COMM_WORLD, &req);
+        enzo::mpi::ExchangeContext::global().commit_staged_receive(
+            req, enzo::mpi::SendRecvSlab::from_typed(buffer), CommunicationReceiveCurrentDependsOn);
       }
 
       /* If in send-receive mode, then wait for the message now. */
@@ -554,7 +553,9 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
 
     /* Clean up */
 
-    delete[] buffer;
+    if (CommunicationDirection != COMMUNICATION_RECEIVE) {
+      delete[] buffer;
+    }
 
   }  // ENDIF unpack
 

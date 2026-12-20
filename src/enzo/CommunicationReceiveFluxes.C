@@ -30,6 +30,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 void my_exit(int status);
 
 int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields, int Rank) {
@@ -60,7 +61,7 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
 
   TotalSize *= NumberOfFields;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
     buffer = new Real[TotalSize];
 
@@ -80,11 +81,10 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
      when the data actually arrives. */
 
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-    MPI_Irecv(buffer, Count, DataType, Source, MPI_FLUX_TAG, MPI_COMM_WORLD,
-              CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-    CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-    CommunicationReceiveDependsOn[CommunicationReceiveIndex] = CommunicationReceiveCurrentDependsOn;
-    CommunicationReceiveIndex++;
+    MPI_Request req = MPI_REQUEST_NULL;
+    MPI_Irecv(buffer, Count, DataType, Source, MPI_FLUX_TAG, MPI_COMM_WORLD, &req);
+    enzo::mpi::ExchangeContext::global().commit_staged_receive(
+        req, enzo::mpi::SendRecvSlab::from_typed(buffer), CommunicationReceiveCurrentDependsOn);
     return SUCCESS;
   }
 
@@ -122,7 +122,9 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
   Fluxes->FluxHostValid = true;
   Fluxes->FluxDeviceValid = false;
 
-  delete[] buffer;
+  if (CommunicationDirection != COMMUNICATION_RECEIVE) {
+    delete[] buffer;
+  }
 
   return SUCCESS;
 }

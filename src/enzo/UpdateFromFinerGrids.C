@@ -45,6 +45,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "CommunicationUtilities.h"
 
 /* function prototypes */
@@ -108,9 +109,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
             /* Project subgrid's refined fluxes to the level of this grid. */
 
 #ifdef USE_MPI
-            CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = grid1;
-            CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = subgrid;
-            CommunicationReceiveArgumentInt[2][CommunicationReceiveIndex] = 0;
+            enzo::mpi::ExchangeContext::global().set_staged_flux_args(grid1, subgrid, 0);
 #endif /* USE_MPI */
 
             NextGrid->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
@@ -130,10 +129,8 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
             if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[grid1]) {
 #ifdef USE_MPI
               // For SUBlings, flag it by setting the third argument
-              CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = grid1;
-              CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] =
-                  NumberOfSubgrids[grid1] - 1;
-              CommunicationReceiveArgumentInt[2][CommunicationReceiveIndex] = 1;
+              enzo::mpi::ExchangeContext::global().set_staged_flux_args(
+                  grid1, NumberOfSubgrids[grid1] - 1, 1);
 #endif /* USE_MPI */
 
               NextEntry->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,

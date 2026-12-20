@@ -16,6 +16,7 @@
 
 #include "EnzoTiming.h"
 #include <stdio.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -709,24 +710,25 @@ int OptimizedUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromR
 }
 
 /* Non-blocking version of CommunicationTranspose where we process the
-   received data every PROCS_PER_LOOP cycles. */
+   received data every batch_size cycles (dynamically sized, capped at 128). */
 
-#define PROCS_PER_LOOP 128
 int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
                                       int NumberOfToRegions, int TransposeOrder) {
 #ifdef USE_MPI
   /* Declarations. */
 
+  const int batch_size = enzo::max(1, enzo::min(NumberOfProcessors, 128));
   int n, ni, i, ii, j, jj, index, Zero[] = {0, 0, 0};
-  Real *ReceiveBuffer[PROCS_PER_LOOP], *SendBuffer[PROCS_PER_LOOP];
+  std::vector<Real *> ReceiveBuffer(static_cast<std::size_t>(batch_size), nullptr);
+  std::vector<Real *> SendBuffer(static_cast<std::size_t>(batch_size), nullptr);
   bool ReceiveMode;
   int sends, receives, request;
   int SendSize, ReceiveSize;
   int NumberOfRequests = 0;
 
-  MPI_Request RequestHandle[PROCS_PER_LOOP];
-  MPI_Status ListOfStatuses[PROCS_PER_LOOP];
-  int ListOfIndices[PROCS_PER_LOOP];
+  std::vector<MPI_Request> RequestHandle(static_cast<std::size_t>(batch_size), MPI_REQUEST_NULL);
+  std::vector<MPI_Status> ListOfStatuses(static_cast<std::size_t>(batch_size));
+  std::vector<int> ListOfIndices(static_cast<std::size_t>(batch_size), 0);
   MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int RecvCount;
@@ -738,7 +740,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
               NumberOfToRegions);
 #endif
 
-  commSndRcv commNB[PROCS_PER_LOOP];
+  std::vector<commSndRcv> commNB(static_cast<std::size_t>(batch_size));
   region *Sends, *Receives;
 
   //  if (NumberOfProcessors == 1) return SUCCESS;
@@ -764,7 +766,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
 
   int MaxSends = enzo::max<int>(1, jct) * enzo::max<int>(1, NumberOfToRegions);
   int MaxReceives = enzo::max<int>(1, ict) * enzo::max<int>(1, NumberOfFromRegions);
-  for (i = 0; i < PROCS_PER_LOOP; i++) {
+  for (i = 0; i < batch_size; i++) {
     commNB[i].Sends = new region[MaxSends];
     commNB[i].Receives = new region[MaxReceives];
     //MPI_Request_free(RequestHandle+i);
@@ -773,11 +775,11 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
   /* Loop over processor jumps (number of processors ahead to send). */
 
   for (n = 0; n < NumberOfProcessors; n++) {
-    /* Receive every PROCS_PER_LOOP (and last) cycle.  The first cycle
+    /* Receive every batch_size (and last) cycle.  The first cycle
        is special because there is no communication. */
 
-    ni = (enzo::max(n - 1, 0)) % PROCS_PER_LOOP;
-    ReceiveMode = (ni == PROCS_PER_LOOP - 1 || n == NumberOfProcessors - 1 || n == 0);
+    ni = (enzo::max(n - 1, 0)) % batch_size;
+    ReceiveMode = (ni == batch_size - 1 || n == NumberOfProcessors - 1 || n == 0);
 
     sends = receives = 0;
     SendSize = ReceiveSize = 0;
@@ -831,7 +833,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
       }  // ENDFOR ii
     }  // ENDFOR jj
 
-    /* Store data into structure for the last PROCS_PER_LOOP cycles */
+    /* Store data into structure for the last batch_size cycles */
 
     commNB[ni].sends = sends;
     commNB[ni].receives = receives;
@@ -909,7 +911,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
       /* Post receive call */
 
       MPI_Irecv((void *)ReceiveBuffer[ni], RecvCount, DataType, Source, MPI_TRANSPOSE_TAG,
-                MPI_COMM_WORLD, RequestHandle + ni);
+                MPI_COMM_WORLD, &RequestHandle[ni]);
 
       /* Buffered send of the data */
 
@@ -951,8 +953,8 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
       while (TotalCompletedRequests < NumberOfRequests) {
         if (n > 0) {
           CompletedRequests = 0;
-          MPI_Waitsome(NumberOfRequests, RequestHandle, &CompletedRequests, ListOfIndices,
-                       ListOfStatuses);
+          MPI_Waitsome(NumberOfRequests, RequestHandle.data(), &CompletedRequests,
+                       ListOfIndices.data(), ListOfStatuses.data());
 #ifdef DEBUG_NONBLOCKCT
           enzo::print("P{}: CompletedRequests = {}/{}\n", MyProcessorNumber, CompletedRequests,
                       NumberOfRequests);
@@ -1023,7 +1025,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
       /* Clean up (SendBuffer will be deleted in CommunicationBufferedSend). */
 
       //      delete [] SendBuffer;
-      //      for (i = 0; i < PROCS_PER_LOOP; i++)
+      //      for (i = 0; i < batch_size; i++)
       //	MPI_Request_free(RequestHandle+i);
       //	delete [] ReceiveBuffer[i];
 
@@ -1051,7 +1053,7 @@ int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegion
   delete[] ifalse;
   delete[] jfalse;
 
-  for (i = 0; i < PROCS_PER_LOOP; i++) {
+  for (i = 0; i < batch_size; i++) {
     delete[] commNB[i].Sends;
     delete[] commNB[i].Receives;
   }

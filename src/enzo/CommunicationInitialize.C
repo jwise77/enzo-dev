@@ -26,11 +26,14 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <thread>
 #include <unistd.h>
 
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -56,7 +59,6 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   /* Initialize MPI and get info. */
 
   int mpi_rank;
-  int mpi_size;
   MPI_Comm comm = MPI_COMM_WORLD;
 
 #ifdef _OPENMP
@@ -75,32 +77,26 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   MPI_Init(argc, argv);
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
 #endif
-  MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
   MPI_Comm_create_errhandler(CommunicationErrorHandlerFn, &CommunicationErrorHandler);
   MPI_Comm_set_errhandler(comm, CommunicationErrorHandler);
 
-  MyProcessorNumber = mpi_rank;
-  NumberOfProcessors = mpi_size;
+  enzo::mpi::Topology::instance().initialize();
+  MyProcessorNumber = enzo::mpi::Topology::instance().world_rank();
+  NumberOfProcessors = enzo::mpi::Topology::instance().world_size();
+  const int local_mpi_rank = enzo::mpi::Topology::instance().node_rank();
 
-  if (MyProcessorNumber == ROOT_PROCESSOR)
-    enzo::print("MPI_Init: NumberOfProcessors = {}\n", NumberOfProcessors);
-
-  int local_mpi_rank = 0;
-  {
-    MPI_Comm shared_comm = MPI_COMM_NULL;
-    if (MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, mpi_rank, MPI_INFO_NULL,
-                            &shared_comm) == MPI_SUCCESS &&
-        shared_comm != MPI_COMM_NULL) {
-      MPI_Comm_rank(shared_comm, &local_mpi_rank);
-      MPI_Comm_free(&shared_comm);
-    }
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print("MPI_Init: NumberOfProcessors = {} ({} node(s), {} rank(s)/node)\n",
+                NumberOfProcessors, enzo::mpi::Topology::instance().num_nodes(),
+                enzo::mpi::Topology::instance().node_size());
   }
 
 #else /* USE_MPI */
 
+  enzo::mpi::Topology::instance().initialize();
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
-  int local_mpi_rank = 0;
+  const int local_mpi_rank = 0;
 
 #endif /* USE_MPI */
 
@@ -116,6 +112,32 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   }
 
 #ifdef _OPENMP
+  // Intra-node OpenMP oversubscription check and optional ENZO_OMP_GPU_THREADS=auto guidance.
+  if (enzo::target::gpu_active() && std::getenv("OMP_NUM_THREADS") == nullptr) {
+    const char *env_gt = std::getenv("ENZO_OMP_GPU_THREADS");
+    if (env_gt != nullptr && std::strcmp(env_gt, "auto") == 0) {
+      const unsigned hw = std::thread::hardware_concurrency();
+      const int n_local = enzo::mpi::Topology::instance().node_size();
+      const int budget = (hw > 0 && n_local > 0) ? static_cast<int>(hw) / n_local : 4;
+      const int recommended = enzo::max(1, enzo::min(budget, 4));
+      omp_set_num_threads(recommended);
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print("ENZO_OMP_GPU_THREADS=auto: setting OMP threads/rank to {}\n", recommended);
+      }
+    }
+  }
+  {
+    const unsigned hw = std::thread::hardware_concurrency();
+    const int n_local = enzo::mpi::Topology::instance().node_size();
+    const int t_per_rank = omp_get_max_threads();
+    if (MyProcessorNumber == ROOT_PROCESSOR && hw > 0 &&
+        static_cast<unsigned>(n_local * t_per_rank) > hw) {
+      enzo::print(stderr,
+                  "WARNING: Intra-node OpenMP oversubscription detected ({} local ranks x {} "
+                  "threads = {} > {} hardware threads). Consider reducing OMP_NUM_THREADS.\n",
+                  n_local, t_per_rank, n_local * t_per_rank, hw);
+    }
+  }
 #ifdef __GLIBC__
   // Bound glibc malloc arenas in hybrid OpenMP+MPI runs to prevent cross-thread
   // arena retention / RSS drift (override via MALLOC_ARENA_MAX or ENZO_MALLOC_ARENA_MAX;
@@ -131,7 +153,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
       }
     }
     if (arena_max > 0) {
-      (void)mallopt(M_ARENA_MAX, arena_max);
+      [[maybe_unused]] const int mallopt_rc = mallopt(M_ARENA_MAX, arena_max);
     }
   }
 #endif
@@ -184,6 +206,8 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
 
 int CommunicationFinalize() {
   enzo::device_pool::shutdown();
+  enzo::mpi::invalidate_level_neighborhood_plans();
+  enzo::mpi::Topology::instance().finalize();
 #ifdef USE_MPI
   MPI_Errhandler_free(&CommunicationErrorHandler);
   MPI_Finalize();

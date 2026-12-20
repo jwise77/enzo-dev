@@ -36,6 +36,8 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "SortCompareFunctions.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiSparseNBX.h"
 
 /* Because we're basically doing a non-blocking MPI_Reduce(MPI_SUM),
    we need to allocate buffers for each on all processors.  Split up
@@ -54,11 +56,6 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 int CommunicationBufferPurge(void);
 std::int32_t compare_proc1(const void *a, const void *b);
 std::int32_t compare_grid1(const void *a, const void *b);
-
-#ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
-static MPI_Datatype MPI_TwoInt;
-#endif
 
 int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal) {
   /* Check if there are any grids on this level, and if we're already
@@ -165,33 +162,12 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
   else {
 #ifdef USE_MPI
 
-    int Count;
-    int stat;
-    MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-    MPI_Datatype DataTypeByte = MPI_BYTE;
-    int sizeof_twoint = sizeof(two_int);
-
-    int *NumberOfSends = new int[NumberOfProcessors];
-    int *RecvListCount = new int[NumberOfProcessors];
-    int *MPI_SendListCount = new int[NumberOfProcessors];
-    int *MPI_SendListDisplacements = new int[NumberOfProcessors];
-    int *MPI_RecvListCount = new int[NumberOfProcessors];
-    int *MPI_RecvListDisplacements = new int[NumberOfProcessors];
-
-    /* Create a new MPI type corresponding to the structure, two_int */
-
-    if (FirstTimeCalled) {
-      Count = sizeof_twoint;
-      stat = MPI_Type_contiguous(Count, DataTypeByte, &MPI_TwoInt);
-      stat |= MPI_Type_commit(&MPI_TwoInt);
-      if (stat != MPI_SUCCESS)
-        ENZO_FAIL("");
-      FirstTimeCalled = FALSE;
-    }
-
     HierarchyEntry **Grids;
-    int i, count, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
-    int TotalNumberOfRecv, TotalNumberOfSends;
+    int i, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
+    int TotalNumberOfRecv;
+#ifdef TIMING
+    int TotalNumberOfSends = 0;
+#endif
     two_int *SendList = NULL;
     two_int *SharedList = NULL;
 
@@ -200,132 +176,43 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
     NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
 
     /* Determine which processors will be sending flagging fields to
-       this processor. */
+       this processor, bucketed per destination rank for MPI-3 NBX. */
 
-    TotalNumberOfSends = 0;
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      if (Grids[grid1]->GridData->ReturnNumberOfParticles() > 0 &&
-          Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-        TotalNumberOfSends++;
-
-    for (proc = 0; proc < NumberOfProcessors; proc++)
-      NumberOfSends[proc] = 0;
-
-    count = 0;
-    SendList = new two_int[TotalNumberOfSends];
+    std::map<int, std::vector<two_int>> peer_sends;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       proc = Grids[grid1]->GridData->ReturnProcessorNumber();
-      if (Grids[grid1]->GridData->ReturnNumberOfParticles() > 0 && MyProcessorNumber != proc) {
-        SendList[count].grid = grid1;
-        SendList[count].proc = proc;
-        NumberOfSends[proc]++;
-        count++;
+      if (Grids[grid1]->GridData->ReturnNumberOfParticles() > 0 && proc != MyProcessorNumber) {
+        // Destination processor needs the sending processor number.
+        peer_sends[proc].push_back({grid1, MyProcessorNumber});
+#ifdef TIMING
+        TotalNumberOfSends++;
+#endif
       }
     }
 
-    // Fill out displacement lists for MPI_Alltoallv
-    for (proc = 0; proc < NumberOfProcessors; proc++) {
-      RecvListCount[proc] = 0;
-      MPI_RecvListCount[proc] = 0;
-      MPI_RecvListDisplacements[proc] = 0;
-    }
-
-    TotalNumberOfSends = 0;
-    for (proc = 0; proc < NumberOfProcessors; proc++) {
-      MPI_SendListDisplacements[proc] = TotalNumberOfSends;
-      TotalNumberOfSends += NumberOfSends[proc];
-      MPI_SendListCount[proc] = NumberOfSends[proc];
-    }
-
-    //    for (i = 0; i < TotalNumberOfSends; i++)
-    //      printf("P%" ISYM" -- BB -- SendList[%" ISYM"]: %" ISYM" %" ISYM"\n",
-    //	     MyProcessorNumber, i, SendList[i].grid, SendList[i].proc);
-
-    // Sort by grid (destination) processor, then replace the
-    // processor number with this processor number because the grid
-    // processor needs it to post the receives.
-
 #ifdef TIMING
-    double t0, t1;
+    double t0 = ReturnWallTime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print("--> DPMFF: Before Alltoall, TotalNumberOfSends = {}\n", TotalNumberOfSends);
-    t0 = ReturnWallTime();
+      enzo::print("--> DPMFF: Before NBX, TotalNumberOfSends = {}\n", TotalNumberOfSends);
 #endif
 
-    //qsort(SendList, TotalNumberOfSends, sizeof_twoint, compare_proc1);
-    std::sort(SendList, SendList + TotalNumberOfSends, cmp_proc1());
+    std::vector<two_int> recv_vec;
+    enzo::mpi::SparseExchangeNBXCollect<two_int>(peer_sends, enzo::mpi::Tag::kDepositPmFlagNbx,
+                                                 MPI_COMM_WORLD, recv_vec);
 
-#ifdef TIMING
-    t1 = ReturnWallTime();
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print("--> DPMFF: Sorted list by processor in {:g} seconds.\n", t1 - t0);
-    t0 = ReturnWallTime();
-#endif
-
-    stat =
-        MPI_Alltoall(NumberOfSends, 1, DataTypeInt, RecvListCount, 1, DataTypeInt, MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS)
-      ENZO_FAIL("");
-
-    TotalNumberOfRecv = 0;
-    for (proc = 0; proc < NumberOfProcessors; proc++) {
-      MPI_RecvListDisplacements[proc] = TotalNumberOfRecv;
-      TotalNumberOfRecv += RecvListCount[proc];
-      MPI_RecvListCount[proc] = RecvListCount[proc];
+    TotalNumberOfRecv = static_cast<int>(recv_vec.size());
+    SharedList = new two_int[TotalNumberOfRecv];
+    if (TotalNumberOfRecv > 0) {
+      std::copy(recv_vec.begin(), recv_vec.end(), SharedList);
     }
 
 #ifdef TIMING
-    t1 = ReturnWallTime();
+    double t1 = ReturnWallTime();
     if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print("--> DPMFF: After Alltoall, TotalNumberOfRecv = {} :: {:g} seconds\n",
+      enzo::print("--> DPMFF: After NBX, TotalNumberOfRecv = {} :: {:g} seconds\n",
                   TotalNumberOfRecv, t1 - t0);
 #endif
 
-    SharedList = new two_int[TotalNumberOfRecv];
-
-    /* Perform sharing operation */
-
-    // Since the destination processor really needs the sending
-    // processor, replace all of the processor numbers with
-    // MyProcessorNumber before sending.
-
-    for (i = 0; i < TotalNumberOfSends; i++)
-      SendList[i].proc = MyProcessorNumber;
-
-    //    for (i = 0; i < TotalNumberOfSends; i++)
-    //      printf("P%" ISYM" -- SendList[%" ISYM"]: %" ISYM" %" ISYM"\n",
-    //	     MyProcessorNumber, i, SendList[i].grid, SendList[i].proc);
-
-#ifdef TIMING
-    t0 = ReturnWallTime();
-#endif
-    stat = MPI_Alltoallv(SendList, MPI_SendListCount, MPI_SendListDisplacements, MPI_TwoInt,
-                         SharedList, MPI_RecvListCount, MPI_RecvListDisplacements, MPI_TwoInt,
-                         MPI_COMM_WORLD);
-    if (stat != MPI_SUCCESS)
-      ENZO_FAIL("");
-
-#ifdef TIMING
-    t1 = ReturnWallTime();
-    if (MyProcessorNumber == ROOT_PROCESSOR)
-      enzo::print("--> DPMFF: After Alltoallv :: {:g} seconds\n", t1 - t0);
-#endif
-
-    //    for (i = 0; i < TotalNumberOfRecv; i++)
-    //      printf("P%" ISYM" -- SharedList[%" ISYM"]: %" ISYM" %" ISYM"\n",
-    //	     MyProcessorNumber, i, SharedList[i].grid, SharedList[i].proc);
-
-    delete[] NumberOfSends;
-    delete[] MPI_SendListCount;
-    delete[] MPI_SendListDisplacements;
-
-    delete[] RecvListCount;
-    delete[] MPI_RecvListCount;
-    delete[] MPI_RecvListDisplacements;
-
-    // For easier searching for the sending processors for each grid,
-    // sort by grid number
-    //qsort(SharedList, TotalNumberOfRecv, sizeof_twoint, compare_grid1);
     std::sort(SharedList, SharedList + TotalNumberOfRecv, cmp_grid1());
 
     /* Determine how many processors will participate in each
@@ -354,7 +241,7 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
     int StartProc, EndProc, nSends;
 
     for (StartProc = 0; StartProc < NumberOfProcessors; StartProc += ProcessorsPerLoop) {
-      count = 0;
+      int count = 0;
       EndProc = enzo::min(StartProc + ProcessorsPerLoop, NumberOfProcessors);
 
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {

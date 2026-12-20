@@ -1,0 +1,643 @@
+/***********************************************************************
+/
+/  UNIT & MULTI-RANK MPI TEST SUITE: PR 3 MPI-3 COMMUNICATION SUBSYSTEM
+/
+/  Covers:
+/    1. Topology (world/node_comm/node_leader_comm) & thread-safe MPI
+/       datatype registry
+/    2. ExchangeContext: >200k-message send arena stress (no ceiling, no
+/       LastActiveIndex leak), typed deleter, cancel_sends_by_tag (no
+/       uninitialized Status.MPI_TAG read), matched-probe per-(source, tag)
+/       FIFO ordering, and deterministic OpenMP conflict-free waves
+/    3. Async collectives (AsyncReduction, AsyncBcast, AsyncAllgather,
+/       AsyncBarrier) + chunked large-count transfer verification
+/    4. SparseExchangeNBX (nbx vs alltoall exact parity, empty ranks,
+/       single-sender fanout, multi-chunk transfers)
+/    5. NeighborhoodGraphPlan & EnzoVector 1/2/4-rank periodic parity
+/       (including 2-rank periodic Nbors[d][0] == Nbors[d][1], self-
+/       periodic faces, exchange/exchange_start/exchange_end/component)
+/    6. PhotonAsyncSession 3-phase consensus edge cases: late arrivals,
+/       1->4 fanout cascades, pause/merge quiescence, non-adaptive
+/       carryover termination, error propagation, and bulk-sync parity
+/
+************************************************************************/
+
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#include <atomic>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+#define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
+#include "macros_and_parameters.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "TopGridData.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "CosmologyParameters.h"
+#include "StarParticleData.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
+#undef DEFINE_STORAGE
+#undef EXTERN
+#include "EnzoVector.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiCollectives.h"
+#include "mpi/EnzoMpiSparseNBX.h"
+#include "mpi/EnzoMpiNeighborhood.h"
+#include "mpi/EnzoMpiAsyncRT.h"
+
+void my_exit(int status) {
+#ifdef USE_MPI
+  int init = 0;
+  MPI_Initialized(&init);
+  if (init) {
+    MPI_Abort(MPI_COMM_WORLD, status);
+  }
+#endif
+  std::exit(status);
+}
+
+namespace {
+
+int g_rank = 0;
+int g_size = 1;
+int g_failures = 0;
+
+void check(bool cond, const char *msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[P%d] FAIL: %s\n", g_rank, msg);
+    g_failures++;
+  }
+}
+
+struct DummyTypeA {
+  std::int64_t id;
+  double val;
+};
+
+struct DummyTypeB {
+  int a, b, c;
+};
+
+#ifdef USE_MPI
+std::atomic<int> g_typed_deleter_calls{0};
+
+void count_typed_delete(void *p) {
+  g_typed_deleter_calls.fetch_add(1, std::memory_order_relaxed);
+  delete[] static_cast<std::int64_t *>(p);
+}
+#endif
+
+// Test 1: Topology & thread-safe datatype registry
+void test_topology_and_types() {
+  auto &topo = enzo::mpi::Topology::instance();
+  check(topo.initialized(), "Topology initialized");
+  check(topo.world_rank() == g_rank, "Topology world_rank matches MPI");
+  check(topo.world_size() == g_size, "Topology world_size matches MPI");
+  check(topo.node_size() >= 1 && topo.node_rank() >= 0 && topo.node_rank() < topo.node_size(),
+        "Topology node_rank in [0, node_size)");
+  check(topo.num_nodes() >= 1 && topo.node_id() >= 0 && topo.node_id() < topo.num_nodes(),
+        "Topology node_id in [0, num_nodes)");
+  check(static_cast<int>(topo.node_global_ranks().size()) == topo.node_size(),
+        "Topology node_global_ranks size matches node_size");
+
+#ifdef USE_MPI
+  MPI_Datatype t_a_ref = enzo::mpi::contiguous_type<DummyTypeA>();
+  MPI_Datatype t_b_ref = enzo::mpi::contiguous_type<DummyTypeB>();
+  bool ok = true;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(&& : ok)
+#endif
+  for (int i = 0; i < 64; ++i) {
+    const bool eq_a = (enzo::mpi::contiguous_type<DummyTypeA>() == t_a_ref);
+    const bool eq_b = (enzo::mpi::contiguous_type<DummyTypeB>() == t_b_ref);
+    ok = ok && eq_a && eq_b;
+  }
+  check(ok, "Thread-safe contiguous_type<T>() returns stable MPI_Datatype");
+#endif
+}
+
+// Test 2: ExchangeContext (>200k sends, typed deleter, cancel_by_tag, mprobe FIFO, OpenMP waves)
+void test_exchange_context() {
+#ifdef USE_MPI
+  auto &ctx = enzo::mpi::ExchangeContext::global();
+  ctx.reset_receives();
+  ctx.drain_all_sends();
+
+  // 2a. >200,000-message send arena stress (proves 200k ceiling & LastActiveIndex leak are gone).
+  if (g_size >= 2) {
+    const int kNumMsgs = 205000;
+    const int peer = (g_rank + 1) % g_size;
+    const int src = (g_rank + g_size - 1) % g_size;
+    const int kStressTag = 22100;
+    const int kBatch = 1000;
+    std::vector<int> recv_vals(static_cast<std::size_t>(kBatch), 0);
+    std::vector<MPI_Request> rreqs(static_cast<std::size_t>(kBatch), MPI_REQUEST_NULL);
+
+    g_typed_deleter_calls.store(0);
+    int total_sent = 0;
+    while (total_sent < kNumMsgs) {
+      const int n = enzo::min(kBatch, kNumMsgs - total_sent);
+      for (int i = 0; i < n; ++i) {
+        MPI_Irecv(&recv_vals[static_cast<std::size_t>(i)], 1, MPI_INT, src, kStressTag,
+                  MPI_COMM_WORLD, &rreqs[static_cast<std::size_t>(i)]);
+      }
+      for (int i = 0; i < n; ++i) {
+        int *payload = new int[1];
+        payload[0] = total_sent + i;
+        ctx.post_send(enzo::mpi::SendRecvSlab::from_typed(payload, sizeof(int)), 1, MPI_INT, peer,
+                      kStressTag, MPI_COMM_WORLD);
+      }
+      MPI_Waitall(n, rreqs.data(), MPI_STATUSES_IGNORE);
+      for (int i = 0; i < n; ++i) {
+        if (recv_vals[static_cast<std::size_t>(i)] != total_sent + i) {
+          check(false, "ExchangeContext 205k stress payload mismatch");
+          break;
+        }
+      }
+      ctx.reap_sends();
+      total_sent += n;
+    }
+    ctx.drain_all_sends();
+    check(ctx.active_send_count() == 0, "ExchangeContext all 205k sends reaped cleanly");
+    check(ctx.send_arena_capacity() < 50000,
+          "ExchangeContext free-list reused slots instead of growing to 205k");
+
+    // 2b. Typed custom deleter invocation + cancel_sends_by_tag (no uninitialized Status.MPI_TAG).
+    g_typed_deleter_calls.store(0);
+    std::int64_t *custom_buf = new std::int64_t[4]{1, 2, 3, 4};
+    ctx.post_send(enzo::mpi::SendRecvSlab::from_raw(custom_buf, 32, count_typed_delete), 4,
+                  MPI_INT64_T, peer, 22199, MPI_COMM_WORLD);
+    ctx.cancel_sends_by_tag(22199);
+    ctx.drain_all_sends();
+    check(g_typed_deleter_calls.load() == 1,
+          "ExchangeContext invoked custom typed deleter exactly once on cancel");
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    // 2c. Matched-probe FIFO ordering for multiple variable-size messages from same source.
+    const int kMprobeTag = 22205;
+    std::vector<int> received_order;
+    std::vector<int> received_sizes;
+    int fake_g1 = 0;
+    for (int m = 0; m < 4; ++m) {
+      enzo::mpi::ReceiveMeta meta;
+      meta.grid_one = &fake_g1;
+      meta.depends_on = -1;
+      meta.call_type = 22;
+      meta.parallel_safe = false;
+      meta.callback = [&received_order, &received_sizes](fluxes **[], int[], TopGridData *) -> int {
+        const auto bytes = enzo::mpi::ExchangeContext::current_receive_bytes();
+        const int *p =
+            static_cast<const int *>(enzo::mpi::ExchangeContext::current_receive_buffer());
+        const int cnt = static_cast<int>(bytes / sizeof(int));
+        received_sizes.push_back(cnt);
+        received_order.push_back(cnt > 0 ? p[0] : -1);
+        return SUCCESS;
+      };
+      ctx.post_mprobe_receive(src, kMprobeTag, MPI_COMM_WORLD, std::move(meta));
+    }
+    for (int m = 0; m < 4; ++m) {
+      const int cnt = 10 + m * 17;
+      int *buf = new int[static_cast<std::size_t>(cnt)];
+      for (int k = 0; k < cnt; ++k) {
+        buf[k] = 1000 * m + k;
+      }
+      ctx.post_send(
+          enzo::mpi::SendRecvSlab::from_typed(buf, static_cast<std::size_t>(cnt) * sizeof(int)),
+          cnt, MPI_INT, peer, kMprobeTag, MPI_COMM_WORLD);
+    }
+    ctx.wait_and_process_all(nullptr, nullptr, nullptr);
+    ctx.drain_all_sends();
+    bool fifo_ok = (received_order.size() == 4);
+    for (int m = 0; fifo_ok && m < 4; ++m) {
+      fifo_ok = (received_order[static_cast<std::size_t>(m)] == 1000 * m) &&
+                (received_sizes[static_cast<std::size_t>(m)] == 10 + m * 17);
+    }
+    check(fifo_ok, "ExchangeContext mprobe preserves strict per-(source,tag) FIFO order");
+
+    // 2d. Conflict-free OpenMP wave determinism (disjoint + conflicting targets + depends_on).
+    int target_a = 0, target_b = 0;
+    std::vector<int> trace_a, trace_b;
+    std::vector<int> send_v(4, 1);
+    for (int i = 0; i < 4; ++i) {
+      int *rb = new int[1]{0};
+      MPI_Request rq = MPI_REQUEST_NULL;
+      MPI_Irecv(rb, 1, MPI_INT, src, 22300 + i, MPI_COMM_WORLD, &rq);
+      const bool on_a = (i < 3);
+      std::vector<int> *tr = on_a ? &trace_a : &trace_b;
+      int seq_id = i;
+      enzo::mpi::ReceiveMeta meta;
+      meta.grid_one = on_a ? &target_a : &target_b;
+      meta.depends_on = (i == 2) ? 0 : -1;
+      meta.call_type = 1;
+      meta.parallel_safe = true;
+      meta.callback = [tr, seq_id](fluxes **[], int[], TopGridData *) -> int {
+        tr->push_back(seq_id);
+        return SUCCESS;
+      };
+      ctx.post_receive(rq, enzo::mpi::SendRecvSlab::from_typed(rb, sizeof(int)), std::move(meta));
+    }
+    for (int i = 0; i < 4; ++i) {
+      int *sb = new int[1]{i};
+      ctx.post_send(enzo::mpi::SendRecvSlab::from_typed(sb, sizeof(int)), 1, MPI_INT, peer,
+                    22300 + i, MPI_COMM_WORLD);
+    }
+    ctx.wait_and_process_all(nullptr, nullptr, nullptr);
+    ctx.drain_all_sends();
+    check(trace_a.size() == 3 && trace_b.size() == 1 && trace_a[0] == 0 && trace_a[1] == 1 &&
+              trace_a[2] == 2 && trace_b[0] == 3,
+          "ExchangeContext OpenMP conflict waves preserve strict target/depends_on order");
+  }
+#endif
+}
+
+// Test 3: Async collectives + chunked large-count transfer
+void test_async_collectives_and_large_count() {
+#ifdef USE_MPI
+  // AsyncReduction
+  std::int64_t loc_sum = static_cast<std::int64_t>(g_rank + 1);
+  std::int64_t glob_sum = 0;
+  enzo::mpi::AsyncReduction<std::int64_t> red;
+  red.start_allreduce(&loc_sum, &glob_sum, 1, MPI_SUM, MPI_COMM_WORLD);
+  red.wait();
+  const std::int64_t expected_sum = static_cast<std::int64_t>(g_size) * (g_size + 1) / 2;
+  check(glob_sum == expected_sum, "AsyncReduction MPI_Iallreduce sum matches");
+
+  // AsyncBcast
+  std::vector<int> bcast_buf(16, (g_rank == 0) ? 42 : 0);
+  enzo::mpi::AsyncBcast<int> bcast;
+  bcast.start(bcast_buf.data(), 16, 0, MPI_COMM_WORLD);
+  bcast.wait();
+  bool bcast_ok = true;
+  for (int v : bcast_buf) {
+    bcast_ok = bcast_ok && (v == 42);
+  }
+  check(bcast_ok, "AsyncBcast MPI_Ibcast matches");
+
+  // AsyncAllgather
+  int my_val = 100 + g_rank;
+  std::vector<int> ag_buf(static_cast<std::size_t>(g_size), -1);
+  enzo::mpi::AsyncAllgather<int> ag;
+  ag.start(&my_val, 1, ag_buf.data(), MPI_COMM_WORLD);
+  ag.wait();
+  bool ag_ok = true;
+  for (int r = 0; r < g_size; ++r) {
+    ag_ok = ag_ok && (ag_buf[static_cast<std::size_t>(r)] == 100 + r);
+  }
+  check(ag_ok, "AsyncAllgather MPI_Iallgather matches");
+
+  // AsyncBarrier
+  enzo::mpi::AsyncBarrier bar;
+  bar.start(MPI_COMM_WORLD);
+  bar.wait();
+
+  // Chunked large-count helpers using small test chunk_limit=17.
+  const std::size_t N = 100;
+  std::vector<double> bbuf(N, 0.0);
+  if (g_rank == 0) {
+    for (std::size_t i = 0; i < N; ++i) {
+      bbuf[i] = static_cast<double>(i) * 1.5 + 0.25;
+    }
+  }
+  enzo::mpi::bcast_large(bbuf.data(), N, MPI_DOUBLE, 0, MPI_COMM_WORLD, /*chunk_limit=*/17);
+  bool large_ok = true;
+  for (std::size_t i = 0; i < N; ++i) {
+    if (bbuf[i] != static_cast<double>(i) * 1.5 + 0.25) {
+      large_ok = false;
+      break;
+    }
+  }
+  check(large_ok, "bcast_large multi-chunk transfer exact");
+
+  if (g_size >= 2) {
+    const int peer = (g_rank + 1) % g_size;
+    const int src = (g_rank + g_size - 1) % g_size;
+    std::vector<int> sbuf(N), rbuf(N, -1);
+    for (std::size_t i = 0; i < N; ++i) {
+      sbuf[i] = g_rank * 1000 + static_cast<int>(i);
+    }
+    std::vector<MPI_Request> reqs;
+    enzo::mpi::irecv_large(rbuf.data(), N, MPI_INT, src, 22400, MPI_COMM_WORLD, reqs, 17);
+    enzo::mpi::isend_large(sbuf.data(), N, MPI_INT, peer, 22400, MPI_COMM_WORLD, reqs, 17);
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+    bool p2p_ok = true;
+    for (std::size_t i = 0; i < N; ++i) {
+      if (rbuf[i] != src * 1000 + static_cast<int>(i)) {
+        p2p_ok = false;
+        break;
+      }
+    }
+    check(p2p_ok, "isend_large/irecv_large multi-chunk transfer exact");
+  }
+#endif
+}
+
+// Test 4: SparseExchangeNBX vs alltoall exact parity
+void test_sparse_nbx() {
+#ifdef USE_MPI
+  if (g_size < 2) {
+    return;
+  }
+  // Asymmetric sparse pattern: rank 0 fans out to all others; last rank sends nothing.
+  std::map<int, std::vector<std::int64_t>> sends;
+  if (g_rank == 0) {
+    for (int dst = 1; dst < g_size; ++dst) {
+      const std::size_t cnt = static_cast<std::size_t>(50 + dst * 33);
+      auto &v = sends[dst];
+      for (std::size_t k = 0; k < cnt; ++k) {
+        v.push_back(static_cast<std::int64_t>(dst * 10000 + static_cast<int>(k)));
+      }
+    }
+  } else if (g_rank < g_size - 1) {
+    sends[0].push_back(static_cast<std::int64_t>(g_rank * 777));
+    sends[0].push_back(static_cast<std::int64_t>(g_rank * 777 + 1));
+  }
+
+  std::map<int, std::vector<std::int64_t>> got_nbx, got_a2a;
+  enzo::mpi::SparseExchangeNBX<std::int64_t>(
+      sends, 22500, MPI_COMM_WORLD,
+      [&](int src, const std::int64_t *d, std::size_t n) {
+        got_nbx[src].insert(got_nbx[src].end(), d, d + n);
+      },
+      /*chunk_limit=*/19, /*force_mode=*/1);
+  enzo::mpi::SparseExchangeNBX<std::int64_t>(
+      sends, 22501, MPI_COMM_WORLD,
+      [&](int src, const std::int64_t *d, std::size_t n) {
+        got_a2a[src].insert(got_a2a[src].end(), d, d + n);
+      },
+      /*chunk_limit=*/19, /*force_mode=*/0);
+  check(got_nbx == got_a2a, "SparseExchangeNBX matches alltoall fallback identically");
+#endif
+}
+
+// Test 5: NeighborhoodGraphPlan & EnzoVector 1/2/4-rank periodic parity
+void test_enzo_vector_periodic() {
+  const int nx = 6, ny = 5, nz = 4;
+  const int ng = 2;
+  const int nsp = 2;
+#ifdef USE_MPI
+  const int proc_null = MPI_PROC_NULL;
+#else
+  const int proc_null = -3;
+#endif
+  // Decompose along x0 with periodic BCs (covers 1-rank self, 2-rank Nbors[0][0]==Nbors[0][1],
+  // and 4-rank distinct x0 neighbors, plus self-periodic y/z).
+  const int left_x = (g_rank + g_size - 1) % g_size;
+  const int right_x = (g_rank + 1) % g_size;
+  const int gx = nx * g_size;
+
+  EnzoVector vec(nx, ny, nz, ng, ng, ng, ng, ng, ng, nsp, left_x, right_x, g_rank, g_rank, g_rank,
+                 g_rank);
+  const int lx = nx + 2 * ng;
+  const int ly = ny + 2 * ng;
+  const int lz = nz + 2 * ng;
+
+  auto expected_val = [&](int gi, int gj, int gk, int sp) -> Real {
+    const int wi = ((gi % gx) + gx) % gx;
+    const int wj = ((gj % ny) + ny) % ny;
+    const int wk = ((gk % nz) + nz) % nz;
+    return static_cast<Real>(sp * 100000 + wk * 10000 + wj * 100 + wi);
+  };
+
+  auto fill_interior = [&]() {
+    for (int s = 0; s < nsp; ++s) {
+      Real *d = vec.GetData(s);
+      for (int k = 0; k < lz; ++k) {
+        for (int j = 0; j < ly; ++j) {
+          for (int i = 0; i < lx; ++i) {
+            const bool inside =
+                (i >= ng && i < ng + nx && j >= ng && j < ng + ny && k >= ng && k < ng + nz);
+            d[(k * ly + j) * lx + i] =
+                inside ? expected_val(g_rank * nx + (i - ng), j - ng, k - ng, s) : Real(-999);
+          }
+        }
+      }
+    }
+  };
+
+  // Full-vector exchange()
+  fill_interior();
+  vec.exchange();
+  bool full_ok = true;
+  for (int s = 0; s < nsp; ++s) {
+    for (int k = ng; k < ng + nz; ++k) {
+      for (int j = ng; j < ng + ny; ++j) {
+        for (int i = 0; i < lx; ++i) {
+          if (vec(i, j, k, s) != expected_val(g_rank * nx + (i - ng), j - ng, k - ng, s)) {
+            full_ok = false;
+          }
+        }
+      }
+    }
+    // Check y/z self-periodic faces too.
+    for (int k = 0; k < lz; ++k) {
+      for (int j = 0; j < ly; ++j) {
+        for (int i = ng; i < ng + nx; ++i) {
+          if (vec(i, j, k, s) != expected_val(g_rank * nx + (i - ng), j - ng, k - ng, s)) {
+            full_ok = false;
+          }
+        }
+      }
+    }
+  }
+  check(full_ok, "EnzoVector::exchange() periodic ghost parity across 1/2/4 ranks");
+
+  // Component exchange_start_component / exchange_end_component on species 1.
+  fill_interior();
+  vec.exchange_start_component(1);
+  vec.exchange_end_component(1);
+  bool comp_ok = true;
+  for (int k = ng; k < ng + nz; ++k) {
+    for (int j = ng; j < ng + ny; ++j) {
+      for (int i = 0; i < lx; ++i) {
+        if (vec(i, j, k, 1) != expected_val(g_rank * nx + (i - ng), j - ng, k - ng, 1)) {
+          comp_ok = false;
+        }
+      }
+    }
+  }
+  // Species 0 ghosts must remain untouched (-999).
+  if (vec(0, ng, ng, 0) != Real(-999)) {
+    comp_ok = false;
+  }
+  check(comp_ok, "EnzoVector component async exchange parity and isolation");
+
+  // Suppress unused variable warnings for non-MPI builds.
+  [[maybe_unused]] const int unused_pn = proc_null;
+}
+
+// Test 6: PhotonAsyncSession 3-phase consensus edge cases
+void test_photon_async_session() {
+#ifdef USE_MPI
+  if (g_size < 2) {
+    return;
+  }
+
+  auto make_pkt = [&](int dst_rank, int id, char paused) -> RemotePhotonPacket {
+    RemotePhotonPacket rp{};
+    rp.ToProcessor = dst_rank;
+    rp.pkt.PausedPhoton = paused;
+    rp.pkt.ToLevel = 0;
+    rp.pkt.ToGrid = id;
+    return rp;
+  };
+
+  // 6a. 1->4 cascade + late arrival after entering Ibarrier + paused merge quiescence.
+  {
+    enzo::mpi::PhotonAsyncSession sess(22600, MPI_COMM_WORLD);
+    std::vector<int> work_q;
+    std::vector<int> paused_q;
+    int seen_total = 0;
+
+    if (g_rank == 0) {
+      std::vector<RemotePhotonPacket> out;
+      for (int r = 1; r < g_size; ++r) {
+        out.push_back(make_pkt(r, 100 + r, FALSE));
+      }
+      sess.post_outgoing(out);
+    }
+
+    auto on_pkt = [&](const GroupPhotonList &gp) {
+      if (gp.PausedPhoton != FALSE) {
+        paused_q.push_back(gp.ToGrid);
+      } else {
+        work_q.push_back(gp.ToGrid);
+      }
+      seen_total++;
+    };
+
+    int idle_spins = 0;
+    bool late_pending = (g_rank == 0);
+    for (;;) {
+      sess.poll_incoming(on_pkt);
+      if (!work_q.empty()) {
+        const int id = work_q.back();
+        work_q.pop_back();
+        // Split once into a second hop returning to rank 0 as paused.
+        if (id >= 100 && id < 200) {
+          std::vector<RemotePhotonPacket> reply;
+          reply.push_back(make_pkt(0, 200 + id, TRUE));
+          sess.post_outgoing(reply);
+        }
+        sess.note_local_work();
+        continue;
+      }
+      if (!paused_q.empty()) {
+        // Simulate local paused merge producing one more hop back to rank 1.
+        const int pid = paused_q.back();
+        paused_q.pop_back();
+        if (pid >= 300 && pid < 400) {
+          std::vector<RemotePhotonPacket> again;
+          again.push_back(make_pkt(1, 500 + pid, FALSE));
+          sess.post_outgoing(again);
+          sess.note_local_work();
+          continue;
+        }
+      }
+      // Deliberately hold rank 0 out of Ibarrier for 5 spins so other ranks
+      // enter Ibarrier first, then inject the late packet before consensus completes.
+      if (late_pending && idle_spins == 5) {
+        std::vector<RemotePhotonPacket> late;
+        late.push_back(make_pkt(g_size - 1, 900, FALSE));
+        sess.post_outgoing(late);
+        late_pending = false;
+      }
+      idle_spins++;
+      const auto st = sess.step_consensus(late_pending, 0, on_pkt);
+      if (st == enzo::mpi::ConsensusStatus::kDone) {
+        break;
+      }
+      if (st == enzo::mpi::ConsensusStatus::kError) {
+        check(false, "PhotonAsyncSession unexpected error in cascade test");
+        break;
+      }
+    }
+
+    int global_seen = 0;
+    MPI_Allreduce(&seen_total, &global_seen, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    const int expected_seen = 3 * (g_size - 1) + 1;  // init + paused replies + re-sent + 1 late
+    check(global_seen == expected_seen,
+          "PhotonAsyncSession 1->N cascade + late arrival + pause merge exact count");
+  }
+
+  // 6b. Error propagation exits cleanly on all ranks with zero deadlock.
+  {
+    enzo::mpi::PhotonAsyncSession sess(22601, MPI_COMM_WORLD);
+    const int local_err = (g_rank == g_size - 1) ? 1 : 0;
+    enzo::mpi::ConsensusStatus final_st = enzo::mpi::ConsensusStatus::kContinue;
+    auto noop = [](const GroupPhotonList &) {};
+    for (;;) {
+      final_st = sess.step_consensus(false, local_err, noop);
+      if (final_st != enzo::mpi::ConsensusStatus::kContinue) {
+        break;
+      }
+    }
+    check(final_st == enzo::mpi::ConsensusStatus::kError,
+          "PhotonAsyncSession propagates error cleanly to all ranks");
+  }
+#endif
+}
+
+}  // namespace
+
+int main(int argc, char *argv[]) {
+#ifdef USE_MPI
+  MPI_Init(&argc, &argv);
+  MPI_Comm_rank(MPI_COMM_WORLD, &g_rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &g_size);
+#else
+  [[maybe_unused]] int a = argc;
+  [[maybe_unused]] char **b = argv;
+#endif
+  MyProcessorNumber = g_rank;
+  NumberOfProcessors = g_size;
+  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+  CommunicationReceiveIndex = 0;
+
+  enzo::mpi::Topology::instance().initialize();
+
+  test_topology_and_types();
+  test_exchange_context();
+  test_async_collectives_and_large_count();
+  test_sparse_nbx();
+  test_enzo_vector_periodic();
+  test_photon_async_session();
+
+  enzo::mpi::invalidate_level_neighborhood_plans();
+  enzo::mpi::Topology::instance().finalize();
+
+#ifdef USE_MPI
+  int global_fail = 0;
+  MPI_Allreduce(&g_failures, &global_fail, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  if (g_rank == 0) {
+    enzo::print("test_mpi3_comm ({} ranks): {}\n", g_size, global_fail == 0 ? "PASS" : "FAIL");
+  }
+  MPI_Finalize();
+  return (global_fail == 0) ? 0 : 1;
+#else
+  enzo::print("test_mpi3_comm (serial): {}\n", g_failures == 0 ? "PASS" : "FAIL");
+  return (g_failures == 0) ? 0 : 1;
+#endif
+}

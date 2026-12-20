@@ -32,6 +32,8 @@
 #ifndef ENZO_VECTOR_DEFINED__
 #define ENZO_VECTOR_DEFINED__
 
+struct EnzoVectorExchangeState;
+
 class EnzoVector {
  private:
   // local lengths
@@ -49,32 +51,12 @@ class EnzoVector {
   Real **data;   // array of data arrays
   bool owndata;  // flag denoting whether vector or calling routine owns data
 
-  // parallelism information (see EnzoVector_Exchange* for more info.)
-  int Nbors[3][2];       // neighbor procs in each direction
-                         // (set to MPI_PROC_NULL (or -3) for none)
-  int NborGhosts[3][2];  // ghost zones that each neighbor expects
-                         // size of each send/recv buffer
-  int x0Lsendsize, x0Rsendsize, x0Lrecvsize, x0Rrecvsize;
-  int x1Lsendsize, x1Rsendsize, x1Lrecvsize, x1Rrecvsize;
-  int x2Lsendsize, x2Rsendsize, x2Lrecvsize, x2Rrecvsize;
-  int x0Lsendsize_comp, x0Rsendsize_comp, x0Lrecvsize_comp, x0Rrecvsize_comp;
-  int x1Lsendsize_comp, x1Rsendsize_comp, x1Lrecvsize_comp, x1Rrecvsize_comp;
-  int x2Lsendsize_comp, x2Rsendsize_comp, x2Lrecvsize_comp, x2Rrecvsize_comp;
-  // send/recv buffers
-  Real *SendBufX0l, *RecvBufX0l, *SendBufX0r, *RecvBufX0r;
-  Real *SendBufX1l, *RecvBufX1l, *SendBufX1r, *RecvBufX1r;
-  Real *SendBufX2l, *RecvBufX2l, *SendBufX2r, *RecvBufX2r;
-  Real *SendBufX0l_comp, *RecvBufX0l_comp, *SendBufX0r_comp, *RecvBufX0r_comp;
-  Real *SendBufX1l_comp, *RecvBufX1l_comp, *SendBufX1r_comp, *RecvBufX1r_comp;
-  Real *SendBufX2l_comp, *RecvBufX2l_comp, *SendBufX2r_comp, *RecvBufX2r_comp;
-  // MPI_Request handles (must declare as void* here since
-  // Enzo re-maps int types, making include files messy)
-  void *id_recv_x0l, *id_send_x0l, *id_recv_x0l_comp, *id_send_x0l_comp;
-  void *id_recv_x0r, *id_send_x0r, *id_recv_x0r_comp, *id_send_x0r_comp;
-  void *id_recv_x1l, *id_send_x1l, *id_recv_x1l_comp, *id_send_x1l_comp;
-  void *id_recv_x1r, *id_send_x1r, *id_recv_x1r_comp, *id_send_x1r_comp;
-  void *id_recv_x2l, *id_send_x2l, *id_recv_x2l_comp, *id_send_x2l_comp;
-  void *id_recv_x2r, *id_send_x2r, *id_recv_x2r_comp, *id_send_x2r_comp;
+  // parallelism information (see EnzoVector_Exchange.C for more info.)
+  int Nbors[3][2];  // neighbor procs in each direction
+                    // (set to MPI_PROC_NULL (or -3) for none)
+  EnzoVectorExchangeState *exchange_state_;
+
+  void destroy_exchange_state() noexcept;
 
  public:
   // Constructor

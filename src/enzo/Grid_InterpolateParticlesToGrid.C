@@ -31,6 +31,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "phys_constants.h"
 
 #include "FOF_allvars.h"
@@ -119,17 +120,16 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
         for (field = 0; field < NumberOfFields; field++) {
           buffer = new Real[size];
           Tag = MPI_SENDPARTFIELD_TAG + field;
-          MPI_Irecv(buffer, Count, DataType, Source, Tag, MPI_COMM_WORLD,
-                    CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-
-          CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-          CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
-          CommunicationReceiveCallType[CommunicationReceiveIndex] = 17;
-          CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-          CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = field;
-          CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-              CommunicationReceiveCurrentDependsOn;
-          CommunicationReceiveIndex++;
+          MPI_Request req = MPI_REQUEST_NULL;
+          MPI_Irecv(buffer, Count, DataType, Source, Tag, MPI_COMM_WORLD, &req);
+          grid *self = this;
+          enzo::mpi::post_grid_receive(
+              req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, nullptr, 17,
+              /*parallel_safe=*/false,
+              [self](fluxes **[], int[], TopGridData *) -> int {
+                return self->InterpolateParticlesToGrid(NULL);
+              },
+              field);
 
         }  // ENDFOR field
 
@@ -290,11 +290,10 @@ int grid::InterpolateParticlesToGrid(FOFData *D) {
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-    buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-    field = CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex];
+    buffer = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
+    field = enzo::mpi::ExchangeContext::current_receive_arg();
     for (i = 0; i < size; i++)
       InterpolatedField[field][i] += buffer[i];
-    delete[] buffer;
 
   }  // ENDIF receive
 #endif /* USE_MPI */

@@ -28,14 +28,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
 int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAllFields,
                                 int MoveSubgridMarker) {
-#ifdef USE_MPI
-  int dim;
-#endif
   int Zero[] = {0, 0, 0};
 
   //CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
@@ -46,12 +44,9 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
 
     if (NumberOfBaryonFields > 0) {
 #ifdef USE_MPI
-      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = this;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 16;
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          CommunicationReceiveArgumentInt[dim][CommunicationReceiveIndex] = GridDimension[dim];
+      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+          MyProcessorNumber == ToProcessor) {
+        enzo::mpi::stage_move_grid_region(this, GridDimension);
       }
 #endif
       this->CommunicationSendRegion(this, ToProcessor, ALL_FIELDS, NEW_ONLY, Zero, GridDimension);

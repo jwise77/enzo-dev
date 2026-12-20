@@ -36,6 +36,7 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
@@ -423,6 +424,9 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   /* Cleanup */
 
   delete[] NewProcessorNumber;
+  if (GridsMoved > 0) {
+    enzo::mpi::invalidate_level_neighborhood_plans();
+  }
 
   return SUCCESS;
 }

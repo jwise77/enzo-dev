@@ -30,6 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 #define NO_SPLINE
 
@@ -115,10 +116,13 @@ int grid::PreparePotentialField(grid *ParentGrid) {
   /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
-  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ParentGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 7;
+  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+      ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    grid *self = this;
+    enzo::mpi::stage_grid_receive(self, ParentGrid, 7, /*parallel_safe=*/true, /*g2_readonly=*/true,
+                                  [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
+                                    return self->PreparePotentialField(ParentGrid);
+                                  });
   }
 #endif /* USE_MPI */
 
@@ -130,8 +134,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
 #ifdef USE_MPI
     if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-      direct_parent_pot = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+      direct_parent_pot = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     } else
 #endif
     {
@@ -355,9 +358,8 @@ int grid::PreparePotentialField(grid *ParentGrid) {
 
   /* Clean up parent. */
 
-  if (direct_parent_pot != NULL) {
-    delete[] direct_parent_pot;
-  } else if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
+  // direct_parent_pot is owned and freed by ExchangeContext after callback completes.
+  if (direct_parent_pot == NULL && MyProcessorNumber != ParentGrid->ProcessorNumber) {
     delete[] ParentGrid->PotentialField;
     ParentGrid->PotentialField = NULL;
   }

@@ -13,6 +13,22 @@ endif()
 # MPI Dependency
 if (ENZO_USE_MPI)
     find_package(MPI REQUIRED COMPONENTS C CXX Fortran)
+    include(CheckCXXSourceCompiles)
+    set(_enzo_saved_req_libs "${CMAKE_REQUIRED_LIBRARIES}")
+    set(CMAKE_REQUIRED_LIBRARIES MPI::MPI_CXX)
+    check_cxx_source_compiles("
+#include <mpi.h>
+#if !defined(MPI_VERSION) || MPI_VERSION < 3
+#error \"Enzo requires MPI-3 or newer (MPI_VERSION >= 3)\"
+#endif
+int main() { return 0; }
+" ENZO_HAVE_MPI3)
+    set(CMAKE_REQUIRED_LIBRARIES "${_enzo_saved_req_libs}")
+    if (NOT ENZO_HAVE_MPI3)
+        message(FATAL_ERROR
+            "Enzo requires an MPI-3 or newer library (MPI_VERSION >= 3). "
+            "Set -DENZO_USE_MPI=OFF to build without MPI.")
+    endif()
 endif()
 
 # OpenMP Dependency

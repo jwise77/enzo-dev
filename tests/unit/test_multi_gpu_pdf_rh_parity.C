@@ -65,6 +65,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
 #include "DebugTools.h"
@@ -161,7 +162,7 @@ void InitGlobals() {
 #ifdef USE_MPI
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-  CommunicationReceiveCallType[0] = 0;
+  enzo::mpi::ExchangeContext::global().reset_receives();
 #endif
 }
 

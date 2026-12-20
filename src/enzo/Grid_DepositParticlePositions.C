@@ -40,6 +40,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoParticleSlabLayout.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -50,6 +51,8 @@
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "EnzoCICPrimitives.h"
 
 /* function prototypes */
@@ -67,6 +70,22 @@ Real DepositParticleMaximumParticleMass = 0;
 #ifdef _OPENMP
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
+
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals
+// stable inside grid::DepositParticlePositions (avoids dropped target kernels).
+void post_deposit_particles_receive(MPI_Request req, Real *buf, grid *self, grid *target_grid,
+                                    FLOAT deposit_time, int deposit_field) {
+  enzo::mpi::post_grid_receive(
+      req, enzo::mpi::SendRecvSlab::from_typed(buf), self, target_grid, 3,
+      /*parallel_safe=*/true,
+      [self, target_grid, deposit_time, deposit_field](fluxes **[], int[], TopGridData *) -> int {
+        return self->DepositParticlePositions(target_grid, deposit_time, deposit_field);
+      });
+}
+}  // namespace
+#endif /* USE_MPI */
 
 int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int DepositField) {
   /* Return if this doesn't concern us. */
@@ -209,7 +228,8 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
 
 #ifdef USE_MPI
     if (CommunicationDirection == COMMUNICATION_RECEIVE)
-      DepositFieldPointer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      DepositFieldPointer =
+          static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     else {
       DepositFieldPointer = new Real[size];
       if (MyProcessorNumber == ProcessorNumber)
@@ -586,16 +606,6 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
   if (ProcessorNumber != TargetGrid->ProcessorNumber) {
 #ifdef USE_MPI
 
-    /* If posting a receive, then record details of call. */
-
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-      CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-      CommunicationReceiveGridTwo[CommunicationReceiveIndex] = TargetGrid;
-      CommunicationReceiveCallType[CommunicationReceiveIndex] = 3;
-      CommunicationReceiveArgument[0][CommunicationReceiveIndex] = DepositTime;
-      CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = DepositField;
-    }
-
     MPI_Status status;
     MPI_Datatype DataType = enzo::mpi_type<Real>();
     int Count = size;
@@ -615,12 +625,11 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
 
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
         CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+      MPI_Request req = MPI_REQUEST_NULL;
       MPI_Irecv(DepositFieldPointer, Count, DataType, Source, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
-                CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = DepositFieldPointer;
-      CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-          CommunicationReceiveCurrentDependsOn;
-      CommunicationReceiveIndex++;
+                &req);
+      post_deposit_particles_receive(req, DepositFieldPointer, this, TargetGrid, DepositTime,
+                                     DepositField);
     }
 
     CommunicationTime += ReturnWallTime() - time1;
@@ -680,7 +689,9 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
           }
       }
 
-      delete[] DepositFieldPointer;
+      if (CommunicationDirection != COMMUNICATION_RECEIVE) {
+        delete[] DepositFieldPointer;
+      }
 
     }  // end: if (MyProcessorNumber == TargetGrid->ProcessorNumber)
 
@@ -959,48 +970,22 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     recv_spans.push_back({kv.first, peer_off, total_recv_elems - peer_off});
   }
 
-  const bool usm = enzo::target::unified_memory_compiled();
-  const std::size_t send_bytes = total_send_elems * sizeof(Real);
-  const std::size_t recv_bytes = total_recv_elems * sizeof(Real);
-  Real *h_send = nullptr;
-  Real *d_send = nullptr;
-  Real *h_recv = nullptr;
-  Real *d_recv = nullptr;
 #ifdef USE_MPI
-  constexpr int kDepPartTag = MPI_SENDREGION_TAG + 75;
+  constexpr int kDepPartTag = enzo::mpi::Tag::kDepositParticleMass;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
   std::vector<MPI_Request> requests;
-  requests.reserve(send_spans.size() + recv_spans.size());
-
-  if (recv_bytes > 0) {
-    h_recv = static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes));
-    d_recv = usm ? h_recv : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
-    for (const auto &sp : recv_spans) {
-      if (sp.count == 0)
-        continue;
-      MPI_Request req = MPI_REQUEST_NULL;
-      Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-          (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
-#else
-          h_recv + sp.offset;
-#endif
-      MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kDepPartTag, MPI_COMM_WORLD,
-                &req);
-      requests.push_back(req);
-    }
-  }
 
   /* Deposit cross-rank descendant particles directly into GPU send super-buffer. */
-  if (send_bytes > 0) {
-    h_send = static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes));
-    d_send = usm ? h_send : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes));
-    enzo::device_pool::zero_device_slab(d_send, send_bytes);
+  if (send_slab.bytes() > 0) {
+    enzo::device_pool::zero_device_slab(send_slab.device_ptr(), send_slab.bytes());
     std::size_t off = 0;
     for (const auto &kv : send_by_peer) {
       for (const RawRemoteDep &rd : kv.second) {
         DppPairDesc pd{};
-        if (make_pair_desc(rd.src, rd.tg, rd.TimeMidStep, d_send + off, rd.Dim, rd.LeftEdge, pd)) {
+        if (make_pair_desc(rd.src, rd.tg, rd.TimeMidStep, send_slab.device_ptr() + off, rd.Dim,
+                           rd.LeftEdge, pd)) {
           const int pidx = static_cast<int>(h_send_pairs.size());
           h_send_pairs.push_back(pd);
           enzo::batch::append_batch_tiles(h_send_ptiles, static_cast<std::int32_t>(pidx),
@@ -1035,27 +1020,10 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
             }
           });
     }
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kGravMassParticles);
-    }
-#endif
-    for (const auto &sp : send_spans) {
-      if (sp.count == 0)
-        continue;
-      MPI_Request req = MPI_REQUEST_NULL;
-      Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
-#else
-          h_send + sp.offset;
-#endif
-      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kDepPartTag, MPI_COMM_WORLD,
-                &req);
-      requests.push_back(req);
-    }
+    send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMassParticles);
   }
+  enzo::mpi::post_peer_spans_p2p_async(send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(),
+                                       recv_spans, mpi_real, kDepPartTag, MPI_COMM_WORLD, requests);
 #endif
 
   /* Overlap local GPU zero + particle deposit while MPI messages are in flight. */
@@ -1110,13 +1078,8 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
-  if (!h_recv_tiles.empty() && recv_bytes > 0) {
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kGravMassParticles);
-    }
-#endif
+  if (!h_recv_tiles.empty() && recv_slab.bytes() > 0) {
+    recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kGravMassParticles);
     enzo::staging::StagingPack rpack;
     const auto s_ra = rpack.reserve(h_recv_adds);
     const auto s_rt = rpack.reserve(h_recv_tiles);
@@ -1126,7 +1089,7 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     rpack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_ra = rpack.device_ptr(s_ra);
     const auto *d_rt = rpack.device_ptr(s_rt);
-    const Real *in_buf = d_recv;
+    const Real *in_buf = recv_slab.device_ptr();
     enzo::batch::for_each_tiled_batch<256>(
         d_rt, h_recv_tiles.size(),
         [d_ra, in_buf](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
@@ -1154,16 +1117,6 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
   }
 #endif
 
-  if (!usm) {
-    if (d_send != nullptr)
-      enzo::device_pool::free_device_slab(d_send, send_bytes);
-    if (d_recv != nullptr)
-      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
-  }
-  if (h_send != nullptr)
-    enzo::device_pool::free_host_slab(h_send, send_bytes);
-  if (h_recv != nullptr)
-    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
   return true;
 }
 

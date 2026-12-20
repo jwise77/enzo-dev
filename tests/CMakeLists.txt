@@ -170,6 +170,30 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_mpi3_comm unit/test_mpi3_comm.C)
+target_link_libraries(test_mpi3_comm PRIVATE enzo_lib)
+add_test(NAME test_mpi3_comm COMMAND test_mpi3_comm)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_mpi3_comm_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_mpi3_comm>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_mpi3_comm_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_mpi3_comm_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_mpi3_comm>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_mpi3_comm_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -184,6 +208,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_code_review_regressions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

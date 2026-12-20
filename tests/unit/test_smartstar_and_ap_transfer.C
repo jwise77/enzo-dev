@@ -53,6 +53,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
 #include "DebugTools.h"
@@ -117,7 +118,7 @@ void InitMinimalEnzoGlobals() {
 #ifdef USE_MPI
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-  CommunicationReceiveCallType[0] = 0;
+  enzo::mpi::ExchangeContext::global().reset_receives();
 #endif
 }
 
@@ -563,7 +564,7 @@ void TestCommunicationSendActiveParticles() {
       REQUIRE(src2.CommunicationSendActiveParticles(&dst2, 1, false) == SUCCESS);
       if (MyProcessorNumber == 1) {
         // Force receive 0 (src1 -> dst1) to wait until receive 1 (src2 -> dst2) completes first!
-        CommunicationReceiveDependsOn[0] = 1;
+        enzo::mpi::ExchangeContext::global().set_receive_depends_on(0, 1);
       }
 
       CommunicationDirection = COMMUNICATION_SEND;

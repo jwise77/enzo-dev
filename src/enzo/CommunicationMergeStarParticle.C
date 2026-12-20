@@ -35,6 +35,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "mpi/EnzoMpi.h"
 
 /* function prototypes */
 
@@ -49,10 +50,6 @@ int CheckMergeFlagList(ParticleEntry *List, const int &Size, int *Flag, const in
 int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
 Real ReturnCPUTime();
 double ReturnWallTime();
-
-#ifdef USE_MPI
-static MPI_Datatype MPI_ParticleEntry;
-#endif
 
 int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
   //printf("CommunicationMergeStarParticle running......................\n");
@@ -90,15 +87,8 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
   //     ParticlePartialList[i].Mass, ParticlePartialList[i].Position[0],
   //     ParticlePartialList[i].Velocity[0], ParticlePartialList[i].Attribute[0]);
 
-  static int FirstTimeCalled = TRUE;
-
-  /* define a MPI type for ParticleEntry */
-
-  if (FirstTimeCalled) {
-    MPI_Type_contiguous(sizeof(ParticleEntry), MPI_BYTE, &MPI_ParticleEntry);
-    MPI_Type_commit(&MPI_ParticleEntry);
-    FirstTimeCalled = FALSE;
-  }
+  /* Thread-safe registered MPI type for ParticleEntry. */
+  const MPI_Datatype MPI_ParticleEntry = enzo::mpi::contiguous_type<ParticleEntry>();
 
   /* communicate to get particle counts on every processory */
 

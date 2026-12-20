@@ -55,6 +55,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiAsyncRT.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
 
@@ -633,6 +634,61 @@ struct SubgridMarkerDeviceCache {
     }
   }
 };
+
+#ifdef USE_MPI
+template <typename UnpackFn, typename MergePausedFn, typename GatherFn>
+bool step_async_rt_transport(enzo::mpi::PhotonAsyncSession &session, PhotonPackageSoA &queue_a,
+                             const std::vector<RemotePhotonPacket> &outgoing_remote,
+                             const std::vector<int> &grids_with_paused, std::int32_t &any_err,
+                             bool source_clustering, UnpackFn &&unpack_pkt,
+                             MergePausedFn &&merge_local_paused, GatherFn &&gather_local_rays) {
+  queue_a.clear();
+  if (any_err == 0 && !outgoing_remote.empty()) {
+    session.post_outgoing(outgoing_remote);
+  }
+  session.poll_incoming(unpack_pkt);
+  if (any_err == 0) {
+    if (!queue_a.empty()) {
+      session.note_local_work();
+      return false;
+    }
+    if (source_clustering && !grids_with_paused.empty()) {
+      if (merge_local_paused() > 0) {
+        gather_local_rays(queue_a);
+        session.note_local_work();
+        return false;
+      }
+    }
+  }
+  bool done_transport = false;
+  for (;;) {
+    const bool has_work =
+        (any_err == 0) && (!queue_a.empty() || (source_clustering && !grids_with_paused.empty()));
+    const auto cs = session.step_consensus(has_work, any_err != 0 ? 1 : 0, unpack_pkt);
+    if (cs == enzo::mpi::ConsensusStatus::kDone) {
+      done_transport = true;
+      break;
+    }
+    if (cs == enzo::mpi::ConsensusStatus::kError) {
+      any_err = 1;
+      done_transport = true;
+      break;
+    }
+    if (any_err == 0 && (!queue_a.empty() || (source_clustering && !grids_with_paused.empty()))) {
+      break;
+    }
+  }
+  if (done_transport) {
+    return true;
+  }
+  if (queue_a.empty() && source_clustering && !grids_with_paused.empty()) {
+    if (merge_local_paused() > 0) {
+      gather_local_rays(queue_a);
+    }
+  }
+  return false;
+}
+#endif  // USE_MPI
 
 }  // namespace
 
@@ -1404,6 +1460,20 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *h_cnt_pinned = ctrl_pack.host_ptr(sl_cnt);
 
     // 6. Main MPI-hop + source-clustering loop on GPU
+#ifdef USE_MPI
+    const bool use_async_rt_gpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
+    enzo::mpi::PhotonAsyncSession rt_gpu_session;
+    auto unpack_gpu_async_pkt = [&](const GroupPhotonList &gp) {
+      enzo::mpi::unpack_remote_photon_packet(gp, Grids, nGrids, MyProcessorNumber,
+                                             RadiativeTransferSourceClustering != FALSE,
+                                             /*warn_invalid=*/false, g_queue_a, [&](int dfid) {
+                                               if (paused_grid_seen[dfid] == 0) {
+                                                 paused_grid_seen[dfid] = 1;
+                                                 grids_with_paused.push_back(dfid);
+                                               }
+                                             });
+    };
+#endif
     for (;;) {
       std::size_t n_active = g_queue_a.size();
 #ifdef BITWISE_IDENTICALITY
@@ -1568,7 +1638,11 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   (accum_pau_cap > 0 && static_cast<std::size_t>(accum_pau_cnt) + n_active >
                                             static_cast<std::size_t>(accum_pau_cap));
               if (rem_full || fin_full || pau_full) {
-                flush_accumulated_outputs();
+                if (aux_dirty) {
+                  flush_accumulated_outputs();
+                } else {
+                  reset_aux_counters();
+                }
                 const std::size_t need_aux = std::min<std::size_t>(
                     kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
                 ensure_aux_capacities(need_aux, accum_rem_cap, accum_fin_cap, accum_pau_cap);
@@ -1653,6 +1727,28 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
 
 #ifdef USE_MPI
+      if (use_async_rt_gpu) {
+        auto merge_local_paused_gpu = [&]() -> int {
+          int local_merges = 0;
+          if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
+            const std::size_t npg = grids_with_paused.size();
+            for (std::size_t pgi = 0; pgi < npg; pgi++) {
+              const int fid = grids_with_paused[pgi];
+              paused_grid_seen[fid] = 0;
+              local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
+            }
+            grids_with_paused.clear();
+          }
+          return local_merges;
+        };
+        if (step_async_rt_transport(rt_gpu_session, g_queue_a, outgoing_remote, grids_with_paused,
+                                    any_err, RadiativeTransferSourceClustering != FALSE,
+                                    unpack_gpu_async_pkt, merge_local_paused_gpu,
+                                    gather_local_rays)) {
+          break;
+        }
+        continue;
+      }
       if (NumberOfProcessors > 1) {
         int global_err = static_cast<int>(any_err);
         CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
@@ -1785,6 +1881,20 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   }
 
   /* Main MPI hop + source-clustering merge loop (tile buffers stay open!) */
+#ifdef USE_MPI
+  const bool use_async_rt_cpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
+  enzo::mpi::PhotonAsyncSession rt_cpu_session;
+  auto unpack_cpu_async_pkt = [&](const GroupPhotonList &gp) {
+    enzo::mpi::unpack_remote_photon_packet(gp, Grids, nGrids, MyProcessorNumber,
+                                           RadiativeTransferSourceClustering != FALSE,
+                                           /*warn_invalid=*/false, g_queue_a, [&](int dfid) {
+                                             if (paused_grid_seen[dfid] == 0) {
+                                               paused_grid_seen[dfid] = 1;
+                                               grids_with_paused.push_back(dfid);
+                                             }
+                                           });
+  };
+#endif
   for (;;) {
     std::size_t n_active = g_queue_a.size();
 
@@ -2547,6 +2657,35 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         ts.paused_out.clear();
       }
     }
+
+#ifdef USE_MPI
+    if (use_async_rt_cpu) {
+      auto merge_local_paused_cpu = [&]() -> int {
+        int local_merges = 0;
+        if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
+          const std::size_t npg = grids_with_paused.size();
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && npg > 1) reduction(+ : local_merges) \
+    schedule(dynamic, 1)
+#endif
+          for (std::size_t pgi = 0; pgi < npg; pgi++) {
+            const int fid = grids_with_paused[pgi];
+            paused_grid_seen[fid] = 0;
+            local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
+          }
+          grids_with_paused.clear();
+        }
+        return local_merges;
+      };
+      if (step_async_rt_transport(rt_cpu_session, g_queue_a, outgoing_remote, grids_with_paused,
+                                  any_err, RadiativeTransferSourceClustering != FALSE,
+                                  unpack_cpu_async_pkt, merge_local_paused_cpu,
+                                  gather_local_rays)) {
+        break;
+      }
+      continue;
+    }
+#endif
 
     if (any_err)
       break;

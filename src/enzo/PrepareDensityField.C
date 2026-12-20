@@ -928,7 +928,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
 #ifdef FAST_SIB
       if (use_gpu_pdf && enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(
-                             Grids, StartGrid, EndGrid, SiblingList, MetaData)) {
+                             Grids, StartGrid, EndGrid, SiblingList, MetaData, level)) {
         continue;
       }
 #endif

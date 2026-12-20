@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <vector>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -27,55 +28,31 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "mpi/EnzoMpi.h"
 void my_exit(int status);
 
 extern "C" std::int64_t FreeRealMem(char *name);
 
 int GetNodeFreeMemory(void) {
-  int i, j, k, l, m, n;
-  int err;
-
-  std::int64_t free;
-
-  int *actual_node;
-  int *node_input;
-  std::int64_t *free_input;
-  std::int64_t *actual_free;
-  double *freemem;
-
+  int i;
+  std::int64_t free = 0;
   char node_name[80];
 
-  int nt;
-  int id;
-  int nn;
-  int lname;
-  int node_number;
-  MPI_Datatype DataTypeEint = enzo::mpi_type<int>();
-  MPI_Datatype DataTypeI64 = enzo::mpi_type<std::int64_t>();
-
-  err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
-  if (err != 0) {
-    my_exit(EXIT_FAILURE);
-  }
-  err = MPI_Comm_rank(MPI_COMM_WORLD, &id);
-  if (err != 0) {
-    my_exit(EXIT_FAILURE);
-  }
-  err = MPI_Get_processor_name(node_name, &lname);
-  if (err != 0) {
-    my_exit(EXIT_FAILURE);
-  }
-
+  int nt = 0;
+  int id = 0;
+  int lname = 0;
+  int node_number = 0;
+  MPI_Comm_size(MPI_COMM_WORLD, &nt);
+  MPI_Comm_rank(MPI_COMM_WORLD, &id);
+  MPI_Get_processor_name(node_name, &lname);
   free = FreeRealMem(node_name);
 
 #ifdef DATASTAR
   sscanf(node_name, "ds%3d", &node_number);
 #endif
-
 #ifdef TERAGRID
   sscanf(node_name, "tg-c%3d", &node_number);
 #endif
-
 #ifdef SEABORG
   sscanf(node_name, "s%5d", &node_number);
 #endif
@@ -85,39 +62,19 @@ int GetNodeFreeMemory(void) {
 
   MPI_Barrier(MPI_COMM_WORLD);
 
-  freemem = new double[MAX_NUMBER_OF_NODES];
-  actual_node = new int[MAX_NUMBER_OF_NODES];
-  node_input = new int[MAX_NUMBER_OF_NODES];
-  actual_free = new std::int64_t[MAX_NUMBER_OF_NODES];
-  free_input = new std::int64_t[MAX_NUMBER_OF_NODES];
-
+  std::vector<int> actual_node(MAX_NUMBER_OF_NODES, 0);
+  std::vector<std::int64_t> actual_free(MAX_NUMBER_OF_NODES, 0);
   for (i = 0; i < MAX_NUMBER_OF_NODES; i++) {
     NodeMem[i] = 0.0;
     NodeMap[i] = 0;
-    actual_node[i] = 0;
-    node_input[i] = 0;
-    actual_free[i] = 0;
-    free_input[i] = 0;
-    freemem[i] = 0.0;
   }
 
-  //  Get a list of the actual node names to define properties
-  //  MAX_TASKS_PER_NODE is the number running in this job and NOT
-  //  necessarily the same as in the target job
-
-  nn = (nt - 1) / MAX_TASKS_PER_NODE + 1;
+  const int nn =
+      enzo::mpi::gather_node_info(node_number, free, actual_node.data(), actual_free.data(),
+                                  MAX_NUMBER_OF_NODES, MPI_COMM_WORLD);
 
   if (id == 0)
     enzo::print(stderr, "Number of nodes {}\n", nn);
-
-  if (id % MAX_TASKS_PER_NODE == 0) {
-    node_input[id / MAX_TASKS_PER_NODE] = node_number;
-    free_input[id / MAX_TASKS_PER_NODE] = free;
-  }
-
-  MPI_Allreduce(node_input, actual_node, nn, DataTypeEint, MPI_SUM, MPI_COMM_WORLD);
-
-  MPI_Allreduce(free_input, actual_free, nn, DataTypeI64, MPI_SUM, MPI_COMM_WORLD);
 
   for (i = 0; i < nn; i++) {
     NodeMem[i] = ((double)actual_free[i]) / 1024.0;
@@ -131,12 +88,6 @@ int GetNodeFreeMemory(void) {
     }
 
   MPI_Barrier(MPI_COMM_WORLD);
-
-  delete[] node_input;
-  delete[] free_input;
-  delete[] actual_node;
-  delete[] actual_free;
-  delete[] freemem;
 
   return SUCCESS;
 }

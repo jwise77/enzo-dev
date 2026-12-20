@@ -1,206 +1,49 @@
 /***********************************************************************
 /
-/  COMMUNICATION ROUTINE: BUFFERED SEND WITH SELF-BUFFERING
+/  COMMUNICATION ROUTINE: BUFFERED SEND (BACKED BY ExchangeContext)
 /
 /  written by: Greg Bryan
 /  date:       January, 2001
-/  modified1:
-/
-/  PURPOSE:
-/    A replacement for MPI_Bsend, this routine allocates a buffer if
-/     the BufferSize is non-negative and copies the data into that
-/     buffer (otherwise the inbuffer is used directly).
+/  modified1:  December, 2026 (dynamic ExchangeContext send arena)
 /
 ************************************************************************/
 
 #ifdef USE_MPI
 
 #include "mpi.h"
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
+#include <cstring>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(int status);
-/* Records the number of times we've been called. */
-
-static int CallCount = 0;
-
-/* Defines the number of calls to wait before scanning. */
-
-#define NUMBER_OF_CALLS_BETWEEN_SCANS 30
-
-/* The MPI Handle and buffer storage area. */
-
-#define MAX_NUMBER_OF_MPI_BUFFERS 200000
-
-static MPI_Request RequestHandle[MAX_NUMBER_OF_MPI_BUFFERS];
-static void *RequestBuffer[MAX_NUMBER_OF_MPI_BUFFERS];
-static void (*RequestDeleter[MAX_NUMBER_OF_MPI_BUFFERS])(void *);
-static int LastActiveIndex = -1;
-
-namespace {
-inline void release_request_slot(int i) noexcept {
-  if (RequestBuffer[i] != nullptr) {
-    if (RequestDeleter[i] != nullptr) {
-      RequestDeleter[i](RequestBuffer[i]);
-    } else {
-      delete[] static_cast<char *>(RequestBuffer[i]);
-    }
-    RequestBuffer[i] = nullptr;
-    RequestDeleter[i] = nullptr;
-  }
-}
-}  // namespace
-
-/* function prototypes */
+#include "mpi/EnzoMpiExchange.h"
 
 int CommunicationBufferPurge(void) {
-  //fprintf(stderr,"CCO p%" ISYM" LastActive %" ISYM"!\n", MyProcessorNumber, LastActiveIndex);
-
-  int i;
-  int RequestDone;
-  int stat;
-  MPI_Status Status;
-
-  int NewLastActiveIndex = -1;
-
-  for (i = 0; i < LastActiveIndex + 1; i++) {
-    if (RequestBuffer[i] != NULL) {
-      stat = MPI_Test(RequestHandle + i, &RequestDone, &Status);
-      if (stat != MPI_SUCCESS) {
-        ENZO_FAIL("");
-      }
-      if (RequestDone) {
-        /* If the request is done, deallocate associated buffer. */
-
-        //fprintf(stderr,"CCO p%" ISYM": mem- thread %" ISYM" finished\n",MyProcessorNumber, i);
-
-        release_request_slot(i);
-        //fprintf(stderr, "CBP buffer %" ISYM" released\n", i);
-
-      } else {
-        //fprintf(stderr,"CCO p%" ISYM": mem- thread %" ISYM" active\n",MyProcessorNumber, i);
-
-        NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
-        //fprintf(stderr, "CBP buffer %" ISYM" remains active\n", i);
-      }
-    }
-  }  // end: loop over request handles
-
-  LastActiveIndex = NewLastActiveIndex;
-
-  // if (BuffersPurged != 0)
-  // fprintf(stderr, "CBP %" ISYM": %" ISYM" buffers purged, %" ISYM" buffers remain active\n",
-  //                  MyProcessorNumber, BuffersPurged, BuffersActive);
-
-  return SUCCESS;
+  return enzo::mpi::ExchangeContext::global().purge_sends();
 }
 
 int CommunicationBufferedSendCancel(int Tag) {
-  /* Cancels all buffered sends with Tag */
-
-  int i;
-  int RequestDone, stat;
-  MPI_Status Status;
-  int NewLastActiveIndex = -1;
-
-  for (i = 0; i < LastActiveIndex + 1; i++) {
-    if (RequestBuffer[i] != NULL) {
-      stat = MPI_Test(RequestHandle + i, &RequestDone, &Status);
-      if (stat != MPI_SUCCESS)
-        ENZO_FAIL("Error in MPI_Test");
-      if (Status.MPI_TAG == Tag && !RequestDone) {
-        MPI_Cancel(RequestHandle + i);
-        MPI_Wait(RequestHandle + i, MPI_STATUS_IGNORE);
-        release_request_slot(i);
-      }  // ENDIF matching tag
-      else {
-        NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
-      }
-    }  // ENDIF RequestBuffer[i] != NULL
-  }  // ENDFOR requests
-
-  LastActiveIndex = NewLastActiveIndex;
-
-  return SUCCESS;
+  return enzo::mpi::ExchangeContext::global().cancel_sends_by_tag(Tag);
 }
 
 int CommunicationBufferedSendWithDeleter(void *buffer, int size, MPI_Datatype Type, int Target,
                                          int Tag, MPI_Comm CommWorld, int BufferSize,
                                          void (*deleter)(void *)) {
-  int i;
-  int RequestDone;
-  int stat;
-  MPI_Status Status;
-  void *buffer_send;
-
-  /* First, check to see if we should do a scan. */
-
-  if (++CallCount % NUMBER_OF_CALLS_BETWEEN_SCANS == 0) {
-    int NewLastActiveIndex = -1;
-    for (i = 0; i < LastActiveIndex + 1; i++) {
-      if (RequestBuffer[i] != NULL) {
-        stat = MPI_Test(RequestHandle + i, &RequestDone, &Status);
-        if (stat != MPI_SUCCESS) {
-          ENZO_FAIL("");
-        }
-        if (RequestDone) {
-          /* If the request is done, deallocate associated buffer. */
-
-          release_request_slot(i);
-
-        } else
-          NewLastActiveIndex = enzo::max(i, NewLastActiveIndex);
-      }
-    }  // end: loop over request handles
-  }
-
-  /* If necessary, allocate buffer. */
-
+  enzo::mpi::SendRecvSlab slab;
   if (BufferSize != BUFFER_IN_PLACE) {
-    buffer_send = new char[BufferSize];
-    memcpy(buffer_send, buffer, BufferSize);
-  } else
-    buffer_send = (void *)buffer;
-
-  /* Find open spot. */
-
-  int index = LastActiveIndex + 1;
-  for (i = 0; i < LastActiveIndex + 1; i++)
-    if (RequestBuffer[i] == NULL)
-      index = i;
-
-  /* Error check. */
-
-  if (index >= MAX_NUMBER_OF_MPI_BUFFERS - 1) {
-    enzo::print(stderr, "CommunicationBufferedSend: increase MAX_NUMBER_OF_MPI_BUFFERs\n");
-    exit(EXIT_FAILURE);
+    const std::size_t bytes = (BufferSize > 0) ? static_cast<std::size_t>(BufferSize) : 0;
+    slab = enzo::mpi::SendRecvSlab::alloc_host(bytes);
+    if (bytes > 0 && buffer != nullptr) {
+      std::memcpy(slab.data(), buffer, bytes);
+    }
+  } else if (deleter != nullptr) {
+    slab = enzo::mpi::SendRecvSlab::from_raw(buffer, 0, deleter);
+  } else {
+    slab = enzo::mpi::SendRecvSlab::from_typed<char>(static_cast<char *>(buffer));
   }
-
-  /* call MPI send and store handle. */
-
-  int Count = size;
-  int Dest = Target;
-  int Mtag = Tag;
-
-  stat = MPI_Isend(buffer_send, Count, Type, Dest, Mtag, CommWorld, RequestHandle + index);
-  if (stat != MPI_SUCCESS) {
-    ENZO_FAIL("");
-  }
-  // Uncommenting the next line can improve performance in some cases.
-  // MPI_Wait(RequestHandle+index, &Status);
-
-  /* Store buffer info. */
-
-  RequestBuffer[index] = buffer_send;
-  RequestDeleter[index] = (BufferSize == BUFFER_IN_PLACE) ? deleter : nullptr;
-  LastActiveIndex = enzo::max(LastActiveIndex, index);
-
-  return SUCCESS;
+  return enzo::mpi::ExchangeContext::global().post_send(std::move(slab), size, Type, Target, Tag,
+                                                        CommWorld);
 }
 
 int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target, int Tag,
@@ -218,7 +61,7 @@ int CommunicationBufferPurge(void) {
   return SUCCESS;
 }
 
-int CommunicationBufferedSendCancel(int Tag) {
+int CommunicationBufferedSendCancel([[maybe_unused]] int Tag) {
   return SUCCESS;
 }
 

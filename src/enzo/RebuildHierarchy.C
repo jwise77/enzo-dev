@@ -51,6 +51,8 @@ void InvalidateStarCache() noexcept;
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 /* function prototypes */
 
@@ -184,17 +186,25 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     MustCollectParticlesToLevelZero = FALSE;
   }
 
-  /* Calculate number of cells on each level */
+  /* Calculate number of cells on each level (overlap reduction with particle collection). */
 
   std::int64_t NumberOfCells[MAX_DEPTH_OF_HIERARCHY] = {0};
+  enzo::mpi::AsyncReduction<std::int64_t> ncells_red;
   if (SubgridSizeAutoAdjust == TRUE) {
+    std::int64_t LocalCells[MAX_DEPTH_OF_HIERARCHY] = {0};
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
-      NumberOfCells[i] = 0;
+      LocalCells[i] = 0;
       for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel)
         if (MyProcessorNumber == Temp->GridData->ReturnProcessorNumber())
-          NumberOfCells[i] += Temp->GridData->GetActiveSize();
+          LocalCells[i] += Temp->GridData->GetActiveSize();
     }
-    CommunicationAllSumValues(NumberOfCells, MAX_DEPTH_OF_HIERARCHY);
+#ifdef USE_MPI
+    ncells_red.start_allreduce(LocalCells, NumberOfCells, MAX_DEPTH_OF_HIERARCHY, MPI_SUM,
+                               MPI_COMM_WORLD);
+#else
+    for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++)
+      NumberOfCells[i] = LocalCells[i];
+#endif
   }
 
   tt0 = ReturnWallTime();
@@ -448,6 +458,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     /* 3) Rebuild all grids on this level and below.  Note: All the grids
           in LevelArray[level+] have been deleted. */
+
+    if (SubgridSizeAutoAdjust == TRUE) {
+      ncells_red.wait();
+    }
 
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
@@ -881,6 +895,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       since the rebuild does this as it goes). */
 
   if (MetaData->StaticHierarchy == TRUE) {
+    if (SubgridSizeAutoAdjust == TRUE) {
+      ncells_red.wait();
+    }
+
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
 
@@ -1021,6 +1039,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (G_TotalNumberOfStars > 0) {
     enzo::stars::InvalidateStarCache();
   }
+  enzo::mpi::invalidate_level_neighborhood_plans();
 #if defined(__GLIBC__) && defined(_OPENMP)
   if (level <= 1 && enzo_omp::max_threads() > 1) {
     static double last_trim_t = -1.0e30;

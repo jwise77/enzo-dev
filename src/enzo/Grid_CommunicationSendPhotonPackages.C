@@ -25,6 +25,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "CommunicationUtilities.h"
 #include "GroupPhotonList.h"
 
@@ -54,7 +55,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
   PhotonBuffer *buffer = NULL;
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (PhotonBuffer *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<PhotonBuffer *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
 #endif /* USE_MPI */
     buffer = new PhotonBuffer[FromNumber];
@@ -93,18 +94,16 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
 
     if (MyProcessorNumber == ToProcessor) {
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(buffer, Count, photon_buffer_type, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
-                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 15;
-        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = ToNumber;
-        CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = FromNumber;
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
-        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-            CommunicationReceiveCurrentDependsOn;
-        CommunicationReceiveIndex++;
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(buffer, Count, photon_buffer_type, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD, &req);
+        grid *self = this;
+        enzo::mpi::post_grid_receive(
+            req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, ToGrid, 15,
+            /*parallel_safe=*/false,
+            [self, ToGrid, ToNumber, FromNumber](fluxes **[], int[], TopGridData *) -> int {
+              return self->CommunicationSendPhotonPackages(ToGrid, MyProcessorNumber, ToNumber,
+                                                           FromNumber);
+            });
       }
 
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
@@ -133,7 +132,7 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
       ValidatePhotonPacketTime(1, ProcessorNumber, ToProcessor, idx, FromNumber,
                                dv.CurrentTime[out]);
     }
-    delete[] buffer;
+    enzo::mpi::delete_if_not_receive(buffer);
   }
 
   return SUCCESS;

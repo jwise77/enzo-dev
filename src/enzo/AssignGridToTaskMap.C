@@ -28,6 +28,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "mpi/EnzoMpi.h"
 void my_exit(int status);
 
 extern "C" std::int64_t FreeRealMem(char *name);
@@ -104,7 +105,6 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   int lname;
   int node_number;
   MPI_Datatype DataTypeEint = enzo::mpi_type<int>();
-  MPI_Datatype DataTypeI64 = enzo::mpi_type<std::int64_t>();
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
   if (err != 0) {
@@ -138,49 +138,37 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
 
   MPI_Barrier(MPI_COMM_WORLD);
 
-  //  Get a list of the actual node names to define properties
-  //  MAX_TASKS_PER_NODE is the number running in this job and NOT
-  //  necessarily the same as in the target job
+  //  Use MPI-3 Topology shared-memory node communicator and node-leader communicator
+  nn = enzo::mpi::gather_node_info(node_number, free, actual_node, actual_free, MAX_NUMBER_OF_NODES,
+                                   MPI_COMM_WORLD);
+  const auto &topo = enzo::mpi::Topology::ensure_initialized();
 
-  nn = (nt - 1) / MAX_TASKS_PER_NODE + 1;
-
-  int nnx = nt / MAX_TASKS_PER_NODE;
-  int nnr = nt % MAX_TASKS_PER_NODE;
-
-  nn = nnx;
-  if (nnr != 0)
-    nn = nnx + 1;
-
-  const int task_end = enzo::min((nn + 1) * MAX_TASKS_PER_NODE, int(MAX_NUMBER_OF_TASKS));
-  for (i = nn * MAX_TASKS_PER_NODE; i < task_end; i++) {
+  const int max_tpn = enzo::max(topo.node_size(), 1);
+  const int task_end = enzo::min((nn + 1) * max_tpn, int(MAX_NUMBER_OF_TASKS));
+  for (i = nn * max_tpn; i < task_end; i++) {
     task_node[i] = nn;
   }
 
   if (id == 0)
     enzo::print(stderr, "Number of nodes {}\n", nn);
 
-  if (id % MAX_TASKS_PER_NODE == 0) {
-    node_input[id / MAX_TASKS_PER_NODE] = node_number;
-    free_input[id / MAX_TASKS_PER_NODE] = free;
-  }
-
-  MPI_Allreduce(node_input, actual_node, nn, DataTypeEint, MPI_SUM, MPI_COMM_WORLD);
-
-  MPI_Allreduce(free_input, actual_free, nn, DataTypeI64, MPI_SUM, MPI_COMM_WORLD);
-
-  // Define node properties
-  // As long as the total number of freecpu[] is > nt this should work
-  // MPI tasks numbers are known for each node
-  // Make a table of MPI tasks owned by each node
+  // Define node properties from actual MPI-3 node communicator membership
+  std::vector<int> rank_node_id(static_cast<std::size_t>(nt), 0);
+  const int my_node_id = topo.node_id();
+  MPI_Allgather(&my_node_id, 1, DataTypeEint, rank_node_id.data(), 1, DataTypeEint, MPI_COMM_WORLD);
 
   for (n = 0; n < nn; n++) {
-    tasks_per_node[n] = MAX_TASKS_PER_NODE;
-    freecpu[n] = tasks_per_node[n];
+    tasks_per_node[n] = 0;
     freemem[n] = ((double)actual_free[n]) / 1024.0;
-
-    for (j = n * MAX_TASKS_PER_NODE; j < enzo::min((n + 1) * MAX_TASKS_PER_NODE, nt); j++) {
-      task_table[n][j - n * MAX_TASKS_PER_NODE] = j;
+  }
+  for (j = 0; j < nt; j++) {
+    const int nid = rank_node_id[static_cast<std::size_t>(j)];
+    if (nid >= 0 && nid < nn && tasks_per_node[nid] < MAX_TASKS_PER_NODE) {
+      task_table[nid][tasks_per_node[nid]++] = j;
     }
+  }
+  for (n = 0; n < nn; n++) {
+    freecpu[n] = tasks_per_node[n];
   }
 
   if (id == 0)
@@ -189,7 +177,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
                   "Logical Node {:3d}  Actual Node {:5d}  Initial Memory {:6.2f}  Present Memory "
                   "{:6.2f} : ",
                   n, actual_node[n], NodeMem[n], freemem[n]);
-      for (j = 0; j < MAX_TASKS_PER_NODE; j++) {
+      for (j = 0; j < tasks_per_node[n]; j++) {
         enzo::print(stderr, " {:4d}", task_table[n][j]);
       }
       enzo::print(stderr, "\n");
@@ -202,7 +190,6 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
       my_exit(EXIT_FAILURE);
     }
     freemem[n] = NodeMem[n];
-    tasks_per_node[n] = MAX_TASKS_PER_NODE;
     freecpu[n] = tasks_per_node[n];
   }
 

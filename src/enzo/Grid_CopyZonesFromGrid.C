@@ -40,6 +40,7 @@
 #include "EnzoExec.h"
 #include "EnzoGravXrank.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -47,6 +48,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, int *dim1, int *dim2, int *dim3,
                                         int *sdim1, int *sdim2, int *sdim3, int *ddim1, int *ddim2,
@@ -365,46 +368,15 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
   }
 
-  const bool usm = enzo::target::unified_memory_compiled();
-  const std::size_t send_bytes = total_send * sizeof(Real);
-  const std::size_t recv_bytes = total_recv * sizeof(Real);
-  Real *h_send = (send_bytes > 0)
-                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
-                     : nullptr;
-  Real *d_send =
-      (send_bytes > 0)
-          ? (usm ? h_send : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
-          : nullptr;
-  Real *h_recv = (recv_bytes > 0)
-                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
-                     : nullptr;
-  Real *d_recv =
-      (recv_bytes > 0)
-          ? (usm ? h_recv : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
-          : nullptr;
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true);
 
-  constexpr int kCopyOldTag = MPI_SENDREGION_TAG + 81;
+  constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   std::vector<MPI_Request> requests;
-  requests.reserve(send_spans.size() + recv_spans.size());
 
-  // 1) Post 1 MPI_Irecv per peer rank.
-  for (const auto &sp : recv_spans) {
-    if (sp.count == 0)
-      continue;
-    MPI_Request req = MPI_REQUEST_NULL;
-    Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
-#else
-        h_recv + sp.offset;
-#endif
-    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCopyOldTag, MPI_COMM_WORLD, &req);
-    requests.push_back(req);
-  }
-
-  // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H + 1 MPI_Isend per peer.
-  if (!h_ptiles.empty() && send_bytes > 0) {
+  // 1) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
+  if (!h_ptiles.empty() && send_slab.bytes() > 0) {
     enzo::staging::StagingPack ppack;
     const auto s_p = ppack.reserve(h_packs);
     const auto s_t = ppack.reserve(h_ptiles);
@@ -414,7 +386,7 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_p = ppack.device_ptr(s_p);
     const auto *d_t = ppack.device_ptr(s_t);
-    Real *out_buf = d_send;
+    Real *out_buf = send_slab.device_ptr();
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_ptiles.size(),
         [d_p, out_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
@@ -433,27 +405,12 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
                 pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
           }
         });
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kBaryons);
-    }
-#endif
-    for (const auto &sp : send_spans) {
-      if (sp.count == 0)
-        continue;
-      MPI_Request req = MPI_REQUEST_NULL;
-      Real *ptr =
-#ifdef ENZO_GPU_AWARE_MPI
-          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
-#else
-          h_send + sp.offset;
-#endif
-      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCopyOldTag, MPI_COMM_WORLD,
-                &req);
-      requests.push_back(req);
-    }
+    send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
   }
+
+  // 2) Post coalesced P2P receive/send requests.
+  enzo::mpi::post_peer_spans_p2p_async(send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(),
+                                       recv_spans, mpi_real, kCopyOldTag, MPI_COMM_WORLD, requests);
 
   // 3) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {
@@ -464,13 +421,8 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
-  if (!h_utiles.empty() && recv_bytes > 0) {
-#ifndef ENZO_GPU_AWARE_MPI
-    if (!usm) {
-      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kBaryons);
-    }
-#endif
+  if (!h_utiles.empty() && recv_slab.bytes() > 0) {
+    recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     enzo::staging::StagingPack upack;
     const auto s_u = upack.reserve(h_unpacks);
     const auto s_t = upack.reserve(h_utiles);
@@ -480,7 +432,7 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     upack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_u = upack.device_ptr(s_u);
     const auto *d_t = upack.device_ptr(s_t);
-    const Real *in_buf = d_recv;
+    const Real *in_buf = recv_slab.device_ptr();
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_utiles.size(),
         [d_u, in_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
@@ -500,17 +452,6 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
           }
         });
   }
-
-  if (!usm) {
-    if (d_send != nullptr)
-      enzo::device_pool::free_device_slab(d_send, send_bytes);
-    if (d_recv != nullptr)
-      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
-  }
-  if (h_send != nullptr)
-    enzo::device_pool::free_host_slab(h_send, send_bytes);
-  if (h_recv != nullptr)
-    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
 #else
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
@@ -829,12 +770,11 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
-      MyProcessorNumber == ProcessorNumber) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = OtherGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 2;
-    for (dim = 0; dim < GridRank; dim++)
-      CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = EdgeOffset[dim];
+      ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    enzo::mpi::stage_grid_edge_offset_receive(
+        this, OtherGrid, EdgeOffset, GridRank, 2, /*parallel_safe=*/true,
+        /*g2_readonly=*/(!UseMHDCT && ShearingBoundaryDirection == -1),
+        [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyZonesFromGrid(o, eo); });
   }
 #endif /* USE_MPI */
 
@@ -850,8 +790,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
 #ifdef USE_MPI
     if (!isShearing && !UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
-      direct_recv_buf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+      direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     } else
 #endif
     {
@@ -987,7 +926,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           });
         }
       }
-      delete[] direct_recv_buf;
+      // direct_recv_buf is owned and freed by ExchangeContext after callback completes.
     } else {
       if (enzo::target::gpu_active()) {
         if (direct_recv_buf == NULL && OtherGrid->ProcessorNumber == MyProcessorNumber) {
@@ -1007,7 +946,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
                                 GridDimension + 2, StartOther, StartOther + 1, StartOther + 2,
                                 Start, Start + 1, Start + 2);
       }
-      delete[] direct_recv_buf;
+      // direct_recv_buf is owned and freed by ExchangeContext after callback completes.
     }
   }
 

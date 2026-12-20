@@ -29,6 +29,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   //  return SUCCESS;
@@ -105,12 +106,12 @@ int grid::CopyOverlappingMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
-      MyProcessorNumber == ProcessorNumber) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = OtherGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 8;
-    for (dim = 0; dim < GridRank; dim++)
-      CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = EdgeOffset[dim];
+      ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    enzo::mpi::stage_grid_edge_offset_receive(this, OtherGrid, EdgeOffset, GridRank, 8,
+                                              /*parallel_safe=*/true, /*g2_readonly=*/false,
+                                              [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) {
+                                                return s->CopyOverlappingMassField(o, eo);
+                                              });
   }
 #endif /* USE_MPI */
 

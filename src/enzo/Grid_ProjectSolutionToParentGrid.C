@@ -35,6 +35,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "fortran.def"
 
 /* function prototypes */
@@ -720,10 +721,15 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     }
 
 #ifdef USE_MPI
-    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-      CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-      CommunicationReceiveGridTwo[CommunicationReceiveIndex] = &ParentGrid;
-      CommunicationReceiveCallType[CommunicationReceiveIndex] = 12;
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+        MyProcessorNumber == ParentGrid.ProcessorNumber) {
+      grid *self = this;
+      grid *parent_ptr = &ParentGrid;
+      enzo::mpi::stage_grid_receive(self, parent_ptr, 12, /*parallel_safe=*/true,
+                                    /*g2_readonly=*/false,
+                                    [self, parent_ptr](fluxes **[], int[], TopGridData *) -> int {
+                                      return self->ProjectSolutionToParentGrid(*parent_ptr);
+                                    });
     }
 #endif /* USE_MPI */
 

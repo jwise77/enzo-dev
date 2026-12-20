@@ -1,0 +1,208 @@
+/***********************************************************************
+/
+/  MPI-3 NBX SPARSE DYNAMIC EXCHANGE (Hoefler-Siebert-Lumsdaine)
+/
+/  PURPOSE:
+/    Replaces O(P) MPI_Alltoall + MPI_Alltoallv metadata exchanges with:
+/      - MPI_Issend to non-empty peers (chunked below INT_MAX)
+/      - MPI_Improbe + MPI_Mrecv dynamic receive sizing
+/      - MPI_Ibarrier termination detection
+/    Honors ENZO_MPI_SPARSE_MODE=nbx|alltoall (default nbx) for A/B tests.
+/
+************************************************************************/
+
+#ifndef ENZO_MPI_SPARSE_NBX_H_
+#define ENZO_MPI_SPARSE_NBX_H_
+
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <vector>
+
+#include "ErrorExceptions.h"
+#include "mpi/EnzoMpi.h"
+
+namespace enzo::mpi {
+
+inline bool sparse_nbx_enabled() noexcept {
+  return !env_equals("ENZO_MPI_SPARSE_MODE", "alltoall");
+}
+
+#ifdef USE_MPI
+// Exchanges sparse per-peer vectors of trivially-copyable T.
+// on_receive_chunk(int src_rank, const T *data, std::size_t count) is called
+// for each arrived message chunk.
+template <typename T, typename RecvFn>
+void SparseExchangeNBX(const std::map<int, std::vector<T>> &peer_send_buffers, int tag,
+                       MPI_Comm comm, RecvFn &&on_receive_chunk,
+                       std::size_t chunk_limit = kLargeChunkLimit, int force_mode = -1) {
+  int rank = 0;
+  int size = 1;
+  MPI_Comm_rank(comm, &rank);
+  MPI_Comm_size(comm, &size);
+  if (size <= 1) {
+    return;
+  }
+
+  const MPI_Datatype dtype = contiguous_type<T>();
+  const std::size_t eff_limit = (chunk_limit > 0) ? chunk_limit : kLargeChunkLimit;
+  const bool use_nbx = (force_mode >= 0) ? (force_mode != 0) : sparse_nbx_enabled();
+
+  if (!use_nbx) {
+    // Classic Alltoall + chunked P2P fallback for A/B comparison.
+    std::vector<std::uint64_t> send_cnt(static_cast<std::size_t>(size), 0);
+    std::vector<std::uint64_t> recv_cnt(static_cast<std::size_t>(size), 0);
+    for (const auto &kv : peer_send_buffers) {
+      if (kv.first >= 0 && kv.first < size && kv.first != rank && !kv.second.empty()) {
+        send_cnt[static_cast<std::size_t>(kv.first)] = static_cast<std::uint64_t>(kv.second.size());
+      }
+    }
+    MPI_Alltoall(send_cnt.data(), 1, MPI_UINT64_T, recv_cnt.data(), 1, MPI_UINT64_T, comm);
+
+    std::vector<std::vector<T>> recv_bufs(static_cast<std::size_t>(size));
+    std::vector<MPI_Request> reqs;
+    for (int r = 0; r < size; ++r) {
+      const std::size_t rc = static_cast<std::size_t>(recv_cnt[static_cast<std::size_t>(r)]);
+      if (rc > 0) {
+        recv_bufs[static_cast<std::size_t>(r)].resize(rc);
+        irecv_large(recv_bufs[static_cast<std::size_t>(r)].data(), rc, dtype, r, tag, comm, reqs,
+                    eff_limit);
+      }
+    }
+    for (const auto &kv : peer_send_buffers) {
+      if (kv.first >= 0 && kv.first < size && kv.first != rank && !kv.second.empty()) {
+        isend_large(kv.second.data(), kv.second.size(), dtype, kv.first, tag, comm, reqs,
+                    eff_limit);
+      }
+    }
+    if (!reqs.empty()) {
+      MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+    }
+    for (int r = 0; r < size; ++r) {
+      const auto &rb = recv_bufs[static_cast<std::size_t>(r)];
+      if (!rb.empty()) {
+        on_receive_chunk(r, rb.data(), rb.size());
+      }
+    }
+    return;
+  }
+
+  // Hoefler-Siebert-Lumsdaine NBX: Issend + Improbe/Mrecv + Ibarrier.
+  std::vector<MPI_Request> send_reqs;
+  for (const auto &kv : peer_send_buffers) {
+    const int dst = kv.first;
+    const auto &vec = kv.second;
+    if (dst < 0 || dst >= size || dst == rank || vec.empty()) {
+      continue;
+    }
+    std::size_t off = 0;
+    while (off < vec.size()) {
+      const std::size_t chunk = (vec.size() - off > eff_limit) ? eff_limit : (vec.size() - off);
+      MPI_Request req = MPI_REQUEST_NULL;
+      const int rc =
+          MPI_Issend(vec.data() + off, enzo::mpi_count(chunk), dtype, dst, tag, comm, &req);
+      if (rc != MPI_SUCCESS) {
+        ENZO_FAIL("SparseExchangeNBX: MPI_Issend failed.\n");
+      }
+      send_reqs.push_back(req);
+      off += chunk;
+    }
+  }
+
+  std::vector<T> recv_tmp;
+  auto poll_incoming = [&]() {
+    poll_improbe_mrecv<T>(MPI_ANY_SOURCE, tag, comm, dtype, recv_tmp, on_receive_chunk);
+  };
+
+  std::size_t active_sends = send_reqs.size();
+  std::vector<int> done_indices(send_reqs.size());
+  while (active_sends > 0) {
+    poll_incoming();
+    int outcount = 0;
+    const int rc = MPI_Testsome(static_cast<int>(send_reqs.size()), send_reqs.data(), &outcount,
+                                done_indices.data(), MPI_STATUSES_IGNORE);
+    if (rc != MPI_SUCCESS) {
+      ENZO_FAIL("SparseExchangeNBX: MPI_Testsome failed.\n");
+    }
+    if (outcount != MPI_UNDEFINED && outcount > 0) {
+      active_sends -= static_cast<std::size_t>(outcount);
+    }
+  }
+
+  MPI_Request barrier_req = MPI_REQUEST_NULL;
+  if (MPI_Ibarrier(comm, &barrier_req) != MPI_SUCCESS) {
+    ENZO_FAIL("SparseExchangeNBX: MPI_Ibarrier failed.\n");
+  }
+  int done = 0;
+  while (!done) {
+    poll_incoming();
+    if (MPI_Test(&barrier_req, &done, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
+      ENZO_FAIL("SparseExchangeNBX: MPI_Test on barrier failed.\n");
+    }
+  }
+}
+
+template <typename T>
+inline void SparseExchangeNBXCollect(const std::map<int, std::vector<T>> &peer_send_buffers,
+                                     int tag, MPI_Comm comm, std::vector<T> &recv_out,
+                                     std::size_t chunk_limit = kLargeChunkLimit,
+                                     int force_mode = -1) {
+  SparseExchangeNBX<T>(
+      peer_send_buffers, tag, comm,
+      [&](int /*src*/, const T *data, std::size_t count) {
+        recv_out.insert(recv_out.end(), data, data + count);
+      },
+      chunk_limit, force_mode);
+}
+
+// Single-pass O(N) bucketing by item.proc (preserving self-targeted entries
+// locally) + SparseExchangeNBXCollect + final sort. Eliminates caller pre-sort
+// bugs where cmp_grid() broke contiguous NumberToMove[proc] slices.
+template <typename T, typename Cmp>
+inline std::size_t share_items_by_proc(const int *number_to_move, int nprocs, int my_proc,
+                                       T *send_list, int &num_recvs, T *&shared_list, int tag,
+                                       MPI_Comm comm, Cmp sort_cmp) {
+  int total_to_move = 0;
+  for (int proc = 0; proc < nprocs; ++proc) {
+    total_to_move += number_to_move[proc];
+  }
+
+  shared_list = nullptr;
+  if (nprocs <= 1) {
+    num_recvs = total_to_move;
+    shared_list = send_list;
+    std::sort(shared_list, shared_list + num_recvs, sort_cmp);
+    return static_cast<std::size_t>(num_recvs);
+  }
+
+  std::map<int, std::vector<T>> peer_sends;
+  std::vector<T> recv_items;
+  for (int i = 0; i < total_to_move; ++i) {
+    const int dst = send_list[i].proc;
+    if (dst == my_proc) {
+      recv_items.push_back(send_list[i]);
+    } else if (dst >= 0 && dst < nprocs) {
+      peer_sends[dst].push_back(send_list[i]);
+    }
+  }
+
+  SparseExchangeNBXCollect<T>(peer_sends, tag, comm, recv_items);
+
+  num_recvs = static_cast<int>(recv_items.size());
+  shared_list = new T[num_recvs];
+  if (num_recvs > 0) {
+    std::copy(recv_items.begin(), recv_items.end(), shared_list);
+  }
+  std::sort(shared_list, shared_list + num_recvs, sort_cmp);
+  return recv_items.size();
+}
+#endif  // USE_MPI
+
+}  // namespace enzo::mpi
+
+#endif  // ENZO_MPI_SPARSE_NBX_H_

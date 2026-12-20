@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
@@ -83,10 +84,12 @@ int grid::InterpolateAccelerations(grid *FromGrid) {
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
-      ProcessorNumber != FromGrid->ProcessorNumber) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = FromGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 10;
+      ProcessorNumber != FromGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    grid *self = this;
+    enzo::mpi::stage_grid_receive(self, FromGrid, 10, /*parallel_safe=*/true, /*g2_readonly=*/false,
+                                  [self, FromGrid](fluxes **[], int[], TopGridData *) -> int {
+                                    return self->InterpolateAccelerations(FromGrid);
+                                  });
   }
 #endif /* USE_MPI */
 

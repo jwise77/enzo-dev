@@ -26,6 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
@@ -167,12 +168,11 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-    /* Receive the data and sum it */
+    /* Receive the data and sum it (buffer owned and freed by ExchangeContext). */
 
-    buffer = CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     for (i = 0; i < size; i++)
       ParticleMassFlaggingField[i] += buffer[i];
-    delete[] buffer;
 
   }  // ENDIF receive
 
@@ -182,24 +182,17 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
     Count = size;
     for (proc = 0; proc < NumberOfSends; proc++) {
       Source = SendProcs[proc];
-      //      printf("----> SetPMFlag[P%" ISYM"/%" ISYM"]: "
-      //	     "posting receive for %" ISYM" floats, coming from P%" ISYM".\n",
-      //	     MyProcessorNumber, ProcessorNumber, size, Source);
 
       if (Source >= StartProc && Source < EndProc) {
         buffer = new Real[size];
-        MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD,
-                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = NULL;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 13;
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = buffer;
-        //	CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = StartProc;
-        //	CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = EndProc;
-        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-            CommunicationReceiveCurrentDependsOn;
-        CommunicationReceiveIndex++;
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, &req);
+        grid *self = this;
+        enzo::mpi::post_grid_receive(req, enzo::mpi::SendRecvSlab::from_typed(buffer), self,
+                                     nullptr, 13, /*parallel_safe=*/true,
+                                     [self](fluxes **[], int[], TopGridData *) -> int {
+                                       return self->SetParticleMassFlaggingField();
+                                     });
       }  // ENDIF inside processor range
 
     }  // ENDFOR processors

@@ -239,12 +239,12 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
 
 #ifdef FAST_SIB
         if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(
-                Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, true)) {
+                Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, true, level)) {
           continue;
         }
 #else
-        if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(Grids, StartGrid, EndGrid, nullptr,
-                                                                NumberOfGrids, MetaData, false)) {
+        if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(
+                Grids, StartGrid, EndGrid, nullptr, NumberOfGrids, MetaData, false, level)) {
           continue;
         }
 #endif

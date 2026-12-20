@@ -31,13 +31,10 @@
 #include "Grid.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
-
-#ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
-static MPI_Datatype ParticleDataType;
-#endif /* USE_MPI */
 
 void my_exit(int status);
 
@@ -74,7 +71,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
 
   particle_data *buffer = NULL;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (particle_data *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<particle_data *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
     buffer = new particle_data[TransferSize];
 
@@ -134,20 +131,10 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
 
   if (ProcessorNumber != ToProcessor) {
     MPI_Status status;
-    int PCount, Count = TransferSize;
+    int Count = TransferSize;
     int Source = ProcessorNumber;
     int Dest = ToProcessor;
-    int stat;
-
-    if (FirstTimeCalled) {
-      PCount = sizeof(particle_data);
-      //  fprintf(stderr, "Size of ParticleMoveList %" ISYM"\n", Count);
-      stat = MPI_Type_contiguous(PCount, MPI_BYTE, &ParticleDataType);
-      stat |= MPI_Type_commit(&ParticleDataType);
-      if (stat != MPI_SUCCESS)
-        ENZO_FAIL("");
-      FirstTimeCalled = FALSE;
-    }
+    const MPI_Datatype ParticleDataType = enzo::mpi::contiguous_type<particle_data>();
 
 #ifdef MPI_INSTRUMENTATION
     starttime = MPI_Wtime();
@@ -159,24 +146,17 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
 
     if (MyProcessorNumber == ToProcessor) {
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(buffer, Count, ParticleDataType, Source, MPI_SENDPART_TAG, MPI_COMM_WORLD,
-                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-
-        //	printf("Posting receive from P%" ISYM" for %" ISYM" particles in "
-        //	       "comm index %" ISYM"\n", Source, TransferSize,
-        //	       CommunicationReceiveIndex);
-
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 14;
-        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = FromStart;
-        CommunicationReceiveArgumentInt[1][CommunicationReceiveIndex] = FromNumber;
-        CommunicationReceiveArgumentInt[2][CommunicationReceiveIndex] = ToStart;
-
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
-        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-            CommunicationReceiveCurrentDependsOn;
-        CommunicationReceiveIndex++;
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(buffer, Count, ParticleDataType, Source, MPI_SENDPART_TAG, MPI_COMM_WORLD, &req);
+        grid *self = this;
+        enzo::mpi::post_grid_receive(
+            req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, ToGrid, 14,
+            /*parallel_safe=*/false,
+            [self, ToGrid, FromStart, FromNumber, ToStart](fluxes **[], int[],
+                                                           TopGridData *) -> int {
+              return self->CommunicationSendParticles(ToGrid, MyProcessorNumber, FromStart,
+                                                      FromNumber, ToStart);
+            });
       }
 
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
@@ -242,7 +222,7 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
        post-receive mode then it will be deleted when we get to
        receive-mode). */
 
-    delete[] buffer;
+    enzo::mpi::delete_if_not_receive(buffer);
     ToGrid->MarkHostDirty(enzo::target::FieldGroupIndex::kParticles);
 
   }  // end: if (MyProcessorNumber...)

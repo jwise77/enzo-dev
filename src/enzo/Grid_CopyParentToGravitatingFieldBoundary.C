@@ -36,6 +36,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
@@ -102,10 +103,13 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
-  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ParentGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 4;
+  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+      ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+    grid *self = this;
+    enzo::mpi::stage_grid_receive(self, ParentGrid, 4, /*parallel_safe=*/true, /*g2_readonly=*/true,
+                                  [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
+                                    return self->CopyParentToGravitatingFieldBoundary(ParentGrid);
+                                  });
   }
 #endif /* USE_MPI */
 
@@ -117,8 +121,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
 #ifdef USE_MPI
     if (CommunicationDirection == COMMUNICATION_RECEIVE) {
-      direct_parent_gmf = CommunicationReceiveBuffer[CommunicationReceiveIndex];
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = NULL;
+      direct_parent_gmf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     } else
 #endif
     {
@@ -265,9 +268,8 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
   /* Clean up parent. */
 
-  if (direct_parent_gmf != NULL) {
-    delete[] direct_parent_gmf;
-  } else if (MyProcessorNumber != ParentGrid->ProcessorNumber) {
+  // direct_parent_gmf is owned and freed by ExchangeContext after callback completes.
+  if (direct_parent_gmf == NULL && MyProcessorNumber != ParentGrid->ProcessorNumber) {
     delete[] ParentGrid->GravitatingMassField;
     ParentGrid->GravitatingMassField = NULL;
   }

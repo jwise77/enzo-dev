@@ -26,6 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 #define LEVEL_BIT_OFFSET 24
 
@@ -137,7 +138,7 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
     }
 
     if (CommunicationDirection == COMMUNICATION_RECEIVE)
-      buffer = (std::int32_t *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
+      buffer = (std::int32_t *)enzo::mpi::ExchangeContext::current_receive_buffer();
     else
       buffer = new std::int32_t[gzsize];
 
@@ -235,17 +236,16 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
       /* Post the receive call */
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        //	printf("P%" ISYM ": Posting receive for %" ISYM " Subgrid markers from "
-        //	       "grid %d:%d to %d:%d\n",
-        //	       MyProcessorNumber, gzsize, level-1, Parent->ID, level, ID);
+        MPI_Request req = MPI_REQUEST_NULL;
         MPI_Irecv(buffer, gzsize, MPI_INT, Parent->ProcessorNumber, MPI_SENDMARKER_TAG,
-                  MPI_COMM_WORLD, CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = Parent;
-        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = level;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 19;
-        CommunicationReceiveIndex++;
+                  MPI_COMM_WORLD, &req);
+        grid *self = this;
+        enzo::mpi::post_grid_receive(
+            req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, Parent, 19,
+            /*parallel_safe=*/false,
+            [self, Parent, level](fluxes **[], int[], TopGridData *) -> int {
+              return self->SetSubgridMarkerFromParent(Parent, level);
+            });
       }  // ENDIF post receive
 
       /* Process the received data */
@@ -296,7 +296,7 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
 
         }  // ENDFOR dim
 
-        delete[] buffer;
+        // buffer is owned and freed by ExchangeContext after callback completes.
 
       }  // ENDIF receive
 

@@ -31,6 +31,7 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 #define LOAD_BALANCE_RATIO 1.05
 #define MOVES_PER_LOOP 20
@@ -224,6 +225,7 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], int Top
 
   delete[] Grids;
   delete[] RootProcessors;
+  enzo::mpi::invalidate_level_neighborhood_plans();
 
   return SUCCESS;
 }

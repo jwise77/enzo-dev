@@ -34,6 +34,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, int *dim1, int *dim2, int *dim3,
                                         int *sdim1, int *sdim2, int *sdim3, int *ddim1, int *ddim2,
@@ -179,15 +180,17 @@ int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
     /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
+    // Fix Bug #4: capture SendField strictly inside the POST_RECEIVE guard.
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
-        MyProcessorNumber == ProcessorNumber) {
-      CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-      CommunicationReceiveGridTwo[CommunicationReceiveIndex] = OtherGrid;
-      CommunicationReceiveCallType[CommunicationReceiveIndex] = 21;
-      for (dim = 0; dim < GridRank; dim++)
-        CommunicationReceiveArgument[dim][CommunicationReceiveIndex] = EdgeOffset[dim];
+        ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
+      enzo::mpi::stage_grid_edge_offset_receive(
+          this, OtherGrid, EdgeOffset, GridRank, 21, /*parallel_safe=*/true, /*g2_readonly=*/false,
+          [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) {
+            return s->CopyActiveZonesFromGrid(o, eo,
+                                              enzo::mpi::ExchangeContext::current_receive_arg());
+          },
+          SendField);
     }
-    CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = SendField;
 #endif /* USE_MPI */
     /* Copy data from other processor if needed (modify OtherDim and
          StartOther to reflect the fact that we are only copying part of

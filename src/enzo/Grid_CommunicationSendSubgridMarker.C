@@ -29,6 +29,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "CommunicationUtilities.h"
 
 #define LEVEL_BIT_OFFSET 24
@@ -58,7 +59,7 @@ int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor) {
   level = enzo::nint(log(TopGridDx[0] / CellWidth[0][0]) / log(RefineBy));
 
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (std::int32_t *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<std::int32_t *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
     buffer = new std::int32_t[size];
 
@@ -105,15 +106,14 @@ int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor) {
     /* Post the receive call */
 
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-      MPI_Irecv(buffer, size, MPI_INT, ProcessorNumber, MPI_SENDMARKER_TAG, MPI_COMM_WORLD,
-                CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-      CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-      CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
-      CommunicationReceiveCallType[CommunicationReceiveIndex] = 20;
-      CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
-      CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-          CommunicationReceiveCurrentDependsOn;
-      CommunicationReceiveIndex++;
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Irecv(buffer, size, MPI_INT, ProcessorNumber, MPI_SENDMARKER_TAG, MPI_COMM_WORLD, &req);
+      grid *self = this;
+      enzo::mpi::post_grid_receive(
+          req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, ToGrid, 20,
+          /*parallel_safe=*/false, [self, ToGrid](fluxes **[], int[], TopGridData *) -> int {
+            return self->CommunicationSendSubgridMarker(ToGrid, MyProcessorNumber);
+          });
     }
 
     /* Process the received data.  This buffer is an encoded grid
@@ -125,7 +125,7 @@ int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor) {
       for (i = 0; i < size; i++)
         SubgridMarker[i] = (grid *)(long)buffer[i];
 
-      delete[] buffer;
+      // buffer is owned and freed by ExchangeContext after callback completes.
     }
   }
 

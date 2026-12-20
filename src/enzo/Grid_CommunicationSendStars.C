@@ -27,13 +27,11 @@
 #include "Star.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
-#ifdef USE_MPI
-static int FirstTimeCalled_GCSS = TRUE;
-static MPI_Datatype MPI_STAR;
-#endif /* USE_MPI */
 Star *StarBufferToList(StarBuffer *buffer, int n);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStarList(Star *&Node);
@@ -60,7 +58,7 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
   TransferSize = this->NumberOfStars;
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
-    buffer = (StarBuffer *)CommunicationReceiveBuffer[CommunicationReceiveIndex];
+    buffer = static_cast<StarBuffer *>(enzo::mpi::ExchangeContext::current_receive_buffer());
   else
 #endif
     buffer = new StarBuffer[TransferSize];
@@ -79,11 +77,7 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
   /* only send if processor numbers are not identical */
 
   if (ProcessorNumber != ToProcessor) {
-    if (FirstTimeCalled_GCSS) {
-      MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
-      MPI_Type_commit(&MPI_STAR);
-      FirstTimeCalled_GCSS = FALSE;
-    }
+    const MPI_Datatype MPI_STAR = enzo::mpi::contiguous_type<StarBuffer>();
 
     MPI_Status status;
     int Count = TransferSize;
@@ -99,18 +93,14 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
 
     if (MyProcessorNumber == ToProcessor) {
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-        MPI_Irecv(buffer, Count, MPI_STAR, Source, MPI_SENDSTAR_TAG, MPI_COMM_WORLD,
-                  CommunicationReceiveMPI_Request + CommunicationReceiveIndex);
-
-        CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-        CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ToGrid;
-        CommunicationReceiveCallType[CommunicationReceiveIndex] = 18;
-        CommunicationReceiveArgumentInt[0][CommunicationReceiveIndex] = NumberOfStars;
-
-        CommunicationReceiveBuffer[CommunicationReceiveIndex] = (Real *)buffer;
-        CommunicationReceiveDependsOn[CommunicationReceiveIndex] =
-            CommunicationReceiveCurrentDependsOn;
-        CommunicationReceiveIndex++;
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(buffer, Count, MPI_STAR, Source, MPI_SENDSTAR_TAG, MPI_COMM_WORLD, &req);
+        grid *self = this;
+        enzo::mpi::post_grid_receive(
+            req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, ToGrid, 18,
+            /*parallel_safe=*/false, [self, ToGrid](fluxes **[], int[], TopGridData *) -> int {
+              return self->CommunicationSendStars(ToGrid, MyProcessorNumber);
+            });
       }
 
       if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
@@ -140,7 +130,7 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
     InsertStarAfter(ToGrid->Stars, RecvStars);
     for (cstar = ToGrid->Stars; cstar; cstar = cstar->NextStar)
       cstar->CurrentGrid = ToGrid;
-    delete[] buffer;
+    enzo::mpi::delete_if_not_receive(buffer);
 
   }  // end: if (MyProcessorNumber...)
 

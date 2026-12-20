@@ -95,17 +95,13 @@ struct RemotePhotonPacket {
 };
 
 #ifdef USE_MPI
+#include "mpi/EnzoMpi.h"
+
 namespace enzo_rt {
 
 template <typename PacketT>
 inline MPI_Datatype MpiPacketType() {
-  static MPI_Datatype dtype = []() {
-    MPI_Datatype dt;
-    MPI_Type_contiguous(enzo::mpi_count(sizeof(PacketT)), enzo::mpi_type<char>(), &dt);
-    MPI_Type_commit(&dt);
-    return dt;
-  }();
-  return dtype;
+  return enzo::mpi::contiguous_type<PacketT>();
 }
 
 }  // namespace enzo_rt

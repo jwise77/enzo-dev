@@ -33,6 +33,7 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 #define LOAD_BALANCE_RATIO 1.05
 #define MIN_LEVEL 1
@@ -245,6 +246,9 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
         enzo::print(
             "PhotonLoadBalance[{}]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
             lvl, GridsMoved, NumberOfGrids[lvl], tt1 - tt0);
+      }
+      if (GridsMoved > 0) {
+        enzo::mpi::invalidate_level_neighborhood_plans();
       }
 
     }  // ENDFOR level

@@ -274,36 +274,50 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define COMMUNICATION_SEND 2
 #define COMMUNICATION_RECEIVE 3
 
-/* MPI Tags */
+/* MPI Tags (sequential, single source of truth; implicit int conversion) */
 
-#define MPI_TRANSPOSE_TAG 10
-#define MPI_SENDREGION_TAG 11
-#define MPI_FLUX_TAG 12
-#define MPI_TRANSFERPARTICLE_TAG 13
-#define MPI_SENDPARTFLOAT_TAG 14
-#define MPI_SENDPARTINT_TAG 15
-#define MPI_PHOTON_TAG 16
-#define MPI_PHOTONGROUP_TAG 17
-#define MPI_DENSEST_TAG 18
-#define MPI_KEEPTRANSPORTING_TAG 19
-#define MPI_NPHOTON_TAG 20
-#define MPI_SENDSTAR_TAG 21
-#define MPI_SENDPMFLAG_TAG 22
-#define MPI_SENDPART_TAG 23
-#define MPI_SENDMARKER_TAG 24
-#define MPI_SGMARKER_TAG 25
+namespace enzo::mpi::Tag {
+enum : int {
+  kTranspose = 10,
+  kSendRegion,
+  kFlux,
+  kPhoton,
+  kPhotonGroup,
+  kSendStar,
+  kSendPmFlag,
+  kSendPart,
+  kSendMarker,
+  kSendActiveParticle,
+  kCoalescedHalo,
+  kPotentialFace,
+  kDepositParticleMass,
+  kPrepareGmf1,
+  kPrepareGmf2aBaryon,
+  kPrepareGmf2aSibling,
+  kPrepareGmf2b,
+  kCopyOverlappingMass,
+  kCopyZonesFromOldGrids,
+  kShareParticlesNbx,
+  kShareStarsNbx,
+  kDepositPmFlagNbx,
+  kEnzoVectorAll,
+  kEnzoVectorComponent,
+  // Multi-field base tag (kSendPartFieldBase + field); must remain last.
+  kSendPartFieldBase,
+};
+}  // namespace enzo::mpi::Tag
 
-/* The Active Particle tag is this big to ensure that the sends and
-   recvs in grid::CommunicationSendActiveParticles match up and that the AP
-   type index can be added to the tag value without stepping on any other tags.
-   There are N tags related to this, where N is the number of active particle
-   types enabled.
-   This would not be necessary if all APs were sent/received in one go.
-*/
-#define MPI_SENDAP_TAG 2000
-
-// There are 5 tags related to this (1000-1004)
-#define MPI_SENDPARTFIELD_TAG 1000
+#define MPI_TRANSPOSE_TAG enzo::mpi::Tag::kTranspose
+#define MPI_SENDREGION_TAG enzo::mpi::Tag::kSendRegion
+#define MPI_FLUX_TAG enzo::mpi::Tag::kFlux
+#define MPI_PHOTON_TAG enzo::mpi::Tag::kPhoton
+#define MPI_PHOTONGROUP_TAG enzo::mpi::Tag::kPhotonGroup
+#define MPI_SENDSTAR_TAG enzo::mpi::Tag::kSendStar
+#define MPI_SENDPMFLAG_TAG enzo::mpi::Tag::kSendPmFlag
+#define MPI_SENDPART_TAG enzo::mpi::Tag::kSendPart
+#define MPI_SENDMARKER_TAG enzo::mpi::Tag::kSendMarker
+#define MPI_SENDAP_TAG enzo::mpi::Tag::kSendActiveParticle
+#define MPI_SENDPARTFIELD_TAG enzo::mpi::Tag::kSendPartFieldBase
 
 /* Definitions for CommunicationBufferedSend. */
 

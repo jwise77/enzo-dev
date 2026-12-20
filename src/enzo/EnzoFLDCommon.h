@@ -15,6 +15,7 @@
 #include "ErrorExceptions.h"
 #include "EnzoTraits.h"
 #include "EnzoVector.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -342,11 +343,12 @@ inline void ValidateTimeStepVectorDims(EnzoVector *unew, const int LocDims[3], c
 
 // Computes global normalized relative-change error norms glob_est[0..Nvar-1] for
 // radiation energy (0), gas energy correction (1), and chemistry species (2..Nchem+1).
-inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, const Real *eh,
-                                          Real ecScale, const Real *dtfactor, Real atol,
-                                          Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl,
-                                          int ghXr, int ghYl, int ghYr, int ghZl,
-                                          const int GlobDims[3], std::vector<Real> &glob_est) {
+inline void StartComponentNormEstimatesAsync(EnzoVector *uold, EnzoVector *unew, const Real *eh,
+                                             Real ecScale, const Real *dtfactor, Real atol,
+                                             Real dtnorm, int Nx, int Ny, int Nz, int Nvar,
+                                             int ghXl, int ghXr, int ghYl, int ghYr, int ghZl,
+                                             const int GlobDims[3], std::vector<Real> &glob_est,
+                                             enzo::mpi::AsyncReduction<Real> &red_handle) {
   const int x0len = Nx + ghXl + ghXr;
   const int x1len = Ny + ghYl + ghYr;
   std::vector<Real> loc_est(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
@@ -375,10 +377,7 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
     loc_est[static_cast<std::size_t>(comp)] = acc;
   };
 
-  // Component 0: radiation energy
   accum_rel_pair(0, dtfactor[0]);
-
-  // Component 1: gas energy correction
   if (dtfactor[1] != huge_number) {
     const Real *ec = unew->GetData(1);
     Real acc = static_cast<Real>(0.0);
@@ -398,25 +397,30 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
     }
     loc_est[1] = acc;
   }
-
-  // Components 2..Nvar-1: chemistry species
   for (int l = 2; l < Nvar; ++l) {
     accum_rel_pair(l, dtfactor[l]);
   }
 
   glob_est.assign(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
-  const int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
 #ifdef USE_MPI
+  const int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
   if (Nglobal == Nx * Ny * Nz) {
     glob_est = loc_est;
   } else {
-    MPI_Allreduce(loc_est.data(), glob_est.data(), enzo::mpi_count(Nvar), enzo::mpi_type<Real>(),
-                  (dtnorm > static_cast<Real>(0.0)) ? MPI_SUM : MPI_MAX, MPI_COMM_WORLD);
+    red_handle.start_allreduce(loc_est.data(), glob_est.data(), enzo::mpi_count(Nvar),
+                               (dtnorm > static_cast<Real>(0.0)) ? MPI_SUM : MPI_MAX,
+                               MPI_COMM_WORLD);
   }
 #else
   glob_est = loc_est;
 #endif
+}
 
+inline void FinishComponentNormEstimatesAsync(std::vector<Real> &glob_est, int Nvar, Real dtnorm,
+                                              const int GlobDims[3],
+                                              enzo::mpi::AsyncReduction<Real> &red_handle) {
+  red_handle.wait();
+  const int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
   if (dtnorm > static_cast<Real>(0.0)) {
     for (int l = 0; l < Nvar; ++l) {
       glob_est[static_cast<std::size_t>(l)] /= Nglobal;
@@ -424,6 +428,18 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
           enzo::pow(glob_est[static_cast<std::size_t>(l)], static_cast<Real>(1.0) / dtnorm);
     }
   }
+}
+
+inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, const Real *eh,
+                                          Real ecScale, const Real *dtfactor, Real atol,
+                                          Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl,
+                                          int ghXr, int ghYl, int ghYr, int ghZl,
+                                          const int GlobDims[3], std::vector<Real> &glob_est) {
+  enzo::mpi::AsyncReduction<Real> red_handle;
+  StartComponentNormEstimatesAsync(uold, unew, eh, ecScale, dtfactor, atol, dtnorm, Nx, Ny, Nz,
+                                   Nvar, ghXl, ghXr, ghYl, ghYr, ghZl, GlobDims, glob_est,
+                                   red_handle);
+  FinishComponentNormEstimatesAsync(glob_est, Nvar, dtnorm, GlobDims, red_handle);
 }
 
 #endif  // !ENZO_FLD_COMMON_PURE_CORE && TRANSFER

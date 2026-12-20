@@ -33,6 +33,8 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "BrickBatch.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 namespace enzo::amr {
 
@@ -572,7 +574,7 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool 
 
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                   SiblingGridList SiblingList[], int NumberOfGrids,
-                                  TopGridData *MetaData, bool use_fast_sib) {
+                                  TopGridData *MetaData, bool use_fast_sib, int level) {
   const bool on_dev = enzo::target::gpu_active();
   const bool accel_hack =
       (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL &&
@@ -684,7 +686,7 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
   }
 
 #ifdef USE_MPI
-  constexpr int kCoalescedHaloTag = MPI_SENDREGION_TAG + 73;
+  constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
 
   // Build flat peer super-buffer layouts.
@@ -730,77 +732,22 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
     recv_spans.push_back({static_cast<int>(kv.first), peer_off, total_recv_elems - peer_off});
   }
 
-  const std::size_t send_bytes = total_send_elems * sizeof(Real);
-  const std::size_t recv_bytes = total_recv_elems * sizeof(Real);
-
-  Real *h_send = (send_bytes > 0)
-                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
-                     : nullptr;
-  Real *h_recv = (recv_bytes > 0)
-                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
-                     : nullptr;
-  Real *d_send = nullptr;
-  Real *d_recv = nullptr;
-  if (on_dev) {
-    if (enzo::target::unified_memory_compiled()) {
-      d_send = h_send;
-      d_recv = h_recv;
-    } else {
-      if (send_bytes > 0) {
-        d_send = static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes));
-      }
-      if (recv_bytes > 0) {
-        d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
-      }
-    }
-  }
-
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev);
   std::vector<MPI_Request> requests;
-  requests.reserve(send_spans.size() + recv_spans.size());
 
-  // 1) Post 1 MPI_Irecv per incoming peer rank.
-  for (const PeerSpan &sp : recv_spans) {
-    if (sp.count == 0) {
-      continue;
-    }
-    MPI_Request req = MPI_REQUEST_NULL;
-#ifdef ENZO_GPU_AWARE_MPI
-    Real *mpi_recv_ptr =
-        (on_dev && d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
-#else
-    Real *mpi_recv_ptr = h_recv + sp.offset;
-#endif
-    MPI_Irecv(mpi_recv_ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCoalescedHaloTag,
-              MPI_COMM_WORLD, &req);
-    requests.push_back(req);
-  }
-
-  // 2) Pack all outgoing O(n_cell^2) surface halos in 1 batched launch, stage D2H if needed,
-  //    and post 1 MPI_Isend per outgoing peer rank.
+  // 1) Pack all outgoing O(n_cell^2) surface halos in 1 batched launch, stage D2H if needed.
   if (!send_blocks.empty()) {
-    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
-                   on_dev ? d_send : h_send, on_dev);
-#ifndef ENZO_GPU_AWARE_MPI
-    if (on_dev && !enzo::target::unified_memory_compiled() && send_bytes > 0) {
-      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0, xfer_grp);
-    }
-#endif
-    for (const PeerSpan &sp : send_spans) {
-      if (sp.count == 0) {
-        continue;
-      }
-      MPI_Request req = MPI_REQUEST_NULL;
-#ifdef ENZO_GPU_AWARE_MPI
-      Real *mpi_send_ptr =
-          (on_dev && d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
-#else
-      Real *mpi_send_ptr = h_send + sp.offset;
-#endif
-      MPI_Isend(mpi_send_ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCoalescedHaloTag,
-                MPI_COMM_WORLD, &req);
-      requests.push_back(req);
-    }
+    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()), send_slab.device_ptr(),
+                   on_dev);
+    send_slab.sync_d2h(0, xfer_grp);
   }
+
+  // 2) Post coalesced MPI-3 neighborhood exchange (MPI_Ineighbor_alltoallv).
+  enzo::mpi::exchange_peer_spans_collective_async(
+      enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kSiblingHalo, level),
+      send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(), recv_spans, mpi_real, kCoalescedHaloTag,
+      MPI_COMM_WORLD, requests);
 
   // 3) Overlap batched local D2D sibling halo copies while MPI super-buffers are in flight.
   if (!local_blocks.empty()) {
@@ -813,28 +760,9 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
   }
 
   if (!recv_blocks.empty()) {
-#ifndef ENZO_GPU_AWARE_MPI
-    if (on_dev && !enzo::target::unified_memory_compiled() && recv_bytes > 0) {
-      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0, xfer_grp);
-    }
-#endif
+    recv_slab.sync_h2d(0, xfer_grp);
     UnpackHaloBlocks(recv_blocks.data(), static_cast<int>(recv_blocks.size()),
-                     on_dev ? d_recv : h_recv, on_dev);
-  }
-
-  if (on_dev && !enzo::target::unified_memory_compiled()) {
-    if (d_send != nullptr) {
-      enzo::device_pool::free_device_slab(d_send, send_bytes);
-    }
-    if (d_recv != nullptr) {
-      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
-    }
-  }
-  if (h_send != nullptr) {
-    enzo::device_pool::free_host_slab(h_send, send_bytes);
-  }
-  if (h_recv != nullptr) {
-    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+                     recv_slab.device_ptr(), on_dev);
   }
 #else
   if (!local_blocks.empty()) {

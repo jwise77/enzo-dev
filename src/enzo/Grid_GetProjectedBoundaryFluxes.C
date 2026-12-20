@@ -36,10 +36,41 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "communication.h"
+#include "mpi/EnzoMpiExchange.h"
 
 int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields, int Rank);
 int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields, int Rank);
 void DeleteFluxes(fluxes *Fluxes);
+
+#ifdef USE_MPI
+namespace {
+void stage_projected_flux_receive(grid *self, grid *parent_grid) {
+  int igrid = -1, isubgrid = 0, subling = 0;
+  enzo::mpi::ExchangeContext::global().get_staged_flux_args(igrid, isubgrid, subling);
+  enzo::mpi::ReceiveMeta meta;
+  meta.grid_one = self;
+  meta.grid_two = parent_grid;
+  meta.flux_parent_igrid = igrid;
+  meta.depends_on = CommunicationReceiveCurrentDependsOn;
+  meta.call_type = 11;
+  meta.parallel_safe = true;
+  meta.callback = [self, parent_grid, igrid, isubgrid, subling](fluxes **sfe[], int ns[],
+                                                                TopGridData *md) -> int {
+    fluxes LocalFluxRefined;
+    InitializeFluxes(&LocalFluxRefined);
+    if (self->GetProjectedBoundaryFluxes(parent_grid, LocalFluxRefined) == FAIL) {
+      DeleteFluxes(&LocalFluxRefined);
+      return FAIL;
+    }
+    const int rc = parent_grid->CorrectForRefinedFluxes(sfe[igrid][isubgrid], &LocalFluxRefined,
+                                                        sfe[igrid][ns[igrid] - 1], subling, md);
+    DeleteFluxes(&LocalFluxRefined);
+    return rc;
+  };
+  enzo::mpi::ExchangeContext::global().stage_receive_meta(std::move(meta));
+}
+}  // namespace
+#endif /* USE_MPI */
 
 int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) {
   /* Return if this doesn't involve us. */
@@ -197,10 +228,9 @@ int grid::GetProjectedBoundaryFluxes(grid *ParentGrid, fluxes &ProjectedFluxes) 
   /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
-  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
-    CommunicationReceiveGridOne[CommunicationReceiveIndex] = this;
-    CommunicationReceiveGridTwo[CommunicationReceiveIndex] = ParentGrid;
-    CommunicationReceiveCallType[CommunicationReceiveIndex] = 11;
+  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+      ProcessorNumber != MyProcessorNumber) {
+    stage_projected_flux_receive(this, ParentGrid);
   }
 #endif /* USE_MPI */
 

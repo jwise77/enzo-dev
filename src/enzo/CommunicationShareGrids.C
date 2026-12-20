@@ -28,13 +28,9 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "mpi/EnzoMpi.h"
 
 /* function prototypes */
-
-#ifdef USE_MPI
-static int FirstTimeCalled = TRUE;
-static MPI_Datatype MPI_PackedGrid;
-#endif
 
 int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                             int ShareParticles) {
@@ -104,16 +100,8 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
 #ifdef USE_MPI
 
-  /* Generate a new MPI data type corresponding to the PackedGrid struct. */
-
-  MPI_Datatype DataType = MPI_BYTE;
-  int Count = sizeof(PackedGrid);
-
-  if (FirstTimeCalled) {
-    MPI_Type_contiguous(Count, DataType, &MPI_PackedGrid);
-    MPI_Type_commit(&MPI_PackedGrid);
-    FirstTimeCalled = FALSE;
-  }
+  /* Thread-safe registered MPI data type for PackedGrid. */
+  const MPI_Datatype MPI_PackedGrid = enzo::mpi::contiguous_type<PackedGrid>();
 
   int *SharedListCount = new int[NumberOfProcessors];
 
