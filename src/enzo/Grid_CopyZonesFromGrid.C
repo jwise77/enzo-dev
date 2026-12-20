@@ -611,6 +611,18 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   return SUCCESS;
 }
 
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
+void stage_copy_zones_receive(grid *self, grid *other_grid, FLOAT edge_offset[MAX_DIMENSION],
+                              int rank, bool g2_readonly) {
+  enzo::mpi::stage_grid_edge_offset_receive(
+      self, other_grid, edge_offset, rank, 2, /*parallel_safe=*/true, g2_readonly,
+      [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyZonesFromGrid(o, eo); });
+}
+}  // namespace
+#endif /* USE_MPI */
+
 int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
@@ -771,10 +783,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    enzo::mpi::stage_grid_edge_offset_receive(
-        this, OtherGrid, EdgeOffset, GridRank, 2, /*parallel_safe=*/true,
-        /*g2_readonly=*/(!UseMHDCT && ShearingBoundaryDirection == -1),
-        [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyZonesFromGrid(o, eo); });
+    stage_copy_zones_receive(this, OtherGrid, EdgeOffset, GridRank,
+                             (!UseMHDCT && ShearingBoundaryDirection == -1));
   }
 #endif /* USE_MPI */
 

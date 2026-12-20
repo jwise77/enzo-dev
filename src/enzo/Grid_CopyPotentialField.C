@@ -574,6 +574,18 @@ int grid::FlushCopyPotentialBatch() {
                                                static_cast<int>(h_overlaps.size()), max_n_shell);
 }
 
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
+void stage_copy_potential_receive(grid *self, grid *other_grid, FLOAT edge_offset[MAX_DIMENSION],
+                                  int rank) {
+  enzo::mpi::stage_grid_edge_offset_receive(
+      self, other_grid, edge_offset, rank, 9, /*parallel_safe=*/true, /*g2_readonly=*/false,
+      [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyPotentialField(o, eo); });
+}
+}  // namespace
+#endif /* USE_MPI */
+
 int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
@@ -683,9 +695,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    enzo::mpi::stage_grid_edge_offset_receive(
-        this, OtherGrid, EdgeOffset, GridRank, 9, /*parallel_safe=*/true, /*g2_readonly=*/false,
-        [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyPotentialField(o, eo); });
+    stage_copy_potential_receive(this, OtherGrid, EdgeOffset, GridRank);
   }
 #endif /* USE_MPI */
 

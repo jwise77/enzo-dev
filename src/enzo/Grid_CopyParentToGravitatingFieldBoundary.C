@@ -47,6 +47,18 @@ extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim, int *
 
 /* InterpolateBoundaryFromParent function */
 
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
+void stage_copy_parent_gmf_receive(grid *self, grid *parent_grid) {
+  enzo::mpi::stage_grid_receive(self, parent_grid, 4, /*parallel_safe=*/true, /*g2_readonly=*/true,
+                                [self, parent_grid](fluxes **[], int[], TopGridData *) -> int {
+                                  return self->CopyParentToGravitatingFieldBoundary(parent_grid);
+                                });
+}
+}  // namespace
+#endif /* USE_MPI */
+
 int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   //  return SUCCESS;
   /* If this doesn't concern us, return. */
@@ -105,11 +117,7 @@ int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    grid *self = this;
-    enzo::mpi::stage_grid_receive(self, ParentGrid, 4, /*parallel_safe=*/true, /*g2_readonly=*/true,
-                                  [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
-                                    return self->CopyParentToGravitatingFieldBoundary(ParentGrid);
-                                  });
+    stage_copy_parent_gmf_receive(this, ParentGrid);
   }
 #endif /* USE_MPI */
 

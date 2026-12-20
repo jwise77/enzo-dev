@@ -23,6 +23,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -166,6 +167,7 @@ int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGr
   }  // ENDFOR level
 
   enzo_rt::InvalidateSubgridMarkerDeviceCache();
+  enzo::mpi::invalidate_level_neighborhood_plans();
 
   return SUCCESS;
 }

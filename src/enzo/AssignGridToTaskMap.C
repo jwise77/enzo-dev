@@ -51,8 +51,6 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   double *freemem;
   int *freecpu;
   int *actual_node;
-  int *node_input;
-  std::int64_t *free_input;
   std::int64_t *actual_free;
   int *tasks_per_node;
   double *nodemem;
@@ -67,9 +65,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   freemem = new double[MAX_NUMBER_OF_NODES];
   freecpu = new int[MAX_NUMBER_OF_NODES];
   actual_node = new int[MAX_NUMBER_OF_NODES];
-  node_input = new int[MAX_NUMBER_OF_NODES];
   actual_free = new std::int64_t[MAX_NUMBER_OF_NODES];
-  free_input = new std::int64_t[MAX_NUMBER_OF_NODES];
   tasks_per_node = new int[MAX_NUMBER_OF_NODES];
   nodemem = new double[MAX_NUMBER_OF_NODES];
 
@@ -84,8 +80,6 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   for (n = 0; n < MAX_NUMBER_OF_NODES; n++) {
     actual_node[n] = 0;
     actual_free[n] = 0;
-    node_input[n] = 0;
-    free_input[n] = 0;
     freemem[n] = 0.0;
     freecpu[n] = 0;
     nodemem[n] = 0.0;
@@ -359,9 +353,7 @@ int AssignGridToTaskMap(std::int64_t GridIndex[], std::int64_t Memory[], int Nta
   delete[] freemem;
   delete[] freecpu;
   delete[] actual_node;
-  delete[] node_input;
   delete[] actual_free;
-  delete[] free_input;
   delete[] tasks_per_node;
   delete[] nodemem;
 

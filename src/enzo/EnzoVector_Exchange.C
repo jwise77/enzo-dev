@@ -215,9 +215,7 @@ struct EnzoVectorExchangeState {
     recv_plan.build(recv_map);
 
 #ifdef USE_MPI
-    if (!recv_plan.peers.empty() || !send_plan.peers.empty()) {
-      graph.build(recv_plan.peers, send_plan.peers, MPI_COMM_WORLD);
-    }
+    graph.build(recv_plan.peers, send_plan.peers, MPI_COMM_WORLD);
 #endif
     initialized = true;
   }
@@ -263,28 +261,26 @@ struct EnzoVectorExchangeState {
                    [[maybe_unused]] int tag) {
 #ifdef USE_MPI
     chan.reqs.clear();
-    if (!recv_plan.peers.empty() || !send_plan.peers.empty()) {
-      const std::size_t ns = static_cast<std::size_t>(s_end - s_beg);
-      transfer_faces<true>(data, s_beg, s_end, chan.send_buf, send_plan);
-      chan.recv_buf.resize(recv_plan.total_per_sp * ns);
-      if (ns == 1) {
-        graph.exchange_async(chan.send_buf.data(), send_plan.counts_per_sp, send_plan.displs_per_sp,
-                             chan.recv_buf.data(), recv_plan.counts_per_sp, recv_plan.displs_per_sp,
-                             enzo::mpi_type<Real>(), tag, chan.reqs);
-      } else {
-        std::vector<std::size_t> sc(send_plan.peers.size()), sd(send_plan.peers.size());
-        std::vector<std::size_t> rc(recv_plan.peers.size()), rd(recv_plan.peers.size());
-        for (std::size_t i = 0; i < send_plan.peers.size(); ++i) {
-          sc[i] = send_plan.counts_per_sp[i] * ns;
-          sd[i] = send_plan.displs_per_sp[i] * ns;
-        }
-        for (std::size_t i = 0; i < recv_plan.peers.size(); ++i) {
-          rc[i] = recv_plan.counts_per_sp[i] * ns;
-          rd[i] = recv_plan.displs_per_sp[i] * ns;
-        }
-        graph.exchange_async(chan.send_buf.data(), sc, sd, chan.recv_buf.data(), rc, rd,
-                             enzo::mpi_type<Real>(), tag, chan.reqs);
+    const std::size_t ns = static_cast<std::size_t>(s_end - s_beg);
+    transfer_faces<true>(data, s_beg, s_end, chan.send_buf, send_plan);
+    chan.recv_buf.resize(recv_plan.total_per_sp * ns);
+    if (ns == 1) {
+      graph.exchange_async(chan.send_buf.data(), send_plan.counts_per_sp, send_plan.displs_per_sp,
+                           chan.recv_buf.data(), recv_plan.counts_per_sp, recv_plan.displs_per_sp,
+                           enzo::mpi_type<Real>(), tag, chan.reqs);
+    } else {
+      std::vector<std::size_t> sc(send_plan.peers.size()), sd(send_plan.peers.size());
+      std::vector<std::size_t> rc(recv_plan.peers.size()), rd(recv_plan.peers.size());
+      for (std::size_t i = 0; i < send_plan.peers.size(); ++i) {
+        sc[i] = send_plan.counts_per_sp[i] * ns;
+        sd[i] = send_plan.displs_per_sp[i] * ns;
       }
+      for (std::size_t i = 0; i < recv_plan.peers.size(); ++i) {
+        rc[i] = recv_plan.counts_per_sp[i] * ns;
+        rd[i] = recv_plan.displs_per_sp[i] * ns;
+      }
+      graph.exchange_async(chan.send_buf.data(), sc, sd, chan.recv_buf.data(), rc, rd,
+                           enzo::mpi_type<Real>(), tag, chan.reqs);
     }
 #endif
     chan.in_flight = true;

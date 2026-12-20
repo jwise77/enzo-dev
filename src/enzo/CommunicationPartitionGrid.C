@@ -32,6 +32,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 // Function prototypes
 
@@ -594,6 +595,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   if (debug)
     enzo::print("Exit CommunicationPartitionGrid.\n");
 
+  enzo::mpi::invalidate_level_neighborhood_plans();
   CommunicationBarrier();
 
   return SUCCESS;

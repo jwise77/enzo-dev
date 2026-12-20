@@ -111,7 +111,8 @@ class NeighborhoodGraphPlan {
   NeighborhoodGraphPlan(NeighborhoodGraphPlan &&other) noexcept
       : src_peers_(std::move(other.src_peers_)),
         dst_peers_(std::move(other.dst_peers_)),
-        valid_(std::exchange(other.valid_, false))
+        valid_(std::exchange(other.valid_, false)),
+        has_any_edge_(std::exchange(other.has_any_edge_, false))
 #ifdef USE_MPI
         ,
         graph_comm_(std::exchange(other.graph_comm_, MPI_COMM_NULL)),
@@ -126,6 +127,7 @@ class NeighborhoodGraphPlan {
       src_peers_ = std::move(other.src_peers_);
       dst_peers_ = std::move(other.dst_peers_);
       valid_ = std::exchange(other.valid_, false);
+      has_any_edge_ = std::exchange(other.has_any_edge_, false);
 #ifdef USE_MPI
       graph_comm_ = std::exchange(other.graph_comm_, MPI_COMM_NULL);
       base_comm_ = std::exchange(other.base_comm_, MPI_COMM_NULL);
@@ -149,9 +151,11 @@ class NeighborhoodGraphPlan {
     src_peers_.clear();
     dst_peers_.clear();
     valid_ = false;
+    has_any_edge_ = false;
   }
 
   bool valid() const noexcept { return valid_; }
+  bool has_any_edge() const noexcept { return has_any_edge_; }
   const std::vector<int> &src_peers() const noexcept { return src_peers_; }
   const std::vector<int> &dst_peers() const noexcept { return dst_peers_; }
 
@@ -175,6 +179,11 @@ class NeighborhoodGraphPlan {
       return;
     }
 
+    int loc_has_edge = (!src_peers_.empty() || !dst_peers_.empty()) ? 1 : 0;
+    int glob_has_edge = loc_has_edge;
+    MPI_Allreduce(&loc_has_edge, &glob_has_edge, 1, MPI_INT, MPI_MAX, base_comm);
+    has_any_edge_ = (glob_has_edge != 0);
+
     int dummy_src = 0;
     int dummy_dst = 0;
     const int indeg = static_cast<int>(src_peers_.size());
@@ -197,22 +206,28 @@ class NeighborhoodGraphPlan {
 
   // Starts non-blocking homogeneous neighborhood exchange.
   // Automatically falls back to chunked P2P when ENZO_MPI_NEIGHBORHOOD=0 or any
-  // count/displacement exceeds INT_MAX / 2.
+  // rank's count/displacement exceeds INT_MAX / 2 (agreed collectively).
   void exchange_async(const void *send_ptr, const std::vector<std::size_t> &send_counts,
                       const std::vector<std::size_t> &send_displs, void *recv_ptr,
                       const std::vector<std::size_t> &recv_counts,
                       const std::vector<std::size_t> &recv_displs, MPI_Datatype mpi_type, int tag,
                       std::vector<MPI_Request> &reqs_out) const {
-    const std::size_t n_src = src_peers_.size();
-    const std::size_t n_dst = dst_peers_.size();
-    if (n_src == 0 && n_dst == 0) {
+    if (!has_any_edge_) {
       return;
     }
 
+    const std::size_t n_src = src_peers_.size();
+    const std::size_t n_dst = dst_peers_.size();
     const bool counts_fit_i32 =
         spans_fit_i32(send_counts, send_displs) && spans_fit_i32(recv_counts, recv_displs);
 
-    if (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled() && counts_fit_i32) {
+    const bool use_nb_coll = (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled());
+    int all_fit_i32 = counts_fit_i32 ? 1 : 0;
+    if (use_nb_coll) {
+      MPI_Allreduce(MPI_IN_PLACE, &all_fit_i32, 1, MPI_INT, MPI_LAND, base_comm_);
+    }
+
+    if (use_nb_coll && all_fit_i32 != 0) {
       std::vector<int> sc(n_dst > 0 ? n_dst : 1, 0);
       std::vector<int> sd(n_dst > 0 ? n_dst : 1, 0);
       std::vector<int> rc(n_src > 0 ? n_src : 1, 0);
@@ -225,9 +240,12 @@ class NeighborhoodGraphPlan {
         rc[i] = static_cast<int>(recv_counts[i]);
         rd[i] = static_cast<int>(recv_displs[i]);
       }
+      char dummy_byte = 0;
+      const void *sp = (send_ptr != nullptr) ? send_ptr : &dummy_byte;
+      void *rp = (recv_ptr != nullptr) ? recv_ptr : &dummy_byte;
       MPI_Request req = MPI_REQUEST_NULL;
-      const int err = MPI_Ineighbor_alltoallv(send_ptr, sc.data(), sd.data(), mpi_type, recv_ptr,
-                                              rc.data(), rd.data(), mpi_type, graph_comm_, &req);
+      const int err = MPI_Ineighbor_alltoallv(sp, sc.data(), sd.data(), mpi_type, rp, rc.data(),
+                                              rd.data(), mpi_type, graph_comm_, &req);
       if (err != MPI_SUCCESS) {
         ENZO_FAIL("NeighborhoodGraphPlan::exchange_async: MPI_Ineighbor_alltoallv failed.\n");
       }
@@ -247,20 +265,23 @@ class NeighborhoodGraphPlan {
                         const std::vector<MPI_Aint> &recv_byte_displs,
                         const std::vector<MPI_Datatype> &recv_types, int tag,
                         std::vector<MPI_Request> &reqs_out) const {
-    const std::size_t n_src = src_peers_.size();
-    const std::size_t n_dst = dst_peers_.size();
-    if (n_src == 0 && n_dst == 0) {
+    if (!has_any_edge_) {
       return;
     }
+    const std::size_t n_src = src_peers_.size();
+    const std::size_t n_dst = dst_peers_.size();
     if (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled()) {
       MPI_Datatype dummy_t = MPI_BYTE;
       int dummy_i = 0;
       MPI_Aint dummy_d = 0;
+      char dummy_byte = 0;
+      const void *sp = (send_ptr != nullptr) ? send_ptr : &dummy_byte;
+      void *rp = (recv_ptr != nullptr) ? recv_ptr : &dummy_byte;
       MPI_Request req = MPI_REQUEST_NULL;
       const int err = MPI_Ineighbor_alltoallw(
-          send_ptr, n_dst > 0 ? send_counts.data() : &dummy_i,
+          sp, n_dst > 0 ? send_counts.data() : &dummy_i,
           n_dst > 0 ? send_byte_displs.data() : &dummy_d, n_dst > 0 ? send_types.data() : &dummy_t,
-          recv_ptr, n_src > 0 ? recv_counts.data() : &dummy_i,
+          rp, n_src > 0 ? recv_counts.data() : &dummy_i,
           n_src > 0 ? recv_byte_displs.data() : &dummy_d, n_src > 0 ? recv_types.data() : &dummy_t,
           graph_comm_, &req);
       if (err != MPI_SUCCESS) {
@@ -294,6 +315,7 @@ class NeighborhoodGraphPlan {
   std::vector<int> src_peers_;
   std::vector<int> dst_peers_;
   bool valid_ = false;
+  bool has_any_edge_ = false;
 #ifdef USE_MPI
   MPI_Comm graph_comm_ = MPI_COMM_NULL;
   MPI_Comm base_comm_ = MPI_COMM_NULL;

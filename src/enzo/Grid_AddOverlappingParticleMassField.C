@@ -31,6 +31,20 @@
 #include "communication.h"
 #include "mpi/EnzoMpiExchange.h"
 
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
+void stage_add_overlapping_pmf_receive(grid *self, grid *other_grid,
+                                       FLOAT edge_offset[MAX_DIMENSION], int rank) {
+  enzo::mpi::stage_grid_edge_offset_receive(self, other_grid, edge_offset, rank, 6,
+                                            /*parallel_safe=*/true, /*g2_readonly=*/false,
+                                            [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) {
+                                              return s->AddOverlappingParticleMassField(o, eo);
+                                            });
+}
+}  // namespace
+#endif /* USE_MPI */
+
 int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != OtherGrid->ProcessorNumber)
     return SUCCESS;
@@ -105,11 +119,7 @@ int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    enzo::mpi::stage_grid_edge_offset_receive(this, OtherGrid, EdgeOffset, GridRank, 6,
-                                              /*parallel_safe=*/true, /*g2_readonly=*/false,
-                                              [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) {
-                                                return s->AddOverlappingParticleMassField(o, eo);
-                                              });
+    stage_add_overlapping_pmf_receive(this, OtherGrid, EdgeOffset, GridRank);
   }
 #endif /* USE_MPI */
 

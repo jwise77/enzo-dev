@@ -30,7 +30,6 @@
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
-int Return_MPI_Tag(int grid_num, int proc);
 
 /* The following is defined in Grid_DepositParticlePositions.C. */
 
@@ -202,14 +201,6 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
 #endif /* USE_MPI */
 
   return SUCCESS;
-}
-
-/************************************************************************/
-
-int Return_MPI_Tag(int grid_num, int proc) {
-  // Return a somewhat-unique MPI tag for communication.  The factors
-  // are prime.
-  return 6373 * MPI_SENDPMFLAG_TAG + 4041 * grid_num + 1973 * proc;
 }
 
 #ifdef UNUSED

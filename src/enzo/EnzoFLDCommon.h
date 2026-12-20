@@ -343,12 +343,11 @@ inline void ValidateTimeStepVectorDims(EnzoVector *unew, const int LocDims[3], c
 
 // Computes global normalized relative-change error norms glob_est[0..Nvar-1] for
 // radiation energy (0), gas energy correction (1), and chemistry species (2..Nchem+1).
-inline void StartComponentNormEstimatesAsync(EnzoVector *uold, EnzoVector *unew, const Real *eh,
-                                             Real ecScale, const Real *dtfactor, Real atol,
-                                             Real dtnorm, int Nx, int Ny, int Nz, int Nvar,
-                                             int ghXl, int ghXr, int ghYl, int ghYr, int ghZl,
-                                             const int GlobDims[3], std::vector<Real> &glob_est,
-                                             enzo::mpi::AsyncReduction<Real> &red_handle) {
+inline void StartComponentNormEstimatesAsync(
+    EnzoVector *uold, EnzoVector *unew, const Real *eh, Real ecScale, const Real *dtfactor,
+    Real atol, Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl, int ghXr, int ghYl,
+    int ghYr, int ghZl, const int GlobDims[3], std::vector<Real> &glob_est,
+    [[maybe_unused]] enzo::mpi::AsyncReduction<Real> &red_handle) {
   const int x0len = Nx + ghXl + ghXr;
   const int x1len = Ny + ghYl + ghYr;
   std::vector<Real> loc_est(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));

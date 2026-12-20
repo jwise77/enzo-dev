@@ -239,7 +239,6 @@ void test_exchange_context() {
     // 2d. Conflict-free OpenMP wave determinism (disjoint + conflicting targets + depends_on).
     int target_a = 0, target_b = 0;
     std::vector<int> trace_a, trace_b;
-    std::vector<int> send_v(4, 1);
     for (int i = 0; i < 4; ++i) {
       int *rb = new int[1]{0};
       MPI_Request rq = MPI_REQUEST_NULL;
@@ -482,6 +481,48 @@ void test_enzo_vector_periodic() {
     comp_ok = false;
   }
   check(comp_ok, "EnzoVector component async exchange parity and isolation");
+
+#ifdef USE_MPI
+  // Verify collective symmetry when some ranks have 0 remote neighbors (Bug #1 regression).
+  if (g_size >= 2) {
+    std::vector<int> src_p, dst_p;
+    std::vector<std::size_t> sc, sd, rc, rd;
+    std::vector<int> sbuf, rbuf;
+    if (g_rank == 0) {
+      dst_p.push_back(1);
+      src_p.push_back(1);
+      sc = {3};
+      sd = {0};
+      rc = {3};
+      rd = {0};
+      sbuf = {10, 20, 30};
+      rbuf.assign(3, -1);
+    } else if (g_rank == 1) {
+      dst_p.push_back(0);
+      src_p.push_back(0);
+      sc = {3};
+      sd = {0};
+      rc = {3};
+      rd = {0};
+      sbuf = {40, 50, 60};
+      rbuf.assign(3, -1);
+    }
+    enzo::mpi::NeighborhoodGraphPlan asym_plan;
+    asym_plan.build(src_p, dst_p, MPI_COMM_WORLD);
+    std::vector<MPI_Request> reqs;
+    asym_plan.exchange_async(sbuf.data(), sc, sd, rbuf.data(), rc, rd, MPI_INT, 22450, reqs);
+    if (!reqs.empty()) {
+      MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+    }
+    bool asym_ok = true;
+    if (g_rank == 0) {
+      asym_ok = (rbuf == std::vector<int>{40, 50, 60});
+    } else if (g_rank == 1) {
+      asym_ok = (rbuf == std::vector<int>{10, 20, 30});
+    }
+    check(asym_ok, "NeighborhoodGraphPlan symmetric with 0-neighbor ranks");
+  }
+#endif
 
   // Suppress unused variable warnings for non-MPI builds.
   [[maybe_unused]] const int unused_pn = proc_null;

@@ -158,7 +158,7 @@ inline int gather_node_info(int node_number, std::int64_t free_mb, int *actual_n
   const int nred = (nn < max_nodes) ? nn : max_nodes;
   MPI_Allreduce(node_in.data(), actual_node, nred, MPI_INT, MPI_SUM, comm);
   MPI_Allreduce(free_in.data(), actual_free, nred, MPI_INT64_T, MPI_SUM, comm);
-  return nn;
+  return nred;
 }
 
 // Shared non-blocking matched-probe drain loop for dynamic-size MPI-3 exchanges.

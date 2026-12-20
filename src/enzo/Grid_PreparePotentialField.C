@@ -50,6 +50,18 @@ extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim, int *
                                       int *refine3);
 #endif /* SPLINE */
 
+#ifdef USE_MPI
+namespace {
+// Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
+void stage_prepare_potential_receive(grid *self, grid *parent_grid) {
+  enzo::mpi::stage_grid_receive(self, parent_grid, 7, /*parallel_safe=*/true, /*g2_readonly=*/true,
+                                [self, parent_grid](fluxes **[], int[], TopGridData *) -> int {
+                                  return self->PreparePotentialField(parent_grid);
+                                });
+}
+}  // namespace
+#endif /* USE_MPI */
+
 int grid::PreparePotentialField(grid *ParentGrid) {
   if (ParentGrid == NULL)
     ENZO_FAIL("Undefined ParentGrid!\n");
@@ -118,11 +130,7 @@ int grid::PreparePotentialField(grid *ParentGrid) {
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    grid *self = this;
-    enzo::mpi::stage_grid_receive(self, ParentGrid, 7, /*parallel_safe=*/true, /*g2_readonly=*/true,
-                                  [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
-                                    return self->PreparePotentialField(ParentGrid);
-                                  });
+    stage_prepare_potential_receive(this, ParentGrid);
   }
 #endif /* USE_MPI */
 
