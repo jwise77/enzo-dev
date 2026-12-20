@@ -50,17 +50,22 @@ extended instructions or software libraries and is slower.
 Integer precision
 -----------------
 
-Enzo separates general simulation integers from particle IDs:
+Enzo uses fixed-width integer types for general simulation integers and particle IDs:
 
-- ``Eint`` (``enzo::Int``), controlled by ``-DENZO_INTEGERS=32|64``
-  (``std::int32_t`` or ``std::int64_t``), is used for grid dimensions, array
-  indices, parameters, and Fortran integer arguments.
-- ``Euint`` (``enzo::UInt``) is the matching unsigned integer type.
-- ``PINT`` (``enzo::ParticleID``), controlled by ``-DENZO_PARTICLE_IDS=32|64``
-  (``std::int32_t`` or ``std::int64_t``), is used for particle indices and
-  global particle counts (64-bit is required for > 2\ :sup:`31` particles).
-- Native ``int``, ``std::int32_t``, and ``std::int64_t`` are used for ``main``,
-  MPI counts/ranks, HDF5 handles/ranks, and fixed-width ABI structures.
+- Standard 32-bit ``int`` and ``unsigned int`` (enforced by
+  ``static_assert(sizeof(int) == 4)``) are used for grid dimensions, array
+  indices, parameters, Fortran integer arguments, and MPI/Grackle/HYPRE calls.
+- ``PINT`` (``enzo::ParticleID``) is unconditionally 64-bit
+  (``std::int64_t``) and is used for particle indices and global particle counts
+  (> 2\ :sup:`31` particles). Legacy 32-bit ``particle_index`` HDF5 datasets
+  are automatically upcast to 64-bit ``PINT`` on read.
+- ``std::int32_t``, ``std::int64_t``, and ``std::size_t`` are used for
+  fixed-width POD/GPU descriptors, global > 2\ :sup:`31` counters, and
+  multi-field slab stride products.
+
+The legacy ``-DENZO_INTEGERS`` and ``-DENZO_PARTICLE_IDS`` CMake options are
+retired (passing ``-DENZO_INTEGERS=64`` or ``-DENZO_PARTICLE_IDS=32`` is a
+configure error; ``32`` / ``64`` emit a deprecation warning).
 
 Type-safe formatting and parameter I/O
 --------------------------------------
@@ -107,25 +112,23 @@ to Fortran make any sense, so the developer is responsible for matching types.
 In Fortran routines, include ``fortran_types.def`` after ``implicit none``
 and declare variables using these specifiers:
 
-==================  ==============
+==================  ===================
 **Enzo C/C++**      **Enzo F/F90**
 ``Real``            ``R_PREC``
-``Eint``            ``INTG_PREC``
+``int``             ``integer(kind=4)``
 ``PINT``            ``PINT_PREC``
 ``Coord``/``FLOAT`` ``P_PREC``
-==================  ==============
+==================  ===================
 
-In addition, Fortran provides ``LOGIC_PREC`` and ``CMPLX_PREC`` matching
-``Eint``-width logicals and ``Real`` complex numbers. Four (or five) kind
-parameters are provided for constants:
+In addition, Fortran provides ``logical(kind=4)`` and ``CMPLX_PREC`` matching
+32-bit logicals and ``Real`` complex numbers. Three kind parameters are
+provided for precision-varying constants:
 
 ===================  ============
 **Variable Type**    **Suffix**
 ``R_PREC``           ``RKIND``
-``INTG_PREC``        ``IKIND``
 ``PINT_PREC``        ``PINTKIND``
 ``P_PREC``           ``PKIND``
-``LOGIC_PREC``       ``LKIND``
 ===================  ============
 
 Note: since a complex number in Fortran is defined through a pair of
@@ -138,19 +141,19 @@ in the following ways:
 .. code-block:: fortran
 
     c     Declarations
-          R_PREC     third, tenth
-          INTG_PREC  one
-          P_PREC     fifth
-          CMPLX_PREC two_i
-          LOGIC_PREC test
+          R_PREC           third, tenth
+          integer(kind=4)  one
+          P_PREC           fifth
+          CMPLX_PREC       two_i
+          logical(kind=4)  test
 
     c     Calculations
           third = 1._RKIND / 3._RKIND
           tenth = 1.e-1_RKIND
-          one   = 1_IKIND
+          one   = 1
           fifth = real(1, PKIND) / 5._PKIND
           two_i = (0._RKIND, 2._RKIND)
-          test  = .true._LKIND
+          test  = .true.
 
 
 All of these type definitions are supplied in ``src/enzo/fortran_types.def``

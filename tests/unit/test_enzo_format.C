@@ -81,15 +81,9 @@ int main() {
   char cname[16] = {0};
   ENZO_TEST_REQUIRE(enzo::read_param("StopCycle = 500\n", "StopCycle", ncycles) == 1);
   ENZO_TEST_REQUIRE(ncycles == 500);
-#if defined(CONFIG_PINT_8)
   ENZO_TEST_REQUIRE(
       enzo::read_param("NumberOfParticles = 5000000000\n", "NumberOfParticles", pid) == 1);
   ENZO_TEST_REQUIRE(pid == 5000000000LL);
-#else
-  ENZO_TEST_REQUIRE(enzo::read_param("NumberOfParticles = 123456\n", "NumberOfParticles", pid) ==
-                    1);
-  ENZO_TEST_REQUIRE(pid == 123456);
-#endif
   ENZO_TEST_REQUIRE(enzo::read_param("UseCooling = 1\n", "UseCooling", flag) == 1);
   ENZO_TEST_REQUIRE(flag == true);
   ENZO_TEST_REQUIRE(enzo::read_param("DataDumpName = DD\n", "DataDumpName", label) == 1);

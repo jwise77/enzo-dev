@@ -5,13 +5,12 @@
 import CppHeaderParser
 
 libyt_functions = {
-    "Eint" : "enzo::set_libyt_user_param",
-    "Euint" : "enzo::set_libyt_user_param",
     "PINT" : "enzo::set_libyt_user_param",
     "Real" : "enzo::set_libyt_user_param",
     "Coord" : "enzo::set_libyt_user_param",
     "FLOAT" : "enzo::set_libyt_user_param",
     "int" : "enzo::set_libyt_user_param",
+    "unsigned int" : "enzo::set_libyt_user_param",
     "long" : "enzo::set_libyt_user_param",
     "float" : "enzo::set_libyt_user_param",
     "double" : "enzo::set_libyt_user_param",

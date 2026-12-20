@@ -119,7 +119,7 @@ To customize configuration options (precision, external libraries, physics featu
 Common CMake options include:
 
 - ``-DENZO_PRECISION=32|64``: Floating-point precision (default: 64)
-- ``-DENZO_INTEGERS=32|64``: Grid integer size (default: 64)
+- ``-DENZO_PARTICLES=32|64|128``: Particle position precision (default: 64)
 - ``-DENZO_USE_MPI=ON|OFF``: Enable/disable MPI (default: ON)
 - ``-DENZO_USE_GRACKLE=ON|OFF``: Enable Grackle cooling library (default: OFF)
 

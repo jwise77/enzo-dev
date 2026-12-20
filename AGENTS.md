@@ -12,7 +12,7 @@
   - `anyl` (`src/anyl/`)
   - `P-GroupFinder` (`src/P-GroupFinder/`)
   - `lcaperf` tools (`src/lcaperf/`)
-- Applies across all supported CMake compile-time configurations (32/64-bit grid precision, 32/64/128-bit particle precision, 32/64-bit integers and particle IDs, MPI on/off, OpenMP on/off, radiative transfer on/off, and Grackle/HYPRE integrations).
+- Applies across all supported CMake compile-time configurations (32/64-bit grid precision, 32/64/128-bit particle precision, fixed 32-bit `int`/`unsigned int` and 64-bit `PINT`, MPI on/off, OpenMP on/off, radiative transfer on/off, and Grackle/HYPRE integrations).
 
 ### Root-Cause Fixes Only — No Suppressions
 - **Never** add `-Wno-*` or `-w` flags to `CMakeLists.txt` for Enzo source files (the sole historical exemption is the third-party vendor FFTE kernel `ffte4X.F` / `ffte4X.F90`).
@@ -30,7 +30,7 @@
 
 ## 2. Enzo Precision Types, Formatters & Parameter I/O Rules
 
-Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTypes.h` (re-exported in `src/enzo/macros_and_parameters.h` and auxiliary target headers) and datatype/math traits in `src/include/EnzoTraits.h`, rather than overriding C++ keywords (`#define int` / `#define float` are permanently retired). Always use `<cstdint>` (`std::int32_t`, `std::int64_t`) or native C++ types (`int`, `float`, `double`, `long double`) for fixed-width or external API interfaces, and never use retired legacy aliases or macros (`Eint32`, `Eint64`, `long_int`, `Elong_int`, `Eflt`, `Eflt32`, `Eflt64`, `Eflt128`, `float32`, `float64`, `float128`, `MPI_Arg`, `VOIDP`, `*SYM` printf macros, `HDF5_*`, `*DataType`, `POW`, `ABS`, `PEXP`, `MODF`, `sign`, `nint`, `nlongint`, `enzo::InitsReal`).
+Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTypes.h` (re-exported in `src/enzo/macros_and_parameters.h` and auxiliary target headers) and datatype/math traits in `src/include/EnzoTraits.h`, rather than overriding C++ keywords (`#define int` / `#define float` are permanently retired). Always use standard 32-bit `int` / `unsigned int` for general simulation indices and counts, unconditional 64-bit `PINT` (`enzo::ParticleID`, `std::int64_t`) for global particle IDs/counts, and `<cstdint>` (`std::int32_t`, `std::int64_t`) or native C++ types (`float`, `double`, `long double`) for fixed-width or external API interfaces. Never use retired legacy aliases or macros (`Eint`, `Euint`, `enzo::Int`, `enzo::UInt`, `Eint32`, `Eint64`, `long_int`, `Elong_int`, `Eflt`, `Eflt32`, `Eflt64`, `Eflt128`, `float32`, `float64`, `float128`, `MPI_Arg`, `VOIDP`, `*SYM` printf macros, `HDF5_*`, `*DataType`, `POW`, `ABS`, `PEXP`, `MODF`, `sign`, `nint`, `nlongint`, `enzo::InitsReal`).
 
 ### Precision Types (`src/include/EnzoTypes.h`)
 
@@ -38,10 +38,9 @@ Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTy
 | :--- | :--- | :--- | :--- |
 | `Real` (`enzo::Real`) | `ENZO_PRECISION=32` (`CONFIG_BFLOAT_4`) or `64` (`CONFIG_BFLOAT_8`) | `float` or `double` | Baryon fields, velocities, particle masses, physics |
 | `Coord` / `FLOAT` (`enzo::Coord`) | `ENZO_PARTICLES=32`, `64`, or `128` (`CONFIG_PFLOAT_4/8/16`) | `float`, `double`, or `long double` | Positions, grid edges, cell widths, simulation time |
-| `Eint` (`enzo::Int`) | `ENZO_INTEGERS=32` (`SMALL_INTS`) or `64` (`LARGE_INTS`) | `std::int32_t` or `std::int64_t` | Simulation indices, counts, parameters, Fortran integers |
-| `Euint` (`enzo::UInt`) | `ENZO_INTEGERS=32` or `64` | `std::uint32_t` or `std::uint64_t` | Unsigned simulation counters/bitmasks |
-| `PINT` (`enzo::ParticleID`) | `ENZO_PARTICLE_IDS=32` (`CONFIG_PINT_4`) or `64` (`CONFIG_PINT_8`) | `std::int32_t` or `std::int64_t` | Global particle IDs and global particle counts |
-| `int` / `std::int32_t` / `std::int64_t` | Fixed-width | `int`, 32-bit, or 64-bit integer | `main(argc, argv)`, MPI counts/ranks, HDF5 rank/herr_t, fixed-ABI data |
+| `int` / `unsigned int` | Fixed 32-bit (`static_assert(sizeof(int) == 4)`) | `int` / `unsigned int` | Simulation indices, counts, parameters, Fortran integers, MPI/Grackle/HYPRE |
+| `PINT` (`enzo::ParticleID`) | Fixed 64-bit (`static_assert(sizeof(PINT) == 8)`) | `std::int64_t` | Global particle IDs and global particle counts |
+| `std::int32_t` / `std::int64_t` / `std::size_t` | Fixed-width | 32-bit, 64-bit, or pointer-width integer | Fixed-ABI POD/GPU descriptors, global >2^31-1 totals, multi-field slab strides |
 
 ### Traits, Formatting, & Parameter I/O (`src/include/`)
 - **Datatype & math traits (`EnzoTraits.h`)**:
@@ -59,9 +58,9 @@ Enzo defines explicit compile-time precision type aliases in `src/include/EnzoTy
 Fortran sources (`.F`, `.F90`) always `#include "fortran_types.def"` after `implicit none` and use standard Fortran `kind=` specifiers matching C++ types explicitly:
 - `Real` $\leftrightarrow$ `R_PREC` (`real(kind=RKIND)`, constants: `1.0_RKIND`; complex: `CMPLX_PREC`)
 - `Coord` / `FLOAT` $\leftrightarrow$ `P_PREC` (`real(kind=PKIND)`, constants: `1.0_PKIND`)
-- `Eint` $\leftrightarrow$ `INTG_PREC` (`integer(kind=IKIND)`, constants: `1_IKIND`)
-- `PINT` $\leftrightarrow$ `PINT_PREC` (`integer(kind=PINTKIND)`, constants: `1_PINTKIND`)
-- `logical` $\leftrightarrow$ `LOGIC_PREC` (`logical(kind=LKIND)`, constants: `.true._LKIND`)
+- `int` $\leftrightarrow$ `integer(kind=4)` (plain integer constants, e.g., `1`)
+- `PINT` $\leftrightarrow$ `PINT_PREC` (`integer(kind=8)` / `integer(kind=PINTKIND)`, constants: `1_PINTKIND`)
+- `logical` $\leftrightarrow$ `logical(kind=4)` (plain logical constants, e.g., `.true.`)
 
 ### Header Ordering
 Standard C/C++ and external library headers (`<stdio.h>`, `<hdf5.h>`, `<mpi.h>`, `<grackle.h>`) can be included normally before or alongside Enzo headers, because C++ keywords are never overridden by macros. Place `#include "macros_and_parameters.h"` before internal Enzo class/struct headers (`typedefs.h`, `global_data.h`, `Grid.h`, etc.).
@@ -123,7 +122,9 @@ Always bound parallel build jobs explicitly (e.g., `--parallel 12`, never uncons
    Also verify `-DENZO_ENABLE_PCH=OFF` whenever adding or editing headers so precompiled headers never mask missing `#include` directives.
 2. **Configuration Matrix Check (When Touching Type- or `#ifdef`-Sensitive Code)**:
    Verify zero warnings across non-default CMake configurations (each in its own build directory):
-   - `-DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32` (matches CircleCI `test-suite`)
+   - `-DENZO_ENABLE_PCH=OFF` (catches missing `#include` directives)
+   - `-DENZO_CHECK_FORTRAN_ABI=ON` (GNU LTO `-flto=auto -Wlto-type-mismatch -Werror=lto-type-mismatch` cross-language ABI gate)
+   - `./scripts/enzo-lint.sh fortran-abi` (`gfortran -fc-prototypes-external` prototype check)
    - `-DENZO_PRECISION=32 -DENZO_PARTICLES=32`
    - `-DENZO_PRECISION=32 -DENZO_PARTICLES=128`
    - `-DENZO_PRECISION=64 -DENZO_PARTICLES=128`
@@ -148,7 +149,7 @@ Enzo enforces consistent formatting with a **100-character line limit** across a
   - **`.clang-tidy`** *(preferred linter)*: AST-aware checks (`bugprone-*`, `google-*`, `performance-*`, targeted `readability-*`) for systems with Clang installed, using `compile_commands.json` automatically exported by CMake.
   - **`CPPLINT.cfg`** *(fallback linter)*: Google style linter (`linelength=100`) used automatically when `clang-tidy` is absent or no `compile_commands.json` exists.
 - **Fortran (`.F90`/`.f90` free-form & `.F`/`.f` fixed-form)**:
-  - **`.fprettify.rc`** (`fprettify`): Free-form Fortran (`.F90`/`.f90`) formatting (`indent = 2`, `line-length = 100`, `whitespace = 2`, `enable-decl = true`, `enable-replacements = false`, `case = 1 1 1 0` to lowercase keywords/intrinsics/operators while keeping kind macros like `RKIND`/`IKIND` uppercase and preserving `.lt.`/`.eq.`/`.ne.`).
+  - **`.fprettify.rc`** (`fprettify`): Free-form Fortran (`.F90`/`.f90`) formatting (`indent = 2`, `line-length = 100`, `whitespace = 2`, `enable-decl = true`, `enable-replacements = false`, `case = 1 1 1 0` to lowercase keywords/intrinsics/operators while keeping kind macros like `RKIND`/`PKIND`/`PINTKIND` uppercase and preserving `.lt.`/`.eq.`/`.ne.`).
   - **`findent`** (`-ifixed -ofixed -L132g -i2`): Fixed-form Fortran (`.F`/`.f`) indentation preserving labels, column-6 continuations, comments, and C-preprocessor directives without exceeding 132 code columns.
   - **`.fortran-format-ignore`**: Excludes vendored Fortran (`src/mpgrafic/*`, `src/enzo/ffte4X.F90`, `src/inits/ffte4X.F`), fixed/dual-form include headers (`src/inits/cosmo.h`, `*.def`, `*.inc`), and uncompiled/build directories.
   - **`fortitude.toml`** (`fortitude`): Static analysis for free-form `.F90`/`.f90` files (preprocessed via `gfortran -E -cpp -P`; fixed-form `.F` files remain checked by `gfortran -Wall`).

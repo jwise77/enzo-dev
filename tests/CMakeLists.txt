@@ -27,6 +27,7 @@ endfunction()
 
 enzo_add_unit_test(test_enzo_types unit/test_enzo_types.C)
 enzo_add_unit_test(test_enzo_format unit/test_enzo_format.C)
+enzo_add_unit_test(test_pint64_and_overflow unit/test_pint64_and_overflow.C)
 enzo_add_unit_test(test_fortran_abi
     unit/test_fortran_abi.C
     unit/test_fortran_abi_kernel.F90

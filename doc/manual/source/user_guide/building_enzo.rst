@@ -122,8 +122,8 @@ Common Configuration Options
 Below are some frequently used CMake options:
 
 - ``-DENZO_PRECISION=32|64``: Floating-point precision (default: 64)
-- ``-DENZO_INTEGERS=32|64``: Grid integer size (default: 64)
 - ``-DENZO_PARTICLES=32|64|128``: Particle position precision (default: 64)
+- ``-DENZO_CHECK_FORTRAN_ABI=ON|OFF``: Enable GNU LTO C++ <-> Fortran ABI checking (default: OFF)
 - ``-DENZO_USE_MPI=ON|OFF``: Enable/disable MPI parallel support (default: ON)
 - ``-DENZO_USE_OPENMP=ON|OFF``: Enable/disable OpenMP multithreading (default: OFF)
 - ``-DENZO_USE_GRACKLE=ON|OFF``: Enable/disable Grackle cooling library (default: OFF)

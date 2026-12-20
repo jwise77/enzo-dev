@@ -118,12 +118,10 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
-    std::int32_t g_grid_dimension[MAX_DIMENSION], g_grid_start[MAX_DIMENSION],
-        g_grid_end[MAX_DIMENSION];
+    int g_grid_start[MAX_DIMENSION], g_grid_end[MAX_DIMENSION];
     for (int i = 0; i < GridRank; i++) {
-      g_grid_dimension[i] = (std::int32_t)GridDimension[i];
       g_grid_start[i] = 0;
-      g_grid_end[i] = (std::int32_t)GridDimension[i] - 1;
+      g_grid_end[i] = GridDimension[i] - 1;
     }
 
     /* Update units. */
@@ -162,8 +160,8 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     /* set up the my_fields */
     grackle_field_data my_fields;
 
-    my_fields.grid_rank = (std::int32_t)GridRank;
-    my_fields.grid_dimension = g_grid_dimension;
+    my_fields.grid_rank = GridRank;
+    my_fields.grid_dimension = GridDimension;
     my_fields.grid_start = g_grid_start;
     my_fields.grid_end = g_grid_end;
     my_fields.grid_dx = this->CellWidth[0][0];

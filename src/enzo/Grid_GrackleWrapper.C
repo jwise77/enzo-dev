@@ -159,14 +159,6 @@ int grid::GrackleWrapper() {
   enzo::ScratchScope scratch;
   const int size = ctx.size;
 
-  std::int32_t g_grid_dimension[MAX_DIMENSION], g_grid_start[MAX_DIMENSION],
-      g_grid_end[MAX_DIMENSION];
-  for (int i = 0; i < GridRank; i++) {
-    g_grid_dimension[i] = (std::int32_t)GridDimension[i];
-    g_grid_start[i] = (std::int32_t)GridStartIndex[i];
-    g_grid_end[i] = (std::int32_t)GridEndIndex[i];
-  }
-
   /* Dirty-subset staging: transfer ONLY Grackle-consumed fields from device to host. */
   int grackle_stage_fields[MAX_NUMBER_OF_BARYON_FIELDS];
   int grackle_commit_fields[MAX_NUMBER_OF_BARYON_FIELDS];
@@ -330,10 +322,10 @@ int grid::GrackleWrapper() {
   /* set up grackle fields object */
   grackle_field_data my_fields;
 
-  my_fields.grid_rank = (std::int32_t)GridRank;
-  my_fields.grid_dimension = g_grid_dimension;
-  my_fields.grid_start = g_grid_start;
-  my_fields.grid_end = g_grid_end;
+  my_fields.grid_rank = GridRank;
+  my_fields.grid_dimension = GridDimension;
+  my_fields.grid_start = GridStartIndex;
+  my_fields.grid_end = GridEndIndex;
   my_fields.grid_dx = this->CellWidth[0][0];
 
   GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
@@ -464,9 +456,8 @@ int grid::GrackleWrapper() {
       const int ke = GridStartIndex[2] +
                      static_cast<int>((static_cast<std::int64_t>(active_k) * (tid + 1)) / nthr) - 1;
       if (ks <= ke) {
-        std::int32_t sub_start[3] = {g_grid_start[0], g_grid_start[1],
-                                     static_cast<std::int32_t>(ks)};
-        std::int32_t sub_end[3] = {g_grid_end[0], g_grid_end[1], static_cast<std::int32_t>(ke)};
+        int sub_start[3] = {GridStartIndex[0], GridStartIndex[1], ks};
+        int sub_end[3] = {GridEndIndex[0], GridEndIndex[1], ke};
         grackle_field_data sub_fields = my_fields;
         sub_fields.grid_start = sub_start;
         sub_fields.grid_end = sub_end;

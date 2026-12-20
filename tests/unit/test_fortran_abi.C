@@ -28,9 +28,11 @@ int main() {
   ENZO_TEST_REQUIRE(r_out == static_cast<Real>(2.5));
   ENZO_TEST_REQUIRE(p_out == static_cast<FortranCoord>(5.75));
   ENZO_TEST_REQUIRE(pid_out == 1003);
+  ENZO_TEST_REQUIRE(i_bytes == 4);
   ENZO_TEST_REQUIRE(i_bytes == static_cast<int>(sizeof(int)));
   ENZO_TEST_REQUIRE(r_bytes == static_cast<int>(sizeof(Real)));
   ENZO_TEST_REQUIRE(p_bytes == static_cast<int>(sizeof(FortranCoord)));
+  ENZO_TEST_REQUIRE(pid_bytes == 8);
   ENZO_TEST_REQUIRE(pid_bytes == static_cast<int>(sizeof(PINT)));
 
   std::puts("test_fortran_abi PASSED");

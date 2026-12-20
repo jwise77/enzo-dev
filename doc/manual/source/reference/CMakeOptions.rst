@@ -41,15 +41,14 @@ Or interactively using ``ccmake build`` or ``cmake-gui build``.
 Precision & Bit-Width Settings
 ------------------------------
 
-======================  ===========  ==============================================================
-Option                  Default      Description
-======================  ===========  ==============================================================
-**ENZO_PRECISION**      ``64``       Floating-point precision for grid calculations (32 or 64).
-**ENZO_INTEGERS**       ``64``       Integer size for grid indices (32 or 64).
-**ENZO_PARTICLES**      ``64``       Particle position precision (32, 64, or 128).
-**ENZO_PARTICLE_IDS**   ``64``       Particle ID integer size (32 or 64).
-**ENZO_IO**             ``32``       HDF5 I/O precision (32 or 64).
-======================  ===========  ==============================================================
+=========================  ===========  ==============================================================
+Option                     Default      Description
+=========================  ===========  ==============================================================
+**ENZO_PRECISION**         ``64``       Floating-point precision for grid calculations (32 or 64).
+**ENZO_PARTICLES**         ``64``       Particle position precision (32, 64, or 128).
+**ENZO_IO**                ``32``       HDF5 I/O precision (32 or 64).
+**ENZO_CHECK_FORTRAN_ABI**  ``OFF``      Enable GNU LTO C++ <-> Fortran ABI type-mismatch checks.
+=========================  ===========  ==============================================================
 
 External Feature & Library Options
 ----------------------------------

@@ -42,23 +42,11 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::coord_epsilon == 1e-16L);
 #endif
 
-#if defined(SMALL_INTS)
-  static_assert(std::is_same_v<int, std::int32_t>);
-  static_assert(std::is_same_v<unsigned int, std::uint32_t>);
-  static_assert(enzo::int_bits == 32);
-#elif defined(LARGE_INTS)
-  static_assert(sizeof(int) == 8);
-  static_assert(sizeof(unsigned int) == 8);
-  static_assert(enzo::int_bits == 64);
-#endif
-
-#if defined(CONFIG_PINT_4)
-  static_assert(std::is_same_v<enzo::ParticleID, std::int32_t>);
-  static_assert(enzo::pint_bits == 32);
-#elif defined(CONFIG_PINT_8)
+  static_assert(sizeof(int) == 4);
+  static_assert(sizeof(unsigned int) == 4);
+  static_assert(std::is_same_v<enzo::ParticleID, std::int64_t>);
   static_assert(sizeof(enzo::ParticleID) == 8);
   static_assert(enzo::pint_bits == 64);
-#endif
 
   // 2. Verify math helpers and 80/128-bit precision preservation
   ENZO_TEST_REQUIRE(enzo::min(3, 5.5) == 3.0);
@@ -95,8 +83,9 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::mpi_type<long long>() == MPI_LONG_LONG_INT);
   ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::Real>() != MPI_DATATYPE_NULL);
   ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::Coord>() != MPI_DATATYPE_NULL);
-  ENZO_TEST_REQUIRE(enzo::mpi_type<int>() != MPI_DATATYPE_NULL);
-  ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::ParticleID>() != MPI_DATATYPE_NULL);
+  ENZO_TEST_REQUIRE(enzo::mpi_type<int>() == MPI_INT32_T);
+  ENZO_TEST_REQUIRE(enzo::mpi_type<unsigned int>() == MPI_UINT32_T);
+  ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::ParticleID>() == MPI_INT64_T);
   ENZO_TEST_REQUIRE(enzo::mpi_count(42) == 42);
 #endif
 
@@ -109,8 +98,9 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::hdf5_file_type<double>() == H5T_IEEE_F64BE);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::Real>() >= 0);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::Coord>() >= 0);
-  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<int>() >= 0);
-  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::ParticleID>() >= 0);
+  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<int>() == H5T_NATIVE_INT32);
+  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<unsigned int>() == H5T_NATIVE_UINT32);
+  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::ParticleID>() == H5T_NATIVE_INT64);
 #if defined(CONFIG_BFLOAT_4) && !defined(COMPACT_IO)
   ENZO_TEST_REQUIRE(enzo::hdf5_file_real_type() == H5T_IEEE_F64BE);
 #else
