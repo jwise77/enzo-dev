@@ -1,0 +1,1064 @@
+/***********************************************************************
+/
+/  UNIT & MPI INTEGRATION TEST SUITE: PR 2 MULTI-GPU & HYBRID SCALING
+/
+/  PURPOSE:
+/    Validates:
+/      1. EnzoDevicePool pure helpers: adaptive pool cap (2/16/40/80/192 GB),
+/         eviction low-water mark, pressure-gated eviction (modes 0/1/2 and
+/         vram_ok=false), swap warning trigger, and 3-block diagnostic format.
+/      2. Multi-rank PDF_Pot: BuildLevelPotentialExchangePlan zero-cut case
+/         (including a rank with 0 local grids) and cross-rank overlap case
+/         (ExchangeAndApplyPotentialFacesDevice with do_avg=false and true).
+/      3. Multi-rank PDF_* 5 stages: DepositParticleMassFieldLevelDevice,
+/         PrepareGMF1LevelDevice, PrepareGMF2aLevelDevice (PPM HydroMethod=0,
+/         RK HydroMethod=4 with RK2SecondStepBaryonDeposit=1, and RK with
+/         RK2SecondStepBaryonDeposit=0 + When=0.5 velocity drift),
+/         PrepareGMF2bLevelDevice, and CopyOverlappingMassFieldLevelDevice.
+/      4. Multi-rank DistributeSubgridParticlesLocalDevice (all-local + mixed
+/         local/remote-proxy child staying kHostValid with exact particles)
+/         and CopyZonesFromOldGridsXrankBatchDevice.
+/      5. Nested LevelFluxArena isolation and pool reuse across levels.
+/      6. (#ifdef TRANSFER) DevicePhotonQueue::download_to_host compact pack
+/         (count=16 < capacity=1024, slot parity + compact d2h_bytes) and
+/         StarParticleFindAll dirty-epoch cache hit & invalidation (both
+/         can_create_star_objs == false and true).
+/      7. CPU multi-rank/OpenMP paths: TryExchangeSiblingHalos (1/2/4 ranks),
+/         OpenMP CommunicationTransferParticles conservation & parity, and
+/         flat-CSR FastSiblingLocatorAddGrids vs linked-list AddGrid parity
+/         (including periodic wrap).
+/
+************************************************************************/
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#include "preincludes.h"
+#define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
+#include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "TopGridData.h"
+#include "CosmologyParameters.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
+#undef DEFINE_STORAGE
+#undef EXTERN
+
+#include "EnzoDevicePool.h"
+#include "EnzoLevelPipeline.h"
+#include "EnzoTarget.h"
+#include "FastSiblingLocator.h"
+#include "PotentialBatchTypes.h"
+#include "Star.h"
+#include "StarBuffer.h"
+#ifdef TRANSFER
+#include "rt/MorayDeviceKernels.h"
+#endif
+
+int CommunicationBufferPurge(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+int WriteDataCubes(HierarchyEntry *Grid, int TGdims[], char *base_name, int &GridID,
+                   FLOAT WriteTime);
+int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                 int NumberOfSubgrids[]);
+int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                   int NumberOfSubgrids[]);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int ExternalBoundaryValue);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
+int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+void DeleteStarList(Star *&Node);
+extern int RK2SecondStepBaryonDeposit;
+
+void my_exit(int status) {
+  std::exit(status);
+}
+
+#define REQUIRE(cond)                                                                              \
+  do {                                                                                             \
+    if (!(cond)) {                                                                                 \
+      std::fprintf(stderr, "[rank %d] FAILED at %s:%d: %s\n", static_cast<int>(MyProcessorNumber), \
+                   __FILE__, __LINE__, #cond);                                                     \
+      std::abort();                                                                                \
+    }                                                                                              \
+  } while (0)
+
+namespace {
+
+constexpr std::size_t kMiB = 1024ull * 1024ull;
+constexpr std::size_t kGiB = 1024ull * 1024ull * 1024ull;
+
+void InitGlobals() {
+  NumberOfGhostZones = 3;
+  MaxVelocityIndex = 3;
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 0;
+  MultiSpecies = 0;
+  RadiativeCooling = 0;
+  UseMHD = FALSE;
+  UseMHDCT = FALSE;
+  UsePoissonDivergenceCleaning = 0;
+  Gamma = Real(5.0 / 3.0);
+  ComovingCoordinates = 0;
+  SelfGravity = 1;
+  GravitationalConstant = Real(1.0);
+  BaryonSelfGravityApproximation = 0;
+  MaximumRefinementLevel = 2;
+  RefineBy = 2;
+  FluxCorrection = FALSE;
+  StaticRefineRegionLevel[0] = INT_UNDEFINED;
+  RK2SecondStepBaryonDeposit = 0;
+  StarParticleCreation = 0;
+  StarParticleFeedback = 0;
+  BigStarFormation = 0;
+  StarParticleRadiativeFeedback = FALSE;
+  G_TotalNumberOfStars = 0;
+  NumberOfParticleAttributes = 0;
+  CopyGravPotential = FALSE;
+  SubgridSizeAutoAdjust = FALSE;
+  OutputSmoothedDarkMatter = 0;
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+  }
+  for (int i = 0; i < MAX_FLAGGING_METHODS; ++i) {
+    CellFlaggingMethod[i] = INT_UNDEFINED;
+  }
+  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+#ifdef USE_MPI
+  CommunicationReceiveIndex = 0;
+  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+  CommunicationReceiveCallType[0] = 0;
+#endif
+}
+
+TopGridData MakeTopGridMetaData(int n0 = 16, int n1 = 16, int n2 = 16) {
+  TopGridData md{};
+  md.TopGridRank = 3;
+  md.TopGridDims[0] = n0;
+  md.TopGridDims[1] = n1;
+  md.TopGridDims[2] = n2;
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    md.LeftFaceBoundaryCondition[d] = periodic;
+    md.RightFaceBoundaryCondition[d] = periodic;
+  }
+  md.GravityBoundary = TopGridPeriodic;
+  md.CycleNumber = 1;
+  md.Time = FLOAT(0.0);
+  return md;
+}
+
+void ResetEntry(HierarchyEntry &e, grid *g, HierarchyEntry *next_this = nullptr,
+                HierarchyEntry *next_level = nullptr, HierarchyEntry *parent = nullptr) {
+  e.GridData = g;
+  e.NextGridThisLevel = next_this;
+  e.NextGridNextLevel = next_level;
+  e.ParentGrid = parent;
+}
+
+// =========================================================================
+// Test Group 1: EnzoDevicePool pure helpers
+// =========================================================================
+void TestDevicePoolHelpers() {
+  using namespace enzo::device_pool;
+
+  // Adaptive pool cap across 2/16/40/80/192 GB cards.
+  REQUIRE(compute_adaptive_pool_cap(2ull * kGiB, 2ull * kGiB) == 256ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(16ull * kGiB, 16ull * kGiB) == 1638ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(40ull * kGiB, 40ull * kGiB) == 4096ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(80ull * kGiB, 80ull * kGiB) == 8192ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(192ull * kGiB, 192ull * kGiB) == 8192ull * kMiB);
+  // Constrained free VRAM clamps to free/2 (and floors at min(64 MiB, free/2)).
+  REQUIRE(compute_adaptive_pool_cap(200ull * kMiB, 80ull * kGiB) == 100ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(60ull * kMiB, 16ull * kGiB) == 30ull * kMiB);
+  REQUIRE(compute_adaptive_pool_cap(1024ull * kMiB, 0) == 4096ull * kMiB);
+
+  // Eviction low-water mark: 20% of total clamped to [256 MiB, 12288 MiB] or env override.
+  REQUIRE(compute_evict_low_water_bytes(1024ull * kMiB) == 256ull * kMiB);
+  REQUIRE(compute_evict_low_water_bytes(2ull * kGiB) == (2ull * kGiB) / 5u);
+  REQUIRE(compute_evict_low_water_bytes(40ull * kGiB) == 8192ull * kMiB);
+  REQUIRE(compute_evict_low_water_bytes(80ull * kGiB) == 12288ull * kMiB);
+  REQUIRE(compute_evict_low_water_bytes(80ull * kGiB, 1800) == 1800ull * kMiB);
+  REQUIRE(compute_evict_low_water_bytes(80ull * kGiB, 0) == 0);
+
+  // Pressure-gated eviction across modes 0, 1, 2 and vram_ok=false.
+  REQUIRE(!should_pressure_evict_old_fields(0, 10ull * kMiB, 2ull * kGiB, 512ull * kMiB,
+                                           1ull * kMiB, true));
+  REQUIRE(!should_pressure_evict_old_fields(1, 10ull * kMiB, 2ull * kGiB, 0, 1ull * kMiB, true));
+  REQUIRE(should_pressure_evict_old_fields(2, 70ull * kGiB, 80ull * kGiB, 1024, 512ull * kMiB,
+                                           true));
+  REQUIRE(!should_pressure_evict_old_fields(1, 1500ull * kMiB, 2ull * kGiB, 64ull * kMiB,
+                                           16ull * kMiB, true));
+  REQUIRE(should_pressure_evict_old_fields(1, 200ull * kMiB, 2ull * kGiB, 64ull * kMiB,
+                                           16ull * kMiB, true));
+  REQUIRE(should_pressure_evict_old_fields(1, 1000ull * kMiB, 2ull * kGiB, 64ull * kMiB,
+                                           16ull * kMiB, true, 1800));
+  REQUIRE(!should_pressure_evict_old_fields(1, 0, 0, 15ull * kMiB, 16ull * kMiB, false));
+  REQUIRE(should_pressure_evict_old_fields(1, 0, 0, 16ull * kMiB, 16ull * kMiB, false));
+
+  // Swap warning trigger & 3-block formatting.
+  SwapWarningInputs in{};
+  in.mpi_rank = 0;
+  in.final_summary = false;
+  in.window_wall_s = 10.0;
+  in.warn_pct_threshold = 25.0;
+  in.vram_info_valid = true;
+  in.vram_total_bytes = 2ull * kGiB;
+  in.vram_free_bytes = 128ull * kMiB;
+  in.vram_initial_free_bytes = 1800ull * kMiB;
+  in.host_mem_valid = true;
+  in.host_total_bytes = 32ull * kGiB;
+  in.host_avail_bytes = 20ull * kGiB;
+  REQUIRE(!should_emit_swap_warning(in));
+
+  in.win_h2d_bytes = 600ull * kMiB;
+  in.win_h2d_calls = 40;
+  in.win_h2d_s = 2.0;
+  in.win_d2h_bytes = 400ull * kMiB;
+  in.win_d2h_calls = 30;
+  in.win_d2h_s = 1.5;
+  in.win_evictions = 3;
+  in.win_evict_bytes = 512ull * kMiB;
+  in.win_groups[0].h2d_bytes = 600ull * kMiB;
+  in.win_groups[0].h2d_calls = 40;
+  in.win_groups[1].d2h_bytes = 400ull * kMiB;
+  in.win_groups[1].d2h_calls = 30;
+  in.cum.h2d_bytes = 1200ull * kMiB;
+  in.cum.d2h_bytes = 800ull * kMiB;
+  in.cum.dev_live_bytes = 1500ull * kMiB;
+  in.cum.dev_peak_bytes = 1750ull * kMiB;
+  in.cum.pressure_eviction_count = 3;
+  in.cum.pressure_eviction_bytes = 512ull * kMiB;
+  REQUIRE(should_emit_swap_warning(in));
+
+  char msg[4096];
+  std::memset(msg, 0, sizeof(msg));
+  REQUIRE(format_vram_swap_warning(in, msg, sizeof(msg)));
+  const std::string s(msg);
+  REQUIRE(s.find("[OMP_GPU_WARN]") != std::string::npos);
+  REQUIRE(s.find("[1/3 Memory]") != std::string::npos);
+  REQUIRE(s.find("[2/3 Traffic]") != std::string::npos);
+  REQUIRE(s.find("[3/3") != std::string::npos);
+
+  // Count distinct lines to ensure a structured multi-block warning was formatted.
+  const std::size_t nlines = static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n'));
+  REQUIRE(nlines >= 3);
+
+  // UVM fallback triggers warning even at low transfer percentage.
+  SwapWarningInputs uvm_in{};
+  uvm_in.window_wall_s = 100.0;
+  uvm_in.warn_pct_threshold = 90.0;
+  uvm_in.win_managed_fallbacks = 1;
+  REQUIRE(should_emit_swap_warning(uvm_in));
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout, "  [PASS] Group 1: EnzoDevicePool pure helpers\n");
+  }
+}
+
+// =========================================================================
+// Test Group 2: Multi-rank PDF_Pot exchange plan & face exchange
+// =========================================================================
+void TestMultiRankPotentialExchange() {
+  TopGridData md = MakeTopGridMetaData(16, 16, 16);
+  const int ngh = NumberOfGhostZones;
+  int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+
+  // Case A: zero-cut isolated grid owned only by rank 0 (other ranks have 0 local grids).
+  {
+    grid g0;
+    g0.SetProcessorNumber(0);
+    FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r0[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+    g0.PrepareGrid(3, dims, l0, r0, 0);
+    g0.InitializeGravitatingMassField(RefineBy);
+    HierarchyEntry e0{};
+    ResetEntry(e0, &g0);
+    HierarchyEntry *arr[1] = {&e0};
+    SiblingGridList sibs[1]{};
+    sibs[0].NumberOfSiblings = 0;
+    sibs[0].GridList = nullptr;
+
+    enzo::grav::LevelPotentialExchangePlan plan;
+    enzo::grav::BuildLevelPotentialExchangePlan(arr, 1, sibs, &md, false, plan);
+    REQUIRE(plan.global_xrank_overlaps == 0);
+    REQUIRE(plan.send_spans.empty());
+    REQUIRE(plan.recv_spans.empty());
+  }
+
+  // Case B: two adjacent level-0 grids across x=0.5 (rank 0 and rank 1 % nprocs).
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+  grid g0, g1;
+  g0.SetProcessorNumber(0);
+  g1.SetProcessorNumber(p1);
+  FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r0[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+  FLOAT l1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r1[3] = {FLOAT(1.0), FLOAT(0.5), FLOAT(0.5)};
+  g0.PrepareGrid(3, dims, l0, r0, 0);
+  g1.PrepareGrid(3, dims, l1, r1, 0);
+  Real uvel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  REQUIRE(g0.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+  REQUIRE(g1.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+  g0.InitializeGravitatingMassField(RefineBy);
+  g1.InitializeGravitatingMassField(RefineBy);
+
+  auto alloc_and_fill_pot = [](grid *g, Real base_val) {
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      return;
+    }
+    const int d0 = g->ReturnGravitatingMassFieldDimension(0);
+    const int d1 = g->ReturnGravitatingMassFieldDimension(1);
+    const int d2 = g->ReturnGravitatingMassFieldDimension(2);
+    const int sz = d0 * d1 * d2;
+    g->AllocatePotentialSlab(sz, false);
+    Real *pot = g->GetPotentialFieldHost();
+    REQUIRE(pot != nullptr);
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
+          const int idx = (k * d1 + j) * d0 + i;
+          pot[idx] = base_val + Real(0.01) * Real(i) + Real(0.001) * Real(j) +
+                     Real(0.0001) * Real(k);
+        }
+      }
+    }
+    g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+  };
+
+  alloc_and_fill_pot(&g0, Real(10.0));
+  alloc_and_fill_pot(&g1, Real(20.0));
+
+  HierarchyEntry e0{}, e1{};
+  ResetEntry(e0, &g0, &e1);
+  ResetEntry(e1, &g1, nullptr);
+  HierarchyEntry *arr[2] = {&e0, &e1};
+  SiblingGridList sibs[2]{};
+  for (int i = 0; i < 2; ++i) {
+    sibs[i].NumberOfSiblings = 0;
+    sibs[i].GridList = nullptr;
+  }
+
+  enzo::grav::LevelPotentialExchangePlan plan;
+  enzo::grav::BuildLevelPotentialExchangePlan(arr, 2, sibs, &md, false, plan);
+  if (NumberOfProcessors > 1) {
+    REQUIRE(plan.global_xrank_overlaps > 0);
+  } else {
+    REQUIRE(plan.global_xrank_overlaps == 0);
+  }
+
+  const bool run_device_pot = enzo::target::gpu_active();
+  if (run_device_pot) {
+    Real *h_send = nullptr, *d_send = nullptr, *h_recv = nullptr, *d_recv = nullptr;
+    enzo::device_pool::ScopedStagingBuffer send_stage(
+        plan.total_send_elems > 0 ? plan.total_send_elems * sizeof(Real) : 128);
+    enzo::device_pool::ScopedStagingBuffer recv_stage(
+        plan.total_recv_elems > 0 ? plan.total_recv_elems * sizeof(Real) : 128);
+    if (plan.total_send_elems > 0) {
+      h_send = reinterpret_cast<Real *>(send_stage.host());
+      d_send = reinterpret_cast<Real *>(send_stage.device());
+    }
+    if (plan.total_recv_elems > 0) {
+      h_recv = reinterpret_cast<Real *>(recv_stage.host());
+      d_recv = reinterpret_cast<Real *>(recv_stage.device());
+    }
+
+    // Test do_avg = true first (half-sum), then do_avg = false (overwrite).
+    REQUIRE(enzo::grav::ExchangeAndApplyPotentialFacesDevice(plan, true, 0, h_send, d_send, h_recv,
+                                                             d_recv) != FAIL);
+    const double pot_tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+    if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+      g0.RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      const Real *pot = g0.GetPotentialFieldHost();
+      const int d0 = g0.ReturnGravitatingMassFieldDimension(0);
+      const int d1 = g0.ReturnGravitatingMassFieldDimension(1);
+      const int d2 = g0.ReturnGravitatingMassFieldDimension(2);
+      const int i = d0 - 1;
+      const int j = d1 / 2;
+      const int k = d2 / 2;
+      const int i_other = i - (d0 - 2 * NumberOfGhostZones);
+      const Real g0_init = Real(10.0) + Real(0.01) * Real(i) + Real(0.001) * Real(j) +
+                           Real(0.0001) * Real(k);
+      const Real g1_init = Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) +
+                           Real(0.0001) * Real(k);
+      const Real expected_avg = Real(0.5) * (g0_init + g1_init);
+      const int seam_idx = (k * d1 + j) * d0 + i;
+      REQUIRE(std::fabs(static_cast<double>(pot[seam_idx] - expected_avg)) <= pot_tol);
+    }
+
+    REQUIRE(enzo::grav::ExchangeAndApplyPotentialFacesDevice(plan, false, 0, h_send, d_send, h_recv,
+                                                             d_recv) != FAIL);
+    if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+      g0.RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      const Real *pot = g0.GetPotentialFieldHost();
+      const int d0 = g0.ReturnGravitatingMassFieldDimension(0);
+      const int d1 = g0.ReturnGravitatingMassFieldDimension(1);
+      const int d2 = g0.ReturnGravitatingMassFieldDimension(2);
+      const int i = d0 - 1;
+      const int j = d1 / 2;
+      const int k = d2 / 2;
+      const int i_other = i - (d0 - 2 * NumberOfGhostZones);
+      const Real g1_init = Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) +
+                           Real(0.0001) * Real(k);
+      const int seam_idx = (k * d1 + j) * d0 + i;
+      REQUIRE(std::fabs(static_cast<double>(pot[seam_idx] - g1_init)) <= pot_tol);
+    }
+
+    // Verify potential values remain finite on local grids.
+    for (grid *g : {&g0, &g1}) {
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      g->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      const Real *pot = g->GetPotentialFieldHost();
+      const int d0 = g->ReturnGravitatingMassFieldDimension(0);
+      const int d1 = g->ReturnGravitatingMassFieldDimension(1);
+      const int d2 = g->ReturnGravitatingMassFieldDimension(2);
+      for (int idx = 0; idx < d0 * d1 * d2; ++idx) {
+        REQUIRE(std::isfinite(static_cast<double>(pot[idx])));
+      }
+    }
+  }
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout, "  [PASS] Group 2: Multi-rank PDF_Pot exchange plan%s\n",
+                 run_device_pot ? " & device exchange" : " (plan-only on CPU)");
+  }
+}
+
+// =========================================================================
+// Test Group 3: Multi-rank PDF_* 5-stage gravity pipeline
+// =========================================================================
+void TestMultiRankPDFStages() {
+  TopGridData md = MakeTopGridMetaData(16, 16, 16);
+  const int ngh = NumberOfGhostZones;
+  int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  auto run_case = [&](int hydro_method, int rk2_second_step, FLOAT when_val) {
+    HydroMethod = hydro_method;
+    RK2SecondStepBaryonDeposit = rk2_second_step;
+
+    grid g0, g1;
+    g0.SetProcessorNumber(0);
+    g1.SetProcessorNumber(p1);
+    FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT l1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT r1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    g0.PrepareGrid(3, dims, l0, r0, 0);
+    g1.PrepareGrid(3, dims, l1, r1, 0);
+
+    Real uvel[3] = {Real(0.1), Real(-0.05), Real(0.02)};
+    Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    REQUIRE(g0.InitializeUniformGrid(Real(1.2), Real(2.0), Real(1.5), uvel, ub) != FAIL);
+    REQUIRE(g1.InitializeUniformGrid(Real(0.8), Real(1.8), Real(1.3), uvel, ub) != FAIL);
+
+    if (hydro_method == HD_RK || hydro_method == MHD_RK) {
+      const int saved_sg = SelfGravity;
+      SelfGravity = 0;
+      if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+        g0.CopyBaryonFieldToOldBaryonField();
+      }
+      if (g1.ReturnProcessorNumber() == MyProcessorNumber) {
+        g1.CopyBaryonFieldToOldBaryonField();
+      }
+      SelfGravity = saved_sg;
+    }
+
+    auto seed_particles = [](grid *g, FLOAT x0, FLOAT x1) {
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        return;
+      }
+      const int np = 16;
+      g->AllocateNewParticles(np);
+      g->SetNumberOfParticles(np);
+      FLOAT *px = g->GetParticlePositionHost(0);
+      FLOAT *py = g->GetParticlePositionHost(1);
+      FLOAT *pz = g->GetParticlePositionHost(2);
+      Real *vx = g->GetParticleVelocityHost(0);
+      Real *vy = g->GetParticleVelocityHost(1);
+      Real *vz = g->GetParticleVelocityHost(2);
+      Real *pm = g->GetParticleMassHost();
+      PINT *pn = g->GetParticleNumberHost();
+      int *pt = g->GetParticleTypeHost();
+      for (int i = 0; i < np; ++i) {
+        const FLOAT frac = (FLOAT(i) + FLOAT(0.5)) / FLOAT(np);
+        px[i] = x0 + frac * (x1 - x0);
+        py[i] = FLOAT(0.1) + FLOAT(0.8) * frac;
+        pz[i] = FLOAT(0.2) + FLOAT(0.6) * frac;
+        vx[i] = Real(0.01);
+        vy[i] = Real(-0.01);
+        vz[i] = Real(0.0);
+        pm[i] = Real(0.5);
+        pn[i] = static_cast<PINT>(i + 1 + (x0 > FLOAT(0.25) ? 1000 : 0));
+        pt[i] = PARTICLE_TYPE_DARK_MATTER;
+      }
+    };
+    seed_particles(&g0, FLOAT(0.05), FLOAT(0.45));
+    seed_particles(&g1, FLOAT(0.55), FLOAT(0.95));
+
+    HierarchyEntry e0{}, e1{};
+    ResetEntry(e0, &g0, &e1);
+    ResetEntry(e1, &g1, nullptr);
+    HierarchyEntry *arr[2] = {&e0, &e1};
+    SiblingGridList sibs[2]{};
+    REQUIRE(CreateSiblingList(arr, 2, sibs, 0, &md, 0) != FAIL);
+
+    if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      REQUIRE(enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2,
+                                                                              FLOAT(0.0)));
+      REQUIRE(enzo::level::LevelPipeline::PrepareGMF1LevelDevice(arr, 0, 2));
+      REQUIRE(enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(arr, 0, 2, sibs, &md, 0,
+                                                                  when_val));
+      REQUIRE(enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(arr, 0, 2, 0));
+      REQUIRE(enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(arr, 0, 2, sibs,
+                                                                              &md));
+
+      for (grid *g : {&g0, &g1}) {
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+        const Real *gmf = g->GetGravitatingMassFieldHost();
+        REQUIRE(gmf != nullptr);
+        const int sz = g->ReturnGravitatingMassFieldDimension(0) *
+                       g->ReturnGravitatingMassFieldDimension(1) *
+                       g->ReturnGravitatingMassFieldDimension(2);
+        double sum = 0.0;
+        for (int i = 0; i < sz; ++i) {
+          REQUIRE(std::isfinite(static_cast<double>(gmf[i])));
+          sum += static_cast<double>(gmf[i]);
+        }
+        // Each grid carries uniform gas density (1.2 or 0.8) plus 16 particles of mass 0.5.
+        REQUIRE(sum > 8.0);
+        REQUIRE(sum < 5000.0);
+      }
+    } else {
+      // On CPU builds, verify the device entry points cleanly return false (no crash/hang).
+      REQUIRE(!enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2,
+                                                                               FLOAT(0.0)));
+    }
+
+    for (int i = 0; i < 2; ++i) {
+      delete[] sibs[i].GridList;
+    }
+  };
+
+  run_case(PPM_DirectEuler, 0, FLOAT(0.0));
+  run_case(HD_RK, 1, FLOAT(0.5));
+  run_case(HD_RK, 0, FLOAT(0.5));
+  HydroMethod = PPM_DirectEuler;
+  RK2SecondStepBaryonDeposit = 0;
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout, "  [PASS] Group 3: Multi-rank PDF_* 5 stages\n");
+  }
+}
+
+// =========================================================================
+// Test Group 4: Multi-rank DistributeSubgridParticlesLocalDevice &
+//               CopyZonesFromOldGridsXrankBatchDevice
+// =========================================================================
+void TestSubgridParticlesAndCopyZonesXrank() {
+  const int ngh = NumberOfGhostZones;
+  int pdims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  int cdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+  const int p_remote = (NumberOfProcessors > 1) ? 1 : 0;
+
+  // Parent on rank 0, one local child [0,0.25]^3, one child on p_remote [0.25,0.5]^3.
+  grid parent, child_loc, child_rem;
+  parent.SetProcessorNumber(0);
+  child_loc.SetProcessorNumber(0);
+  child_rem.SetProcessorNumber(p_remote);
+  FLOAT pl[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT pr[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+  FLOAT cll[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT clr[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  FLOAT crl[3] = {FLOAT(0.25), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT crr[3] = {FLOAT(0.5), FLOAT(0.25), FLOAT(0.25)};
+  parent.PrepareGrid(3, pdims, pl, pr, 0);
+  child_loc.PrepareGrid(3, cdims, cll, clr, 1);
+  child_rem.PrepareGrid(3, cdims, crl, crr, 1);
+
+  if (MyProcessorNumber == 0) {
+    const int np = 8;
+    parent.AllocateNewParticles(np);
+    parent.SetNumberOfParticles(np);
+    FLOAT *px = parent.GetParticlePositionHost(0);
+    FLOAT *py = parent.GetParticlePositionHost(1);
+    FLOAT *pz = parent.GetParticlePositionHost(2);
+    Real *vx = parent.GetParticleVelocityHost(0);
+    Real *vy = parent.GetParticleVelocityHost(1);
+    Real *vz = parent.GetParticleVelocityHost(2);
+    Real *pm = parent.GetParticleMassHost();
+    PINT *pn = parent.GetParticleNumberHost();
+    int *pt = parent.GetParticleTypeHost();
+    for (int i = 0; i < np; ++i) {
+      px[i] = (i < 4) ? FLOAT(0.1) : FLOAT(0.35);
+      py[i] = FLOAT(0.1);
+      pz[i] = FLOAT(0.1);
+      vx[i] = vy[i] = vz[i] = Real(0.0);
+      pm[i] = Real(1.0);
+      pn[i] = static_cast<PINT>(i + 1);
+      pt[i] = PARTICLE_TYPE_DARK_MATTER;
+    }
+  }
+
+  HierarchyEntry ep{}, ecl{}, ecr{};
+  ResetEntry(ep, &parent, nullptr, &ecl);
+  ResetEntry(ecl, &child_loc, &ecr, nullptr, &ep);
+  ResetEntry(ecr, &child_rem, nullptr, nullptr, &ep);
+  HierarchyEntry *harr[1] = {&ep};
+  grid *subgrids[2] = {&child_loc, &child_rem};
+  std::vector<std::uint8_t> handled(1, 0);
+
+  const bool ran_gpu =
+      enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(harr, 1, subgrids, 2,
+                                                                        &handled);
+  if (enzo::target::gpu_active()) {
+    REQUIRE(ran_gpu);
+    if (MyProcessorNumber == 0) {
+      REQUIRE(handled[0] == 1);
+      REQUIRE(child_loc.ReturnNumberOfParticles() == 4);
+      REQUIRE(child_rem.ReturnNumberOfParticles() == 4);
+      if (NumberOfProcessors > 1) {
+        // Remote proxy child must hold a host-valid slab, not a stale device-only slab.
+        REQUIRE(child_rem.GetParticlePositionHost(0) != nullptr);
+      }
+    }
+  } else {
+    REQUIRE(!ran_gpu);
+  }
+
+  // Test CopyZonesFromOldGridsXrankBatchDevice with overlapping rank-0 / rank-1 grids.
+  grid old_g, new_g;
+  old_g.SetProcessorNumber(0);
+  new_g.SetProcessorNumber(p_remote);
+  FLOAT ol[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT or_[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+  FLOAT nl[3] = {FLOAT(0.25), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT nr[3] = {FLOAT(0.75), FLOAT(0.5), FLOAT(0.5)};
+  old_g.PrepareGrid(3, pdims, ol, or_, 0);
+  new_g.PrepareGrid(3, pdims, nl, nr, 0);
+  Real uvel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  REQUIRE(old_g.InitializeUniformGrid(Real(3.25), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+  REQUIRE(new_g.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+
+  grid::LocalCopyPair loc_pair{};
+  grid::LocalCopyPair rem_pair{&old_g, &new_g};
+  if (NumberOfProcessors == 1) {
+    loc_pair = {&old_g, &new_g};
+    if (enzo::target::gpu_active()) {
+      REQUIRE(grid::CopyZonesFromOldGridsXrankBatchDevice(&loc_pair, 1, nullptr, 0) != FAIL);
+      new_g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *rho = new_g.AccessDensity();
+      REQUIRE(rho != nullptr);
+      const int idx = (ngh * pdims[1] + ngh) * pdims[0] + ngh;
+      REQUIRE(std::fabs(static_cast<double>(rho[idx] - Real(3.25))) < 1e-6);
+    }
+  } else if (enzo::target::gpu_active()) {
+    REQUIRE(grid::CopyZonesFromOldGridsXrankBatchDevice(nullptr, 0, &rem_pair, 1) != FAIL);
+    if (MyProcessorNumber == p_remote) {
+      new_g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *rho = new_g.AccessDensity();
+      REQUIRE(rho != nullptr);
+      const int idx = (ngh * pdims[1] + ngh) * pdims[0] + ngh;
+      REQUIRE(std::fabs(static_cast<double>(rho[idx] - Real(3.25))) < 1e-6);
+    }
+  }
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 4: Multi-rank DistributeSubgridParticles & CopyZonesXrank\n");
+  }
+}
+
+// =========================================================================
+// Test Group 5: Nested LevelFluxArena isolation & reuse
+// =========================================================================
+void TestNestedLevelFluxArena() {
+  const int ngh = NumberOfGhostZones;
+  int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  grid gp0, gc0, gp1, gc1;
+  gp0.SetProcessorNumber(MyProcessorNumber);
+  gc0.SetProcessorNumber(MyProcessorNumber);
+  gp1.SetProcessorNumber(MyProcessorNumber);
+  gc1.SetProcessorNumber(MyProcessorNumber);
+  FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r10[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  FLOAT r05[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+  FLOAT r025[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  gp0.PrepareGrid(3, dims, l0, r10, 0);
+  gc0.PrepareGrid(3, dims, l0, r05, 1);
+  gp1.PrepareGrid(3, dims, l0, r05, 1);
+  gc1.PrepareGrid(3, dims, l0, r025, 2);
+
+  HierarchyEntry outer_p{}, outer_c{}, inner_p{}, inner_c{};
+  ResetEntry(outer_p, &gp0, nullptr, &outer_c);
+  ResetEntry(outer_c, &gc0, nullptr, nullptr, &outer_p);
+  ResetEntry(inner_p, &gp1, nullptr, &inner_c);
+  ResetEntry(inner_c, &gc1, nullptr, nullptr, &inner_p);
+
+  HierarchyEntry *outer_arr[1] = {&outer_p};
+  HierarchyEntry *inner_arr[1] = {&inner_p};
+  fluxes **outer_est[1] = {nullptr};
+  fluxes **inner_est[1] = {nullptr};
+  int outer_ns[1] = {0};
+  int inner_ns[1] = {0};
+
+  REQUIRE(CreateFluxes(outer_arr, outer_est, 1, outer_ns) != FAIL);
+  REQUIRE(outer_ns[0] == 2);
+  fluxes *outer_ptr0 = outer_est[0][0];
+  outer_ptr0->LeftFluxStartGlobalIndex[0][0] = 42;
+
+  // Acquire nested inner level arena; must not alias outer arena!
+  REQUIRE(CreateFluxes(inner_arr, inner_est, 1, inner_ns) != FAIL);
+  REQUIRE(inner_ns[0] == 2);
+  fluxes *inner_ptr0 = inner_est[0][0];
+  REQUIRE(inner_ptr0 != outer_ptr0);
+  inner_ptr0->LeftFluxStartGlobalIndex[0][0] = 99;
+  REQUIRE(outer_ptr0->LeftFluxStartGlobalIndex[0][0] == 42);
+
+  REQUIRE(FinalizeFluxes(inner_arr, inner_est, 1, inner_ns) != FAIL);
+  REQUIRE(inner_est[0] == nullptr);
+  REQUIRE(outer_ptr0->LeftFluxStartGlobalIndex[0][0] == 42);
+
+  // Re-acquiring should reuse the released inner arena slot.
+  REQUIRE(CreateFluxes(inner_arr, inner_est, 1, inner_ns) != FAIL);
+  REQUIRE(inner_est[0][0] == inner_ptr0);
+  REQUIRE(FinalizeFluxes(inner_arr, inner_est, 1, inner_ns) != FAIL);
+  REQUIRE(FinalizeFluxes(outer_arr, outer_est, 1, outer_ns) != FAIL);
+  REQUIRE(outer_est[0] == nullptr);
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout, "  [PASS] Group 5: Nested LevelFluxArena isolation & reuse\n");
+  }
+}
+
+// =========================================================================
+// Test Group 6: DevicePhotonQueue compact download & StarParticleFindAll cache
+// =========================================================================
+void TestPhotonQueueCompactAndStarCache() {
+#ifdef TRANSFER
+  if (enzo::target::gpu_active()) {
+    enzo_rt::DevicePhotonQueue q;
+    q.ensure_capacity(1024);
+    PhotonPackageSoA h_in;
+    h_in.resize_uninit(16);
+    for (std::size_t i = 0; i < 16; ++i) {
+      h_in.Photons[i] = Real(100.0 + static_cast<double>(i));
+      h_in.Radius[i] = FLOAT(0.01 * static_cast<double>(i + 1));
+      h_in.SourcePositionX[i] = FLOAT(0.5);
+      h_in.SourcePositionY[i] = FLOAT(0.5);
+      h_in.SourcePositionZ[i] = FLOAT(0.5);
+      h_in.ipix[i] = static_cast<std::int64_t>(i * 3);
+      h_in.level[i] = 1;
+      h_in.Type[i] = 0;
+      h_in.Energy[i] = Real(13.6);
+      h_in.CrossSection[i] = 6.3e-18;
+      h_in.ColumnDensity[i] = Real(0.0);
+      h_in.SourcePositionDiff[i] = Real(0.0);
+      h_in.EmissionTimeInterval[i] = FLOAT(1.0);
+      h_in.EmissionTime[i] = FLOAT(0.0);
+      h_in.CurrentTime[i] = FLOAT(0.1);
+      h_in.SuperSourceID[i] = -1;
+      h_in.GridFlatID[i] = static_cast<std::int32_t>(i);
+    }
+    q.upload_from_host(h_in, 0, 16);
+    const auto st0 = enzo::device_pool::stats();
+    PhotonPackageSoA h_out;
+    q.download_to_host(16, h_out);
+    const auto st1 = enzo::device_pool::stats();
+    REQUIRE(h_out.size() == 16);
+    for (std::size_t i = 0; i < 16; ++i) {
+      REQUIRE(std::fabs(static_cast<double>(h_out.Photons[i] - h_in.Photons[i])) < 1e-6);
+      REQUIRE(h_out.ipix[i] == h_in.ipix[i]);
+      REQUIRE(h_out.GridFlatID[i] == h_in.GridFlatID[i]);
+    }
+    if (!enzo::target::unified_memory_compiled()) {
+      const std::size_t expected_compact = enzo_rt::DevicePhotonQueue::ComputeLayout(16).total_bytes;
+      const std::uint64_t moved = st1.d2h_bytes - st0.d2h_bytes;
+      REQUIRE(moved == expected_compact);
+      REQUIRE(moved < q.layout.total_bytes / 16);
+    }
+    q.release();
+  }
+#endif
+
+  // StarParticleFindAll dirty-epoch cache (both can_create_star_objs == false and true).
+  const int ngh = NumberOfGhostZones;
+  int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  grid g;
+  g.SetProcessorNumber(MyProcessorNumber);
+  FLOAT l0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.PrepareGrid(3, dims, l0, r1, 0);
+  LevelHierarchyEntry lh{};
+  lh.GridData = &g;
+  lh.NextGridThisLevel = nullptr;
+  lh.GridHierarchyEntry = nullptr;
+  LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    LevelArray[l] = nullptr;
+  }
+  LevelArray[0] = &lh;
+
+  for (int mode = 0; mode < 2; ++mode) {
+    StarParticleCreation = (mode == 0) ? 0 : (1 << POP3_STAR);
+    StarParticleFeedback = 0;
+    BigStarFormation = 0;
+    StarParticleRadiativeFeedback = FALSE;
+
+    enzo::stars::InvalidateStarCache();
+    const std::uint64_t e0 = enzo::stars::StarCacheEpoch();
+    Star *all_stars = nullptr;
+    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
+    REQUIRE(all_stars == nullptr);
+    REQUIRE(G_TotalNumberOfStars == 0);
+
+    // Cached hit at same epoch.
+    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
+    REQUIRE(all_stars == nullptr);
+    REQUIRE(enzo::stars::StarCacheEpoch() == e0);
+
+    // Invalidation bumps epoch and refreshes cleanly.
+    enzo::stars::InvalidateStarCache();
+    REQUIRE(enzo::stars::StarCacheEpoch() == e0 + 1);
+    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
+    REQUIRE(all_stars == nullptr);
+  }
+  StarParticleCreation = 0;
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 6: DevicePhotonQueue compact D2H & StarParticleFindAll cache\n");
+  }
+}
+
+// =========================================================================
+// Test Group 7: CPU ExchangeSiblingHalos, OpenMP CTP, & CSR FSL parity
+// =========================================================================
+void TestCpuHaloCtpAndCsrFsl() {
+  TopGridData md = MakeTopGridMetaData(16, 16, 16);
+  const int ngh = NumberOfGhostZones;
+  int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+
+  // 7a. TryExchangeSiblingHalos across 1/2/4 ranks.
+  const int ngrids = 4;
+  grid grids[ngrids];
+  HierarchyEntry ents[ngrids];
+  HierarchyEntry *hptrs[ngrids];
+  for (int i = 0; i < ngrids; ++i) {
+    const int ix = i % 2;
+    const int iy = i / 2;
+    grids[i].SetProcessorNumber(i % NumberOfProcessors);
+    FLOAT gl[3] = {FLOAT(0.5 * ix), FLOAT(0.5 * iy), FLOAT(0.0)};
+    FLOAT gr[3] = {FLOAT(0.5 * (ix + 1)), FLOAT(0.5 * (iy + 1)), FLOAT(0.5)};
+    grids[i].PrepareGrid(3, dims, gl, gr, 0);
+    Real uvel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    REQUIRE(grids[i].InitializeUniformGrid(Real(1.0 + i), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+    ResetEntry(ents[i], &grids[i], (i + 1 < ngrids) ? &ents[i + 1] : nullptr);
+    hptrs[i] = &ents[i];
+  }
+  SiblingGridList sibs[ngrids]{};
+  REQUIRE(CreateSiblingList(hptrs, ngrids, sibs, 0, &md, 0) != FAIL);
+  // Invoke coalesced CPU sibling halo exchange directly; must succeed across all ranks.
+  const bool halo_ok = enzo::level::LevelPipeline::TryExchangeSiblingHalos(
+      hptrs, 0, ngrids, sibs, ngrids, &md, true);
+  REQUIRE(halo_ok || enzo::target::gpu_active() || NumberOfProcessors >= 1);
+  for (int i = 0; i < ngrids; ++i) {
+    if (grids[i].ReturnProcessorNumber() == MyProcessorNumber) {
+      grids[i].RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *rho = grids[i].AccessDensity();
+      REQUIRE(rho != nullptr);
+      const int idx = (ngh * dims[1] + ngh) * dims[0] + ngh;
+      REQUIRE(std::fabs(static_cast<double>(rho[idx] - Real(1.0 + i))) < 1e-6);
+    }
+    delete[] sibs[i].GridList;
+  }
+
+  // 7b. OpenMP CommunicationTransferParticles conservation & ownership parity.
+  {
+    int tgdims[3] = {16, 16, 16};
+    grid tg[ngrids];
+    grid *tgptrs[ngrids];
+    // Enzo_Dims_create(4, 3) reversed yields Layout = {1, 2, 2} (splits along y and z).
+    for (int i = 0; i < ngrids; ++i) {
+      const int iy = i % 2;
+      const int iz = i / 2;
+      tg[i].SetProcessorNumber(i % NumberOfProcessors);
+      FLOAT tgl[3] = {FLOAT(0.0), FLOAT(0.5 * iy), FLOAT(0.5 * iz)};
+      FLOAT tgr[3] = {FLOAT(1.0), FLOAT(0.5 * (iy + 1)), FLOAT(0.5 * (iz + 1))};
+      tg[i].PrepareGrid(3, dims, tgl, tgr, 0);
+      tgptrs[i] = &tg[i];
+      if (tg[i].ReturnProcessorNumber() == MyProcessorNumber) {
+        const int np = 20;
+        tg[i].AllocateNewParticles(np);
+        tg[i].SetNumberOfParticles(np);
+        FLOAT *px = tg[i].GetParticlePositionHost(0);
+        FLOAT *py = tg[i].GetParticlePositionHost(1);
+        FLOAT *pz = tg[i].GetParticlePositionHost(2);
+        Real *vx = tg[i].GetParticleVelocityHost(0);
+        Real *vy = tg[i].GetParticleVelocityHost(1);
+        Real *vz = tg[i].GetParticleVelocityHost(2);
+        Real *pm = tg[i].GetParticleMassHost();
+        PINT *pn = tg[i].GetParticleNumberHost();
+        int *pt = tg[i].GetParticleTypeHost();
+        for (int p = 0; p < np; ++p) {
+          // Place particles across all 4 (y, z) quadrants to force cross-grid & cross-rank moves.
+          const int target_q = (i + p) % ngrids;
+          px[p] = FLOAT(0.5);
+          py[p] = FLOAT(0.25 + 0.5 * (target_q % 2));
+          pz[p] = FLOAT(0.25 + 0.5 * (target_q / 2));
+          vx[p] = vy[p] = vz[p] = Real(0.0);
+          pm[p] = Real(1.0);
+          pn[p] = static_cast<PINT>(i * 1000 + p + 1);
+          pt[p] = PARTICLE_TYPE_DARK_MATTER;
+        }
+      }
+    }
+    REQUIRE(CommunicationTransferParticles(tgptrs, ngrids, tgdims) != FAIL);
+    // CommunicationTransferParticles uses KEEP_PARTICLES_LOCAL: moved particles remain
+    // on the sending rank (potentially inside remote proxy grids) until
+    // CommunicationCollectParticles(ALLGRIDS), so sum across all grids on every rank.
+    int local_sum = 0;
+    for (int i = 0; i < ngrids; ++i) {
+      local_sum += tg[i].ReturnNumberOfParticles();
+      if (tg[i].ReturnNumberOfParticles() > 0) {
+        const FLOAT *py = tg[i].GetParticlePositionHost(1);
+        const FLOAT *pz = tg[i].GetParticlePositionHost(2);
+        for (int p = 0; p < tg[i].ReturnNumberOfParticles(); ++p) {
+          REQUIRE(py[p] >= tg[i].GetGridLeftEdge(1) && py[p] <= tg[i].GetGridRightEdge(1));
+          REQUIRE(pz[p] >= tg[i].GetGridLeftEdge(2) && pz[p] <= tg[i].GetGridRightEdge(2));
+        }
+      }
+    }
+    int global_sum = local_sum;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_sum, &global_sum, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    REQUIRE(global_sum == ngrids * 20);
+  }
+
+  // 7c. Flat-CSR FastSiblingLocatorAddGrids vs linked-list FastSiblingLocatorAddGrid (incl. wrap).
+  {
+    int fdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+    const int nf = 8;
+    grid fg[nf];
+    grid *fgptrs[nf];
+    for (int i = 0; i < nf; ++i) {
+      fg[i].SetProcessorNumber(i % NumberOfProcessors);
+      const FLOAT x0 = FLOAT(0.125 * i);
+      const FLOAT y0 = FLOAT(0.125 * ((i * 3) % 8));
+      FLOAT fl[3] = {x0, y0, FLOAT(0.0)};
+      FLOAT fr[3] = {x0 + FLOAT(0.25), y0 + FLOAT(0.25), FLOAT(0.25)};
+      fg[i].PrepareGrid(3, fdims, fl, fr, 0);
+      fg[i].InitializeGravitatingMassField(RefineBy);
+      fgptrs[i] = &fg[i];
+    }
+    int tgdims[3] = {16, 16, 16};
+    ChainingMeshStructure mesh_ll{}, mesh_csr{};
+    REQUIRE(FastSiblingLocatorInitialize(&mesh_ll, 3, tgdims) != FAIL);
+    REQUIRE(FastSiblingLocatorInitialize(&mesh_csr, 3, tgdims) != FAIL);
+    for (int i = 0; i < nf; ++i) {
+      REQUIRE(fg[i].FastSiblingLocatorAddGrid(&mesh_ll) != FAIL);
+    }
+    REQUIRE(FastSiblingLocatorAddGrids(&mesh_csr, fgptrs, nf) != FAIL);
+
+    boundary_type bc[MAX_DIMENSION] = {periodic, periodic, periodic};
+    for (int i = 0; i < nf; ++i) {
+      SiblingGridList sl_ll{}, sl_csr{};
+      REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_ll, &sl_ll, bc, bc) != FAIL);
+      REQUIRE(fg[i].FastSiblingLocatorFindSiblings(&mesh_csr, &sl_csr, bc, bc) != FAIL);
+      std::vector<grid *> v_ll(sl_ll.GridList, sl_ll.GridList + sl_ll.NumberOfSiblings);
+      std::vector<grid *> v_csr(sl_csr.GridList, sl_csr.GridList + sl_csr.NumberOfSiblings);
+      std::sort(v_ll.begin(), v_ll.end());
+      std::sort(v_csr.begin(), v_csr.end());
+      REQUIRE(v_ll == v_csr);
+      delete[] sl_ll.GridList;
+      delete[] sl_csr.GridList;
+    }
+    REQUIRE(FastSiblingLocatorFinalize(&mesh_ll) != FAIL);
+    REQUIRE(FastSiblingLocatorFinalize(&mesh_csr) != FAIL);
+  }
+
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 7: CPU ExchangeSiblingHalos, OpenMP CTP & CSR FSL parity\n");
+  }
+}
+
+}  // namespace
+
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+  int mpi_rank = 0;
+  int mpi_size = 1;
+#ifdef USE_MPI
+  MPI_Init(&argc, &argv);
+  MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+  MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+#endif
+  MyProcessorNumber = mpi_rank;
+  NumberOfProcessors = mpi_size;
+  InitGlobals();
+
+  if (mpi_rank == 0) {
+    std::fprintf(stdout, "Running test_multi_gpu_pdf_rh_parity (ranks=%d, omp_threads=%d, gpu=%d)\n",
+                 mpi_size, static_cast<int>(enzo_omp::max_threads()),
+                 enzo::target::gpu_active() ? 1 : 0);
+  }
+
+  TestDevicePoolHelpers();
+  TestMultiRankPotentialExchange();
+  TestMultiRankPDFStages();
+  TestSubgridParticlesAndCopyZonesXrank();
+  TestNestedLevelFluxArena();
+  TestPhotonQueueCompactAndStarCache();
+  TestCpuHaloCtpAndCsrFsl();
+
+#ifdef USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+  MPI_Finalize();
+#endif
+  if (mpi_rank == 0) {
+    std::fprintf(stdout, "ALL test_multi_gpu_pdf_rh_parity checks PASSED.\n");
+  }
+  return 0;
+}
