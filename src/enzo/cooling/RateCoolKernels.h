@@ -83,8 +83,9 @@ struct CoolStepOut {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-inline Real rc_interp1d(const Real *tab, int idx, Real tdef) noexcept {
-  return tab[idx] + tdef * (tab[idx + 1] - tab[idx]);
+template <typename TabT>
+inline Real rc_interp1d(const TabT *tab, int idx, Real tdef) noexcept {
+  return static_cast<Real>(tab[idx] + static_cast<TabT>(tdef) * (tab[idx + 1] - tab[idx]));
 }
 
 struct LogTempBin {
@@ -111,7 +112,8 @@ inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dl
   return LogTempBin{logtem, t1, t2, tdef, idx};
 }
 
-inline Real interp_log_temp_rate(const Real *tab, Real temp, Real logtem0, Real logtem9,
+template <typename TabT>
+inline Real interp_log_temp_rate(const TabT *tab, Real temp, Real logtem0, Real logtem9,
                                  Real dlogtem, int nbins) noexcept {
   const LogTempBin bin = rc_log_temp_bin(temp, logtem0, logtem9, dlogtem, nbins, false);
   return rc_interp1d(tab, bin.idx, bin.tdef);

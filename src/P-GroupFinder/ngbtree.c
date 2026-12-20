@@ -8,11 +8,11 @@
 #include "ngbtree.h"
 #include "allvars.h"
 
-static struct NODE {
+static struct NGB_NODE {
   float center[3], len; /* center and sidelength of treecubes */
   float xmin[3], xmax[3];
   int count; /* total # of particles in cell      */
-  struct NODE *father, *suns[8];
+  struct NGB_NODE *father, *suns[8];
   int first; /* index of first particle           */
 } *nodes;
 
@@ -32,12 +32,12 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
 #ifndef PI
 #define PI 3.1415927
 #endif
-  void ngb_treesearch(struct NODE * node);
+  void ngb_treesearch(struct NGB_NODE * node);
   float selectb(unsigned long k, unsigned long n, float arr[], int ind[]);
   float sr, sr2, h2max; /* search radius */
   int i, ind, j, subnode, fak, k;
   float dx, dy, dz, r2;
-  struct NODE *th, *nn;
+  struct NGB_NODE *th, *nn;
 
   if (hguess > 0) {
     sr = hguess;
@@ -106,9 +106,9 @@ float ngb_treefind(double xyz[3], int desngb, float hguess, int **ngblistback, f
   return h2max;
 }
 
-void ngb_treesearch(struct NODE *node) {
+void ngb_treesearch(struct NGB_NODE *node) {
   int k, p;
-  struct NODE *nn;
+  struct NGB_NODE *nn;
 
   if (node->count == 1) {
     for (k = 0, p = node->first; k < 3; k++) {
@@ -157,7 +157,8 @@ void ngb_treeallocate(int npart, int maxnodes) /* usually maxnodes=2*npart is su
   MaxNodes = maxnodes;
   N = npart;
 
-  if (!(nodes = static_cast<struct NODE *>(malloc(bytes = MaxNodes * sizeof(struct NODE))))) {
+  if (!(nodes =
+            static_cast<struct NGB_NODE *>(malloc(bytes = MaxNodes * sizeof(struct NGB_NODE))))) {
     enzo::print(stdout, "Failed to allocate {} nodes ({} bytes).\n", MaxNodes, bytes);
     exit(0);
   }
@@ -194,7 +195,7 @@ void ngb_treebuild(int Npart)
 {
   int i, j, k, subp, subi, p, ni, subnode, fak;
   float xmin[3], xmax[3], len;
-  struct NODE *nfree, *th, *nn;
+  struct NGB_NODE *nfree, *th, *nn;
 
   /*
   printf("Begin Ngb-tree construction.\n");

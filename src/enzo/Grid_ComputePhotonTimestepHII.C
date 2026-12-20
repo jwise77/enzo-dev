@@ -357,12 +357,10 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
         if (BaryonField[kphHINum][index] <= Ifront_kph && BaryonField[kphHINum][index] > 0) {
 #ifdef USE_GRACKLE
           if (k1_g != NULL) {
-            kr1 = Real(enzo::cooling::interp_log_temp_rate(k1_g, double(temperature[index]),
-                                                           double(logtem0), double(logtem9),
-                                                           double(dlogtem), nbins));
-            kr2 = Real(enzo::cooling::interp_log_temp_rate(k2_g, double(temperature[index]),
-                                                           double(logtem0), double(logtem9),
-                                                           double(dlogtem), nbins));
+            kr1 = enzo::cooling::interp_log_temp_rate(k1_g, temperature[index], logtem0, logtem9,
+                                                      dlogtem, nbins);
+            kr2 = enzo::cooling::interp_log_temp_rate(k2_g, temperature[index], logtem0, logtem9,
+                                                      dlogtem, nbins);
           } else
 #endif
           {

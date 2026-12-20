@@ -128,7 +128,7 @@ extern "C" void FORTRAN_NAME(cool1d_multi)(
     Real *avgsighep, Real *avgsighe2p, int *iradtrans, Real *photogamma, int *ih2optical,
     int *iciecool, Real *ciecoa, double *cieco, int *icmbTfloor, int *iClHeat, Real *clEleFra,
     int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4,
-    Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating, int *itmask);
+    Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating, void *itmask);
 int InitializeCosmologyTable();
 int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
 int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
