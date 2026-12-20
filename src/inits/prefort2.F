@@ -29,6 +29,7 @@ c  EXTERNALS:
 c
 c  LOCALS:
 c-----------------------------------------------------------------------
+        use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer
         implicit NONE
 #include "../enzo/fortran_types.def"
 c
@@ -37,8 +38,9 @@ c
 c  arguments
 c
         integer(kind=4) dim1, dim2, dim3, isign, rank, rdim1, rdim2, rdim3
-        R_PREC    buffer(rdim1, rdim2, rdim3),
-     &          tempbuffer(2*dim1, dim2, dim3)
+        R_PREC    buffer(rdim1, rdim2, rdim3)
+        R_PREC, target :: tempbuffer(2*dim1, dim2, dim3)
+        CMPLX_PREC, pointer :: cbuf(:,:,:)
 c
 c  locals
 c
@@ -89,7 +91,9 @@ c
 !        call sing90_fftx(tempbuffer, rank, dim1, dim2, dim3, isign)
 !        call sing66_fftx(tempbuffer, rank, dim1, dim2, dim3, isign)
 
-          call fortfft(tempbuffer, rank, dim1, dim2, dim3, isign)
+          call c_f_pointer(c_loc(tempbuffer), cbuf,
+     &                     (/dim1, dim2, dim3/))
+          call fortfft(cbuf, rank, dim1, dim2, dim3, isign)
 
 c
 c        Copy unique part of CMPLX_PREC temporary back to buffer.
@@ -141,7 +145,9 @@ c
 !        call sing66_fftx(tempbuffer, rank, dim1, dim2, dim3, isign)
 !        call sing90_fftx(tempbuffer, rank, dim1, dim2, dim3, isign)
 
-          call fortfft(tempbuffer, rank, dim1, dim2, dim3, isign)
+          call c_f_pointer(c_loc(tempbuffer), cbuf,
+     &                     (/dim1, dim2, dim3/))
+          call fortfft(cbuf, rank, dim1, dim2, dim3, isign)
 
 c
 c        Copy real part of tempbuffer to buffer & scale.

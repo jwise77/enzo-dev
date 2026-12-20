@@ -1,10 +1,12 @@
       subroutine nr_1d(x, rank, n1, n2, n3, dir)
 
+        use, intrinsic :: iso_c_binding, only: c_loc, c_f_pointer
         implicit none
 #include "../enzo/fortran_types.def"
 
         integer(kind=4) :: rank, n1, n2, n3, dir
-        CMPLX_PREC :: x(n1)
+        CMPLX_PREC, target :: x(n1)
+        R_PREC, pointer :: xreal(:)
 
         integer(kind=4) :: n(3)
         R_PREC :: factor
@@ -32,10 +34,11 @@
 
         factor = 1._RKIND/REAL(n1,RKIND)
 
+        call c_f_pointer(c_loc(x), xreal, (/2*n1/))
         if( dir == -1 ) then
-          call fourn(x, n, rank, dir)
+          call fourn(xreal, n, rank, dir)
         else
-          call fourn(x, n, rank, dir)
+          call fourn(xreal, n, rank, dir)
           x = x * factor
         end if
 

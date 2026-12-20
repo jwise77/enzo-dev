@@ -320,13 +320,15 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   const Real *k1_tab = RateData.k1;
   const Real *k2_tab = RateData.k2;
 #ifdef USE_GRACKLE
+  const double *k1_g = NULL;
+  const double *k2_g = NULL;
   if (grackle_data->use_grackle == TRUE) {
     logtem0 = log(grackle_data->TemperatureStart);
     logtem9 = log(grackle_data->TemperatureEnd);
     nbins = grackle_data->NumberOfTemperatureBins;
     dlogtem = (logtem9 - logtem0) / Real(nbins - 1);
-    k1_tab = grackle_rates.k1;
-    k2_tab = grackle_rates.k2;
+    k1_g = grackle_rates.k1;
+    k2_g = grackle_rates.k2;
   } else
 #endif
   {
@@ -353,10 +355,22 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
         //tau = sigma_dx * BaryonField[HINum][index];
         if (BaryonField[kphHINum][index] <= Ifront_kph && BaryonField[kphHINum][index] > 0) {
-          kr1 = enzo::cooling::interp_log_temp_rate(k1_tab, temperature[index], logtem0, logtem9,
-                                                    dlogtem, nbins);
-          kr2 = enzo::cooling::interp_log_temp_rate(k2_tab, temperature[index], logtem0, logtem9,
-                                                    dlogtem, nbins);
+#ifdef USE_GRACKLE
+          if (k1_g != NULL) {
+            kr1 = Real(enzo::cooling::interp_log_temp_rate(k1_g, double(temperature[index]),
+                                                           double(logtem0), double(logtem9),
+                                                           double(dlogtem), nbins));
+            kr2 = Real(enzo::cooling::interp_log_temp_rate(k2_g, double(temperature[index]),
+                                                           double(logtem0), double(logtem9),
+                                                           double(dlogtem), nbins));
+          } else
+#endif
+          {
+            kr1 = enzo::cooling::interp_log_temp_rate(k1_tab, temperature[index], logtem0, logtem9,
+                                                      dlogtem, nbins);
+            kr2 = enzo::cooling::interp_log_temp_rate(k2_tab, temperature[index], logtem0, logtem9,
+                                                      dlogtem, nbins);
+          }
 
           HIIdot = a6inv * (kr1 * BaryonField[HINum][index] * BaryonField[DeNum][index] -
                             kr2 * BaryonField[HIINum][index] * BaryonField[DeNum][index]) +

@@ -50,9 +50,8 @@ int main() {
   hsize_t dims[1] = {4};
   hid_t sid = H5Screate_simple(1, dims, nullptr);
   ENZO_TEST_REQUIRE(sid >= 0);
-  hid_t dset32 =
-      H5Dcreate2(fid, "particle_index_32", H5T_STD_I32BE, sid, H5P_DEFAULT, H5P_DEFAULT,
-                 H5P_DEFAULT);
+  hid_t dset32 = H5Dcreate2(fid, "particle_index_32", H5T_STD_I32BE, sid, H5P_DEFAULT, H5P_DEFAULT,
+                            H5P_DEFAULT);
   ENZO_TEST_REQUIRE(dset32 >= 0);
   ENZO_TEST_REQUIRE(H5Dwrite(dset32, H5T_NATIVE_INT32, H5S_ALL, H5S_ALL, H5P_DEFAULT, legacy_ids) >=
                     0);

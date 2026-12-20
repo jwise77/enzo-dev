@@ -29,7 +29,7 @@
 extern "C" void FORTRAN_NAME(prefort)(Real *data, Real *work, int *dim1, int *dim2, int *dim3,
                                       int *rdim1, int *rdim2, int *rdim3, int *rank, int *isign);
 
-extern "C" void FORTRAN_NAME(fortfft)(Real *data, int *ndim, int *dim1, int *dim2, int *dim3,
+extern "C" void FORTRAN_NAME(fortfft)(void *data, int *ndim, int *dim1, int *dim2, int *dim3,
                                       int *isign);
 
 int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[], int Dimension[],

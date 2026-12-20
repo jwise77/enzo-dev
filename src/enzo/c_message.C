@@ -18,6 +18,7 @@
 #endif /* USE_MPE */
 #endif /* USE_MPI */
 
+#include <cstddef>
 #include <stdio.h>
 #include <stdlib.h>
 #include "ErrorExceptions.h"
@@ -76,7 +77,7 @@ void c_warning(const char *sourcefile, int linenumber) {
 
 //----------------------------------------------------------------------
 extern "C" {
-void FORTRAN_NAME(fc_error)(char *sourcefile, int *linenumber) {
+void FORTRAN_NAME(fc_error)(char *sourcefile, int *linenumber, std::size_t sourcefile_len) {
   c_error(sourcefile, *linenumber);
 }
 }
@@ -84,7 +85,7 @@ void FORTRAN_NAME(fc_error)(char *sourcefile, int *linenumber) {
 //----------------------------------------------------------------------
 
 extern "C" {
-void FORTRAN_NAME(fc_warning)(char *sourcefile, int *linenumber) {
+void FORTRAN_NAME(fc_warning)(char *sourcefile, int *linenumber, std::size_t sourcefile_len) {
   c_warning(sourcefile, *linenumber);
 }
 }
