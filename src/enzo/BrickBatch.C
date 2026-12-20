@@ -480,11 +480,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
   }
 #endif
 
-#ifdef _OPENMP
-#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
-#endif
-  for (int b = 0; b < num_blocks; ++b) {
-    const HaloCopyBlock &blk = h_blocks[b];
+  auto run_one_block = [&](const HaloCopyBlock &blk) {
     const std::size_t row_bytes = static_cast<std::size_t>(blk.dim0) * sizeof(Real);
     std::size_t buf_idx = 0;
     for (int f = 0; f < blk.num_fields; ++f) {
@@ -516,6 +512,42 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
             std::memcpy(dfield + dbase, sfield + sbase, row_bytes);
           }
         }
+      }
+    }
+  };
+
+  if constexpr (Mode == HaloTransferMode::kPack) {
+    // Disjoint buf_offset slices: safe to parallelize across all send blocks.
+#ifdef _OPENMP
+#pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
+#endif
+    for (int b = 0; b < num_blocks; ++b) {
+      run_one_block(h_blocks[b]);
+    }
+  } else {
+    // Group by destination slab pointer so each destination grid is written by
+    // at most one OpenMP thread in canonical order (race-free & deterministic on
+    // overlapping ghost corners).
+    std::vector<std::vector<int>> groups;
+    std::map<Real *, std::size_t> dst_to_group;
+    for (int b = 0; b < num_blocks; ++b) {
+      auto it = dst_to_group.find(h_blocks[b].dst_slab);
+      if (it == dst_to_group.end()) {
+        const std::size_t gid = groups.size();
+        dst_to_group.emplace(h_blocks[b].dst_slab, gid);
+        groups.emplace_back();
+        groups.back().push_back(b);
+      } else {
+        groups[it->second].push_back(b);
+      }
+    }
+    const int ng = static_cast<int>(groups.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (ng > 1) schedule(dynamic, 1)
+#endif
+    for (int gi = 0; gi < ng; ++gi) {
+      for (int b : groups[static_cast<std::size_t>(gi)]) {
+        run_one_block(h_blocks[b]);
       }
     }
   }

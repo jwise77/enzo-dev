@@ -380,6 +380,9 @@ static int StaticLevelZero = 0;
 #endif
 
 extern int RK2SecondStepBaryonDeposit;
+namespace enzo::stars {
+void InvalidateStarCache() noexcept;
+}  // namespace enzo::stars
 
 /* Evict inactive OldBaryonField / OldAccel device slabs for a level to free GPU VRAM
    while keeping host mirrors lossless (or discarding when the level's subcycle loop ends). */
@@ -392,18 +395,26 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   }
   static const int evict_mode = []() noexcept -> int {
     const char *env = std::getenv("ENZO_EVICT_INACTIVE_OLD_FIELDS");
-    if (env == nullptr || env[0] == '\0') {
-      return 1;  // auto (evict when level's OldBaryon/OldAccel VRAM >= min_level_bytes)
+    if (env == nullptr || env[0] == '\0' || std::strcmp(env, "auto") == 0) {
+      return 1;  // auto: VRAM-pressure-gated D2H spillover (dead discard always enabled)
     }
     if (env[0] == '0') {
-      return 0;  // disabled
+      return 0;  // disable D2H spillover (dead discard at level exit still runs)
     }
-    if (env[0] == '2') {
-      return 2;  // forced regardless of level size
-    }
-    return 1;
+    return 2;  // explicit "1"/"2": always evict regardless of VRAM headroom
   }();
-  if (evict_mode == 0) {
+  static const long long env_low_water_mb = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_EVICT_LOW_WATER_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb >= 0) {
+        return mb;
+      }
+    }
+    return -1;
+  }();
+  if (!discard_device && evict_mode == 0) {
     return;
   }
   std::size_t resident_bytes = 0;
@@ -417,8 +428,17 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
 #endif
     }
   }
-  if (resident_bytes == 0 || (evict_mode == 1 && resident_bytes < min_level_bytes)) {
+  if (resident_bytes == 0) {
     return;
+  }
+  if (!discard_device) {
+    std::size_t free_bytes = 0, total_bytes = 0;
+    const bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    if (!enzo::device_pool::should_pressure_evict_old_fields(
+            evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
+            env_low_water_mb)) {
+      return;
+    }
   }
   const std::uint32_t mask = enzo::target::kOldBaryons
 #ifdef SAB
@@ -433,6 +453,9 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
     }
   }
   if (freed_bytes > 0) {
+    if (!discard_device) {
+      enzo::device_pool::record_pressure_eviction(freed_bytes);
+    }
     enzo::device_pool::trim_free_caches();
   }
 }
@@ -609,6 +632,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
+    const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
     if (CheckpointRestart == FALSE) {
       TIMER_START(level_name);
 
@@ -960,6 +984,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         };
 
         phys_part.Execute(run_phys_grid, true);
+        if (G_TotalNumberOfStars > 0) {
+          bool any_local_stars = false;
+          for (int g1 = 0; g1 < NumberOfGrids; g1++) {
+            if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+                Grids[g1]->GridData->ReturnNumberOfStars() > 0) {
+              any_local_stars = true;
+              break;
+            }
+          }
+          if (any_local_stars) {
+            enzo::stars::InvalidateStarCache();
+          }
+        }
         if (defer_comoving_to_level) {
           enzo::level::LevelPipeline::ApplyLevelComovingExpansion(Grids, NumberOfGrids);
         }
@@ -1212,6 +1249,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     LevelSubCycleCount[level]++;
     if ((MetaData->StaticHierarchy == 0) && (level < MaximumRefinementLevel)) {
       LevelSubCycleCount[level + 1] = 0;
+    }
+    if (level == 0) {
+      enzo::device_pool::check_vram_swap_warning(ReturnWallTime() - root_win_t0, false,
+                                                 MyProcessorNumber);
     }
 
   }  // end of loop over subcycles

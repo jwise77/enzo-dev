@@ -1114,6 +1114,27 @@ void grid::AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes
   NumberOfParticles = count;
 }
 
+void grid::AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size_t bytes) {
+  if (count <= 0) {
+    this->ReleaseParticleSlab();
+    NumberOfParticles = 0;
+    if (d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(d_slab, bytes);
+    }
+    return;
+  }
+  this->AllocateParticleSlab(count);
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(ParticleSlab_, d_slab, bytes);
+  } else {
+    enzo::device_pool::memcpy_d2h(ParticleSlab_, d_slab, bytes, 0,
+                                  enzo::target::FieldGroupIndex::kParticles);
+  }
+  enzo::device_pool::free_device_slab(d_slab, bytes);
+  DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kParticles, ParticleSlab_, bytes);
+  NumberOfParticles = count;
+}
+
 void grid::EnsureParticleSlab() {
   if (NumberOfParticles <= 0) {
     return;

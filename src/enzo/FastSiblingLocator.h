@@ -23,7 +23,14 @@ struct ChainingMeshStructure {
   boundary_type BoundaryType[MAX_DIMENSION];
   ChainingMeshLink **HeadOfChain;
   ChainingMeshLink *OutsideMesh;
+  int MeshSize;
+  int *ChainOffsets;
+  grid **ChainGrids;
+  int OutsideCount;
+  grid **OutsideGrids;
 };
+
+int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, int NumberOfGrids);
 
 /* This is the declaration for the list of sibling grids. */
 

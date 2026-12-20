@@ -15,8 +15,12 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -113,6 +117,165 @@ int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
     new_link->NextLink = Mesh->OutsideMesh;
     new_link->GridData = this;
     Mesh->OutsideMesh = new_link;
+  }
+
+  return SUCCESS;
+}
+
+int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids,
+                               int NumberOfGrids) {
+  if (Mesh == NULL || Grids == NULL || NumberOfGrids <= 0) {
+    return SUCCESS;
+  }
+  const int msize = Mesh->MeshSize;
+  const int m0 = Mesh->Dimension[0];
+  const int m1 = Mesh->Dimension[1];
+  const int m2 = Mesh->Dimension[2];
+  if (msize <= 0 || m0 <= 0 || m1 <= 0 || m2 <= 0) {
+    return SUCCESS;
+  }
+
+  struct GridBoxBounds {
+    int istart[3] = {0, 0, 0};
+    int iend[3] = {0, 0, 0};
+    int rank = 3;
+    std::uint8_t inside = 0;
+    std::uint8_t outside = 0;
+  };
+
+  std::vector<GridBoxBounds> boxes(static_cast<std::size_t>(NumberOfGrids));
+  std::vector<int> cell_counts(static_cast<std::size_t>(msize), 0);
+  int outside_total = 0;
+
+  const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
+#ifdef _OPENMP
+#pragma omp parallel for if (par_build) schedule(dynamic, 16) reduction(+ : outside_total)
+#endif
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    grid *gd = Grids[g];
+    if (gd == NULL) {
+      continue;
+    }
+    if (gd->ReturnGravitatingMassFieldCellSize() == FLOAT_UNDEFINED) {
+      gd->InitializeGravitatingMassField(RefineBy);
+    }
+    const int rank = gd->GetGridRank();
+    GridBoxBounds b{};
+    b.rank = rank;
+    int outside = 0;
+    int inside = 1;
+    for (int dim = 0; dim < rank; ++dim) {
+      FLOAT Left = gd->ReturnGravitatingMassFieldLeftEdge(dim);
+      FLOAT Right =
+          Left + gd->ReturnGravitatingMassFieldCellSize() * gd->ReturnGravitatingMassFieldDimension(dim);
+      if (Left < Mesh->LeftEdge[dim] && Mesh->BoundaryType[dim] != periodic) {
+        Left = Mesh->LeftEdge[dim];
+        outside = 1;
+      }
+      if (Right > Mesh->RightEdge[dim] && Mesh->BoundaryType[dim] != periodic) {
+        Right = Mesh->RightEdge[dim];
+        outside = 1;
+      }
+      if (Right < Mesh->LeftEdge[dim] || Left > Mesh->RightEdge[dim]) {
+        inside = 0;
+        break;
+      }
+      Left = (Left - Mesh->LeftEdge[dim]) / Mesh->CellSize[dim] + Mesh->Dimension[dim];
+      Right = (Right - Mesh->LeftEdge[dim]) / Mesh->CellSize[dim] + Mesh->Dimension[dim];
+      b.istart[dim] = enzo::nint(Left);
+      b.iend[dim] = enzo::nint(Right);
+    }
+    b.inside = static_cast<std::uint8_t>(inside);
+    b.outside = static_cast<std::uint8_t>(outside);
+    boxes[static_cast<std::size_t>(g)] = b;
+    if (inside) {
+      for (int k = b.istart[2]; k <= b.iend[2]; ++k) {
+        const int k1 = (rank > 2) ? (k % m2) : k;
+        for (int j = b.istart[1]; j <= b.iend[1]; ++j) {
+          const int j1 = (rank > 1) ? (j % m1) : j;
+          const int row = (k1 * m1 + j1) * m0;
+          for (int i = b.istart[0]; i <= b.iend[0]; ++i) {
+            const int idx = row + (i % m0);
+            if (par_build) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              cell_counts[static_cast<std::size_t>(idx)] += 1;
+            } else {
+              cell_counts[static_cast<std::size_t>(idx)] += 1;
+            }
+          }
+        }
+      }
+    }
+    if (outside) {
+      outside_total += 1;
+    }
+  }
+
+  delete[] Mesh->ChainOffsets;
+  delete[] Mesh->ChainGrids;
+  delete[] Mesh->OutsideGrids;
+
+  Mesh->ChainOffsets = new int[static_cast<std::size_t>(msize) + 1];
+  int total_links = 0;
+  for (int c = 0; c < msize; ++c) {
+    Mesh->ChainOffsets[c] = total_links;
+    total_links += cell_counts[static_cast<std::size_t>(c)];
+  }
+  Mesh->ChainOffsets[msize] = total_links;
+  Mesh->ChainGrids = (total_links > 0) ? new grid *[static_cast<std::size_t>(total_links)] : NULL;
+  Mesh->OutsideCount = outside_total;
+  Mesh->OutsideGrids =
+      (outside_total > 0) ? new grid *[static_cast<std::size_t>(outside_total)] : NULL;
+
+  std::vector<int> write_pos(Mesh->ChainOffsets, Mesh->ChainOffsets + msize);
+  int out_pos = 0;
+
+  // Deterministic fill when single-threaded or small; atomic scatter when large/parallel.
+#ifdef _OPENMP
+#pragma omp parallel for if (par_build) schedule(dynamic, 16)
+#endif
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    grid *gd = Grids[g];
+    if (gd == NULL) {
+      continue;
+    }
+    const GridBoxBounds &b = boxes[static_cast<std::size_t>(g)];
+    if (b.inside) {
+      for (int k = b.istart[2]; k <= b.iend[2]; ++k) {
+        const int k1 = (b.rank > 2) ? (k % m2) : k;
+        for (int j = b.istart[1]; j <= b.iend[1]; ++j) {
+          const int j1 = (b.rank > 1) ? (j % m1) : j;
+          const int row = (k1 * m1 + j1) * m0;
+          for (int i = b.istart[0]; i <= b.iend[0]; ++i) {
+            const int idx = row + (i % m0);
+            int dst = 0;
+            if (par_build) {
+#ifdef _OPENMP
+#pragma omp atomic capture
+#endif
+              dst = write_pos[static_cast<std::size_t>(idx)]++;
+            } else {
+              dst = write_pos[static_cast<std::size_t>(idx)]++;
+            }
+            Mesh->ChainGrids[dst] = gd;
+          }
+        }
+      }
+    }
+    if (b.outside) {
+      int od = 0;
+      if (par_build) {
+#ifdef _OPENMP
+#pragma omp atomic capture
+#endif
+        od = out_pos++;
+      } else {
+        od = out_pos++;
+      }
+      Mesh->OutsideGrids[od] = gd;
+    }
   }
 
   return SUCCESS;

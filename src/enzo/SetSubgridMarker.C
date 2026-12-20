@@ -110,8 +110,12 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     /* Initialize and fill out the fast sibling chaining mesh. */
 
     FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
-    for (grid1 = 0; grid1 < nlev; grid1++)
-      Grids[i][grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+    {
+      std::vector<grid *> lev_ptrs(static_cast<std::size_t>(nlev));
+      for (grid1 = 0; grid1 < nlev; grid1++)
+        lev_ptrs[static_cast<std::size_t>(grid1)] = Grids[i][grid1]->GridData;
+      FastSiblingLocatorAddGrids(&ChainingMesh, lev_ptrs.data(), nlev);
+    }
 
     /* 1. First the grid marks itself */
 

@@ -172,13 +172,15 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
     for (j = 0; j < NumberOfSubgrids; j++)
       SubgridPointers[j] = SubgridHierarchyPointer[j]->GridData;
 
-    /* On single-rank GPU SUBGRIDS_LOCAL, scatter parent particles to new subgrids
-       directly device-to-device (0 B kParticles D2H/H2D). Stars and active particles
-       still use the host path below when present. */
+    /* On multi-rank GPU SUBGRIDS_LOCAL (ParticlesAreLocal), scatter local parent
+       particles to local children directly device-to-device (0 B kParticles D2H/H2D)
+       and stage only rare remote-child particles back to host proxy slabs. */
+    std::vector<std::uint8_t> parent_gpu_handled(static_cast<std::size_t>(NumberOfGrids), 0);
     bool gpu_dist_particles = false;
-    if (KeepLocal && NumberOfProcessors == 1 && enzo::level::LevelPipeline::DeviceOffloadActive()) {
+    if (KeepLocal && ParticlesAreLocal && enzo::level::LevelPipeline::DeviceOffloadActive()) {
       gpu_dist_particles = enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
-          GridHierarchyPointer, NumberOfGrids, SubgridPointers, NumberOfSubgrids);
+          GridHierarchyPointer, NumberOfGrids, SubgridPointers, NumberOfSubgrids,
+          &parent_gpu_handled);
     }
 
     /* In each grid, mark subgrid field and copy out particles in those
@@ -196,8 +198,8 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
     int tot_parent_p = 0;
     for (j = 0; j < NumberOfGrids; j++) {
       if (GridHierarchyPointer[j]->NextGridNextLevel != NULL) {
-        const int np =
-            gpu_dist_particles ? 0 : GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles();
+        const bool p_done = gpu_dist_particles && parent_gpu_handled[static_cast<std::size_t>(j)];
+        const int np = p_done ? 0 : GridHierarchyPointer[j]->GridData->ReturnNumberOfParticles();
         const int ns = MoveStars ? GridHierarchyPointer[j]->GridData->ReturnNumberOfStars() : 0;
         const int nap = GridHierarchyPointer[j]->GridData->ReturnNumberOfActiveParticles();
         if (np > 0 || ns > 0 || nap > 0) {
@@ -241,7 +243,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
       GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
           SubgridPointers, NumberOfSubgrids, aptm, Zero, Zero, APSendList, KeepLocal,
           ParticlesAreLocal, COPY_OUT, FALSE, TRUE);
-      if (!gpu_dist_particles) {
+      if (!gpu_dist_particles || !parent_gpu_handled[static_cast<std::size_t>(gj)]) {
         g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
         g_tsp_reuse_cache = false;
         GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
@@ -318,7 +320,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers, NumberOfSubgrids, APNumberToMove, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-        if (!gpu_dist_particles) {
+        if (!gpu_dist_particles || !parent_gpu_handled[static_cast<std::size_t>(gj)]) {
           g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
           g_tsp_reuse_cache = true;
           GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(
@@ -358,7 +360,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
                   APSendList, KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE) == FAIL) {
             return FAIL;
           }
-          if (!gpu_dist_particles) {
+          if (!gpu_dist_particles || !parent_gpu_handled[static_cast<std::size_t>(gj)]) {
             g_tsp_subgrid_cache = &s_parent_subgrid_cache[gj];
             g_tsp_reuse_cache = true;
             const int tsp_rc = GridHierarchyPointer[gj]->GridData->TransferSubgridParticles(

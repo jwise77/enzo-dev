@@ -19,7 +19,30 @@
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
+struct HierarchyEntry;
+struct SiblingGridList;
+struct TopGridData;
+
 namespace enzo::grav {
+
+struct PotFacePackDesc {
+  const Real *d_src = nullptr;
+  int odim0 = 1;
+  int odim1 = 1;
+  int so0 = 0;
+  int so1 = 0;
+  int so2 = 0;
+  int d0 = 0;
+  int d1 = 0;
+  int d2 = 0;
+  std::size_t buf_off = 0;
+};
+
+struct PotPeerSpan {
+  int peer = 0;
+  std::size_t offset = 0;
+  std::size_t count = 0;
+};
 
 struct PotOverlapDesc {
   Real *d_src = nullptr;  // Non-const to avoid non-coherent ld.global.nc across in-kernel barriers.
@@ -45,6 +68,22 @@ struct PotDestDesc {
   int n_shell = 0;
   int ov_off = 0;
   int ov_cnt = 0;
+};
+
+struct LevelPotentialExchangePlan {
+  int global_xrank_overlaps = 0;
+  std::vector<PotDestDesc> local_dests;
+  std::vector<PotOverlapDesc> local_overlaps;
+  int max_local_shell = 0;
+  std::vector<PotPeerSpan> send_spans;
+  std::vector<PotFacePackDesc> send_faces;
+  std::size_t total_send_elems = 0;
+  std::vector<PotPeerSpan> recv_spans;
+  std::vector<PotDestDesc> recv_dests;
+  std::vector<PotOverlapDesc> recv_overlaps;
+  std::vector<std::size_t> recv_ov_buf_off;
+  int max_recv_shell = 0;
+  std::size_t total_recv_elems = 0;
 };
 
 struct MGRhsScaleDesc {
@@ -183,6 +222,17 @@ ENZO_END_DECLARE_TARGET
 
 void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
                                std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell);
+
+int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
+                              const PotOverlapDesc *h_overlaps, int noverlaps, int max_n_shell,
+                              bool override_do_avg = false, bool do_avg_override = false);
+
+void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
+                                     SiblingGridList *SiblingList, TopGridData *MetaData,
+                                     bool use_fast_sib, LevelPotentialExchangePlan &plan);
+
+int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
+                                         Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
 
 int QueryPersistentMultigridTeams() noexcept;
 

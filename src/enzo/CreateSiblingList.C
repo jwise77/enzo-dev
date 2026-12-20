@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <math.h>
+#include <vector>
 
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -61,8 +62,10 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       FastSiblingLocatorInitializeStaticChainingMesh(&StaticChainingMesh, MetaData->TopGridRank,
                                                      MetaData->TopGridDims);
 
+      std::vector<grid *> g_ptrs(static_cast<std::size_t>(NumberOfGrids));
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-        Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&StaticChainingMesh);
+        g_ptrs[static_cast<std::size_t>(grid1)] = Grids[grid1]->GridData;
+      FastSiblingLocatorAddGrids(&StaticChainingMesh, g_ptrs.data(), NumberOfGrids);
 
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         if (Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
@@ -95,10 +98,14 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
   if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
 
-    /* Add all the grids to the chaining mesh. */
+    /* Add all the grids to the chaining mesh using flat CSR storage. */
 
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+    {
+      std::vector<grid *> g_ptrs(static_cast<std::size_t>(NumberOfGrids));
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        g_ptrs[static_cast<std::size_t>(grid1)] = Grids[grid1]->GridData;
+      FastSiblingLocatorAddGrids(&ChainingMesh, g_ptrs.data(), NumberOfGrids);
+    }
 
     /* For each grid, get a list of possible siblings from the chaining mesh. */
 

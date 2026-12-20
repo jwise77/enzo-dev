@@ -1122,6 +1122,10 @@ gradient force to gravitational force for one-zone collapse test. */
     grid *dst;
   };
   static int CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count);
+  static int CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs,
+                                                   int local_count,
+                                                   const LocalCopyPair *remote_pairs,
+                                                   int remote_count);
 
   int CopyActiveZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                               int SendField);
@@ -2530,6 +2534,7 @@ iveParticles;
                                         std::size_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES],
                                         std::size_t &total_bytes) noexcept;
   void AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes);
+  void AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size_t bytes);
   bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
     if (ptr == NULL || ParticleSlab_ == NULL)
       return false;
@@ -2589,6 +2594,9 @@ iveParticles;
   Real *GetParticleMassHost() const noexcept { return ParticleMass; }
   PINT *GetParticleNumberHost() const noexcept { return ParticleNumber; }
   int *GetParticleTypeHost() const noexcept { return ParticleType; }
+  Real *GetParticleAttributeHost(int attr) const noexcept {
+    return (attr >= 0 && attr < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) ? ParticleAttribute[attr] : NULL;
+  }
 
   Real *GetDeviceBaryonSlab() const noexcept {
     return static_cast<Real *>(DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons));

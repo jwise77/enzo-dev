@@ -16,6 +16,8 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
+#include <atomic>
+#include <cstdint>
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -48,6 +50,30 @@ static MPI_Datatype MPI_STAR;
 StarBuffer *recvBuffer = NULL, *sendBuffer = NULL;
 int recvBufferSize = 0, sendBufferSize = 0;
 
+namespace {
+std::atomic<std::uint64_t> g_star_cache_epoch{1};
+bool s_star_cache_valid = false;
+std::uint64_t s_star_cached_epoch = 0;
+int s_star_cached_total = 0;
+Real s_star_cached_min_lifetime = Real(1e20);
+std::vector<StarBuffer> s_star_cached_buffers;
+std::vector<grid *> s_star_cached_local_grids;
+int s_star_cached_local_offset = 0;
+int s_star_cached_local_count = 0;
+}  // namespace
+
+namespace enzo::stars {
+
+void InvalidateStarCache() noexcept {
+  g_star_cache_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+std::uint64_t StarCacheEpoch() noexcept {
+  return g_star_cache_epoch.load(std::memory_order_acquire);
+}
+
+}  // namespace enzo::stars
+
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStarList(Star *&Node);
 Star *StarBufferToList(StarBuffer *buffer, int n);
@@ -64,6 +90,47 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   if (AllStars != NULL)
     DeleteStarList(AllStars);
 
+  /* Skip scanning all grids' particle arrays when no Star-object creation method
+     is active and no Star objects exist locally (e.g., standard Cen & Ostriker
+     NORMAL_STAR runs without StarParticleRadiativeFeedback). */
+  const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
+                            (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
+  const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
+                                     BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
+
+  const std::uint64_t cur_epoch = enzo::stars::StarCacheEpoch();
+  if (s_star_cache_valid) {
+    int local_dirty = (cur_epoch != s_star_cached_epoch) ? 1 : 0;
+    int global_dirty = local_dirty;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_dirty, &global_dirty, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    if (!global_dirty) {
+      TotalNumberOfStars = s_star_cached_total;
+      G_TotalNumberOfStars = TotalNumberOfStars;
+      minStarLifetime = s_star_cached_min_lifetime;
+      if (TotalNumberOfStars == 0) {
+        AllStars = NULL;
+        return SUCCESS;
+      }
+      AllStars = StarBufferToList(s_star_cached_buffers.data(), TotalNumberOfStars);
+      cstar = AllStars;
+      const int i0 = s_star_cached_local_offset;
+      const int i1 = s_star_cached_local_offset + s_star_cached_local_count;
+      int li = 0;
+      for (int i = 0; i < TotalNumberOfStars && cstar != NULL; ++i, cstar = cstar->NextStar) {
+        if (i >= i0 && i < i1 && li < static_cast<int>(s_star_cached_local_grids.size())) {
+          cstar->AssignCurrentGrid(s_star_cached_local_grids[static_cast<std::size_t>(li++)]);
+        } else {
+          cstar->AssignCurrentGrid(NULL);
+        }
+      }
+      return SUCCESS;
+    }
+  }
+
   std::vector<std::pair<int, grid *>> all_local_grids;
   all_local_grids.reserve(128);
   bool any_existing_stars = false;
@@ -78,19 +145,36 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     }
   }
 
-  /* Skip scanning all grids' particle arrays when no Star-object creation method
-     is active and no Star objects exist locally (e.g., standard Cen & Ostriker
-     NORMAL_STAR runs without StarParticleRadiativeFeedback). */
-  const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
-                            (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
-  const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
-                                     BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
   if (!any_existing_stars && !can_create_star_objs) {
-    if (NumberOfProcessors == 1) {
+    int local_has = 0;
+    int global_has = 0;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_has, &global_has, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    if (global_has == 0) {
       AllStars = NULL;
+      G_TotalNumberOfStars = 0;
+      s_star_cache_valid = true;
+      s_star_cached_epoch = cur_epoch;
+      s_star_cached_total = 0;
+      s_star_cached_min_lifetime = Real(1e20);
+      s_star_cached_buffers.clear();
+      s_star_cached_local_grids.clear();
+      s_star_cached_local_offset = 0;
+      s_star_cached_local_count = 0;
       return SUCCESS;
     }
   } else {
+#ifdef USE_MPI
+    if (!can_create_star_objs && NumberOfProcessors > 1) {
+      int local_has = any_existing_stars ? 1 : 0;
+      int global_has = local_has;
+      MPI_Allreduce(&local_has, &global_has, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      (void)global_has;
+    }
+#endif
     const int nloc_all = static_cast<int>(all_local_grids.size());
     std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 2);
     if (enzo::level::LevelPipeline::DeviceOffloadActive() && nloc_all > 0) {
@@ -318,6 +402,34 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   /* Store in global variable */
 
   G_TotalNumberOfStars = TotalNumberOfStars;
+
+  /* Refresh dirty-epoch star cache. */
+  s_star_cache_valid = true;
+  s_star_cached_epoch = cur_epoch;
+  s_star_cached_total = TotalNumberOfStars;
+  s_star_cached_min_lifetime = minStarLifetime;
+  s_star_cached_buffers.clear();
+  s_star_cached_local_grids.clear();
+  s_star_cached_local_offset = 0;
+  s_star_cached_local_count = 0;
+  if (s_star_cache_valid && TotalNumberOfStars > 0) {
+    s_star_cached_buffers.resize(static_cast<std::size_t>(TotalNumberOfStars));
+    StarBuffer *cache_ptr = s_star_cached_buffers.data();
+    AllStars->StarListToBuffer(cache_ptr, TotalNumberOfStars);
+    int first_local = -1;
+    int idx = 0;
+    for (cstar = AllStars; cstar != NULL; cstar = cstar->NextStar, ++idx) {
+      grid *cg = cstar->ReturnCurrentGrid();
+      if (cg != NULL) {
+        if (first_local < 0) {
+          first_local = idx;
+        }
+        s_star_cached_local_grids.push_back(cg);
+      }
+    }
+    s_star_cached_local_offset = (first_local >= 0) ? first_local : 0;
+    s_star_cached_local_count = static_cast<int>(s_star_cached_local_grids.size());
+  }
 
   return SUCCESS;
 }

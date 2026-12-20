@@ -170,4 +170,9 @@ class Star {
   void StarToBuffer(StarBuffer *result);
 };
 
+namespace enzo::stars {
+void InvalidateStarCache() noexcept;
+std::uint64_t StarCacheEpoch() noexcept;
+}  // namespace enzo::stars
+
 #endif

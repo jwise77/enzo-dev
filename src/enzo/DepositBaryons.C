@@ -62,29 +62,50 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
   }
 
   /* Recursively deposit baryons in children (at TimeMidStep).
-     On single-rank runs when outer OpenMP is inactive (e.g., unsplit Level_00),
-     flatten all descendant grids and deposit them in parallel with atomic GMF updates. */
+     When outer OpenMP is inactive and inner threads are available, flatten local
+     descendant grids and deposit them in parallel with atomic GMF updates
+     (sending any cross-rank descendants serially on the master thread first). */
 
   if (Grid->NextGridNextLevel != NULL) {
-    const bool can_parallel_desc = (NumberOfProcessors == 1 &&
-                                    (CommunicationDirection == COMMUNICATION_SEND ||
-                                     CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
-                                    enzo_omp::inner_threads() > 1 && !enzo_omp::in_parallel());
+    const bool can_parallel_desc =
+        (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+         (CommunicationDirection == COMMUNICATION_SEND ||
+          CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
+         enzo_omp::inner_threads() > 1 && !enzo_omp::in_parallel());
     if (can_parallel_desc) {
-      std::vector<HierarchyEntry *> desc;
-      desc.reserve(128);
+      std::vector<HierarchyEntry *> local_desc;
+      std::vector<HierarchyEntry *> remote_desc;
+      local_desc.reserve(128);
       std::vector<HierarchyEntry *> stack;
       stack.push_back(Grid->NextGridNextLevel);
       while (!stack.empty()) {
         HierarchyEntry *cur = stack.back();
         stack.pop_back();
-        desc.push_back(cur);
+        if (cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          local_desc.push_back(cur);
+        } else {
+          remote_desc.push_back(cur);
+        }
         if (cur->NextGridThisLevel != NULL)
           stack.push_back(cur->NextGridThisLevel);
         if (cur->NextGridNextLevel != NULL)
           stack.push_back(cur->NextGridNextLevel);
       }
-      const int ndesc = static_cast<int>(desc.size());
+      for (HierarchyEntry *cur : remote_desc) {
+        if (CommunicationDirection == COMMUNICATION_SEND ||
+            CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+          cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
+          for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
+               sub = sub->NextGridThisLevel) {
+            cur->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0,
+                                                    FALSE, TRUE);
+          }
+        }
+        if (cur->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
+          ENZO_FAIL("Error in remote DepositBaryonsChildren.\n");
+        }
+      }
+      const int ndesc = static_cast<int>(local_desc.size());
       if (ndesc >= 4) {
         g_enzo_atomic_deposit_baryons = true;
         int desc_failed = FALSE;
@@ -94,7 +115,7 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
 #endif
         for (int di = 0; di < ndesc; di++) {
           desc_exc.run([&]() -> int {
-            HierarchyEntry *cur = desc[di];
+            HierarchyEntry *cur = local_desc[di];
             cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE,
                                                     TRUE);
             for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
@@ -117,8 +138,16 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
           ENZO_FAIL("Error in parallel DepositBaryonsChildren.\n");
         }
       } else {
-        if (DepositBaryonsChildren(Grid, Grid->NextGridNextLevel, TimeMidStep) == FAIL) {
-          ENZO_FAIL("Error in DepositBaryonsChildren.\n");
+        for (HierarchyEntry *cur : local_desc) {
+          cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE, TRUE);
+          for (HierarchyEntry *sub = cur->NextGridNextLevel; sub != NULL;
+               sub = sub->NextGridThisLevel) {
+            cur->GridData->ZeroSolutionUnderSubgrid(sub->GridData, ZERO_UNDER_SUBGRID_FIELD, 1.0,
+                                                    FALSE, TRUE);
+          }
+          if (cur->GridData->DepositBaryons(Grid->GridData, TimeMidStep) == FAIL) {
+            ENZO_FAIL("Error in DepositBaryonsChildren.\n");
+          }
         }
       }
     } else {

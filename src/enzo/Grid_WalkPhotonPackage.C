@@ -34,6 +34,8 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
+#include "EnzoEOS.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -53,6 +55,81 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
+
+extern bool MorayCanComputeTempOnDevice() noexcept;
+
+bool MorayCanComputeTempOnDevice() noexcept {
+  return enzo::target::gpu_active() && RadiativeTransferTraceSpectrum != TRUE &&
+         EquationOfState == 0 && EOSType == 0 && !GadgetEquilibriumCooling && !UseMHDCT &&
+         !CRModel && ProblemType != 60 && ProblemType != 61 && ProblemType != 7 &&
+         ProblemType != 31 && !RadiativeTransferH2IIDiss;
+}
+
+namespace {
+
+struct MorayTempGridDesc {
+  const Real *d_baryon_slab = nullptr;
+  Real *d_temp_out = nullptr;
+  std::int64_t field_stride = 0;
+  int size = 0;
+  int f_dens = -1;
+  int f_te = -1;
+  int f_ge = -1;
+  int f_v1 = -1;
+  int f_v2 = -1;
+  int f_v3 = -1;
+  int f_b1 = -1;
+  int f_b2 = -1;
+  int f_b3 = -1;
+  int f_de = -1;
+  int f_hi = -1;
+  int f_hii = -1;
+  int f_hei = -1;
+  int f_heii = -1;
+  int f_heiii = -1;
+  int f_hm = -1;
+  int f_h2i = -1;
+  int f_h2ii = -1;
+  int f_metal = -1;
+  Real temp_units = Real(1.0);
+  Real gamma = Real(5.0 / 3.0);
+  Real mu_const = Real(1.0);
+  Real min_support_coeff = Real(0.0);
+  int multi_species = 0;
+  int use_dual = 0;
+  int is_mhd = 0;
+  int is_zeus = 0;
+  int max_vel = 3;
+};
+
+std::size_t query_moray_max_rays_per_launch() noexcept {
+  static const long long env_rays = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_RT_MAX_RAYS_PER_LAUNCH");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long v = std::strtoll(env, &end, 10);
+      if (end != env && v > 0) {
+        return v;
+      }
+    }
+    return -1;
+  }();
+  if (env_rays > 0) {
+    return static_cast<std::size_t>(env_rays);
+  }
+  constexpr std::size_t kMinRays = 2097152u;
+  constexpr std::size_t kMaxRays = 33554432u;
+  std::size_t free_bytes = 0;
+  std::size_t total_bytes = 0;
+  if (enzo::device_pool::query_vram_info(&free_bytes, &total_bytes) && free_bytes > 0) {
+    // Budget ~20% of free VRAM across ~6 queues (~640 B/ray total SoA footprint).
+    const std::size_t est = (free_bytes / 5u) / 640u;
+    return std::clamp<std::size_t>(est, kMinRays, kMaxRays);
+  }
+  return kMinRays;
+}
+
+}  // namespace
 
 #define GEO_CORRECTION
 #define HIField 0
@@ -947,11 +1024,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
 
     // 4. Optional I-front mask slab & optional out-of-slab temp fields
+    const bool need_h2sh_dev =
+        (RadiativeTransferH2ShieldType == 1 && MorayCanComputeTempOnDevice());
+    const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
     std::size_t ifront_total_bytes = 0;
     std::size_t aux_temp_bytes = 0;
     std::vector<std::size_t> ifront_off(static_cast<std::size_t>(total_grids), 0);
     std::vector<std::size_t> h2sh_off(static_cast<std::size_t>(total_grids), kRTNoSlot);
     std::vector<std::size_t> comp_off(static_cast<std::size_t>(total_grids), kRTNoSlot);
+    std::vector<std::size_t> dev_temp_off(static_cast<std::size_t>(total_grids), kRTNoSlot);
 
     for (int fid = 0; fid < total_grids; fid++) {
       const RTGridCtx &ctx = grid_ctx[fid];
@@ -962,12 +1043,27 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         ifront_total_bytes =
             enzo::staging::align128(ifront_total_bytes + static_cast<std::size_t>(ctx.size));
       }
-      if (ctx.temp_h2_shield != nullptr) {
+      const bool dev_h2sh = (need_h2sh_dev && ctx.temp_h2_shield == nullptr);
+      const bool dev_comp = (need_comp_dev && ctx.temp_compton == nullptr);
+      if (dev_h2sh || dev_comp) {
+        // Share 1 GPU-computed temperature buffer per grid when both features are active.
+        const std::size_t off = aux_temp_bytes;
+        dev_temp_off[fid] = off;
+        if (dev_h2sh) {
+          h2sh_off[fid] = off;
+        }
+        if (dev_comp) {
+          comp_off[fid] = off;
+        }
+        aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
+                                                 static_cast<std::size_t>(ctx.size) * sizeof(Real));
+      }
+      if (!dev_h2sh && ctx.temp_h2_shield != nullptr) {
         h2sh_off[fid] = aux_temp_bytes;
         aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
                                                  static_cast<std::size_t>(ctx.size) * sizeof(Real));
       }
-      if (ctx.temp_compton != nullptr) {
+      if (!dev_comp && ctx.temp_compton != nullptr) {
         comp_off[fid] = aux_temp_bytes;
         aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
                                                  static_cast<std::size_t>(ctx.size) * sizeof(Real));
@@ -983,23 +1079,191 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     void *d_aux_temp_slab = nullptr;
     if (aux_temp_bytes > 0) {
       d_aux_temp_slab = enzo::device_pool::alloc_device_slab(aux_temp_bytes);
-      void *h_aux = enzo::device_pool::alloc_host_slab(aux_temp_bytes);
+      bool any_host_temp = false;
+      std::vector<MorayTempGridDesc> h_tdescs;
+      std::vector<enzo::batch::BatchTile> h_ttiles;
       for (int fid = 0; fid < total_grids; fid++) {
         const RTGridCtx &ctx = grid_ctx[fid];
         if (!ctx.is_local || !ctx.valid)
           continue;
-        if (h2sh_off[fid] != kRTNoSlot) {
-          std::memcpy(static_cast<char *>(h_aux) + h2sh_off[fid], ctx.temp_h2_shield,
-                      static_cast<std::size_t>(ctx.size) * sizeof(Real));
-        }
-        if (comp_off[fid] != kRTNoSlot) {
-          std::memcpy(static_cast<char *>(h_aux) + comp_off[fid], ctx.temp_compton,
-                      static_cast<std::size_t>(ctx.size) * sizeof(Real));
+        if (dev_temp_off[fid] != kRTNoSlot) {
+          grid *g = ctx.g;
+          int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+          int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+          g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                        B2Num, B3Num, PhiNum);
+          int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
+          int HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+          if (MultiSpecies > 0) {
+            g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                     H2IINum, DINum, DIINum, HDINum);
+          }
+          int MetalNum = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+          if (MetalNum == -1) {
+            MetalNum = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+          }
+          Real DensityUnits = 1, LengthUnitsG = 1, TemperatureUnitsG = 1, TimeUnitsG = 1,
+               VelocityUnitsG = 1;
+          GetUnits(&DensityUnits, &LengthUnitsG, &TemperatureUnitsG, &TimeUnitsG, &VelocityUnitsG,
+                   g->Time);
+          MorayTempGridDesc td{};
+          td.d_baryon_slab = g->GetDeviceBaryonSlab();
+          td.d_temp_out = reinterpret_cast<Real *>(static_cast<char *>(d_aux_temp_slab) +
+                                                   dev_temp_off[fid]);
+          td.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          td.size = ctx.size;
+          td.f_dens = DensNum;
+          td.f_te = TENum;
+          td.f_ge = GENum;
+          td.f_v1 = Vel1Num;
+          td.f_v2 = Vel2Num;
+          td.f_v3 = Vel3Num;
+          td.f_b1 = B1Num;
+          td.f_b2 = B2Num;
+          td.f_b3 = B3Num;
+          td.f_de = DeNum;
+          td.f_hi = HINum;
+          td.f_hii = HIINum;
+          td.f_hei = HeINum;
+          td.f_heii = HeIINum;
+          td.f_heiii = HeIIINum;
+          td.f_hm = HMNum;
+          td.f_h2i = H2INum;
+          td.f_h2ii = H2IINum;
+          td.f_metal = MetalNum;
+          td.temp_units = TemperatureUnitsG;
+          td.gamma = Gamma;
+          td.mu_const = Mu;
+          td.min_support_coeff = Real(0);
+          td.multi_species = MultiSpecies;
+          td.use_dual = (DualEnergyFormalism != 0) ? 1 : 0;
+          td.is_mhd = enzo::eos::is_mhd_active() ? 1 : 0;
+          td.is_zeus = enzo::eos::is_zeus_hydro() ? 1 : 0;
+          td.max_vel = MaxVelocityIndex;
+          const int ti = static_cast<int>(h_tdescs.size());
+          h_tdescs.push_back(td);
+          enzo::batch::append_batch_tiles(h_ttiles, static_cast<std::int32_t>(ti),
+                                          static_cast<std::int32_t>(td.size));
+        } else if (h2sh_off[fid] != kRTNoSlot || comp_off[fid] != kRTNoSlot) {
+          any_host_temp = true;
         }
       }
-      enzo::device_pool::memcpy_h2d(d_aux_temp_slab, h_aux, aux_temp_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kRtFields);
-      enzo::device_pool::free_host_slab(h_aux, aux_temp_bytes);
+      if (!h_ttiles.empty()) {
+        enzo::staging::StagingPack tpack;
+        const auto s_td = tpack.reserve(h_tdescs);
+        const auto s_tt = tpack.reserve(h_ttiles);
+        tpack.allocate();
+        tpack.copy_in(s_td, h_tdescs);
+        tpack.copy_in(s_tt, h_ttiles);
+        tpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        const auto *d_td = tpack.device_ptr(s_td);
+        const auto *d_tt = tpack.device_ptr(s_tt);
+        const Real tiny_v = static_cast<Real>(tiny_number);
+        const Real inv_mu_metal = Real(1.0) / Real(16.0);
+        enzo::batch::for_each_tiled_batch<256>(
+            d_tt, h_ttiles.size(),
+            [d_td, tiny_v, inv_mu_metal](std::int32_t desc_idx, std::int32_t ci_i32) noexcept {
+              const MorayTempGridDesc td = d_td[desc_idx];
+              const int ci = static_cast<int>(ci_i32);
+              if (ci >= td.size || td.d_baryon_slab == nullptr)
+                return;
+              const std::size_t st = static_cast<std::size_t>(td.field_stride);
+              const std::size_t c = static_cast<std::size_t>(ci);
+              const Real rho = td.d_baryon_slab[static_cast<std::size_t>(td.f_dens) * st + c];
+              const Real te = td.d_baryon_slab[static_cast<std::size_t>(td.f_te) * st + c];
+              const Real ge =
+                  td.use_dual ? td.d_baryon_slab[static_cast<std::size_t>(td.f_ge) * st + c]
+                              : Real(0.0);
+              const Real v1 = td.d_baryon_slab[static_cast<std::size_t>(td.f_v1) * st + c];
+              const Real v2 = (td.max_vel > 1)
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_v2) * st + c]
+                                  : Real(0.0);
+              const Real v3 = (td.max_vel > 2)
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_v3) * st + c]
+                                  : Real(0.0);
+              const Real b1 =
+                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b1) * st + c]
+                            : Real(0.0);
+              const Real b2 =
+                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b2) * st + c]
+                            : Real(0.0);
+              const Real b3 =
+                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b3) * st + c]
+                            : Real(0.0);
+              const Real eint = enzo::eos::extract_internal_energy(
+                  te, ge, rho, v1, v2, v3, b1, b2, b3, td.use_dual != 0, td.is_mhd != 0,
+                  td.is_zeus != 0);
+              Real pres = enzo::eos::apply_floor((td.gamma - Real(1.0)) * rho * eint, tiny_v);
+              const Real min_p = td.min_support_coeff * (td.gamma - Real(1.0)) * rho * rho;
+              pres = enzo::eos::apply_floor(pres, min_p);
+              if (td.multi_species == 0) {
+                td.d_temp_out[c] = enzo::eos::apply_floor(
+                    td.temp_units * pres * td.mu_const / enzo::eos::apply_floor(rho, tiny_v),
+                    Real(1.0));
+              } else {
+                const Real nd_base =
+                    Real(0.25) * (td.d_baryon_slab[static_cast<std::size_t>(td.f_hei) * st + c] +
+                                  td.d_baryon_slab[static_cast<std::size_t>(td.f_heii) * st + c] +
+                                  td.d_baryon_slab[static_cast<std::size_t>(td.f_heiii) * st + c]) +
+                    td.d_baryon_slab[static_cast<std::size_t>(td.f_hi) * st + c] +
+                    td.d_baryon_slab[static_cast<std::size_t>(td.f_hii) * st + c] +
+                    td.d_baryon_slab[static_cast<std::size_t>(td.f_de) * st + c];
+                Real nd = nd_base;
+                if (td.multi_species > 1) {
+                  const Real nH2 =
+                      Real(0.5) * (td.d_baryon_slab[static_cast<std::size_t>(td.f_h2i) * st + c] +
+                                   td.d_baryon_slab[static_cast<std::size_t>(td.f_h2ii) * st + c]);
+                  const Real nd_p = enzo::eos::apply_floor(nd_base, tiny_v);
+                  const Real t_approx =
+                      enzo::eos::apply_floor(td.temp_units * pres / (nd_p + nH2), Real(1.0));
+                  Real gh2_inv = Real(2.5);
+                  if (nH2 / nd_p > Real(1e-3)) {
+                    const Real x = Real(6100.0) / t_approx;
+                    if (x < Real(10.0)) {
+                      const Real ex = enzo::exp(x);
+                      const Real denom = (ex - Real(1.0)) * (ex - Real(1.0));
+                      gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / denom);
+                    }
+                  }
+                  const Real g_inv = Real(1.0) / (td.gamma - Real(1.0));
+                  const Real g1 = Real(1.0) + (nH2 + nd_p) / (nH2 * gh2_inv + nd_p * g_inv);
+                  pres *= (g1 - Real(1.0)) / (td.gamma - Real(1.0));
+                  nd += td.d_baryon_slab[static_cast<std::size_t>(td.f_hm) * st + c] + nH2;
+                }
+                if (td.f_metal >= 0) {
+                  nd += td.d_baryon_slab[static_cast<std::size_t>(td.f_metal) * st + c] *
+                        inv_mu_metal;
+                }
+                td.d_temp_out[c] = enzo::eos::apply_floor(
+                    pres * td.temp_units / enzo::eos::apply_floor(nd, tiny_v), Real(1.0));
+              }
+            });
+      }
+      if (any_host_temp) {
+        void *h_aux = enzo::device_pool::alloc_host_slab(aux_temp_bytes);
+        for (int fid = 0; fid < total_grids; fid++) {
+          const RTGridCtx &ctx = grid_ctx[fid];
+          if (!ctx.is_local || !ctx.valid || dev_temp_off[fid] != kRTNoSlot)
+            continue;
+          if (h2sh_off[fid] != kRTNoSlot) {
+            std::memcpy(static_cast<char *>(h_aux) + h2sh_off[fid], ctx.temp_h2_shield,
+                        static_cast<std::size_t>(ctx.size) * sizeof(Real));
+            enzo::device_pool::memcpy_h2d(static_cast<char *>(d_aux_temp_slab) + h2sh_off[fid],
+                                          static_cast<char *>(h_aux) + h2sh_off[fid],
+                                          static_cast<std::size_t>(ctx.size) * sizeof(Real), 0,
+                                          enzo::target::FieldGroupIndex::kRtFields);
+          }
+          if (comp_off[fid] != kRTNoSlot) {
+            std::memcpy(static_cast<char *>(h_aux) + comp_off[fid], ctx.temp_compton,
+                        static_cast<std::size_t>(ctx.size) * sizeof(Real));
+            enzo::device_pool::memcpy_h2d(static_cast<char *>(d_aux_temp_slab) + comp_off[fid],
+                                          static_cast<char *>(h_aux) + comp_off[fid],
+                                          static_cast<std::size_t>(ctx.size) * sizeof(Real), 0,
+                                          enzo::target::FieldGroupIndex::kRtFields);
+          }
+        }
+        enzo::device_pool::free_host_slab(h_aux, aux_temp_bytes);
+      }
     }
 
     // 5. Build and upload compact RTDeviceGridCtx descriptors
@@ -1136,7 +1400,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     enzo_rt::DevicePhotonQueue &d_finished_q = s_moray_q.finished_q;
     enzo_rt::DevicePhotonQueue &d_paused_q = s_moray_q.paused_q;
     static PhotonPackageSoA h_tmp_q;
-    const std::size_t kMaxRaysPerLaunch = 2097152;
+    const std::size_t kMaxRaysPerLaunch = query_moray_max_rays_per_launch();
     auto *h_cnt_pinned = ctrl_pack.host_ptr(sl_cnt);
 
     // 6. Main MPI-hop + source-clustering loop on GPU
@@ -1164,11 +1428,23 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           d_cur_q.upload_from_host(g_queue_a, 0, n_active);
         }
 
-        auto prepare_gpu_step_queues = [&](std::size_t next_cap, std::size_t aux_cap,
-                                           std::int32_t &rem_cap, std::int32_t &fin_cap,
-                                           std::int32_t &pau_cap) {
-          d_nxt_q.ensure_capacity(next_cap);
-          d_nxt_q.rebind_full_capacity();
+        auto reset_aux_counters = [&]() {
+          h_cnt_pinned[enzo_rt::kCntRemote] = 0;
+          h_cnt_pinned[enzo_rt::kCntFinished] = 0;
+          h_cnt_pinned[enzo_rt::kCntPaused] = 0;
+          h_cnt_pinned[enzo_rt::kCntNext] = 0;
+          h_cnt_pinned[enzo_rt::kCntErr] = 0;
+          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
+
+        auto reset_hop_counters = [&]() {
+          h_cnt_pinned[enzo_rt::kCntNext] = 0;
+          h_cnt_pinned[enzo_rt::kCntErr] = 0;
+          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
+
+        auto ensure_aux_capacities = [&](std::size_t aux_cap, std::int32_t &rem_cap,
+                                         std::int32_t &fin_cap, std::int32_t &pau_cap) {
           rem_cap = 0;
           fin_cap = 0;
           pau_cap = 0;
@@ -1187,8 +1463,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             d_paused_q.rebind_full_capacity();
             pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
           }
-          ctrl_pack.zero_in(sl_cnt);
-          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
+
+        auto prepare_gpu_step_queues = [&](std::size_t next_cap, std::size_t aux_cap,
+                                           std::int32_t &rem_cap, std::int32_t &fin_cap,
+                                           std::int32_t &pau_cap) {
+          d_nxt_q.ensure_capacity(next_cap);
+          d_nxt_q.rebind_full_capacity();
+          ensure_aux_capacities(aux_cap, rem_cap, fin_cap, pau_cap);
+          reset_aux_counters();
         };
 
         auto drain_gpu_step_outputs = [&](const std::int32_t *h_cnt) {
@@ -1243,17 +1526,65 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           }
         };
 
+        // Accumulate remote/finished/paused outputs on GPU across inner local wavefront
+        // hops and drain once per MPI hop (flushing early only if an aux queue nears cap).
+        bool aux_initialized = false;
+        bool aux_dirty = false;
+        std::int32_t accum_rem_cap = 0, accum_fin_cap = 0, accum_pau_cap = 0;
+        std::int32_t accum_rem_cnt = 0, accum_fin_cnt = 0, accum_pau_cnt = 0;
+
+        auto flush_accumulated_outputs = [&]() {
+          if (!aux_dirty) {
+            return;
+          }
+          std::int32_t tmp_cnt[enzo_rt::kNumCounters] = {0, accum_rem_cnt, accum_fin_cnt,
+                                                         accum_pau_cnt, 0};
+          drain_gpu_step_outputs(tmp_cnt);
+          accum_rem_cnt = 0;
+          accum_fin_cnt = 0;
+          accum_pau_cnt = 0;
+          aux_dirty = false;
+          reset_aux_counters();
+        };
+
         while (n_active > 0) {
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
-            std::int32_t rem_cap = 0, fin_cap = 0, pau_cap = 0;
-            prepare_gpu_step_queues(next_cap, n_active, rem_cap, fin_cap, pau_cap);
+            d_nxt_q.ensure_capacity(next_cap);
+            d_nxt_q.rebind_full_capacity();
+            if (!aux_initialized) {
+              const std::size_t aux_cap = std::max<std::size_t>(4 * n_active, 1024);
+              ensure_aux_capacities(aux_cap, accum_rem_cap, accum_fin_cap, accum_pau_cap);
+              reset_aux_counters();
+              aux_initialized = true;
+            } else {
+              const bool rem_full =
+                  (accum_rem_cap > 0 &&
+                   static_cast<std::size_t>(accum_rem_cnt) + n_active >
+                       static_cast<std::size_t>(accum_rem_cap));
+              const bool fin_full =
+                  (accum_fin_cap > 0 &&
+                   static_cast<std::size_t>(accum_fin_cnt) + n_active >
+                       static_cast<std::size_t>(accum_fin_cap));
+              const bool pau_full =
+                  (accum_pau_cap > 0 &&
+                   static_cast<std::size_t>(accum_pau_cnt) + n_active >
+                       static_cast<std::size_t>(accum_pau_cap));
+              if (rem_full || fin_full || pau_full) {
+                flush_accumulated_outputs();
+                const std::size_t need_aux =
+                    std::min<std::size_t>(kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
+                ensure_aux_capacities(need_aux, accum_rem_cap, accum_fin_cap, accum_pau_cap);
+              } else {
+                reset_hop_counters();
+              }
+            }
 
             const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
             enzo_rt::RunMorayWavefrontStepDevice(
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
-                static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
-                d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
+                static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
+                d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
                 d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
 
             ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
@@ -1263,15 +1594,24 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               any_err = h_cnt[enzo_rt::kCntErr];
               break;
             }
-            drain_gpu_step_outputs(h_cnt);
+            accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
+            accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
+            accum_pau_cnt = h_cnt[enzo_rt::kCntPaused];
+            if (accum_rem_cnt > 0 || accum_fin_cnt > 0 || accum_pau_cnt > 0) {
+              aux_dirty = true;
+            }
 
             d_cur_q.swap_with(d_nxt_q);
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
             if (n_active > kMaxRaysPerLaunch) {
+              flush_accumulated_outputs();
+              aux_initialized = false;
               d_cur_q.download_to_host(n_active, g_queue_a);
               host_backed = true;
             }
           } else {
+            flush_accumulated_outputs();
+            aux_initialized = false;
             // Large-batch chunked mode (bounded VRAM on 2 GiB GPUs)
             g_queue_b.clear();
             for (std::size_t off = 0; off < n_active; off += kMaxRaysPerLaunch) {
@@ -1309,6 +1649,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               host_backed = false;
             }
           }
+        }
+        if (any_err == 0) {
+          flush_accumulated_outputs();
         }
       }
 

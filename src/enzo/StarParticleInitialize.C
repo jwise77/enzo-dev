@@ -64,12 +64,14 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
 
   /* Initialize all star particles if this is a restart */
 
-  if (MetaData->FirstTimestepAfterRestart)
+  if (MetaData->FirstTimestepAfterRestart) {
+    enzo::stars::InvalidateStarCache();
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
         if (Temp->GridData->FindAllStarParticles(level) == FAIL) {
           ENZO_FAIL("Error in grid::FindAllStarParticles.");
         }
+  }
 
   /* Create a master list of all star particles */
 
@@ -78,6 +80,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   }
 
   if (MetaData->FirstTimestepAfterRestart == FALSE && AllStars != NULL) {
+    enzo::stars::InvalidateStarCache();
     /* Merge any newly created, clustered particles */
 
     if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {

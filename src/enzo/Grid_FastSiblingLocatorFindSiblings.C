@@ -99,6 +99,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
      mesh points that overlap with this grid and look up the grids. */
 
   if (InsideMesh) {
+    const bool use_csr = (Mesh->ChainOffsets != NULL);
     for (k = istart[2]; k <= iend[2]; k++) {
       k1 = (GridRank > 2) ? k % Mesh->Dimension[2] : k;
       for (j = istart[1]; j <= iend[1]; j++) {
@@ -106,36 +107,40 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
         index = (k1 * Mesh->Dimension[1] + j1) * Mesh->Dimension[0];
         for (i = istart[0]; i <= iend[0]; i++) {
           i1 = i % Mesh->Dimension[0];
-          current_link = Mesh->HeadOfChain[index + i1];
-          while (current_link != NULL) {
+          const int cell = index + i1;
+          auto consider_grid = [&](grid *cand) {
             AlreadyPresent = FALSE;
             if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
               ENZO_VFAIL("DC no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
             }
             for (n = 0; n < list->NumberOfSiblings; n++)
-              if (current_link->GridData == TempList[n])
+              if (cand == TempList[n])
                 AlreadyPresent = TRUE;
-
-            /* If either grid is on this processor and there is some
-	       possible overlap then add it to the temporary list. */
-
             if (!AlreadyPresent && (this->ProcessorNumber == MyProcessorNumber ||
-                                    current_link->GridData->ProcessorNumber == MyProcessorNumber)) {
-              if (this->CheckForPossibleOverlap(current_link->GridData, LeftBoundaryCondition,
+                                    cand->ProcessorNumber == MyProcessorNumber)) {
+              if (this->CheckForPossibleOverlap(cand, LeftBoundaryCondition,
                                                 RightBoundaryCondition) == TRUE) {
                 if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
                   ENZO_VFAIL("DC2 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
                 }
-                TempList.push_back(current_link->GridData);
+                TempList.push_back(cand);
                 list->NumberOfSiblings++;
               }
             }
-
-            /* Next Link in list. */
-
-            current_link = current_link->NextLink;
-
-          }  // end: while (current_link != NULL)
+          };
+          if (use_csr) {
+            const int c0 = Mesh->ChainOffsets[cell];
+            const int c1 = Mesh->ChainOffsets[cell + 1];
+            for (int ci = c0; ci < c1; ++ci) {
+              consider_grid(Mesh->ChainGrids[ci]);
+            }
+          } else {
+            current_link = Mesh->HeadOfChain[cell];
+            while (current_link != NULL) {
+              consider_grid(current_link->GridData);
+              current_link = current_link->NextLink;
+            }
+          }
 
         }  // end: loop over i
       }  // end: loop over j
@@ -144,32 +149,41 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
   }  // end: if (InsideMesh)
 
   /* If this grid lies outside the chaining mesh (either partially or
-     entirely), then add this grid to that linked list. */
+     entirely), then check outside grids. */
 
   if (OutsideMesh) {
-    current_link = Mesh->OutsideMesh;
-    while (current_link != NULL) {
-      /* If either grid is on this processor and there is some
-	 possible overlap then add it to the temporary list. */
-
-      if (this->ProcessorNumber == MyProcessorNumber ||
-          current_link->GridData->ProcessorNumber == MyProcessorNumber) {
-        if (this->CheckForPossibleOverlap(current_link->GridData, LeftBoundaryCondition,
-                                          RightBoundaryCondition) == TRUE) {
-          if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
-            ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+    if (Mesh->ChainOffsets != NULL) {
+      for (int oi = 0; oi < Mesh->OutsideCount; ++oi) {
+        grid *cand = Mesh->OutsideGrids[oi];
+        if (this->ProcessorNumber == MyProcessorNumber ||
+            cand->ProcessorNumber == MyProcessorNumber) {
+          if (this->CheckForPossibleOverlap(cand, LeftBoundaryCondition, RightBoundaryCondition) ==
+              TRUE) {
+            if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
+              ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+            }
+            TempList.push_back(cand);
+            list->NumberOfSiblings++;
           }
-
-          TempList.push_back(current_link->GridData);
-          list->NumberOfSiblings++;
         }
       }
-
-      /* Next Link in list. */
-
-      current_link = current_link->NextLink;
-
-    }  // end: while (current_link != NULL)
+    } else {
+      current_link = Mesh->OutsideMesh;
+      while (current_link != NULL) {
+        if (this->ProcessorNumber == MyProcessorNumber ||
+            current_link->GridData->ProcessorNumber == MyProcessorNumber) {
+          if (this->CheckForPossibleOverlap(current_link->GridData, LeftBoundaryCondition,
+                                            RightBoundaryCondition) == TRUE) {
+            if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
+              ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+            }
+            TempList.push_back(current_link->GridData);
+            list->NumberOfSiblings++;
+          }
+        }
+        current_link = current_link->NextLink;
+      }
+    }
   }
 
   /* Create an array and copy over list of grids. */

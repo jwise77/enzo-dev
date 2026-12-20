@@ -62,6 +62,11 @@ int FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, 
   for (i = 0; i < size; i++)
     Mesh->HeadOfChain[i] = NULL;
   Mesh->OutsideMesh = NULL;
+  Mesh->MeshSize = size;
+  Mesh->ChainOffsets = NULL;
+  Mesh->ChainGrids = NULL;
+  Mesh->OutsideCount = 0;
+  Mesh->OutsideGrids = NULL;
 
   return SUCCESS;
 }

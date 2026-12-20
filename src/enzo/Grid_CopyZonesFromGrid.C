@@ -28,6 +28,8 @@
 #include <math.h>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <optional>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -36,6 +38,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
+#include "EnzoGravXrank.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -171,6 +174,37 @@ int grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
 
 namespace {
 
+struct RawXrankCopy {
+  grid *src = nullptr;
+  grid *dst = nullptr;
+  int s0 = 0, s1 = 0, s2 = 0;
+  int ds0 = 0, ds1 = 0, ds2 = 0;
+  int d0 = 0, d1 = 0, d2 = 0;
+  int nbf = 0;
+  std::size_t elems = 0;
+  std::size_t buf_off = 0;
+};
+
+struct XrankPackDesc {
+  const Real *src_slab = nullptr;
+  std::size_t src_stride = 0;
+  int sdim0 = 1, sdim1 = 1;
+  int s0 = 0, s1 = 0, s2 = 0;
+  int d0 = 1, d1 = 1, d2 = 1;
+  int plane = 1, box = 0, nbf = 0;
+  std::size_t buf_off = 0;
+};
+
+struct XrankUnpackDesc {
+  Real *dst_slab = nullptr;
+  std::size_t dst_stride = 0;
+  int ddim0 = 1, ddim1 = 1;
+  int ds0 = 0, ds1 = 0, ds2 = 0;
+  int d0 = 1, d1 = 1, d2 = 1;
+  int plane = 1, box = 0, nbf = 0;
+  std::size_t buf_off = 0;
+};
+
 struct CopyZoneBoxDesc {
   const Real *src_slab;
   Real *dst_slab;
@@ -186,6 +220,307 @@ struct CopyZoneBoxDesc {
 };
 
 }  // namespace
+
+int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs, int local_count,
+                                                const LocalCopyPair *remote_pairs,
+                                                int remote_count) {
+  if (!enzo::target::gpu_active()) {
+    return CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
+  }
+
+  auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
+                            int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
+    if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 ||
+        dst->GridRank != 3 || src->GridRank != 3 ||
+        dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
+        src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
+      return false;
+    }
+    FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
+    for (int dim = 0; dim < dst->GridRank; ++dim) {
+      GridLeft[dim] = dst->CellLeftEdge[dim][0];
+      GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
+                       dst->CellWidth[dim][dst->GridDimension[dim] - 1];
+      if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
+        return false;
+      }
+    }
+    for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
+      Start[dim] = 0;
+      StartOther[dim] = 0;
+      Dim[dim] = 1;
+    }
+    for (int dim = 0; dim < dst->GridRank; ++dim) {
+      if (dst->GridDimension[dim] > 1) {
+        const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
+        const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
+        Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
+        const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
+        if (End - Start[dim] < 0) {
+          return false;
+        }
+        Dim[dim] = End - Start[dim] + 1;
+        StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
+      }
+    }
+    return true;
+  };
+
+#ifdef USE_MPI
+  std::map<int, std::vector<RawXrankCopy>> send_by_peer;
+  std::map<int, std::vector<RawXrankCopy>> recv_by_peer;
+
+  for (int p = 0; p < remote_count; ++p) {
+    grid *src = remote_pairs[p].src;
+    grid *dst = remote_pairs[p].dst;
+    if (src == NULL || dst == NULL)
+      continue;
+    const int sp = src->ProcessorNumber;
+    const int dp = dst->ProcessorNumber;
+    if (sp == dp || (sp != MyProcessorNumber && dp != MyProcessorNumber))
+      continue;
+    int Start[MAX_DIMENSION], StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+    if (!compute_cz_geom(src, dst, Start, StartOther, Dim))
+      continue;
+    const int nbf = dst->NumberOfBaryonFields;
+    const std::size_t box = static_cast<std::size_t>(Dim[0]) * static_cast<std::size_t>(Dim[1]) *
+                            static_cast<std::size_t>(Dim[2]);
+    const std::size_t elems = box * static_cast<std::size_t>(nbf);
+    if (elems == 0)
+      continue;
+    RawXrankCopy rc{src, dst, StartOther[0], StartOther[1], StartOther[2], Start[0], Start[1],
+                    Start[2], Dim[0], Dim[1], Dim[2], nbf, elems, 0};
+    if (sp == MyProcessorNumber) {
+      send_by_peer[dp].push_back(rc);
+    } else {
+      recv_by_peer[sp].push_back(rc);
+#ifdef TRANSFER
+      if (src->RTFieldsDirty || src->HasRadiation)
+        dst->MarkRTFieldsDirty();
+      if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
+        dst->MarkKdissH2IDirty();
+#endif
+    }
+  }
+
+  std::vector<enzo::grav_xrank::PeerSpan> send_spans, recv_spans;
+  std::vector<XrankPackDesc> h_packs;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<XrankUnpackDesc> h_unpacks;
+  std::vector<enzo::batch::BatchTile> h_utiles;
+  std::size_t total_send = 0, total_recv = 0;
+
+  for (auto &kv : send_by_peer) {
+    const std::size_t peer_off = total_send;
+    for (RawXrankCopy &rc : kv.second) {
+      rc.src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      XrankPackDesc pd{};
+      pd.src_slab = rc.src->GetDeviceBaryonSlab();
+      pd.src_stride = static_cast<std::size_t>(rc.src->GetBaryonFieldStride());
+      pd.sdim0 = rc.src->GridDimension[0];
+      pd.sdim1 = rc.src->GridDimension[1];
+      pd.s0 = rc.s0;
+      pd.s1 = rc.s1;
+      pd.s2 = rc.s2;
+      pd.d0 = rc.d0;
+      pd.d1 = rc.d1;
+      pd.d2 = rc.d2;
+      pd.plane = rc.d0 * rc.d1;
+      pd.box = pd.plane * rc.d2;
+      pd.nbf = rc.nbf;
+      pd.buf_off = total_send;
+      const int pi = static_cast<int>(h_packs.size());
+      h_packs.push_back(pd);
+      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
+                                      static_cast<std::int32_t>(pd.box));
+      total_send += rc.elems;
+    }
+    send_spans.push_back({kv.first, peer_off, total_send - peer_off});
+  }
+  for (auto &kv : recv_by_peer) {
+    const std::size_t peer_off = total_recv;
+    for (RawXrankCopy &rc : kv.second) {
+      rc.dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      XrankUnpackDesc ud{};
+      ud.dst_slab = rc.dst->GetDeviceBaryonSlab();
+      ud.dst_stride = static_cast<std::size_t>(rc.dst->GetBaryonFieldStride());
+      ud.ddim0 = rc.dst->GridDimension[0];
+      ud.ddim1 = rc.dst->GridDimension[1];
+      ud.ds0 = rc.ds0;
+      ud.ds1 = rc.ds1;
+      ud.ds2 = rc.ds2;
+      ud.d0 = rc.d0;
+      ud.d1 = rc.d1;
+      ud.d2 = rc.d2;
+      ud.plane = rc.d0 * rc.d1;
+      ud.box = ud.plane * rc.d2;
+      ud.nbf = rc.nbf;
+      ud.buf_off = total_recv;
+      const int ui = static_cast<int>(h_unpacks.size());
+      h_unpacks.push_back(ud);
+      enzo::batch::append_batch_tiles(h_utiles, static_cast<std::int32_t>(ui),
+                                      static_cast<std::int32_t>(ud.box));
+      total_recv += rc.elems;
+    }
+    recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
+  }
+
+  const bool usm = enzo::target::unified_memory_compiled();
+  const std::size_t send_bytes = total_send * sizeof(Real);
+  const std::size_t recv_bytes = total_recv * sizeof(Real);
+  Real *h_send = (send_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
+                     : nullptr;
+  Real *d_send = (send_bytes > 0)
+                     ? (usm ? h_send
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
+                     : nullptr;
+  Real *h_recv = (recv_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
+                     : nullptr;
+  Real *d_recv = (recv_bytes > 0)
+                     ? (usm ? h_recv
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
+                     : nullptr;
+
+  constexpr int kCopyOldTag = MPI_SENDREGION_TAG + 81;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
+
+  // 1) Post 1 MPI_Irecv per peer rank.
+  for (const auto &sp : recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+        h_recv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCopyOldTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+
+  // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H + 1 MPI_Isend per peer.
+  if (!h_ptiles.empty() && send_bytes > 0) {
+    enzo::staging::StagingPack ppack;
+    const auto s_p = ppack.reserve(h_packs);
+    const auto s_t = ppack.reserve(h_ptiles);
+    ppack.allocate();
+    ppack.copy_in(s_p, h_packs);
+    ppack.copy_in(s_t, h_ptiles);
+    ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_p = ppack.device_ptr(s_p);
+    const auto *d_t = ppack.device_ptr(s_t);
+    Real *out_buf = d_send;
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t, h_ptiles.size(),
+        [d_p, out_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+          const XrankPackDesc pd = d_p[desc_idx];
+          const int cell_idx = static_cast<int>(cell_idx_i32);
+          if (cell_idx >= pd.box || pd.src_slab == nullptr)
+            return;
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, pd.d0, pd.plane, i, j, k);
+          const std::size_t si0 =
+              enzo::geo::grid_offset_3d(i + pd.s0, j + pd.s1, k + pd.s2, pd.sdim0, pd.sdim1);
+          const std::size_t bsz = static_cast<std::size_t>(pd.box);
+          for (int f = 0; f < pd.nbf; ++f) {
+            out_buf[pd.buf_off + static_cast<std::size_t>(f) * bsz +
+                    static_cast<std::size_t>(cell_idx)] =
+                pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
+          }
+        });
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kBaryons);
+    }
+#endif
+    for (const auto &sp : send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kCopyOldTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+
+  // 3) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
+  if (local_count > 0 && local_pairs != NULL) {
+    CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
+  }
+
+  // 4) Wait, upload 1 coalesced recv buffer, and scatter into destination kBaryons on GPU.
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!h_utiles.empty() && recv_bytes > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kBaryons);
+    }
+#endif
+    enzo::staging::StagingPack upack;
+    const auto s_u = upack.reserve(h_unpacks);
+    const auto s_t = upack.reserve(h_utiles);
+    upack.allocate();
+    upack.copy_in(s_u, h_unpacks);
+    upack.copy_in(s_t, h_utiles);
+    upack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_u = upack.device_ptr(s_u);
+    const auto *d_t = upack.device_ptr(s_t);
+    const Real *in_buf = d_recv;
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t, h_utiles.size(),
+        [d_u, in_buf](std::int32_t desc_idx, std::int32_t cell_idx_i32) noexcept {
+          const XrankUnpackDesc ud = d_u[desc_idx];
+          const int cell_idx = static_cast<int>(cell_idx_i32);
+          if (cell_idx >= ud.box || ud.dst_slab == nullptr)
+            return;
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(cell_idx, ud.d0, ud.plane, i, j, k);
+          const std::size_t di0 =
+              enzo::geo::grid_offset_3d(i + ud.ds0, j + ud.ds1, k + ud.ds2, ud.ddim0, ud.ddim1);
+          const std::size_t bsz = static_cast<std::size_t>(ud.box);
+          for (int f = 0; f < ud.nbf; ++f) {
+            ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
+                in_buf[ud.buf_off + static_cast<std::size_t>(f) * bsz +
+                       static_cast<std::size_t>(cell_idx)];
+          }
+        });
+  }
+
+  if (!usm) {
+    if (d_send != nullptr)
+      enzo::device_pool::free_device_slab(d_send, send_bytes);
+    if (d_recv != nullptr)
+      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
+  }
+  if (h_send != nullptr)
+    enzo::device_pool::free_host_slab(h_send, send_bytes);
+  if (h_recv != nullptr)
+    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+#else
+  (void)remote_pairs;
+  (void)remote_count;
+  (void)compute_cz_geom;
+  if (local_count > 0 && local_pairs != NULL) {
+    CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
+  }
+#endif
+  return SUCCESS;
+}
 
 int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count) {
   if (count <= 0 || pairs == NULL) {
@@ -628,14 +963,16 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
             static_cast<std::size_t>(nbf) * static_cast<std::size_t>(RegionSize);
         const std::size_t buf_bytes = buf_elems * sizeof(Real);
         if (total > 0 && buf_bytes > 0 && dst_slab != nullptr) {
-          Real *d_recv = nullptr;
+          const Real *src_buf = nullptr;
+          std::optional<enzo::device_pool::ScopedStagingBuffer> recv_stage;
           if (enzo::target::unified_memory_compiled()) {
-            d_recv = direct_recv_buf;
+            src_buf = direct_recv_buf;
           } else {
-            d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(buf_bytes));
-            enzo::device_pool::memcpy_h2d(d_recv, direct_recv_buf, buf_bytes, 0, xfer_grp);
+            recv_stage.emplace(buf_bytes);
+            std::memcpy(recv_stage->host(), direct_recv_buf, buf_bytes);
+            recv_stage->upload(buf_bytes, 0, xfer_grp);
+            src_buf = reinterpret_cast<const Real *>(recv_stage->device());
           }
-          const Real *src_buf = d_recv;
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
           enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
@@ -651,9 +988,6 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
                 enzo::geo::grid_offset_3d(i + ds0, j + ds1, k + ds2, ddim0, ddim1);
             dst_slab[di] = src_buf[si];
           });
-          if (!enzo::target::unified_memory_compiled()) {
-            enzo::device_pool::free_device_slab(d_recv, buf_bytes);
-          }
         }
       }
       delete[] direct_recv_buf;

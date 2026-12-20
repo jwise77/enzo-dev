@@ -21,6 +21,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#if defined(__GLIBC__) && defined(_OPENMP)
+#include <malloc.h>
+#endif
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +36,10 @@
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+
+namespace enzo::stars {
+void InvalidateStarCache() noexcept;
+}  // namespace enzo::stars
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -792,8 +799,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, i + 1);
+        std::vector<grid *> subgrid_ptrs(static_cast<std::size_t>(subgrids));
         for (j = 0; j < subgrids; j++)
-          SubgridHierarchyPointer[j]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+          subgrid_ptrs[static_cast<std::size_t>(j)] = SubgridHierarchyPointer[j]->GridData;
+        FastSiblingLocatorAddGrids(&ChainingMesh, subgrid_ptrs.data(), subgrids);
       }
       tt1 = ReturnWallTime();
       RHperf[10] += tt1 - tt0;
@@ -1009,6 +1018,19 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (debug)
     fpcol(RHperf, 16, 16, stdout);
 #endif /* RH_PERF */
+  if (G_TotalNumberOfStars > 0) {
+    enzo::stars::InvalidateStarCache();
+  }
+#if defined(__GLIBC__) && defined(_OPENMP)
+  if (level <= 1 && enzo_omp::max_threads() > 1) {
+    static double last_trim_t = -1.0e30;
+    const double now_t = ReturnWallTime();
+    if (now_t - last_trim_t >= 30.0) {
+      last_trim_t = now_t;
+      (void)malloc_trim(0);
+    }
+  }
+#endif
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");
   LCAPERF_STOP("RebuildHierarchy");

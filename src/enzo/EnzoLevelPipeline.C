@@ -589,9 +589,15 @@ void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int Num
 bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                             SiblingGridList SiblingList[], int NumberOfGrids,
                                             TopGridData *MetaData, bool use_fast_sib) {
+#ifdef BITWISE_IDENTICALITY
   if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 || UseMHDCT) {
     return false;
   }
+#else
+  if (ShearingBoundaryDirection != -1 || UseMHDCT) {
+    return false;
+  }
+#endif
   if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid,
                                                use_fast_sib ? SiblingList : nullptr, NumberOfGrids,
                                                MetaData, use_fast_sib) == FAIL) {

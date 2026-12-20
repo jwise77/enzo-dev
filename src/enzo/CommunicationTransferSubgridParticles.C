@@ -150,8 +150,7 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], Top
   /* Initialize and fill out the fast sibling chaining mesh */
 
   FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    Grids[grid1]->GridData->FastSiblingLocatorAddGrid(&ChainingMesh);
+  FastSiblingLocatorAddGrids(&ChainingMesh, GridPointers, NumberOfGrids);
 
   /* Loop over grids and count particles that need transferring to
      sibling grids.  In the next step, we will allocate the memory and

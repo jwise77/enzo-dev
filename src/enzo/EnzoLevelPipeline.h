@@ -166,9 +166,9 @@ struct LevelPipeline {
   static void ScanSiblingParticleCrossersDevice(grid *const *grids, int ngrids,
                                                 std::uint8_t *out_status);
 
-  static bool DistributeSubgridParticlesLocalDevice(HierarchyEntry *GridHierarchyPointer[],
-                                                    int NumberOfGrids, grid *SubgridPointers[],
-                                                    int NumberOfSubgrids);
+  static bool DistributeSubgridParticlesLocalDevice(
+      HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids, grid *SubgridPointers[],
+      int NumberOfSubgrids, std::vector<std::uint8_t> *handled_parents = nullptr);
 };
 
 }  // namespace enzo::level

@@ -49,13 +49,62 @@ struct PoolStats {
   std::uint64_t dev_pool_misses = 0;
   std::uint64_t host_live_bytes = 0;
   std::uint64_t host_peak_bytes = 0;
+  std::uint64_t host_cached_bytes = 0;
   std::uint64_t dev_live_bytes = 0;
   std::uint64_t dev_peak_bytes = 0;
+  std::uint64_t dev_cached_bytes = 0;
   std::uint64_t host_pinned_bytes = 0;
   std::uint64_t host_pinned_peak_bytes = 0;
   std::uint64_t host_pin_registrations = 0;
+  std::uint64_t dev_managed_fallbacks = 0;
+  std::uint64_t dev_managed_fallback_bytes = 0;
+  std::uint64_t pressure_eviction_count = 0;
+  std::uint64_t pressure_eviction_bytes = 0;
   std::array<GroupTransferStats, kNumTransferGroups> groups{};
 };
+
+// Pure helpers for adaptive VRAM pool sizing, pressure-gated eviction, and swap alerts.
+std::size_t compute_adaptive_pool_cap(std::size_t free_bytes, std::size_t total_bytes) noexcept;
+std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
+                                          long long env_low_water_mb = -1) noexcept;
+bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
+                                      std::size_t total_bytes, std::size_t resident_bytes,
+                                      std::size_t min_level_bytes, bool vram_ok,
+                                      long long env_low_water_mb = -1) noexcept;
+
+struct SwapWarningInputs {
+  int mpi_rank = 0;
+  bool final_summary = false;
+  double window_wall_s = 0.0;
+  double warn_pct_threshold = 25.0;
+  bool vram_info_valid = false;
+  std::size_t vram_total_bytes = 0;
+  std::size_t vram_free_bytes = 0;
+  std::size_t vram_initial_free_bytes = 0;
+  bool host_mem_valid = false;
+  std::size_t host_total_bytes = 0;
+  std::size_t host_avail_bytes = 0;
+  PoolStats cum{};
+  std::uint64_t win_h2d_bytes = 0;
+  std::uint64_t win_h2d_calls = 0;
+  double win_h2d_s = 0.0;
+  std::uint64_t win_d2h_bytes = 0;
+  std::uint64_t win_d2h_calls = 0;
+  double win_d2h_s = 0.0;
+  std::uint64_t win_evictions = 0;
+  std::uint64_t win_evict_bytes = 0;
+  std::uint64_t win_managed_fallbacks = 0;
+  std::array<GroupTransferStats, kNumTransferGroups> win_groups{};
+};
+
+bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept;
+bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
+                              std::size_t buf_size) noexcept;
+
+bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept;
+void record_pressure_eviction(std::size_t evicted_bytes) noexcept;
+bool check_vram_swap_warning(double window_wall_s, bool final_summary = false,
+                             int mpi_rank = 0) noexcept;
 
 PoolStats stats() noexcept;
 void reset_stats() noexcept;

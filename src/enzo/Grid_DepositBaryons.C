@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -29,6 +30,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
+#include "EnzoGravXrank.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
@@ -637,6 +639,7 @@ struct SubCoverBox {
 
 struct BaryDepDesc {
   const Real *d_rho;
+  const Real *d_rho_old;
   Real *d_gmf;
   int sdim0, sdim1;
   int ss0, ss1, ss2;
@@ -649,6 +652,29 @@ struct BaryDepDesc {
   Real weight;
   int box_start, box_end;
   int is_self_simple;
+  int use_old;
+};
+
+struct SelfDriftDepDesc {
+  const Real *d_rho;
+  const Real *d_vx;
+  const Real *d_vy;
+  const Real *d_vz;
+  Real *d_temp;
+  Real *d_gmf;
+  int sdim0, sdim1;
+  int ss0, ss1, ss2;
+  int nx, ny, nz, aplane, nact;
+  int gdim0, gdim1;
+  int go0, go1, go2;
+  int rdim0, rdim1, rdim2, rplane, rsize;
+  Real start1, start2, start3;
+  Real fact1, fact2, fact3;
+  Real weight;
+  Real coef1, coef2, coef3;
+  Real edge1, edge2, edge3;
+  int box_start, box_end;
+  int is_zeus;
 };
 
 struct GravOverlapBoxDesc {
@@ -675,18 +701,307 @@ struct PotProlongDesc {
   Real fact0, fact1, fact2;
 };
 
+void launch_pack_subboxes(const std::vector<enzo::grav_xrank::SubBoxPackDesc> &h_packs,
+                          const std::vector<enzo::batch::BatchTile> &h_tiles, Real *d_out) {
+  if (h_tiles.empty() || d_out == nullptr) {
+    return;
+  }
+  enzo::staging::StagingPack spack;
+  const auto s_p = spack.reserve(h_packs);
+  const auto s_t = spack.reserve(h_tiles);
+  spack.allocate();
+  spack.copy_in(s_p, h_packs);
+  spack.copy_in(s_t, h_tiles);
+  spack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const auto *d_p = spack.device_ptr(s_p);
+  const auto *d_t = spack.device_ptr(s_t);
+  enzo::batch::for_each_tiled_batch<256>(
+      d_t, h_tiles.size(), [d_p, d_out](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+        const enzo::grav_xrank::SubBoxPackDesc pd = d_p[desc_idx];
+        const int idx = static_cast<int>(idx_i32);
+        if (idx >= pd.total || pd.d_src == nullptr)
+          return;
+        int i = 0, j = 0, k = 0;
+        enzo::geo::unflatten_3d_plane(idx, pd.d0, pd.plane, i, j, k);
+        const std::size_t sidx =
+            enzo::geo::grid_offset_3d(i + pd.so0, j + pd.so1, k + pd.so2, pd.odim0, pd.odim1);
+        d_out[pd.buf_off + static_cast<std::size_t>(idx)] = pd.d_src[sidx];
+      });
+}
+
+void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_adds,
+                         const std::vector<enzo::batch::BatchTile> &h_tiles, const Real *d_in,
+                         bool overwrite) {
+  if (h_tiles.empty() || d_in == nullptr) {
+    return;
+  }
+  enzo::staging::StagingPack rpack;
+  const auto s_a = rpack.reserve(h_adds);
+  const auto s_t = rpack.reserve(h_tiles);
+  rpack.allocate();
+  rpack.copy_in(s_a, h_adds);
+  rpack.copy_in(s_t, h_tiles);
+  rpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const auto *d_a = rpack.device_ptr(s_a);
+  const auto *d_t = rpack.device_ptr(s_t);
+  if (overwrite) {
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
+          const int idx = static_cast<int>(idx_i32);
+          if (idx >= ad.total || ad.d_dst == nullptr)
+            return;
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(idx, ad.d0, ad.plane, i, j, k);
+          const std::size_t tidx =
+              enzo::geo::grid_offset_3d(i + ad.s0, j + ad.s1, k + ad.s2, ad.td0, ad.td1);
+          ad.d_dst[tidx] = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
+        });
+  } else {
+    enzo::batch::for_each_tiled_batch<256>(
+        d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
+          const int idx = static_cast<int>(idx_i32);
+          if (idx >= ad.total || ad.d_dst == nullptr)
+            return;
+          const Real val = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
+          if (val == Real(0.0))
+            return;
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(idx, ad.d0, ad.plane, i, j, k);
+          const std::size_t tidx =
+              enzo::geo::grid_offset_3d(i + ad.s0, j + ad.s1, k + ad.s2, ad.td0, ad.td1);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          ad.d_dst[tidx] += val;
+        });
+  }
+}
+
+void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
+                           const std::vector<enzo::batch::BatchTile> &h_btiles,
+                           const std::vector<SubCoverBox> &h_boxes) {
+  if (h_btiles.empty()) {
+    return;
+  }
+  enzo::staging::StagingPack pack;
+  const auto s_bd = pack.reserve(h_bdeps);
+  const auto s_bt = pack.reserve(h_btiles);
+  const auto s_bx = pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size());
+  pack.allocate();
+  pack.copy_in(s_bd, h_bdeps);
+  pack.copy_in(s_bt, h_btiles);
+  pack.copy_in(s_bx, h_boxes);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const auto *d_bd = pack.device_ptr(s_bd);
+  const auto *d_bt = pack.device_ptr(s_bt);
+  const auto *d_bx = pack.device_ptr(s_bx);
+  enzo::batch::for_each_tiled_batch<256>(
+      d_bt, h_btiles.size(), [d_bd, d_bx](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
+        const BaryDepDesc bd = d_bd[desc_idx];
+        const int aidx = static_cast<int>(aidx_i32);
+        if (aidx >= bd.nact)
+          return;
+        int ii = 0, jj = 0, kk = 0;
+        enzo::geo::unflatten_3d_plane(aidx, bd.nx, bd.aplane, ii, jj, kk);
+        const int ci = bd.ss0 + ii;
+        const int cj = bd.ss1 + jj;
+        const int ck = bd.ss2 + kk;
+        for (int b = bd.box_start; b < bd.box_end; ++b) {
+          const SubCoverBox sb = d_bx[b];
+          if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
+              ck <= sb.hi2) {
+            return;
+          }
+        }
+        const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, bd.sdim0, bd.sdim1);
+        const Real rho_v =
+            bd.use_old ? (Real(0.5) * (bd.d_rho[sidx] + bd.d_rho_old[sidx])) : bd.d_rho[sidx];
+        if (bd.is_self_simple) {
+          const std::size_t gidx =
+              enzo::geo::grid_offset_3d(bd.go0 + ii, bd.go1 + jj, bd.go2 + kk, bd.gdim0, bd.gdim1);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          bd.d_gmf[gidx] += rho_v;
+        } else {
+          const int i1 = enzo::min(
+              enzo::max(
+                  static_cast<int>((bd.start1 + static_cast<Real>(ci + 1) - Real(0.5)) * bd.fact1),
+                  0),
+              bd.rdim0 - 1);
+          const int j1 = enzo::min(
+              enzo::max(
+                  static_cast<int>((bd.start2 + static_cast<Real>(cj + 1) - Real(0.5)) * bd.fact2),
+                  0),
+              bd.rdim1 - 1);
+          const int k1 = enzo::min(
+              enzo::max(
+                  static_cast<int>((bd.start3 + static_cast<Real>(ck + 1) - Real(0.5)) * bd.fact3),
+                  0),
+              bd.rdim2 - 1);
+          const std::size_t gidx =
+              enzo::geo::grid_offset_3d(bd.go0 + i1, bd.go1 + j1, bd.go2 + k1, bd.gdim0, bd.gdim1);
+          const Real add_val = bd.weight * rho_v;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          bd.d_gmf[gidx] += add_val;
+        }
+      });
+}
+
+void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
+                           const std::vector<enzo::batch::BatchTile> &h_dtiles_act,
+                           const std::vector<enzo::batch::BatchTile> &h_dtiles_reg,
+                           const std::vector<SubCoverBox> &h_boxes) {
+  if (h_drifts.empty()) {
+    return;
+  }
+  enzo::staging::StagingPack pack;
+  const auto s_dd = pack.reserve(h_drifts);
+  const auto s_ta = pack.reserve(h_dtiles_act);
+  const auto s_tr = pack.reserve(h_dtiles_reg);
+  const auto s_bx = pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size());
+  pack.allocate();
+  pack.copy_in(s_dd, h_drifts);
+  pack.copy_in(s_ta, h_dtiles_act);
+  pack.copy_in(s_tr, h_dtiles_reg);
+  pack.copy_in(s_bx, h_boxes);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const auto *d_dd = pack.device_ptr(s_dd);
+  const auto *d_ta = pack.device_ptr(s_ta);
+  const auto *d_tr = pack.device_ptr(s_tr);
+  const auto *d_bx = pack.device_ptr(s_bx);
+
+  const Real half = Real(0.5001);
+  const Real tiny_v = static_cast<Real>(tiny_number);
+
+  // Pass 1: scatter mass and mass*v into each grid's 4*rsize temp slice.
+  enzo::batch::for_each_tiled_batch<256>(
+      d_ta, h_dtiles_act.size(),
+      [d_dd, d_bx, half](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
+        const SelfDriftDepDesc sd = d_dd[desc_idx];
+        const int aidx = static_cast<int>(aidx_i32);
+        if (aidx >= sd.nact)
+          return;
+        int ii = 0, jj = 0, kk = 0;
+        enzo::geo::unflatten_3d_plane(aidx, sd.nx, sd.aplane, ii, jj, kk);
+        const int ci = sd.ss0 + ii;
+        const int cj = sd.ss1 + jj;
+        const int ck = sd.ss2 + kk;
+        for (int b = sd.box_start; b < sd.box_end; ++b) {
+          const SubCoverBox sb = d_bx[b];
+          if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
+              ck <= sb.hi2) {
+            return;
+          }
+        }
+        const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, sd.sdim0, sd.sdim1);
+        const Real mass = sd.weight * sd.d_rho[sidx];
+        if (mass == Real(0.0))
+          return;
+        const Real x =
+            enzo::min(enzo::max((sd.start1 + static_cast<Real>(ci + 1)) * sd.fact1, half), sd.edge1);
+        const Real y =
+            enzo::min(enzo::max((sd.start2 + static_cast<Real>(cj + 1)) * sd.fact2, half), sd.edge2);
+        const Real z =
+            enzo::min(enzo::max((sd.start3 + static_cast<Real>(ck + 1)) * sd.fact3, half), sd.edge3);
+        const int i1 = static_cast<int>(x + Real(0.5)) - 1;
+        const int j1 = static_cast<int>(y + Real(0.5)) - 1;
+        const int k1 = static_cast<int>(z + Real(0.5)) - 1;
+        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
+        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
+        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+        const Real vx = sd.is_zeus ? Real(0.5) * (sd.d_vx[sidx] + sd.d_vx[sidx + 1]) : sd.d_vx[sidx];
+        const Real vy =
+            sd.is_zeus ? Real(0.5) * (sd.d_vy[sidx] + sd.d_vy[sidx + sd.sdim0]) : sd.d_vy[sidx];
+        const Real vz = sd.is_zeus ? Real(0.5) * (sd.d_vz[sidx] + sd.d_vz[sidx + sd.sdim0 * sd.sdim1])
+                                   : sd.d_vz[sidx];
+        const Real vals[4] = {mass, mass * vx, mass * vy, mass * vz};
+        const Real wx[2] = {dx, Real(1.0) - dx};
+        const Real wy[2] = {dy, Real(1.0) - dy};
+        const Real wz[2] = {dz, Real(1.0) - dz};
+        const std::size_t rsz = static_cast<std::size_t>(sd.rsize);
+        for (int oz = 0; oz < 2; ++oz) {
+          for (int oy = 0; oy < 2; ++oy) {
+            for (int ox = 0; ox < 2; ++ox) {
+              const Real w = wx[ox] * wy[oy] * wz[oz];
+              const std::size_t tidx =
+                  enzo::geo::grid_offset_3d(i1 + ox, j1 + oy, k1 + oz, sd.rdim0, sd.rdim1);
+              for (int c = 0; c < 4; ++c) {
+                const Real add = vals[c] * w;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                sd.d_temp[static_cast<std::size_t>(c) * rsz + tidx] += add;
+              }
+            }
+          }
+        }
+      });
+
+  // Pass 2: drift mass by dt*v and deposit into sd.d_gmf.
+  enzo::batch::for_each_tiled_batch<256>(
+      d_tr, h_dtiles_reg.size(),
+      [d_dd, half, tiny_v](std::int32_t desc_idx, std::int32_t tidx_i32) noexcept {
+        const SelfDriftDepDesc sd = d_dd[desc_idx];
+        const int tidx = static_cast<int>(tidx_i32);
+        if (tidx >= sd.rsize)
+          return;
+        const Real mass = sd.d_temp[tidx];
+        if (mass == Real(0.0))
+          return;
+        int i0 = 0, j0 = 0, k0 = 0;
+        enzo::geo::unflatten_3d_plane(tidx, sd.rdim0, sd.rplane, i0, j0, k0);
+        const std::size_t rsz = static_cast<std::size_t>(sd.rsize);
+        const Real inv_m = Real(1.0) / enzo::max(mass, tiny_v);
+        const Real sh1 = sd.d_temp[rsz + static_cast<std::size_t>(tidx)] * inv_m * sd.coef1;
+        const Real sh2 = sd.d_temp[2u * rsz + static_cast<std::size_t>(tidx)] * inv_m * sd.coef2;
+        const Real sh3 = sd.d_temp[3u * rsz + static_cast<std::size_t>(tidx)] * inv_m * sd.coef3;
+        const Real x =
+            enzo::min(enzo::max(static_cast<Real>(i0 + 1) - Real(0.5) + sh1, half), sd.edge1);
+        const Real y =
+            enzo::min(enzo::max(static_cast<Real>(j0 + 1) - Real(0.5) + sh2, half), sd.edge2);
+        const Real z =
+            enzo::min(enzo::max(static_cast<Real>(k0 + 1) - Real(0.5) + sh3, half), sd.edge3);
+        const int i1 = static_cast<int>(x + Real(0.5)) - 1;
+        const int j1 = static_cast<int>(y + Real(0.5)) - 1;
+        const int k1 = static_cast<int>(z + Real(0.5)) - 1;
+        const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
+        const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
+        const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
+        const Real wx[2] = {dx, Real(1.0) - dx};
+        const Real wy[2] = {dy, Real(1.0) - dy};
+        const Real wz[2] = {dz, Real(1.0) - dz};
+        for (int oz = 0; oz < 2; ++oz) {
+          for (int oy = 0; oy < 2; ++oy) {
+            for (int ox = 0; ox < 2; ++ox) {
+              const Real add = mass * wx[ox] * wy[oy] * wz[oz];
+              const std::size_t gidx = enzo::geo::grid_offset_3d(
+                  sd.go0 + i1 + ox, sd.go1 + j1 + oy, sd.go2 + k1 + oz, sd.gdim0, sd.gdim1);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              sd.d_gmf[gidx] += add;
+            }
+          }
+        }
+      });
+}
+
 }  // namespace
 
 bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                         int EndGrid) {
-  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
-      EndGrid <= StartGrid) {
+  if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
     return false;
   }
 
+  /* Globally replicated eligibility check so all MPI ranks agree. */
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-    grid *g = Grids[g1]->GridData;
-    if (g->GridRank != 3 || g->ProcessorNumber != MyProcessorNumber) {
+    if (Grids[g1]->GridData->GridRank != 3) {
       return false;
     }
   }
@@ -696,12 +1011,99 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
   h_descs.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
 
+  struct RawParentSend {
+    grid *parent = nullptr;
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    std::size_t elems = 0;
+  };
+  struct RawParentRecv {
+    grid *child = nullptr;
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    int po[3] = {0, 0, 0};
+    int ref[3] = {1, 1, 1};
+    int ex[3] = {0, 0, 0};
+    std::size_t buf_off = 0;
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawParentSend>> send_by_peer;
+  std::map<int, std::vector<RawParentRecv>> recv_by_peer;
+
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *g = he->GridData;
+    const int gp = g->ProcessorNumber;
     if (g->InitializeGravitatingMassField(RefineBy) == FAIL) {
       ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
     }
+
+    const bool has_parent_copy =
+        (he->ParentGrid != NULL && g->GravityBoundaryType == SubGridIsolated);
+    grid *parent = has_parent_copy ? he->ParentGrid->GridData : NULL;
+    const int pp = has_parent_copy ? parent->ProcessorNumber : gp;
+
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    int ParentOffset[3] = {0, 0, 0};
+    int SubGridExtra[3] = {0, 0, 0};
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
+    if (has_parent_copy && (gp == MyProcessorNumber || pp == MyProcessorNumber)) {
+      if (parent->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+        if (parent->InitializeGravitatingMassField(RefineBy) == FAIL) {
+          ENZO_FAIL("Error in parent->InitializeGravitatingMassField.\n");
+        }
+      }
+      parent->ComputeRefinementFactors(g, Refinement);
+      for (int dim = 0; dim < 3; ++dim) {
+        SubGridExtra[dim] =
+            enzo::nint((g->GridLeftEdge[dim] - g->GravitatingMassFieldLeftEdge[dim]) /
+                       g->GravitatingMassFieldCellSize);
+        ParentOffset[dim] = enzo::nint(
+            (g->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
+            g->GravitatingMassFieldCellSize);
+        pstart[dim] = ParentOffset[dim] / Refinement[dim] - 1;
+        ptdim[dim] =
+            (ParentOffset[dim] + g->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
+            pstart[dim] + 3;
+        if (pstart[dim] < 0 || pstart[dim] + ptdim[dim] > parent->GravitatingMassFieldDimension[dim]) {
+          ENZO_VFAIL("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, pstart[dim],
+                     ptdim[dim], parent->GravitatingMassFieldDimension[dim])
+        }
+      }
+    }
+
+    if (has_parent_copy && gp != pp) {
+      const std::size_t elems = static_cast<std::size_t>(ptdim[0]) *
+                                static_cast<std::size_t>(ptdim[1]) *
+                                static_cast<std::size_t>(ptdim[2]);
+      if (pp == MyProcessorNumber) {
+        send_by_peer[gp].push_back(
+            {parent, {pstart[0], pstart[1], pstart[2]}, {ptdim[0], ptdim[1], ptdim[2]}, elems});
+      }
+      if (gp == MyProcessorNumber) {
+        const int gdim0 = g->GravitatingMassFieldDimension[0];
+        const int gdim1 = g->GravitatingMassFieldDimension[1];
+        const int gdim2 = g->GravitatingMassFieldDimension[2];
+        const int total = gdim0 * gdim1 * gdim2;
+        g->EnsureGravMassSlab(total, false);
+        g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
+        recv_by_peer[pp].push_back({g,
+                                    {pstart[0], pstart[1], pstart[2]},
+                                    {ptdim[0], ptdim[1], ptdim[2]},
+                                    {ParentOffset[0], ParentOffset[1], ParentOffset[2]},
+                                    {Refinement[0], Refinement[1], Refinement[2]},
+                                    {SubGridExtra[0], SubGridExtra[1], SubGridExtra[2]},
+                                    0,
+                                    elems});
+      }
+      continue;
+    }
+
+    if (gp != MyProcessorNumber) {
+      continue;
+    }
+
     const int gdim0 = g->GravitatingMassFieldDimension[0];
     const int gdim1 = g->GravitatingMassFieldDimension[1];
     const int gdim2 = g->GravitatingMassFieldDimension[2];
@@ -719,31 +1121,11 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
     d.comov_off = comov_off;
     d.copy_parent = 0;
 
-    if (he->ParentGrid != NULL && g->GravityBoundaryType == SubGridIsolated) {
-      grid *parent = he->ParentGrid->GridData;
-      int Refinement[MAX_DIMENSION] = {1, 1, 1};
-      parent->ComputeRefinementFactors(g, Refinement);
-      int ParentOffset[3], SubGridExtra[3];
-      for (int dim = 0; dim < 3; ++dim) {
-        SubGridExtra[dim] =
-            enzo::nint((g->GridLeftEdge[dim] - g->GravitatingMassFieldLeftEdge[dim]) /
-                       g->GravitatingMassFieldCellSize);
-        ParentOffset[dim] = enzo::nint(
-            (g->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
-            g->GravitatingMassFieldCellSize);
-        const int pstart = ParentOffset[dim] / Refinement[dim] - 1;
-        const int ptdim =
-            (ParentOffset[dim] + g->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
-            pstart + 3;
-        if (pstart < 0 || pstart + ptdim > parent->GravitatingMassFieldDimension[dim]) {
-          ENZO_VFAIL("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, pstart, ptdim,
-                     parent->GravitatingMassFieldDimension[dim])
-        }
-      }
+    if (has_parent_copy) {
       parent->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       d.d_src = parent->GetDeviceGravitatingMassField();
       if (d.d_src == nullptr) {
-        return false;
+        ENZO_FAIL("PrepareGMF1LevelDevice: null local parent device GMF.\n");
       }
       d.pdim0 = parent->GravitatingMassFieldDimension[0];
       d.pdim1 = parent->GravitatingMassFieldDimension[1];
@@ -768,66 +1150,263 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
                                     static_cast<std::int32_t>(total));
   }
 
-  if (h_tiles.empty()) {
-    return true;
+  auto launch_pgm1 = [&](const std::vector<Pgm1Desc> &descs,
+                         const std::vector<enzo::batch::BatchTile> &tiles) {
+    if (tiles.empty()) {
+      return;
+    }
+    enzo::staging::StagingPack pack;
+    const auto s_descs = pack.reserve(descs);
+    const auto s_tiles = pack.reserve(tiles);
+    pack.allocate();
+    pack.copy_in(s_descs, descs);
+    pack.copy_in(s_tiles, tiles);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_descs = pack.device_ptr(s_descs);
+    const auto *d_tiles = pack.device_ptr(s_tiles);
+    enzo::batch::for_each_tiled_batch<256>(
+        d_tiles, tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const Pgm1Desc d = d_descs[desc_idx];
+          const int idx = static_cast<int>(idx_i32);
+          if (idx >= d.total)
+            return;
+          if (!d.copy_parent) {
+            d.d_dst[idx] = Real(0.0);
+            return;
+          }
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(idx, d.gdim0, d.gplane, i, j, k);
+          if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi && i >= d.ex0 &&
+              i < d.ex0_hi) {
+            d.d_dst[idx] = Real(0.0);
+          } else {
+            const int kp = (k + d.po2) / d.r2;
+            const int jp = (j + d.po1) / d.r1;
+            const int ip = (i + d.po0) / d.r0;
+            const std::size_t pidx = enzo::geo::grid_offset_3d(ip, jp, kp, d.pdim0, d.pdim1);
+            d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
+          }
+        });
+  };
+
+#ifdef USE_MPI
+  constexpr int kPgm1Tag = MPI_SENDREGION_TAG + 76;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  const bool usm = enzo::target::unified_memory_compiled();
+
+  std::vector<enzo::grav_xrank::PeerSpan> send_spans;
+  std::vector<enzo::grav_xrank::SubBoxPackDesc> h_packs;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::size_t total_send = 0;
+  for (const auto &kv : send_by_peer) {
+    const std::size_t peer_off = total_send;
+    for (const RawParentSend &rs : kv.second) {
+      rs.parent->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      enzo::grav_xrank::SubBoxPackDesc pd{};
+      pd.d_src = rs.parent->GetDeviceGravitatingMassField();
+      pd.odim0 = rs.parent->GravitatingMassFieldDimension[0];
+      pd.odim1 = rs.parent->GravitatingMassFieldDimension[1];
+      pd.so0 = rs.pstart[0];
+      pd.so1 = rs.pstart[1];
+      pd.so2 = rs.pstart[2];
+      pd.d0 = rs.ptdim[0];
+      pd.d1 = rs.ptdim[1];
+      pd.d2 = rs.ptdim[2];
+      pd.plane = rs.ptdim[0] * rs.ptdim[1];
+      pd.total = pd.plane * rs.ptdim[2];
+      pd.buf_off = total_send;
+      const int pi = static_cast<int>(h_packs.size());
+      h_packs.push_back(pd);
+      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
+                                      static_cast<std::int32_t>(pd.total));
+      total_send += rs.elems;
+    }
+    send_spans.push_back({kv.first, peer_off, total_send - peer_off});
   }
 
-  enzo::staging::StagingPack pack;
-  const auto s_descs = pack.reserve(h_descs);
-  const auto s_tiles = pack.reserve(h_tiles);
-  pack.allocate();
-  pack.copy_in(s_descs, h_descs);
-  pack.copy_in(s_tiles, h_tiles);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  std::vector<enzo::grav_xrank::PeerSpan> recv_spans;
+  std::size_t total_recv = 0;
+  for (auto &kv : recv_by_peer) {
+    const std::size_t peer_off = total_recv;
+    for (RawParentRecv &rr : kv.second) {
+      rr.buf_off = total_recv;
+      total_recv += rr.elems;
+    }
+    recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
+  }
 
-  const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const std::size_t send_bytes = total_send * sizeof(Real);
+  const std::size_t recv_bytes = total_recv * sizeof(Real);
+  Real *h_send = (send_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
+                     : nullptr;
+  Real *d_send = (send_bytes > 0)
+                     ? (usm ? h_send
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
+                     : nullptr;
+  Real *h_recv = (recv_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
+                     : nullptr;
+  Real *d_recv = (recv_bytes > 0)
+                     ? (usm ? h_recv
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
+                     : nullptr;
 
-  enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        const Pgm1Desc d = d_descs[desc_idx];
-        const int idx = static_cast<int>(idx_i32);
-        if (idx >= d.total)
-          return;
-        if (!d.copy_parent) {
-          d.d_dst[idx] = Real(0.0);
-          return;
-        }
-        int i = 0, j = 0, k = 0;
-        enzo::geo::unflatten_3d_plane(idx, d.gdim0, d.gplane, i, j, k);
-        if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi && i >= d.ex0 &&
-            i < d.ex0_hi) {
-          d.d_dst[idx] = Real(0.0);
-        } else {
-          const int kp = (k + d.po2) / d.r2;
-          const int jp = (j + d.po1) / d.r1;
-          const int ip = (i + d.po0) / d.r0;
-          const std::size_t pidx = enzo::geo::grid_offset_3d(ip, jp, kp, d.pdim0, d.pdim1);
-          d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
-        }
-      });
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
+  for (const auto &sp : recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+        h_recv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPgm1Tag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+  if (!h_ptiles.empty() && send_bytes > 0) {
+    launch_pack_subboxes(h_packs, h_ptiles, d_send);
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    for (const auto &sp : send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPgm1Tag, MPI_COMM_WORLD, &req);
+      requests.push_back(req);
+    }
+  }
 
+  // Overlap local grids while cross-rank parent GMF boxes are in flight.
+  launch_pgm1(h_descs, h_tiles);
+
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (recv_bytes > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    std::vector<Pgm1Desc> r_descs;
+    std::vector<enzo::batch::BatchTile> r_tiles;
+    for (const auto &kv : recv_by_peer) {
+      for (const RawParentRecv &rr : kv.second) {
+        const int gdim0 = rr.child->GravitatingMassFieldDimension[0];
+        const int gdim1 = rr.child->GravitatingMassFieldDimension[1];
+        const int gdim2 = rr.child->GravitatingMassFieldDimension[2];
+        const int total = gdim0 * gdim1 * gdim2;
+        Pgm1Desc d{};
+        d.d_dst = rr.child->GetDeviceGravitatingMassField();
+        d.d_src = d_recv + rr.buf_off;
+        d.gdim0 = gdim0;
+        d.gdim1 = gdim1;
+        d.gdim2 = gdim2;
+        d.gplane = gdim0 * gdim1;
+        d.total = total;
+        d.pdim0 = rr.ptdim[0];
+        d.pdim1 = rr.ptdim[1];
+        d.ex0 = rr.ex[0];
+        d.ex1 = rr.ex[1];
+        d.ex2 = rr.ex[2];
+        d.ex0_hi = gdim0 - rr.ex[0];
+        d.ex1_hi = gdim1 - rr.ex[1];
+        d.ex2_hi = gdim2 - rr.ex[2];
+        d.po0 = rr.po[0] - rr.pstart[0] * rr.ref[0];
+        d.po1 = rr.po[1] - rr.pstart[1] * rr.ref[1];
+        d.po2 = rr.po[2] - rr.pstart[2] * rr.ref[2];
+        d.r0 = rr.ref[0];
+        d.r1 = rr.ref[1];
+        d.r2 = rr.ref[2];
+        d.comov_off = comov_off;
+        d.copy_parent = 1;
+        const int di = static_cast<int>(r_descs.size());
+        r_descs.push_back(d);
+        enzo::batch::append_batch_tiles(r_tiles, static_cast<std::int32_t>(di),
+                                        static_cast<std::int32_t>(total));
+      }
+    }
+    launch_pgm1(r_descs, r_tiles);
+  }
+  if (!usm) {
+    if (d_send != nullptr)
+      enzo::device_pool::free_device_slab(d_send, send_bytes);
+    if (d_recv != nullptr)
+      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
+  }
+  if (h_send != nullptr)
+    enzo::device_pool::free_host_slab(h_send, send_bytes);
+  if (h_recv != nullptr)
+    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+#else
+  launch_pgm1(h_descs, h_tiles);
+#endif
   return true;
 }
 
 bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, SiblingGridList SiblingList[],
                                                          TopGridData *MetaData, int /*level*/,
-                                                         FLOAT /*When*/) {
-  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
-      SiblingList == NULL || MetaData == NULL || EndGrid <= StartGrid) {
+                                                         FLOAT When) {
+  if (!enzo::target::gpu_active() || Grids == NULL || SiblingList == NULL || MetaData == NULL ||
+      EndGrid <= StartGrid) {
     return false;
   }
-  if (ShearingBoundaryDirection != -1 || QuantumPressure != 0 || HydroMethod >= 3 ||
-      RK2SecondStepBaryonDeposit != 0) {
+  if (ShearingBoundaryDirection != -1 || QuantumPressure != 0) {
     return false;
   }
   if (ComovingCoordinates && GravitationalConstant != 1) {
     return false;
   }
 
+  /* Globally replicated eligibility check so all MPI ranks agree. */
+  std::vector<HierarchyEntry *> stack;
+  stack.reserve(128);
+  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+    HierarchyEntry *he = Grids[g1];
+    if (he->GridData->GridRank != 3) {
+      return false;
+    }
+    if (!SelfGravityGasOff && he->NextGridNextLevel != NULL) {
+      stack.push_back(he->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *desc = stack.back();
+        stack.pop_back();
+        if (desc->GridData->GridRank != 3) {
+          return false;
+        }
+        if (desc->NextGridThisLevel != NULL)
+          stack.push_back(desc->NextGridThisLevel);
+        if (desc->NextGridNextLevel != NULL)
+          stack.push_back(desc->NextGridNextLevel);
+      }
+    }
+  }
+
   std::vector<BaryDepDesc> h_bdeps;
   std::vector<enzo::batch::BatchTile> h_btiles;
+  std::vector<BaryDepDesc> h_send_bdeps;
+  std::vector<enzo::batch::BatchTile> h_send_btiles;
+  std::vector<SelfDriftDepDesc> h_drifts;
+  std::vector<enzo::batch::BatchTile> h_dtiles_act;
+  std::vector<enzo::batch::BatchTile> h_dtiles_reg;
+  std::vector<std::size_t> drift_temp_offs;
+  std::size_t drift_temp_elems = 0;
   std::vector<SubCoverBox> h_boxes;
   std::vector<GravOverlapBoxDesc> h_ovl;
   std::vector<enzo::batch::BatchTile> h_otiles;
@@ -839,70 +1418,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   h_ovl.reserve(static_cast<std::size_t>(ng) * 6);
   h_comov.reserve(static_cast<std::size_t>(ng));
 
-  auto add_baryon_dep = [&](HierarchyEntry *src_he, grid *target, bool is_self) -> bool {
-    grid *src = src_he->GridData;
-    if (src->NumberOfBaryonFields <= 0) {
-      return true;
-    }
-    if (src->GridRank != 3 || src->ProcessorNumber != MyProcessorNumber) {
-      return false;
-    }
-    int DensNum = FindField(Density, src->FieldType, src->NumberOfBaryonFields);
-    if (DensNum < 0) {
-      return false;
-    }
-
-    int Refinement[MAX_DIMENSION] = {1, 1, 1};
-    target->ComputeRefinementFactors(src, Refinement);
-    int GridOffset[3], GridOffsetEnd[3], RegionDim[3];
-    Real GridStart[3];
-    for (int dim = 0; dim < 3; ++dim) {
-      GridOffset[dim] =
-          enzo::nint((src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
-                     target->GravitatingMassFieldCellSize) -
-          1;
-      if (is_self) {
-        GridOffset[dim] = enzo::max(
-            GridOffset[dim],
-            enzo::nint((target->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
-                       target->GravitatingMassFieldCellSize));
-      }
-      GridStart[dim] = (src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
-                           target->GravitatingMassFieldCellSize -
-                       Real(GridOffset[dim]);
-      GridOffsetEnd[dim] =
-          enzo::nint((src->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
-                     target->GravitatingMassFieldCellSize);
-      if (is_self) {
-        GridOffsetEnd[dim] = enzo::min(
-            GridOffsetEnd[dim],
-            enzo::nint((target->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
-                       target->GravitatingMassFieldCellSize) -
-                1);
-      }
-      RegionDim[dim] = GridOffsetEnd[dim] - GridOffset[dim] + 1;
-      if ((!is_self && GridOffset[dim] < 0) || RegionDim[dim] < 2) {
-        return false;
-      }
-    }
-
-    const bool simple_self =
-        (is_self && Refinement[0] == 1 && Refinement[1] == 1 && Refinement[2] == 1 &&
-         enzo::abs(GridStart[0]) < Real(1e-5) && enzo::abs(GridStart[1]) < Real(1e-5) &&
-         enzo::abs(GridStart[2]) < Real(1e-5));
-    if (is_self && !simple_self) {
-      return false;
-    }
-
-    src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-    const Real *d_bslab = src->GetDeviceBaryonSlab();
-    Real *d_gmf = target->GetDeviceGravitatingMassField();
-    if (d_bslab == nullptr || d_gmf == nullptr) {
-      return false;
-    }
-
-    /* Record child subgrid covering boxes for src (replaces host ZeroSolutionUnderSubgrid). */
-    const int box_start = static_cast<int>(h_boxes.size());
+  auto record_cover_boxes = [&](HierarchyEntry *src_he, grid *src, int &box_start, int &box_end) {
+    box_start = static_cast<int>(h_boxes.size());
     for (HierarchyEntry *sub_he = src_he->NextGridNextLevel; sub_he != NULL;
          sub_he = sub_he->NextGridThisLevel) {
       grid *sub = sub_he->GridData;
@@ -941,73 +1458,283 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
         h_boxes.push_back(box);
       }
     }
-    const int box_end = static_cast<int>(h_boxes.size());
+    box_end = static_cast<int>(h_boxes.size());
+  };
 
-    BaryDepDesc bd{};
-    bd.d_rho = d_bslab + static_cast<std::size_t>(DensNum) *
-                             static_cast<std::size_t>(src->GetBaryonFieldStride());
-    bd.d_gmf = d_gmf;
-    bd.sdim0 = src->GridDimension[0];
-    bd.sdim1 = src->GridDimension[1];
-    bd.ss0 = src->GridStartIndex[0];
-    bd.ss1 = src->GridStartIndex[1];
-    bd.ss2 = src->GridStartIndex[2];
-    bd.nx = src->GridEndIndex[0] - bd.ss0 + 1;
-    bd.ny = src->GridEndIndex[1] - bd.ss1 + 1;
-    bd.nz = src->GridEndIndex[2] - bd.ss2 + 1;
-    bd.aplane = bd.nx * bd.ny;
-    bd.nact = bd.aplane * bd.nz;
-    bd.gdim0 = target->GravitatingMassFieldDimension[0];
-    bd.gdim1 = target->GravitatingMassFieldDimension[1];
-    bd.go0 = GridOffset[0];
-    bd.go1 = GridOffset[1];
-    bd.go2 = GridOffset[2];
-    bd.rdim0 = RegionDim[0];
-    bd.rdim1 = RegionDim[1];
-    bd.rdim2 = RegionDim[2];
-    bd.fact1 = Real(1.0) / static_cast<Real>(Refinement[0]);
-    bd.fact2 = Real(1.0) / static_cast<Real>(Refinement[1]);
-    bd.fact3 = Real(1.0) / static_cast<Real>(Refinement[2]);
-    bd.start1 = -static_cast<Real>(bd.ss0) + GridStart[0] * static_cast<Real>(Refinement[0]);
-    bd.start2 = -static_cast<Real>(bd.ss1) + GridStart[1] * static_cast<Real>(Refinement[1]);
-    bd.start3 = -static_cast<Real>(bd.ss2) + GridStart[2] * static_cast<Real>(Refinement[2]);
-    bd.weight = bd.fact1 * bd.fact2 * bd.fact3;
-    bd.box_start = box_start;
-    bd.box_end = box_end;
-    bd.is_self_simple = simple_self ? 1 : 0;
-
-    const int bi = static_cast<int>(h_bdeps.size());
-    h_bdeps.push_back(bd);
-    enzo::batch::append_batch_tiles(h_btiles, static_cast<std::int32_t>(bi),
-                                    static_cast<std::int32_t>(bd.nact));
+  auto compute_bary_geom = [&](grid *src, grid *target, bool is_self, int Refinement[MAX_DIMENSION],
+                               int GridOffset[3], Real GridStart[3], int RegionDim[3]) -> bool {
+    if (target->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+      if (target->InitializeGravitatingMassField(RefineBy) == FAIL) {
+        return false;
+      }
+    }
+    target->ComputeRefinementFactors(src, Refinement);
+    for (int dim = 0; dim < 3; ++dim) {
+      GridOffset[dim] =
+          enzo::nint((src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                     target->GravitatingMassFieldCellSize) -
+          1;
+      if (is_self) {
+        GridOffset[dim] = enzo::max(
+            GridOffset[dim],
+            enzo::nint((target->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                       target->GravitatingMassFieldCellSize));
+      }
+      GridStart[dim] = (src->GridLeftEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                           target->GravitatingMassFieldCellSize -
+                       Real(GridOffset[dim]);
+      int GridOffsetEnd =
+          enzo::nint((src->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                     target->GravitatingMassFieldCellSize);
+      if (is_self) {
+        GridOffsetEnd = enzo::min(
+            GridOffsetEnd,
+            enzo::nint((target->GridRightEdge[dim] - target->GravitatingMassFieldLeftEdge[dim]) /
+                       target->GravitatingMassFieldCellSize) -
+                1);
+      }
+      RegionDim[dim] = GridOffsetEnd - GridOffset[dim] + 1;
+      if ((!is_self && GridOffset[dim] < 0) || RegionDim[dim] < 2) {
+        return false;
+      }
+    }
     return true;
   };
 
-  std::vector<HierarchyEntry *> stack;
-  stack.reserve(128);
+  auto add_baryon_dep = [&](HierarchyEntry *src_he, grid *target, bool is_self, Real *d_dst_override,
+                            const int *go_override, const int *gdim_override,
+                            std::vector<BaryDepDesc> &out_descs,
+                            std::vector<enzo::batch::BatchTile> &out_tiles) {
+    grid *src = src_he->GridData;
+    if (src->NumberOfBaryonFields <= 0) {
+      return;
+    }
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    if (src->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL ||
+        DensNum < 0) {
+      ENZO_FAIL("PrepareGMF2aLevelDevice: failed IdentifyPhysicalQuantities.\n");
+    }
+
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
+    int GridOffset[3] = {0, 0, 0};
+    int RegionDim[3] = {1, 1, 1};
+    Real GridStart[3] = {0, 0, 0};
+    if (!compute_bary_geom(src, target, is_self, Refinement, GridOffset, GridStart, RegionDim)) {
+      ENZO_FAIL("PrepareGMF2aLevelDevice: invalid baryon deposit geometry.\n");
+    }
+
+    const FLOAT TimeMidStep = target->Time + When * target->dtFixed;
+    Real dt = Real(0.0);
+    if (is_self && HydroMethod >= 3 && RK2SecondStepBaryonDeposit == 0) {
+      FLOAT a = 1.0, dadt = 0.0;
+      if (ComovingCoordinates) {
+        if (CosmologyComputeExpansionFactor(0.5 * (src->Time + TimeMidStep), &a, &dadt) == FAIL) {
+          ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
+        }
+      }
+      dt = static_cast<Real>((TimeMidStep - src->Time) / a);
+    }
+
+    const bool use_old =
+        (RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);
+    src->RequireOnDevice(
+        enzo::target::kBaryons | (use_old ? enzo::target::kOldBaryons : enzo::target::kNone),
+        enzo::target::AccessMode::kReadOnly);
+    const Real *d_bslab = src->GetDeviceBaryonSlab();
+    const std::size_t fstride = static_cast<std::size_t>(src->GetBaryonFieldStride());
+    Real *d_gmf = (d_dst_override != nullptr) ? d_dst_override : target->GetDeviceGravitatingMassField();
+    if (d_bslab == nullptr || d_gmf == nullptr) {
+      ENZO_FAIL("PrepareGMF2aLevelDevice: null device slab pointer.\n");
+    }
+
+    int box_start = 0, box_end = 0;
+    record_cover_boxes(src_he, src, box_start, box_end);
+
+    const bool simple_self =
+        (is_self && dt == Real(0.0) && Refinement[0] == 1 && Refinement[1] == 1 &&
+         Refinement[2] == 1 && enzo::abs(GridStart[0]) < Real(1e-5) &&
+         enzo::abs(GridStart[1]) < Real(1e-5) && enzo::abs(GridStart[2]) < Real(1e-5));
+
+    const int ss0 = src->GridStartIndex[0];
+    const int ss1 = src->GridStartIndex[1];
+    const int ss2 = src->GridStartIndex[2];
+    const int nx = src->GridEndIndex[0] - ss0 + 1;
+    const int ny = src->GridEndIndex[1] - ss1 + 1;
+    const int nz = src->GridEndIndex[2] - ss2 + 1;
+    const int aplane = nx * ny;
+    const int nact = aplane * nz;
+    const Real fact1 = Real(1.0) / static_cast<Real>(Refinement[0]);
+    const Real fact2 = Real(1.0) / static_cast<Real>(Refinement[1]);
+    const Real fact3 = Real(1.0) / static_cast<Real>(Refinement[2]);
+
+    if (is_self && !simple_self) {
+      // Velocity-drifted 3D self-deposit (HydroMethod >= 3, RK/MHD-CT with When != 0).
+      const int rplane = RegionDim[0] * RegionDim[1];
+      const int rsize = rplane * RegionDim[2];
+      SelfDriftDepDesc sd{};
+      sd.d_rho = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
+      sd.d_vx = d_bslab + static_cast<std::size_t>(Vel1Num) * fstride;
+      sd.d_vy = d_bslab + static_cast<std::size_t>(Vel2Num) * fstride;
+      sd.d_vz = d_bslab + static_cast<std::size_t>(Vel3Num) * fstride;
+      sd.d_temp = nullptr;
+      sd.d_gmf = d_gmf;
+      sd.sdim0 = src->GridDimension[0];
+      sd.sdim1 = src->GridDimension[1];
+      sd.ss0 = ss0;
+      sd.ss1 = ss1;
+      sd.ss2 = ss2;
+      sd.nx = nx;
+      sd.ny = ny;
+      sd.nz = nz;
+      sd.aplane = aplane;
+      sd.nact = nact;
+      sd.gdim0 = target->GravitatingMassFieldDimension[0];
+      sd.gdim1 = target->GravitatingMassFieldDimension[1];
+      sd.go0 = GridOffset[0];
+      sd.go1 = GridOffset[1];
+      sd.go2 = GridOffset[2];
+      sd.rdim0 = RegionDim[0];
+      sd.rdim1 = RegionDim[1];
+      sd.rdim2 = RegionDim[2];
+      sd.rplane = rplane;
+      sd.rsize = rsize;
+      sd.fact1 = fact1;
+      sd.fact2 = fact2;
+      sd.fact3 = fact3;
+      sd.weight = fact1 * fact2 * fact3;
+      sd.start1 = -static_cast<Real>(ss0) - Real(0.5) + GridStart[0] * static_cast<Real>(Refinement[0]);
+      sd.start2 = -static_cast<Real>(ss1) - Real(0.5) + GridStart[1] * static_cast<Real>(Refinement[1]);
+      sd.start3 = -static_cast<Real>(ss2) - Real(0.5) + GridStart[2] * static_cast<Real>(Refinement[2]);
+      sd.coef1 = dt / static_cast<Real>(src->CellWidth[0][0]) * fact1;
+      sd.coef2 = dt / static_cast<Real>(src->CellWidth[1][0]) * fact2;
+      sd.coef3 = dt / static_cast<Real>(src->CellWidth[2][0]) * fact3;
+      sd.edge1 = static_cast<Real>(RegionDim[0]) - Real(0.5001);
+      sd.edge2 = static_cast<Real>(RegionDim[1]) - Real(0.5001);
+      sd.edge3 = static_cast<Real>(RegionDim[2]) - Real(0.5001);
+      sd.box_start = box_start;
+      sd.box_end = box_end;
+      sd.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
+      const int di = static_cast<int>(h_drifts.size());
+      h_drifts.push_back(sd);
+      drift_temp_offs.push_back(drift_temp_elems);
+      drift_temp_elems += enzo::target::align_up_elements(static_cast<std::size_t>(4 * rsize), sizeof(Real));
+      enzo::batch::append_batch_tiles(h_dtiles_act, static_cast<std::int32_t>(di),
+                                      static_cast<std::int32_t>(nact));
+      enzo::batch::append_batch_tiles(h_dtiles_reg, static_cast<std::int32_t>(di),
+                                      static_cast<std::int32_t>(rsize));
+      return;
+    }
+
+    BaryDepDesc bd{};
+    bd.d_rho = d_bslab + static_cast<std::size_t>(DensNum) * fstride;
+    bd.d_rho_old = use_old ? (src->GetDeviceOldBaryonSlab() +
+                              static_cast<std::size_t>(DensNum) *
+                                  static_cast<std::size_t>(src->GetOldBaryonFieldStride()))
+                           : bd.d_rho;
+    bd.d_gmf = d_gmf;
+    bd.sdim0 = src->GridDimension[0];
+    bd.sdim1 = src->GridDimension[1];
+    bd.ss0 = ss0;
+    bd.ss1 = ss1;
+    bd.ss2 = ss2;
+    bd.nx = nx;
+    bd.ny = ny;
+    bd.nz = nz;
+    bd.aplane = aplane;
+    bd.nact = nact;
+    bd.gdim0 = (gdim_override != nullptr) ? gdim_override[0] : target->GravitatingMassFieldDimension[0];
+    bd.gdim1 = (gdim_override != nullptr) ? gdim_override[1] : target->GravitatingMassFieldDimension[1];
+    bd.go0 = (go_override != nullptr) ? go_override[0] : GridOffset[0];
+    bd.go1 = (go_override != nullptr) ? go_override[1] : GridOffset[1];
+    bd.go2 = (go_override != nullptr) ? go_override[2] : GridOffset[2];
+    bd.rdim0 = RegionDim[0];
+    bd.rdim1 = RegionDim[1];
+    bd.rdim2 = RegionDim[2];
+    bd.fact1 = fact1;
+    bd.fact2 = fact2;
+    bd.fact3 = fact3;
+    bd.start1 = -static_cast<Real>(ss0) + GridStart[0] * static_cast<Real>(Refinement[0]);
+    bd.start2 = -static_cast<Real>(ss1) + GridStart[1] * static_cast<Real>(Refinement[1]);
+    bd.start3 = -static_cast<Real>(ss2) + GridStart[2] * static_cast<Real>(Refinement[2]);
+    bd.weight = fact1 * fact2 * fact3;
+    bd.box_start = box_start;
+    bd.box_end = box_end;
+    bd.is_self_simple = simple_self ? 1 : 0;
+    bd.use_old = use_old ? 1 : 0;
+
+    const int bi = static_cast<int>(out_descs.size());
+    out_descs.push_back(bd);
+    enzo::batch::append_batch_tiles(out_tiles, static_cast<std::int32_t>(bi),
+                                    static_cast<std::int32_t>(bd.nact));
+  };
+
+  struct RawBaryRemote {
+    HierarchyEntry *src_he = nullptr;
+    grid *target = nullptr;
+    int GridOffset[3] = {0, 0, 0};
+    int RegionDim[3] = {1, 1, 1};
+    std::size_t elems = 0;
+  };
+  struct RawSibRemote {
+    grid *src = nullptr;
+    grid *dst = nullptr;
+    int s0 = 0, s1 = 0, s2 = 0;
+    int so0 = 0, so1 = 0, so2 = 0;
+    int d0 = 0, d1 = 0, d2 = 0;
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawBaryRemote>> bary_send_by_peer;
+  std::map<int, std::vector<RawBaryRemote>> bary_recv_by_peer;
+  std::map<int, std::vector<RawSibRemote>> sib_send_by_peer;
+  std::map<int, std::vector<RawSibRemote>> sib_recv_by_peer;
+
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *cur = he->GridData;
-    if (cur->GridRank != 3 || cur->ProcessorNumber != MyProcessorNumber) {
-      return false;
-    }
-    cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
-    Real *d_dst_gmf = cur->GetDeviceGravitatingMassField();
-    if (d_dst_gmf == nullptr) {
-      return false;
+    const int p1 = cur->ProcessorNumber;
+    Real *d_dst_gmf = nullptr;
+    if (p1 == MyProcessorNumber) {
+      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+      d_dst_gmf = cur->GetDeviceGravitatingMassField();
+      if (d_dst_gmf == nullptr) {
+        ENZO_FAIL("PrepareGMF2aLevelDevice: null destination GMF slab.\n");
+      }
     }
 
     if (!SelfGravityGasOff) {
-      if (!add_baryon_dep(he, cur, true)) {
-        return false;
+      if (p1 == MyProcessorNumber) {
+        add_baryon_dep(he, cur, true, nullptr, nullptr, nullptr, h_bdeps, h_btiles);
       }
       if (he->NextGridNextLevel != NULL) {
         stack.push_back(he->NextGridNextLevel);
         while (!stack.empty()) {
           HierarchyEntry *desc = stack.back();
           stack.pop_back();
-          if (!add_baryon_dep(desc, cur, false)) {
-            return false;
+          grid *dg = desc->GridData;
+          const int dp = dg->ProcessorNumber;
+          if (dp == p1) {
+            if (p1 == MyProcessorNumber) {
+              add_baryon_dep(desc, cur, false, nullptr, nullptr, nullptr, h_bdeps, h_btiles);
+            }
+          } else if (dg->NumberOfBaryonFields > 0 &&
+                     (dp == MyProcessorNumber || p1 == MyProcessorNumber)) {
+            int Ref[MAX_DIMENSION] = {1, 1, 1};
+            int GOff[3] = {0, 0, 0};
+            int RDim[3] = {1, 1, 1};
+            Real GStart[3] = {0, 0, 0};
+            if (!compute_bary_geom(dg, cur, false, Ref, GOff, GStart, RDim)) {
+              ENZO_FAIL("PrepareGMF2aLevelDevice: invalid remote baryon deposit geometry.\n");
+            }
+            const std::size_t elems = static_cast<std::size_t>(RDim[0]) *
+                                      static_cast<std::size_t>(RDim[1]) *
+                                      static_cast<std::size_t>(RDim[2]);
+            RawBaryRemote rb{desc, cur, {GOff[0], GOff[1], GOff[2]}, {RDim[0], RDim[1], RDim[2]},
+                             elems};
+            if (dp == MyProcessorNumber) {
+              bary_send_by_peer[p1].push_back(rb);
+            } else {
+              bary_recv_by_peer[dp].push_back(rb);
+            }
           }
           if (desc->NextGridThisLevel != NULL)
             stack.push_back(desc->NextGridThisLevel);
@@ -1020,13 +1747,23 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     /* Sibling + self AddOverlappingParticleMassField boxes. */
     for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; ++s2) {
       grid *sib = SiblingList[g1].GridList[s2];
-      if (sib->ProcessorNumber != MyProcessorNumber) {
-        return false;
-      }
-      sib->RequireOnDevice(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
-      const Real *d_src_pmf = sib->GetDeviceGravitatingMassFieldParticles();
-      if (d_src_pmf == nullptr) {
+      const int p2 = sib->ProcessorNumber;
+      if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
         continue;
+      }
+      if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+        cur->InitializeGravitatingMassField(RefineBy);
+      }
+      if (sib->GravitatingMassFieldParticlesCellSize <= FLOAT(0.0)) {
+        sib->InitializeGravitatingMassFieldParticles(RefineBy);
+      }
+      const Real *d_src_pmf = nullptr;
+      if (p2 == MyProcessorNumber) {
+        sib->RequireOnDevice(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
+        d_src_pmf = sib->GetDeviceGravitatingMassFieldParticles();
+        if (d_src_pmf == nullptr) {
+          continue;
+        }
       }
       const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
                                cur->CellLeftEdge[2][0]};
@@ -1052,13 +1789,6 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
                 return;
               }
             }
-            GravOverlapBoxDesc od{};
-            od.d_dst = d_dst_gmf;
-            od.d_src = d_src_pmf;
-            od.td0 = cur->GravitatingMassFieldDimension[0];
-            od.td1 = cur->GravitatingMassFieldDimension[1];
-            od.od0 = sib->GravitatingMassFieldParticlesDimension[0];
-            od.od1 = sib->GravitatingMassFieldParticlesDimension[1];
             int Start[3], Dim[3], StartOther[3];
             for (int d = 0; d < 3; ++d) {
               Start[d] =
@@ -1075,25 +1805,45 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
               StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldParticlesLeftEdge[d]) /
                                          sib->GravitatingMassFieldParticlesCellSize);
             }
-            od.s0 = Start[0];
-            od.s1 = Start[1];
-            od.s2 = Start[2];
-            od.so0 = StartOther[0];
-            od.so1 = StartOther[1];
-            od.so2 = StartOther[2];
-            od.d0 = Dim[0];
-            od.d1 = Dim[1];
-            od.d2 = Dim[2];
-            od.plane = Dim[0] * Dim[1];
-            od.total = od.plane * Dim[2];
-            const int oi = static_cast<int>(h_ovl.size());
-            h_ovl.push_back(od);
-            enzo::batch::append_batch_tiles(h_otiles, static_cast<std::int32_t>(oi),
-                                            static_cast<std::int32_t>(od.total));
+            if (p1 == p2) {
+              GravOverlapBoxDesc od{};
+              od.d_dst = d_dst_gmf;
+              od.d_src = d_src_pmf;
+              od.td0 = cur->GravitatingMassFieldDimension[0];
+              od.td1 = cur->GravitatingMassFieldDimension[1];
+              od.od0 = sib->GravitatingMassFieldParticlesDimension[0];
+              od.od1 = sib->GravitatingMassFieldParticlesDimension[1];
+              od.s0 = Start[0];
+              od.s1 = Start[1];
+              od.s2 = Start[2];
+              od.so0 = StartOther[0];
+              od.so1 = StartOther[1];
+              od.so2 = StartOther[2];
+              od.d0 = Dim[0];
+              od.d1 = Dim[1];
+              od.d2 = Dim[2];
+              od.plane = Dim[0] * Dim[1];
+              od.total = od.plane * Dim[2];
+              const int oi = static_cast<int>(h_ovl.size());
+              h_ovl.push_back(od);
+              enzo::batch::append_batch_tiles(h_otiles, static_cast<std::int32_t>(oi),
+                                              static_cast<std::int32_t>(od.total));
+            } else {
+              const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                        static_cast<std::size_t>(Dim[1]) *
+                                        static_cast<std::size_t>(Dim[2]);
+              RawSibRemote rs{sib, cur, Start[0], Start[1], Start[2], StartOther[0], StartOther[1],
+                              StartOther[2], Dim[0], Dim[1], Dim[2], elems};
+              if (p2 == MyProcessorNumber) {
+                sib_send_by_peer[p1].push_back(rs);
+              } else {
+                sib_recv_by_peer[p2].push_back(rs);
+              }
+            }
           });
     }
 
-    if (ComovingCoordinates) {
+    if (ComovingCoordinates && p1 == MyProcessorNumber) {
       const int gsize = cur->GravitatingMassFieldDimension[0] *
                         cur->GravitatingMassFieldDimension[1] *
                         cur->GravitatingMassFieldDimension[2];
@@ -1104,102 +1854,236 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
   }
 
-  if (h_btiles.empty() && h_otiles.empty() && h_ctiles.empty()) {
-    return true;
+#ifdef USE_MPI
+  constexpr int kBaryDepTag = MPI_SENDREGION_TAG + 77;
+  constexpr int kSibPmfTag = MPI_SENDREGION_TAG + 78;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  const bool usm = enzo::target::unified_memory_compiled();
+
+  std::vector<enzo::grav_xrank::PeerSpan> bary_send_spans, bary_recv_spans;
+  std::vector<enzo::grav_xrank::SubBoxAddDesc> bary_recv_adds;
+  std::vector<enzo::batch::BatchTile> bary_recv_tiles;
+  std::size_t bary_send_elems = 0, bary_recv_elems = 0;
+  for (const auto &kv : bary_send_by_peer) {
+    const std::size_t off = bary_send_elems;
+    for (const RawBaryRemote &rb : kv.second)
+      bary_send_elems += rb.elems;
+    bary_send_spans.push_back({kv.first, off, bary_send_elems - off});
+  }
+  for (const auto &kv : bary_recv_by_peer) {
+    const std::size_t off = bary_recv_elems;
+    for (const RawBaryRemote &rb : kv.second) {
+      enzo::grav_xrank::SubBoxAddDesc ad{};
+      ad.d_dst = rb.target->GetDeviceGravitatingMassField();
+      ad.td0 = rb.target->GravitatingMassFieldDimension[0];
+      ad.td1 = rb.target->GravitatingMassFieldDimension[1];
+      ad.s0 = rb.GridOffset[0];
+      ad.s1 = rb.GridOffset[1];
+      ad.s2 = rb.GridOffset[2];
+      ad.d0 = rb.RegionDim[0];
+      ad.d1 = rb.RegionDim[1];
+      ad.d2 = rb.RegionDim[2];
+      ad.plane = rb.RegionDim[0] * rb.RegionDim[1];
+      ad.total = ad.plane * rb.RegionDim[2];
+      ad.buf_off = bary_recv_elems;
+      const int ai = static_cast<int>(bary_recv_adds.size());
+      bary_recv_adds.push_back(ad);
+      enzo::batch::append_batch_tiles(bary_recv_tiles, static_cast<std::int32_t>(ai),
+                                      static_cast<std::int32_t>(ad.total));
+      bary_recv_elems += rb.elems;
+    }
+    bary_recv_spans.push_back({kv.first, off, bary_recv_elems - off});
   }
 
-  enzo::staging::StagingPack pack;
-  const auto s_bd = pack.reserve<BaryDepDesc>(h_bdeps.empty() ? 1 : h_bdeps.size());
-  const auto s_bt = pack.reserve<enzo::batch::BatchTile>(h_btiles.empty() ? 1 : h_btiles.size());
-  const auto s_bx = pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size());
-  const auto s_ov = pack.reserve<GravOverlapBoxDesc>(h_ovl.empty() ? 1 : h_ovl.size());
-  const auto s_ot = pack.reserve<enzo::batch::BatchTile>(h_otiles.empty() ? 1 : h_otiles.size());
-  const auto s_cm = pack.reserve<ComovSubDesc>(h_comov.empty() ? 1 : h_comov.size());
-  const auto s_ct = pack.reserve<enzo::batch::BatchTile>(h_ctiles.empty() ? 1 : h_ctiles.size());
-  pack.allocate();
-  pack.copy_in(s_bd, h_bdeps);
-  pack.copy_in(s_bt, h_btiles);
-  pack.copy_in(s_bx, h_boxes);
-  pack.copy_in(s_ov, h_ovl);
-  pack.copy_in(s_ot, h_otiles);
-  pack.copy_in(s_cm, h_comov);
-  pack.copy_in(s_ct, h_ctiles);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_bd = pack.device_ptr(s_bd);
-  const auto *d_bt = pack.device_ptr(s_bt);
-  const auto *d_bx = pack.device_ptr(s_bx);
-  const auto *d_ov = pack.device_ptr(s_ov);
-  const auto *d_ot = pack.device_ptr(s_ot);
-  const auto *d_cm = pack.device_ptr(s_cm);
-  const auto *d_ct = pack.device_ptr(s_ct);
-
-  /* Kernel 1: Batched self + descendant baryon deposit into GravitatingMassField. */
-  if (!h_btiles.empty()) {
-    enzo::batch::for_each_tiled_batch<256>(
-        d_bt, h_btiles.size(), [d_bd, d_bx](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
-          const BaryDepDesc bd = d_bd[desc_idx];
-          const int aidx = static_cast<int>(aidx_i32);
-          if (aidx >= bd.nact)
-            return;
-
-          int ii = 0, jj = 0, kk = 0;
-          enzo::geo::unflatten_3d_plane(aidx, bd.nx, bd.aplane, ii, jj, kk);
-          const int ci = bd.ss0 + ii;
-          const int cj = bd.ss1 + jj;
-          const int ck = bd.ss2 + kk;
-
-          bool covered = false;
-          for (int b = bd.box_start; b < bd.box_end; ++b) {
-            const SubCoverBox sb = d_bx[b];
-            if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
-                ck <= sb.hi2) {
-              covered = true;
-              break;
-            }
-          }
-          if (covered)
-            return;
-
-          const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, bd.sdim0, bd.sdim1);
-          const Real rho_v = bd.d_rho[sidx];
-
-          if (bd.is_self_simple) {
-            const std::size_t gidx = enzo::geo::grid_offset_3d(bd.go0 + ii, bd.go1 + jj,
-                                                               bd.go2 + kk, bd.gdim0, bd.gdim1);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-            bd.d_gmf[gidx] += rho_v;
-          } else {
-            const int i1 = enzo::min(
-                enzo::max(static_cast<int>((bd.start1 + static_cast<Real>(ci + 1) - Real(0.5)) *
-                                           bd.fact1),
-                          0),
-                bd.rdim0 - 1);
-            const int j1 = enzo::min(
-                enzo::max(static_cast<int>((bd.start2 + static_cast<Real>(cj + 1) - Real(0.5)) *
-                                           bd.fact2),
-                          0),
-                bd.rdim1 - 1);
-            const int k1 = enzo::min(
-                enzo::max(static_cast<int>((bd.start3 + static_cast<Real>(ck + 1) - Real(0.5)) *
-                                           bd.fact3),
-                          0),
-                bd.rdim2 - 1);
-            const std::size_t gidx = enzo::geo::grid_offset_3d(bd.go0 + i1, bd.go1 + j1,
-                                                               bd.go2 + k1, bd.gdim0, bd.gdim1);
-            const Real add_val = bd.weight * rho_v;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-            bd.d_gmf[gidx] += add_val;
-          }
-        });
+  std::vector<enzo::grav_xrank::PeerSpan> sib_send_spans, sib_recv_spans;
+  std::vector<enzo::grav_xrank::SubBoxPackDesc> sib_packs;
+  std::vector<enzo::batch::BatchTile> sib_ptiles;
+  std::vector<enzo::grav_xrank::SubBoxAddDesc> sib_recv_adds;
+  std::vector<enzo::batch::BatchTile> sib_recv_tiles;
+  std::size_t sib_send_elems = 0, sib_recv_elems = 0;
+  for (const auto &kv : sib_send_by_peer) {
+    const std::size_t off = sib_send_elems;
+    for (const RawSibRemote &rs : kv.second) {
+      enzo::grav_xrank::SubBoxPackDesc pd{};
+      pd.d_src = rs.src->GetDeviceGravitatingMassFieldParticles();
+      pd.odim0 = rs.src->GravitatingMassFieldParticlesDimension[0];
+      pd.odim1 = rs.src->GravitatingMassFieldParticlesDimension[1];
+      pd.so0 = rs.so0;
+      pd.so1 = rs.so1;
+      pd.so2 = rs.so2;
+      pd.d0 = rs.d0;
+      pd.d1 = rs.d1;
+      pd.d2 = rs.d2;
+      pd.plane = rs.d0 * rs.d1;
+      pd.total = pd.plane * rs.d2;
+      pd.buf_off = sib_send_elems;
+      const int pi = static_cast<int>(sib_packs.size());
+      sib_packs.push_back(pd);
+      enzo::batch::append_batch_tiles(sib_ptiles, static_cast<std::int32_t>(pi),
+                                      static_cast<std::int32_t>(pd.total));
+      sib_send_elems += rs.elems;
+    }
+    sib_send_spans.push_back({kv.first, off, sib_send_elems - off});
+  }
+  for (const auto &kv : sib_recv_by_peer) {
+    const std::size_t off = sib_recv_elems;
+    for (const RawSibRemote &rs : kv.second) {
+      enzo::grav_xrank::SubBoxAddDesc ad{};
+      ad.d_dst = rs.dst->GetDeviceGravitatingMassField();
+      ad.td0 = rs.dst->GravitatingMassFieldDimension[0];
+      ad.td1 = rs.dst->GravitatingMassFieldDimension[1];
+      ad.s0 = rs.s0;
+      ad.s1 = rs.s1;
+      ad.s2 = rs.s2;
+      ad.d0 = rs.d0;
+      ad.d1 = rs.d1;
+      ad.d2 = rs.d2;
+      ad.plane = rs.d0 * rs.d1;
+      ad.total = ad.plane * rs.d2;
+      ad.buf_off = sib_recv_elems;
+      const int ai = static_cast<int>(sib_recv_adds.size());
+      sib_recv_adds.push_back(ad);
+      enzo::batch::append_batch_tiles(sib_recv_tiles, static_cast<std::int32_t>(ai),
+                                      static_cast<std::int32_t>(ad.total));
+      sib_recv_elems += rs.elems;
+    }
+    sib_recv_spans.push_back({kv.first, off, sib_recv_elems - off});
   }
 
-  /* Kernel 2: Batched AddOverlappingParticleMassField across all local siblings. */
+  auto alloc_pair = [&](std::size_t elems, Real *&hp, Real *&dp) {
+    const std::size_t b = elems * sizeof(Real);
+    hp = (b > 0) ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(b)) : nullptr;
+    dp = (b > 0) ? (usm ? hp : static_cast<Real *>(enzo::device_pool::alloc_device_slab(b)))
+                 : nullptr;
+  };
+  auto free_pair = [&](std::size_t elems, Real *hp, Real *dp) {
+    const std::size_t b = elems * sizeof(Real);
+    if (!usm && dp != nullptr)
+      enzo::device_pool::free_device_slab(dp, b);
+    if (hp != nullptr)
+      enzo::device_pool::free_host_slab(hp, b);
+  };
+
+  Real *h_bsend = nullptr, *d_bsend = nullptr, *h_brecv = nullptr, *d_brecv = nullptr;
+  Real *h_ssend = nullptr, *d_ssend = nullptr, *h_srecv = nullptr, *d_srecv = nullptr;
+  alloc_pair(bary_send_elems, h_bsend, d_bsend);
+  alloc_pair(bary_recv_elems, h_brecv, d_brecv);
+  alloc_pair(sib_send_elems, h_ssend, d_ssend);
+  alloc_pair(sib_recv_elems, h_srecv, d_srecv);
+
+  std::vector<MPI_Request> requests;
+  requests.reserve(bary_send_spans.size() + bary_recv_spans.size() + sib_send_spans.size() +
+                   sib_recv_spans.size());
+  for (const auto &sp : bary_recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_brecv != nullptr) ? (d_brecv + sp.offset) : (h_brecv + sp.offset);
+#else
+        h_brecv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kBaryDepTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+  for (const auto &sp : sib_recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_srecv != nullptr) ? (d_srecv + sp.offset) : (h_srecv + sp.offset);
+#else
+        h_srecv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kSibPmfTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+
+  // Deposit remote descendant baryons into d_bsend on GPU and send.
+  if (bary_send_elems > 0) {
+    enzo::device_pool::zero_device_slab(d_bsend, bary_send_elems * sizeof(Real));
+    const int zero_go[3] = {0, 0, 0};
+    std::size_t off = 0;
+    for (const auto &kv : bary_send_by_peer) {
+      for (const RawBaryRemote &rb : kv.second) {
+        add_baryon_dep(rb.src_he, rb.target, false, d_bsend + off, zero_go, rb.RegionDim,
+                       h_send_bdeps, h_send_btiles);
+        off += rb.elems;
+      }
+    }
+    run_baryon_dep_kernel(h_send_bdeps, h_send_btiles, h_boxes);
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_bsend, d_bsend, bary_send_elems * sizeof(Real), 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    for (const auto &sp : bary_send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_bsend != nullptr) ? (d_bsend + sp.offset) : (h_bsend + sp.offset);
+#else
+          h_bsend + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kBaryDepTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+
+  // Pack remote sibling particle-mass overlaps on GPU and send.
+  if (sib_send_elems > 0) {
+    launch_pack_subboxes(sib_packs, sib_ptiles, d_ssend);
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_ssend, d_ssend, sib_send_elems * sizeof(Real), 0,
+                                    enzo::target::FieldGroupIndex::kGravMassParticles);
+    }
+#endif
+    for (const auto &sp : sib_send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_ssend != nullptr) ? (d_ssend + sp.offset) : (h_ssend + sp.offset);
+#else
+          h_ssend + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kSibPmfTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+#endif
+
+  // Overlap local baryon deposits (simple + drifted) and local sibling particle-mass overlaps.
+  run_baryon_dep_kernel(h_bdeps, h_btiles, h_boxes);
+  if (!h_drifts.empty()) {
+    const std::size_t temp_bytes = drift_temp_elems * sizeof(Real);
+    Real *d_temp_all = static_cast<Real *>(enzo::device_pool::alloc_device_slab(temp_bytes));
+    enzo::device_pool::zero_device_slab(d_temp_all, temp_bytes);
+    for (std::size_t i = 0; i < h_drifts.size(); ++i) {
+      h_drifts[i].d_temp = d_temp_all + drift_temp_offs[i];
+    }
+    run_self_drift_kernel(h_drifts, h_dtiles_act, h_dtiles_reg, h_boxes);
+    enzo::device_pool::free_device_slab(d_temp_all, temp_bytes);
+  }
   if (!h_otiles.empty()) {
+    enzo::staging::StagingPack opack;
+    const auto s_ov = opack.reserve(h_ovl);
+    const auto s_ot = opack.reserve(h_otiles);
+    opack.allocate();
+    opack.copy_in(s_ov, h_ovl);
+    opack.copy_in(s_ot, h_otiles);
+    opack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_ov = opack.device_ptr(s_ov);
+    const auto *d_ot = opack.device_ptr(s_ot);
     enzo::batch::for_each_tiled_batch<256>(
         d_ot, h_otiles.size(), [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
           const GravOverlapBoxDesc od = d_ov[desc_idx];
@@ -1222,11 +2106,48 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
         });
   }
 
-  /* Kernel 3: Batched ComovingGravitySourceTerm (-AverageDensity). */
+#ifdef USE_MPI
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (bary_recv_elems > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_brecv, h_brecv, bary_recv_elems * sizeof(Real), 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    launch_add_subboxes(bary_recv_adds, bary_recv_tiles, d_brecv, /*overwrite=*/false);
+  }
+  if (sib_recv_elems > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_srecv, h_srecv, sib_recv_elems * sizeof(Real), 0,
+                                    enzo::target::FieldGroupIndex::kGravMassParticles);
+    }
+#endif
+    launch_add_subboxes(sib_recv_adds, sib_recv_tiles, d_srecv, /*overwrite=*/false);
+  }
+  free_pair(bary_send_elems, h_bsend, d_bsend);
+  free_pair(bary_recv_elems, h_brecv, d_brecv);
+  free_pair(sib_send_elems, h_ssend, d_ssend);
+  free_pair(sib_recv_elems, h_srecv, d_srecv);
+#endif
+
+  /* ComovingGravitySourceTerm (-AverageDensity) after all local + remote additions. */
   if (!h_ctiles.empty()) {
     const Real avg_dens =
         (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
     if (avg_dens != Real(0.0)) {
+      enzo::staging::StagingPack cpack;
+      const auto s_cm = cpack.reserve(h_comov);
+      const auto s_ct = cpack.reserve(h_ctiles);
+      cpack.allocate();
+      cpack.copy_in(s_cm, h_comov);
+      cpack.copy_in(s_ct, h_ctiles);
+      cpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      const auto *d_cm = cpack.device_ptr(s_cm);
+      const auto *d_ct = cpack.device_ptr(s_ct);
       enzo::batch::for_each_tiled_batch<256>(
           d_ct, h_ctiles.size(),
           [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
@@ -1244,26 +2165,96 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
 
 bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, int level) {
-  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
-      EndGrid <= StartGrid) {
+  if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
     return false;
   }
   if (level <= 0) {
     return true;
   }
 
+  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+    HierarchyEntry *he = Grids[g1];
+    if (he->ParentGrid == NULL || he->GridData->GridRank != 3) {
+      return false;
+    }
+  }
+
   std::vector<PotProlongDesc> h_descs;
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
 
+  struct RawPotSend {
+    grid *parent = nullptr;
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    std::size_t elems = 0;
+  };
+  struct RawPotRecv {
+    grid *child = nullptr;
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    int po[3] = {0, 0, 0};
+    int ref[3] = {1, 1, 1};
+    std::size_t buf_off = 0;
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawPotSend>> send_by_peer;
+  std::map<int, std::vector<RawPotRecv>> recv_by_peer;
+
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *child = he->GridData;
-    grid *parent = (he->ParentGrid != NULL) ? he->ParentGrid->GridData : NULL;
-    if (parent == NULL || child->GridRank != 3 || child->ProcessorNumber != MyProcessorNumber ||
-        parent->ProcessorNumber != MyProcessorNumber) {
-      return false;
+    grid *parent = he->ParentGrid->GridData;
+    const int cp = child->ProcessorNumber;
+    const int pp = parent->ProcessorNumber;
+    if (cp != MyProcessorNumber && pp != MyProcessorNumber) {
+      continue;
     }
+
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
+    int ParentOffset[3] = {0, 0, 0};
+    int pstart[3] = {0, 0, 0};
+    int ptdim[3] = {1, 1, 1};
+    parent->ComputeRefinementFactors(child, Refinement);
+    for (int dim = 0; dim < 3; ++dim) {
+      ParentOffset[dim] = enzo::nint(
+          (child->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
+          child->GravitatingMassFieldCellSize);
+      pstart[dim] = ParentOffset[dim] / Refinement[dim] - 1;
+      ptdim[dim] =
+          (ParentOffset[dim] + child->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
+          pstart[dim] + 3;
+      if (pstart[dim] < 0 || pstart[dim] + ptdim[dim] > parent->GravitatingMassFieldDimension[dim]) {
+        ENZO_VFAIL("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, pstart[dim],
+                   ptdim[dim], parent->GravitatingMassFieldDimension[dim])
+      }
+    }
+
+    if (cp != pp) {
+      const std::size_t elems = static_cast<std::size_t>(ptdim[0]) *
+                                static_cast<std::size_t>(ptdim[1]) *
+                                static_cast<std::size_t>(ptdim[2]);
+      if (pp == MyProcessorNumber) {
+        send_by_peer[cp].push_back(
+            {parent, {pstart[0], pstart[1], pstart[2]}, {ptdim[0], ptdim[1], ptdim[2]}, elems});
+      }
+      if (cp == MyProcessorNumber) {
+        const int sz = child->GravitatingMassFieldDimension[0] *
+                       child->GravitatingMassFieldDimension[1] *
+                       child->GravitatingMassFieldDimension[2];
+        child->EnsurePotentialSlab(sz, false);
+        child->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
+        recv_by_peer[pp].push_back({child,
+                                    {pstart[0], pstart[1], pstart[2]},
+                                    {ptdim[0], ptdim[1], ptdim[2]},
+                                    {ParentOffset[0], ParentOffset[1], ParentOffset[2]},
+                                    {Refinement[0], Refinement[1], Refinement[2]},
+                                    0,
+                                    elems});
+      }
+      continue;
+    }
+
     const int d0 = child->GravitatingMassFieldDimension[0];
     const int d1 = child->GravitatingMassFieldDimension[1];
     const int d2 = child->GravitatingMassFieldDimension[2];
@@ -1274,26 +2265,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     Real *d_dst = child->GetDevicePotentialField();
     const Real *d_src = parent->GetDevicePotentialField();
     if (d_dst == nullptr || d_src == nullptr) {
-      return false;
+      ENZO_FAIL("PrepareGMF2bLevelDevice: null device potential slab.\n");
     }
-
-    int Refinement[MAX_DIMENSION] = {1, 1, 1};
-    parent->ComputeRefinementFactors(child, Refinement);
-    int ParentOffset[3];
-    for (int dim = 0; dim < 3; ++dim) {
-      ParentOffset[dim] = enzo::nint(
-          (child->GravitatingMassFieldLeftEdge[dim] - parent->GravitatingMassFieldLeftEdge[dim]) /
-          child->GravitatingMassFieldCellSize);
-      const int pstart = ParentOffset[dim] / Refinement[dim] - 1;
-      const int ptdim =
-          (ParentOffset[dim] + child->GravitatingMassFieldDimension[dim] - 1) / Refinement[dim] -
-          pstart + 3;
-      if (pstart < 0 || pstart + ptdim > parent->GravitatingMassFieldDimension[dim]) {
-        ENZO_VFAIL("ParentStartIndex[{}] = {} ParentTempDim = {}({}).\n", dim, pstart, ptdim,
-                   parent->GravitatingMassFieldDimension[dim])
-      }
-    }
-
     PotProlongDesc pd{};
     pd.d_dst = d_dst;
     pd.d_src = d_src;
@@ -1311,42 +2284,197 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     pd.fact0 = Real(1.0) / static_cast<Real>(Refinement[0]);
     pd.fact1 = Real(1.0) / static_cast<Real>(Refinement[1]);
     pd.fact2 = Real(1.0) / static_cast<Real>(Refinement[2]);
-
     const int di = static_cast<int>(h_descs.size());
     h_descs.push_back(pd);
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(di),
                                     static_cast<std::int32_t>(size));
   }
 
-  if (h_tiles.empty()) {
-    return true;
+  auto launch_prolong = [&](const std::vector<PotProlongDesc> &descs,
+                            const std::vector<enzo::batch::BatchTile> &tiles) {
+    if (tiles.empty()) {
+      return;
+    }
+    enzo::staging::StagingPack pack;
+    const auto s_descs = pack.reserve(descs);
+    const auto s_tiles = pack.reserve(tiles);
+    pack.allocate();
+    pack.copy_in(s_descs, descs);
+    pack.copy_in(s_tiles, tiles);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_descs = pack.device_ptr(s_descs);
+    const auto *d_tiles = pack.device_ptr(s_tiles);
+    enzo::batch::for_each_tiled_batch<256>(
+        d_tiles, tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const PotProlongDesc pd = d_descs[desc_idx];
+          const int idx = static_cast<int>(idx_i32);
+          if (idx >= pd.size)
+            return;
+          int i0 = 0, j0 = 0, k0 = 0;
+          enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.dplane, i0, j0, k0);
+          pd.d_dst[idx] = enzo::prolong::prolong_potential_cell_3d(
+              pd.d_src, pd.sdim0, pd.sdim1, pd.sdim2, static_cast<std::size_t>(pd.sstride),
+              pd.start0, pd.start1, pd.start2, pd.fact0, pd.fact1, pd.fact2, i0 + 1, j0 + 1,
+              k0 + 1);
+        });
+  };
+
+#ifdef USE_MPI
+  constexpr int kPgm2bTag = MPI_SENDREGION_TAG + 79;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  const bool usm = enzo::target::unified_memory_compiled();
+
+  std::vector<enzo::grav_xrank::PeerSpan> send_spans, recv_spans;
+  std::vector<enzo::grav_xrank::SubBoxPackDesc> h_packs;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::size_t total_send = 0, total_recv = 0;
+  for (const auto &kv : send_by_peer) {
+    const std::size_t off = total_send;
+    for (const RawPotSend &rs : kv.second) {
+      rs.parent->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      enzo::grav_xrank::SubBoxPackDesc pd{};
+      pd.d_src = rs.parent->GetDevicePotentialField();
+      pd.odim0 = rs.parent->GravitatingMassFieldDimension[0];
+      pd.odim1 = rs.parent->GravitatingMassFieldDimension[1];
+      pd.so0 = rs.pstart[0];
+      pd.so1 = rs.pstart[1];
+      pd.so2 = rs.pstart[2];
+      pd.d0 = rs.ptdim[0];
+      pd.d1 = rs.ptdim[1];
+      pd.d2 = rs.ptdim[2];
+      pd.plane = rs.ptdim[0] * rs.ptdim[1];
+      pd.total = pd.plane * rs.ptdim[2];
+      pd.buf_off = total_send;
+      const int pi = static_cast<int>(h_packs.size());
+      h_packs.push_back(pd);
+      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
+                                      static_cast<std::int32_t>(pd.total));
+      total_send += rs.elems;
+    }
+    send_spans.push_back({kv.first, off, total_send - off});
+  }
+  for (auto &kv : recv_by_peer) {
+    const std::size_t off = total_recv;
+    for (RawPotRecv &rr : kv.second) {
+      rr.buf_off = total_recv;
+      total_recv += rr.elems;
+    }
+    recv_spans.push_back({kv.first, off, total_recv - off});
   }
 
-  enzo::staging::StagingPack pack;
-  const auto s_descs = pack.reserve(h_descs);
-  const auto s_tiles = pack.reserve(h_tiles);
-  pack.allocate();
-  pack.copy_in(s_descs, h_descs);
-  pack.copy_in(s_tiles, h_tiles);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const std::size_t send_bytes = total_send * sizeof(Real);
+  const std::size_t recv_bytes = total_recv * sizeof(Real);
+  Real *h_send = (send_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
+                     : nullptr;
+  Real *d_send = (send_bytes > 0)
+                     ? (usm ? h_send
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
+                     : nullptr;
+  Real *h_recv = (recv_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
+                     : nullptr;
+  Real *d_recv = (recv_bytes > 0)
+                     ? (usm ? h_recv
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
+                     : nullptr;
 
-  const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
+  for (const auto &sp : recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+        h_recv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPgm2bTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+  if (!h_ptiles.empty() && send_bytes > 0) {
+    launch_pack_subboxes(h_packs, h_ptiles, d_send);
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kPotential);
+    }
+#endif
+    for (const auto &sp : send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPgm2bTag, MPI_COMM_WORLD, &req);
+      requests.push_back(req);
+    }
+  }
 
-  enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        const PotProlongDesc pd = d_descs[desc_idx];
-        const int idx = static_cast<int>(idx_i32);
-        if (idx >= pd.size)
-          return;
+  launch_prolong(h_descs, h_tiles);
 
-        int i0 = 0, j0 = 0, k0 = 0;
-        enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.dplane, i0, j0, k0);
-        pd.d_dst[idx] = enzo::prolong::prolong_potential_cell_3d(
-            pd.d_src, pd.sdim0, pd.sdim1, pd.sdim2, static_cast<std::size_t>(pd.sstride), pd.start0,
-            pd.start1, pd.start2, pd.fact0, pd.fact1, pd.fact2, i0 + 1, j0 + 1, k0 + 1);
-      });
-
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (recv_bytes > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kPotential);
+    }
+#endif
+    std::vector<PotProlongDesc> r_descs;
+    std::vector<enzo::batch::BatchTile> r_tiles;
+    for (const auto &kv : recv_by_peer) {
+      for (const RawPotRecv &rr : kv.second) {
+        const int d0 = rr.child->GravitatingMassFieldDimension[0];
+        const int d1 = rr.child->GravitatingMassFieldDimension[1];
+        const int d2 = rr.child->GravitatingMassFieldDimension[2];
+        const int size = d0 * d1 * d2;
+        PotProlongDesc pd{};
+        pd.d_dst = rr.child->GetDevicePotentialField();
+        pd.d_src = d_recv + rr.buf_off;
+        pd.ddim0 = d0;
+        pd.ddim1 = d1;
+        pd.dplane = d0 * d1;
+        pd.size = size;
+        pd.sdim0 = rr.ptdim[0];
+        pd.sdim1 = rr.ptdim[1];
+        pd.sdim2 = rr.ptdim[2];
+        pd.sstride = pd.sdim0 * pd.sdim1;
+        pd.start0 = rr.po[0] - rr.pstart[0] * rr.ref[0];
+        pd.start1 = rr.po[1] - rr.pstart[1] * rr.ref[1];
+        pd.start2 = rr.po[2] - rr.pstart[2] * rr.ref[2];
+        pd.fact0 = Real(1.0) / static_cast<Real>(rr.ref[0]);
+        pd.fact1 = Real(1.0) / static_cast<Real>(rr.ref[1]);
+        pd.fact2 = Real(1.0) / static_cast<Real>(rr.ref[2]);
+        const int di = static_cast<int>(r_descs.size());
+        r_descs.push_back(pd);
+        enzo::batch::append_batch_tiles(r_tiles, static_cast<std::int32_t>(di),
+                                        static_cast<std::int32_t>(size));
+      }
+    }
+    launch_prolong(r_descs, r_tiles);
+  }
+  if (!usm) {
+    if (d_send != nullptr)
+      enzo::device_pool::free_device_slab(d_send, send_bytes);
+    if (d_recv != nullptr)
+      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
+  }
+  if (h_send != nullptr)
+    enzo::device_pool::free_host_slab(h_send, send_bytes);
+  if (h_recv != nullptr)
+    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+#else
+  launch_prolong(h_descs, h_tiles);
+#endif
   return true;
 }
 
@@ -1354,37 +2482,65 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
                                                                      int StartGrid, int EndGrid,
                                                                      SiblingGridList SiblingList[],
                                                                      TopGridData *MetaData) {
-  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
-      SiblingList == NULL || MetaData == NULL || EndGrid <= StartGrid) {
+  if (!enzo::target::gpu_active() || Grids == NULL || SiblingList == NULL || MetaData == NULL ||
+      EndGrid <= StartGrid) {
     return false;
   }
   if (ShearingBoundaryDirection != -1) {
     return false;
   }
 
+  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+    if (Grids[g1]->GridData->GridRank != 3) {
+      return false;
+    }
+  }
+
   std::vector<GravOverlapBoxDesc> h_boxes;
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_boxes.reserve(static_cast<std::size_t>(EndGrid - StartGrid) * 4);
 
+  struct RawComfRemote {
+    grid *src = nullptr;
+    grid *dst = nullptr;
+    int s0 = 0, s1 = 0, s2 = 0;
+    int so0 = 0, so1 = 0, so2 = 0;
+    int d0 = 0, d1 = 0, d2 = 0;
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawComfRemote>> send_by_peer;
+  std::map<int, std::vector<RawComfRemote>> recv_by_peer;
+
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     grid *cur = Grids[g1]->GridData;
-    if (cur->GridRank != 3 || cur->ProcessorNumber != MyProcessorNumber) {
-      return false;
-    }
-    cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
-    Real *d_dst = cur->GetDeviceGravitatingMassField();
-    if (d_dst == nullptr) {
-      return false;
+    const int p1 = cur->ProcessorNumber;
+    Real *d_dst = nullptr;
+    if (p1 == MyProcessorNumber) {
+      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+      d_dst = cur->GetDeviceGravitatingMassField();
+      if (d_dst == nullptr) {
+        ENZO_FAIL("CopyOverlappingMassFieldLevelDevice: null destination GMF slab.\n");
+      }
     }
     for (int s2 = 0; s2 < SiblingList[g1].NumberOfSiblings; ++s2) {
       grid *sib = SiblingList[g1].GridList[s2];
-      if (sib->ProcessorNumber != MyProcessorNumber) {
-        return false;
+      const int p2 = sib->ProcessorNumber;
+      if (p1 != MyProcessorNumber && p2 != MyProcessorNumber) {
+        continue;
       }
-      sib->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
-      const Real *d_src = sib->GetDeviceGravitatingMassField();
-      if (d_src == nullptr) {
-        return false;
+      if (cur->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+        cur->InitializeGravitatingMassField(RefineBy);
+      }
+      if (sib->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+        sib->InitializeGravitatingMassField(RefineBy);
+      }
+      const Real *d_src = nullptr;
+      if (p2 == MyProcessorNumber) {
+        sib->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+        d_src = sib->GetDeviceGravitatingMassField();
+        if (d_src == nullptr) {
+          continue;
+        }
       }
       const FLOAT cle_lo[3] = {cur->CellLeftEdge[0][0], cur->CellLeftEdge[1][0],
                                cur->CellLeftEdge[2][0]};
@@ -1423,61 +2579,209 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
               StartOther[d] = enzo::nint((Left[d] - sib->GravitatingMassFieldLeftEdge[d]) /
                                          sib->GravitatingMassFieldCellSize);
             }
-            GravOverlapBoxDesc bd{};
-            bd.d_dst = d_dst;
-            bd.d_src = d_src;
-            bd.td0 = cur->GravitatingMassFieldDimension[0];
-            bd.td1 = cur->GravitatingMassFieldDimension[1];
-            bd.od0 = sib->GravitatingMassFieldDimension[0];
-            bd.od1 = sib->GravitatingMassFieldDimension[1];
-            bd.s0 = Start[0];
-            bd.s1 = Start[1];
-            bd.s2 = Start[2];
-            bd.so0 = StartOther[0];
-            bd.so1 = StartOther[1];
-            bd.so2 = StartOther[2];
-            bd.d0 = Dim[0];
-            bd.d1 = Dim[1];
-            bd.d2 = Dim[2];
-            bd.plane = Dim[0] * Dim[1];
-            bd.total = bd.plane * Dim[2];
-            const int bi = static_cast<int>(h_boxes.size());
-            h_boxes.push_back(bd);
-            enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
-                                            static_cast<std::int32_t>(bd.total));
+            if (p1 == p2) {
+              GravOverlapBoxDesc bd{};
+              bd.d_dst = d_dst;
+              bd.d_src = d_src;
+              bd.td0 = cur->GravitatingMassFieldDimension[0];
+              bd.td1 = cur->GravitatingMassFieldDimension[1];
+              bd.od0 = sib->GravitatingMassFieldDimension[0];
+              bd.od1 = sib->GravitatingMassFieldDimension[1];
+              bd.s0 = Start[0];
+              bd.s1 = Start[1];
+              bd.s2 = Start[2];
+              bd.so0 = StartOther[0];
+              bd.so1 = StartOther[1];
+              bd.so2 = StartOther[2];
+              bd.d0 = Dim[0];
+              bd.d1 = Dim[1];
+              bd.d2 = Dim[2];
+              bd.plane = Dim[0] * Dim[1];
+              bd.total = bd.plane * Dim[2];
+              const int bi = static_cast<int>(h_boxes.size());
+              h_boxes.push_back(bd);
+              enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
+                                              static_cast<std::int32_t>(bd.total));
+            } else {
+              const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                        static_cast<std::size_t>(Dim[1]) *
+                                        static_cast<std::size_t>(Dim[2]);
+              RawComfRemote rc{sib, cur, Start[0], Start[1], Start[2], StartOther[0], StartOther[1],
+                               StartOther[2], Dim[0], Dim[1], Dim[2], elems};
+              if (p2 == MyProcessorNumber) {
+                send_by_peer[p1].push_back(rc);
+              } else {
+                recv_by_peer[p2].push_back(rc);
+              }
+            }
           });
     }
   }
 
-  if (h_tiles.empty()) {
-    return true;
+#ifdef USE_MPI
+  constexpr int kComfTag = MPI_SENDREGION_TAG + 80;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  const bool usm = enzo::target::unified_memory_compiled();
+  std::vector<enzo::grav_xrank::PeerSpan> send_spans, recv_spans;
+  std::vector<enzo::grav_xrank::SubBoxPackDesc> h_packs;
+  std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<enzo::grav_xrank::SubBoxAddDesc> h_radds;
+  std::vector<enzo::batch::BatchTile> h_rtiles;
+  std::size_t total_send = 0, total_recv = 0;
+  for (const auto &kv : send_by_peer) {
+    const std::size_t off = total_send;
+    for (const RawComfRemote &rc : kv.second) {
+      enzo::grav_xrank::SubBoxPackDesc pd{};
+      pd.d_src = rc.src->GetDeviceGravitatingMassField();
+      pd.odim0 = rc.src->GravitatingMassFieldDimension[0];
+      pd.odim1 = rc.src->GravitatingMassFieldDimension[1];
+      pd.so0 = rc.so0;
+      pd.so1 = rc.so1;
+      pd.so2 = rc.so2;
+      pd.d0 = rc.d0;
+      pd.d1 = rc.d1;
+      pd.d2 = rc.d2;
+      pd.plane = rc.d0 * rc.d1;
+      pd.total = pd.plane * rc.d2;
+      pd.buf_off = total_send;
+      const int pi = static_cast<int>(h_packs.size());
+      h_packs.push_back(pd);
+      enzo::batch::append_batch_tiles(h_ptiles, static_cast<std::int32_t>(pi),
+                                      static_cast<std::int32_t>(pd.total));
+      total_send += rc.elems;
+    }
+    send_spans.push_back({kv.first, off, total_send - off});
+  }
+  for (const auto &kv : recv_by_peer) {
+    const std::size_t off = total_recv;
+    for (const RawComfRemote &rc : kv.second) {
+      enzo::grav_xrank::SubBoxAddDesc ad{};
+      ad.d_dst = rc.dst->GetDeviceGravitatingMassField();
+      ad.td0 = rc.dst->GravitatingMassFieldDimension[0];
+      ad.td1 = rc.dst->GravitatingMassFieldDimension[1];
+      ad.s0 = rc.s0;
+      ad.s1 = rc.s1;
+      ad.s2 = rc.s2;
+      ad.d0 = rc.d0;
+      ad.d1 = rc.d1;
+      ad.d2 = rc.d2;
+      ad.plane = rc.d0 * rc.d1;
+      ad.total = ad.plane * rc.d2;
+      ad.buf_off = total_recv;
+      const int ai = static_cast<int>(h_radds.size());
+      h_radds.push_back(ad);
+      enzo::batch::append_batch_tiles(h_rtiles, static_cast<std::int32_t>(ai),
+                                      static_cast<std::int32_t>(ad.total));
+      total_recv += rc.elems;
+    }
+    recv_spans.push_back({kv.first, off, total_recv - off});
   }
 
-  enzo::staging::StagingPack pack;
-  const auto s_boxes = pack.reserve(h_boxes);
-  const auto s_tiles = pack.reserve(h_tiles);
-  pack.allocate();
-  pack.copy_in(s_boxes, h_boxes);
-  pack.copy_in(s_tiles, h_tiles);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const std::size_t send_bytes = total_send * sizeof(Real);
+  const std::size_t recv_bytes = total_recv * sizeof(Real);
+  Real *h_send = (send_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
+                     : nullptr;
+  Real *d_send = (send_bytes > 0)
+                     ? (usm ? h_send
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
+                     : nullptr;
+  Real *h_recv = (recv_bytes > 0)
+                     ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
+                     : nullptr;
+  Real *d_recv = (recv_bytes > 0)
+                     ? (usm ? h_recv
+                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
+                     : nullptr;
 
-  const auto *d_boxes = pack.device_ptr(s_boxes);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
+  for (const auto &sp : recv_spans) {
+    if (sp.count == 0)
+      continue;
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+        h_recv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kComfTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+  if (!h_ptiles.empty() && send_bytes > 0) {
+    launch_pack_subboxes(h_packs, h_ptiles, d_send);
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    for (const auto &sp : send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kComfTag, MPI_COMM_WORLD, &req);
+      requests.push_back(req);
+    }
+  }
+#endif
 
-  enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(), [d_boxes](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        const GravOverlapBoxDesc bd = d_boxes[desc_idx];
-        const int idx = static_cast<int>(idx_i32);
-        if (idx >= bd.total)
-          return;
-        int ii = 0, jj = 0, kk = 0;
-        enzo::geo::unflatten_3d_plane(idx, bd.d0, bd.plane, ii, jj, kk);
-        const std::size_t tidx =
-            enzo::geo::grid_offset_3d(ii + bd.s0, jj + bd.s1, kk + bd.s2, bd.td0, bd.td1);
-        const std::size_t oidx =
-            enzo::geo::grid_offset_3d(ii + bd.so0, jj + bd.so1, kk + bd.so2, bd.od0, bd.od1);
-        bd.d_dst[tidx] = bd.d_src[oidx];
-      });
+  if (!h_tiles.empty()) {
+    enzo::staging::StagingPack pack;
+    const auto s_boxes = pack.reserve(h_boxes);
+    const auto s_tiles = pack.reserve(h_tiles);
+    pack.allocate();
+    pack.copy_in(s_boxes, h_boxes);
+    pack.copy_in(s_tiles, h_tiles);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_boxes = pack.device_ptr(s_boxes);
+    const auto *d_tiles = pack.device_ptr(s_tiles);
+    enzo::batch::for_each_tiled_batch<256>(
+        d_tiles, h_tiles.size(), [d_boxes](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const GravOverlapBoxDesc bd = d_boxes[desc_idx];
+          const int idx = static_cast<int>(idx_i32);
+          if (idx >= bd.total)
+            return;
+          int ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(idx, bd.d0, bd.plane, ii, jj, kk);
+          const std::size_t tidx =
+              enzo::geo::grid_offset_3d(ii + bd.s0, jj + bd.s1, kk + bd.s2, bd.td0, bd.td1);
+          const std::size_t oidx =
+              enzo::geo::grid_offset_3d(ii + bd.so0, jj + bd.so1, kk + bd.so2, bd.od0, bd.od1);
+          bd.d_dst[tidx] = bd.d_src[oidx];
+        });
+  }
 
+#ifdef USE_MPI
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!h_rtiles.empty() && recv_bytes > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMass);
+    }
+#endif
+    launch_add_subboxes(h_radds, h_rtiles, d_recv, /*overwrite=*/true);
+  }
+  if (!usm) {
+    if (d_send != nullptr)
+      enzo::device_pool::free_device_slab(d_send, send_bytes);
+    if (d_recv != nullptr)
+      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
+  }
+  if (h_send != nullptr)
+    enzo::device_pool::free_host_slab(h_send, send_bytes);
+  if (h_recv != nullptr)
+    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+#endif
   return true;
 }

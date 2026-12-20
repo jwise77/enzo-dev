@@ -26,6 +26,7 @@
 #include <math.h>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -34,6 +35,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
+#include "EnzoGravXrank.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoParticleSlabLayout.h"
@@ -715,18 +717,16 @@ struct DppPairDesc {
 bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[],
                                                                      int StartGrid, int EndGrid,
                                                                      FLOAT EvaluateTime) {
-  if (!enzo::target::gpu_active() || NumberOfProcessors != 1 || Grids == NULL ||
-      EndGrid <= StartGrid) {
+  if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
     return false;
   }
 
-  /* Validate all target grids and descendants before mutating. */
+  /* Globally replicated eligibility check so all MPI ranks agree. */
   std::vector<HierarchyEntry *> stack;
   stack.reserve(128);
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     grid *tg = Grids[g1]->GridData;
-    if (tg->GridRank != 3 || tg->ProcessorNumber != MyProcessorNumber ||
-        tg->NumberOfActiveParticles > 0) {
+    if (tg->GridRank != 3 || tg->NumberOfActiveParticles > 0) {
       return false;
     }
     if (DepositPositionsParticleSmoothRadius > tg->CellWidth[0][0]) {
@@ -737,9 +737,26 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
       while (!stack.empty()) {
         HierarchyEntry *cur = stack.back();
         stack.pop_back();
-        if (cur->GridData->GridRank != 3 || cur->GridData->ProcessorNumber != MyProcessorNumber ||
-            cur->GridData->NumberOfActiveParticles > 0) {
+        grid *cg = cur->GridData;
+        if (cg->GridRank != 3 || cg->NumberOfActiveParticles > 0) {
           return false;
+        }
+        if (cg->ProcessorNumber != tg->ProcessorNumber && cg->NumberOfParticles > 0) {
+          if (tg->GravitatingMassFieldParticlesCellSize <= 0) {
+            if (tg->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+              return false;
+            }
+          }
+          const FLOAT CellSize = tg->CellWidth[0][0];
+          for (int dim = 0; dim < 3; ++dim) {
+            const FLOAT LeftEdge =
+                (std::int64_t((FLOAT)cg->GridLeftEdge[dim] / CellSize) - 2) * CellSize;
+            const std::int64_t Offset = enzo::nint<std::int64_t>(
+                (LeftEdge - tg->GravitatingMassFieldParticlesLeftEdge[dim]) / CellSize);
+            if (Offset < 0) {
+              return false;
+            }
+          }
         }
         if (cur->NextGridThisLevel != NULL)
           stack.push_back(cur->NextGridThisLevel);
@@ -753,12 +770,16 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
   std::vector<enzo::batch::BatchTile> h_ztiles;
   std::vector<DppPairDesc> h_pairs;
   std::vector<enzo::batch::BatchTile> h_ptiles;
+  std::vector<DppPairDesc> h_send_pairs;
+  std::vector<enzo::batch::BatchTile> h_send_ptiles;
   h_zeros.reserve(static_cast<std::size_t>(EndGrid - StartGrid));
   h_pairs.reserve(static_cast<std::size_t>(EndGrid - StartGrid) * 4);
 
-  auto add_pair = [&](grid *src, grid *target, FLOAT TimeMidStep, Real *d_target_field) {
+  auto make_pair_desc = [&](grid *src, grid *target, FLOAT TimeMidStep, Real *d_target_field,
+                            const int target_dim[3], const FLOAT target_left[3],
+                            DppPairDesc &pd) -> bool {
     if (src->NumberOfParticles <= 0) {
-      return;
+      return false;
     }
     const FLOAT CellSize = target->CellWidth[0][0];
     FLOAT CloudSize = src->CellWidth[0][0];
@@ -785,7 +806,7 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     }
     const bool use_ngp = (ParticleSubgridDepositMode == NGP_DEPOSIT && CellSize > 1.5 * CloudSize);
     src->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
-    DppPairDesc pd{};
+    pd = DppPairDesc{};
     pd.px = src->GetDeviceParticlePosition(0);
     pd.py = src->GetDeviceParticlePosition(1);
     pd.pz = src->GetDeviceParticlePosition(2);
@@ -794,12 +815,17 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     pd.vz = src->GetDeviceParticleVelocity(2);
     pd.pm = src->GetDeviceParticleMass();
     pd.d_field = d_target_field;
-    pd.dp = enzo::cic::make_deposit_params(3, target->GravitatingMassFieldParticlesDimension,
-                                           target->GravitatingMassFieldParticlesLeftEdge, CellSize,
-                                           CloudSize, drift_coef, MassFactor, false, Real(0.0),
-                                           use_ngp);
+    pd.dp = enzo::cic::make_deposit_params(3, target_dim, target_left, CellSize, CloudSize,
+                                           drift_coef, MassFactor, false, Real(0.0), use_ngp);
     pd.npart = src->NumberOfParticles;
-    if (pd.px == nullptr || pd.pm == nullptr || pd.d_field == nullptr) {
+    return (pd.px != nullptr && pd.pm != nullptr && pd.d_field != nullptr);
+  };
+
+  auto add_pair = [&](grid *src, grid *target, FLOAT TimeMidStep, Real *d_target_field) {
+    DppPairDesc pd{};
+    if (!make_pair_desc(src, target, TimeMidStep, d_target_field,
+                        target->GravitatingMassFieldParticlesDimension,
+                        target->GravitatingMassFieldParticlesLeftEdge, pd)) {
       return;
     }
     const int pidx = static_cast<int>(h_pairs.size());
@@ -808,9 +834,22 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
                                     static_cast<std::int32_t>(pd.npart));
   };
 
+  struct RawRemoteDep {
+    grid *src = nullptr;
+    grid *tg = nullptr;
+    FLOAT TimeMidStep = FLOAT(0.0);
+    FLOAT LeftEdge[3] = {0, 0, 0};
+    int Offset[3] = {0, 0, 0};
+    int Dim[3] = {1, 1, 1};
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawRemoteDep>> send_by_peer;
+  std::map<int, std::vector<RawRemoteDep>> recv_by_peer;
+
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
     grid *tg = he->GridData;
+    const int tg_proc = tg->ProcessorNumber;
     FLOAT TimeMidStep = EvaluateTime;
     if (TimeMidStep < 0) {
       TimeMidStep = tg->Time + 0.5 * tg->dtFixed;
@@ -818,28 +857,60 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     if (tg->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
       ENZO_FAIL("Error in grid->InitializeGravitatingMassFieldParticles.\n");
     }
-    const int gsize = tg->GravitatingMassFieldParticlesDimension[0] *
-                      tg->GravitatingMassFieldParticlesDimension[1] *
-                      tg->GravitatingMassFieldParticlesDimension[2];
-    tg->EnsureGravMassParticlesSlab(gsize, false);
-    tg->RequireOnDevice(enzo::target::kGravMassParticles,
-                        enzo::target::AccessMode::kWriteOverwrite);
-    Real *d_field = tg->GetDeviceGravitatingMassFieldParticles();
-    if (d_field == nullptr) {
-      return false;
-    }
-    const int zidx = static_cast<int>(h_zeros.size());
-    h_zeros.push_back({d_field, gsize});
-    enzo::batch::append_batch_tiles(h_ztiles, static_cast<std::int32_t>(zidx),
-                                    static_cast<std::int32_t>(gsize));
 
-    add_pair(tg, tg, TimeMidStep, d_field);
+    Real *d_field = nullptr;
+    if (tg_proc == MyProcessorNumber) {
+      const int gsize = tg->GravitatingMassFieldParticlesDimension[0] *
+                        tg->GravitatingMassFieldParticlesDimension[1] *
+                        tg->GravitatingMassFieldParticlesDimension[2];
+      tg->EnsureGravMassParticlesSlab(gsize, false);
+      tg->RequireOnDevice(enzo::target::kGravMassParticles,
+                          enzo::target::AccessMode::kWriteOverwrite);
+      d_field = tg->GetDeviceGravitatingMassFieldParticles();
+      if (d_field == nullptr) {
+        ENZO_FAIL("DepositParticleMassFieldLevelDevice: null device GMFP slab.\n");
+      }
+      const int zidx = static_cast<int>(h_zeros.size());
+      h_zeros.push_back({d_field, gsize});
+      enzo::batch::append_batch_tiles(h_ztiles, static_cast<std::int32_t>(zidx),
+                                      static_cast<std::int32_t>(gsize));
+      add_pair(tg, tg, TimeMidStep, d_field);
+    }
+
     if (he->NextGridNextLevel != NULL) {
+      const FLOAT CellSize = tg->CellWidth[0][0];
       stack.push_back(he->NextGridNextLevel);
       while (!stack.empty()) {
         HierarchyEntry *cur = stack.back();
         stack.pop_back();
-        add_pair(cur->GridData, tg, TimeMidStep, d_field);
+        grid *cg = cur->GridData;
+        const int cg_proc = cg->ProcessorNumber;
+        if (cg_proc == tg_proc) {
+          if (tg_proc == MyProcessorNumber) {
+            add_pair(cg, tg, TimeMidStep, d_field);
+          }
+        } else if (cg->NumberOfParticles > 0 &&
+                   (cg_proc == MyProcessorNumber || tg_proc == MyProcessorNumber)) {
+          RawRemoteDep rd{};
+          rd.src = cg;
+          rd.tg = tg;
+          rd.TimeMidStep = TimeMidStep;
+          std::size_t elems = 1;
+          for (int dim = 0; dim < 3; ++dim) {
+            rd.LeftEdge[dim] =
+                (std::int64_t((FLOAT)cg->GridLeftEdge[dim] / CellSize) - 2) * CellSize;
+            rd.Offset[dim] = static_cast<int>(enzo::nint<std::int64_t>(
+                (rd.LeftEdge[dim] - tg->GravitatingMassFieldParticlesLeftEdge[dim]) / CellSize));
+            rd.Dim[dim] = int((cg->GridRightEdge[dim] - rd.LeftEdge[dim]) / CellSize) + 3;
+            elems *= static_cast<std::size_t>(rd.Dim[dim]);
+          }
+          rd.elems = elems;
+          if (cg_proc == MyProcessorNumber) {
+            send_by_peer[tg_proc].push_back(rd);
+          } else {
+            recv_by_peer[cg_proc].push_back(rd);
+          }
+        }
         if (cur->NextGridThisLevel != NULL)
           stack.push_back(cur->NextGridThisLevel);
         if (cur->NextGridNextLevel != NULL)
@@ -848,56 +919,250 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
     }
   }
 
-  if (h_ztiles.empty() && h_ptiles.empty()) {
-    return true;
+  /* Build cross-rank peer super-buffer layouts. */
+  std::vector<enzo::grav_xrank::PeerSpan> send_spans;
+  std::size_t total_send_elems = 0;
+  for (const auto &kv : send_by_peer) {
+    const std::size_t peer_off = total_send_elems;
+    for (const RawRemoteDep &rd : kv.second) {
+      total_send_elems += rd.elems;
+    }
+    send_spans.push_back({kv.first, peer_off, total_send_elems - peer_off});
   }
 
-  enzo::staging::StagingPack pack;
-  const auto s_z = pack.reserve(h_zeros);
-  const auto s_zt = pack.reserve(h_ztiles);
-  const auto s_p = pack.reserve(h_pairs);
-  const auto s_pt = pack.reserve(h_ptiles);
-  pack.allocate();
-  pack.copy_in(s_z, h_zeros);
-  pack.copy_in(s_zt, h_ztiles);
-  pack.copy_in(s_p, h_pairs);
-  pack.copy_in(s_pt, h_ptiles);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  std::vector<enzo::grav_xrank::PeerSpan> recv_spans;
+  std::vector<enzo::grav_xrank::SubBoxAddDesc> h_recv_adds;
+  std::vector<enzo::batch::BatchTile> h_recv_tiles;
+  std::size_t total_recv_elems = 0;
+  for (const auto &kv : recv_by_peer) {
+    const std::size_t peer_off = total_recv_elems;
+    for (const RawRemoteDep &rd : kv.second) {
+      enzo::grav_xrank::SubBoxAddDesc ad{};
+      ad.d_dst = rd.tg->GetDeviceGravitatingMassFieldParticles();
+      ad.td0 = rd.tg->GravitatingMassFieldParticlesDimension[0];
+      ad.td1 = rd.tg->GravitatingMassFieldParticlesDimension[1];
+      ad.s0 = rd.Offset[0];
+      ad.s1 = rd.Offset[1];
+      ad.s2 = rd.Offset[2];
+      ad.d0 = rd.Dim[0];
+      ad.d1 = rd.Dim[1];
+      ad.d2 = rd.Dim[2];
+      ad.plane = rd.Dim[0] * rd.Dim[1];
+      ad.total = ad.plane * rd.Dim[2];
+      ad.buf_off = total_recv_elems;
+      const int ai = static_cast<int>(h_recv_adds.size());
+      h_recv_adds.push_back(ad);
+      enzo::batch::append_batch_tiles(h_recv_tiles, static_cast<std::int32_t>(ai),
+                                      static_cast<std::int32_t>(ad.total));
+      total_recv_elems += rd.elems;
+    }
+    recv_spans.push_back({kv.first, peer_off, total_recv_elems - peer_off});
+  }
 
-  const auto *d_z = pack.device_ptr(s_z);
-  const auto *d_zt = pack.device_ptr(s_zt);
-  const auto *d_p = pack.device_ptr(s_p);
-  const auto *d_pt = pack.device_ptr(s_pt);
+  const bool usm = enzo::target::unified_memory_compiled();
+  const std::size_t send_bytes = total_send_elems * sizeof(Real);
+  const std::size_t recv_bytes = total_recv_elems * sizeof(Real);
+  Real *h_send = nullptr;
+  Real *d_send = nullptr;
+  Real *h_recv = nullptr;
+  Real *d_recv = nullptr;
+#ifdef USE_MPI
+  constexpr int kDepPartTag = MPI_SENDREGION_TAG + 75;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  std::vector<MPI_Request> requests;
+  requests.reserve(send_spans.size() + recv_spans.size());
 
-  /* Kernel 1: Batch-zero all target GravitatingMassFieldParticles slabs on GPU. */
-  if (!h_ztiles.empty()) {
+  if (recv_bytes > 0) {
+    h_recv = static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes));
+    d_recv = usm ? h_recv : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
+    for (const auto &sp : recv_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+          h_recv + sp.offset;
+#endif
+      MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kDepPartTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+
+  /* Deposit cross-rank descendant particles directly into GPU send super-buffer. */
+  if (send_bytes > 0) {
+    h_send = static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes));
+    d_send = usm ? h_send : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes));
+    enzo::device_pool::zero_device_slab(d_send, send_bytes);
+    std::size_t off = 0;
+    for (const auto &kv : send_by_peer) {
+      for (const RawRemoteDep &rd : kv.second) {
+        DppPairDesc pd{};
+        if (make_pair_desc(rd.src, rd.tg, rd.TimeMidStep, d_send + off, rd.Dim, rd.LeftEdge, pd)) {
+          const int pidx = static_cast<int>(h_send_pairs.size());
+          h_send_pairs.push_back(pd);
+          enzo::batch::append_batch_tiles(h_send_ptiles, static_cast<std::int32_t>(pidx),
+                                          static_cast<std::int32_t>(pd.npart));
+        }
+        off += rd.elems;
+      }
+    }
+    if (!h_send_ptiles.empty()) {
+      enzo::staging::StagingPack spack;
+      const auto s_sp = spack.reserve(h_send_pairs);
+      const auto s_spt = spack.reserve(h_send_ptiles);
+      spack.allocate();
+      spack.copy_in(s_sp, h_send_pairs);
+      spack.copy_in(s_spt, h_send_ptiles);
+      spack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      const auto *d_sp = spack.device_ptr(s_sp);
+      const auto *d_spt = spack.device_ptr(s_spt);
+      enzo::batch::for_each_tiled_batch<256>(
+          d_spt, h_send_ptiles.size(), [d_sp](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+            const DppPairDesc pd = d_sp[desc_idx];
+            const int pidx = static_cast<int>(pidx_i32);
+            if (pidx < pd.npart) {
+              const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
+              const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
+              const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
+              const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
+              const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
+              enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx],
+                                                   pd.dp, pd.d_field);
+            }
+          });
+    }
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, send_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMassParticles);
+    }
+#endif
+    for (const auto &sp : send_spans) {
+      if (sp.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kDepPartTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+#endif
+
+  /* Overlap local GPU zero + particle deposit while MPI messages are in flight. */
+  if (!h_ztiles.empty() || !h_ptiles.empty()) {
+    enzo::staging::StagingPack pack;
+    const auto s_z = pack.reserve<DppZeroDesc>(h_zeros.empty() ? 1 : h_zeros.size());
+    const auto s_zt = pack.reserve<enzo::batch::BatchTile>(h_ztiles.empty() ? 1 : h_ztiles.size());
+    const auto s_p = pack.reserve<DppPairDesc>(h_pairs.empty() ? 1 : h_pairs.size());
+    const auto s_pt = pack.reserve<enzo::batch::BatchTile>(h_ptiles.empty() ? 1 : h_ptiles.size());
+    pack.allocate();
+    pack.copy_in(s_z, h_zeros);
+    pack.copy_in(s_zt, h_ztiles);
+    pack.copy_in(s_p, h_pairs);
+    pack.copy_in(s_pt, h_ptiles);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+    const auto *d_z = pack.device_ptr(s_z);
+    const auto *d_zt = pack.device_ptr(s_zt);
+    const auto *d_p = pack.device_ptr(s_p);
+    const auto *d_pt = pack.device_ptr(s_pt);
+
+    if (!h_ztiles.empty()) {
+      enzo::batch::for_each_tiled_batch<256>(
+          d_zt, h_ztiles.size(), [d_z](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+            const DppZeroDesc zd = d_z[desc_idx];
+            const int idx = static_cast<int>(idx_i32);
+            if (idx < zd.size) {
+              zd.d_ptr[idx] = Real(0.0);
+            }
+          });
+    }
+
+    if (!h_ptiles.empty()) {
+      enzo::batch::for_each_tiled_batch<256>(
+          d_pt, h_ptiles.size(), [d_p](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+            const DppPairDesc pd = d_p[desc_idx];
+            const int pidx = static_cast<int>(pidx_i32);
+            if (pidx < pd.npart) {
+              const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
+              const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
+              const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
+              const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
+              const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
+              enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx],
+                                                   pd.dp, pd.d_field);
+            }
+          });
+    }
+  }
+
+#ifdef USE_MPI
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (!h_recv_tiles.empty() && recv_bytes > 0) {
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kGravMassParticles);
+    }
+#endif
+    enzo::staging::StagingPack rpack;
+    const auto s_ra = rpack.reserve(h_recv_adds);
+    const auto s_rt = rpack.reserve(h_recv_tiles);
+    rpack.allocate();
+    rpack.copy_in(s_ra, h_recv_adds);
+    rpack.copy_in(s_rt, h_recv_tiles);
+    rpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    const auto *d_ra = rpack.device_ptr(s_ra);
+    const auto *d_rt = rpack.device_ptr(s_rt);
+    const Real *in_buf = d_recv;
     enzo::batch::for_each_tiled_batch<256>(
-        d_zt, h_ztiles.size(), [d_z](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const DppZeroDesc zd = d_z[desc_idx];
+        d_rt, h_recv_tiles.size(),
+        [d_ra, in_buf](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+          const enzo::grav_xrank::SubBoxAddDesc ad = d_ra[desc_idx];
           const int idx = static_cast<int>(idx_i32);
-          if (idx < zd.size) {
-            zd.d_ptr[idx] = Real(0.0);
-          }
+          if (idx >= ad.total)
+            return;
+          const Real val = in_buf[ad.buf_off + static_cast<std::size_t>(idx)];
+          if (val == Real(0.0))
+            return;
+          const int k = idx / ad.plane;
+          const int rem = idx - k * ad.plane;
+          const int j = rem / ad.d0;
+          const int i = rem - j * ad.d0;
+          const std::size_t tidx =
+              (static_cast<std::size_t>(k + ad.s2) * static_cast<std::size_t>(ad.td1) +
+               static_cast<std::size_t>(j + ad.s1)) *
+                  static_cast<std::size_t>(ad.td0) +
+              static_cast<std::size_t>(i + ad.s0);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          ad.d_dst[tidx] += val;
         });
   }
+#endif
 
-  /* Kernel 2: Batch-deposit all local + descendant particles into GravitatingMassFieldParticles. */
-  if (!h_ptiles.empty()) {
-    enzo::batch::for_each_tiled_batch<256>(
-        d_pt, h_ptiles.size(), [d_p](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
-          const DppPairDesc pd = d_p[desc_idx];
-          const int pidx = static_cast<int>(pidx_i32);
-          if (pidx < pd.npart) {
-            const FLOAT py = (pd.py != nullptr) ? pd.py[pidx] : FLOAT(0.0);
-            const FLOAT pz = (pd.pz != nullptr) ? pd.pz[pidx] : FLOAT(0.0);
-            const Real vx = (pd.vx != nullptr) ? pd.vx[pidx] : Real(0.0);
-            const Real vy = (pd.vy != nullptr) ? pd.vy[pidx] : Real(0.0);
-            const Real vz = (pd.vz != nullptr) ? pd.vz[pidx] : Real(0.0);
-            enzo::cic::deposit_particle_nd<true>(pd.px[pidx], py, pz, vx, vy, vz, pd.pm[pidx],
-                                                 pd.dp, pd.d_field);
-          }
-        });
+  if (!usm) {
+    if (d_send != nullptr)
+      enzo::device_pool::free_device_slab(d_send, send_bytes);
+    if (d_recv != nullptr)
+      enzo::device_pool::free_device_slab(d_recv, recv_bytes);
   }
+  if (h_send != nullptr)
+    enzo::device_pool::free_host_slab(h_send, send_bytes);
+  if (h_recv != nullptr)
+    enzo::device_pool::free_host_slab(h_recv, recv_bytes);
   return true;
 }
 
@@ -1579,10 +1844,13 @@ void enzo::level::LevelPipeline::ScanSiblingParticleCrossersDevice(grid *const *
 
 bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
     HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids, grid *SubgridPointers[],
-    int NumberOfSubgrids) {
+    int NumberOfSubgrids, std::vector<std::uint8_t> *handled_parents) {
+  if (handled_parents != nullptr) {
+    handled_parents->assign(static_cast<std::size_t>(enzo::max(NumberOfGrids, 0)), 0);
+  }
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() ||
-      NumberOfProcessors != 1 || GridHierarchyPointer == nullptr || SubgridPointers == nullptr ||
-      NumberOfGrids <= 0 || NumberOfSubgrids <= 0) {
+      GridHierarchyPointer == nullptr || SubgridPointers == nullptr || NumberOfGrids <= 0 ||
+      NumberOfSubgrids <= 0) {
     return false;
   }
   if (Unigrid == 1 && (ProblemType == 30 || ProblemType == 60 || ProblemType >= 400)) {
@@ -1610,24 +1878,32 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
       continue;
     }
     grid *par = he->GridData;
-    if (par == nullptr || par->NumberOfParticles <= 0) {
+    if (par == nullptr || par->ProcessorNumber != MyProcessorNumber) {
       continue;
     }
-    if (par->GridRank != 3 || par->ProcessorNumber != MyProcessorNumber ||
-        par->NumberOfActiveParticles > 0) {
-      return false;
+    if (par->NumberOfParticles <= 0) {
+      if (handled_parents != nullptr) {
+        (*handled_parents)[static_cast<std::size_t>(gj)] = 1;
+      }
+      continue;
+    }
+    if (par->GridRank != 3 || par->NumberOfActiveParticles > 0) {
+      continue;
     }
 
-    const int cstart = static_cast<int>(h_boxes.size());
+    const int box_rollback = static_cast<int>(h_boxes.size());
+    bool children_ok = true;
     for (HierarchyEntry *sg = he->NextGridNextLevel; sg != nullptr; sg = sg->NextGridThisLevel) {
       grid *ch = sg->GridData;
-      if (ch == nullptr || ch->GridRank != 3 || ch->ProcessorNumber != MyProcessorNumber ||
-          ch->NumberOfParticles > 0 || ch->NumberOfActiveParticles > 0) {
-        return false;
+      if (ch == nullptr || ch->GridRank != 3 || ch->NumberOfParticles > 0 ||
+          ch->NumberOfActiveParticles > 0) {
+        children_ok = false;
+        break;
       }
       const int sid = ch->GetGridID();
       if (sid < 0 || sid >= NumberOfSubgrids || SubgridPointers[sid] != ch) {
-        return false;
+        children_ok = false;
+        break;
       }
       bool overlaps = true;
       int si[3] = {0, 0, 0};
@@ -1653,8 +1929,15 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
         h_boxes.push_back({si[0], ei[0], si[1], ei[1], si[2], ei[2], sid});
       }
     }
+    if (!children_ok) {
+      h_boxes.resize(static_cast<std::size_t>(box_rollback));
+      continue;
+    }
     const int cend = static_cast<int>(h_boxes.size());
-    if (cend == cstart) {
+    if (cend == box_rollback) {
+      if (handled_parents != nullptr) {
+        (*handled_parents)[static_cast<std::size_t>(gj)] = 1;
+      }
       continue;
     }
 
@@ -1666,7 +1949,8 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
     if (d_slab == nullptr || px == nullptr || py == nullptr || pz == nullptr ||
         par->GetParticleSlabCapacity() < par->NumberOfParticles ||
         par->ParticleSlabNumAttributes_ != nattr) {
-      return false;
+      h_boxes.resize(static_cast<std::size_t>(box_rollback));
+      continue;
     }
 
     Real ref[MAX_DIMENSION] = {1, 1, 1};
@@ -1694,17 +1978,20 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
                       par->GetParticleSlabCapacity(),
                       par->NumberOfParticles,
                       total_p,
-                      cstart,
+                      box_rollback,
                       cend,
                       mass_inc,
                       pi});
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(pi),
                                     static_cast<std::int32_t>(par->NumberOfParticles));
     total_p += par->NumberOfParticles;
+    if (handled_parents != nullptr) {
+      (*handled_parents)[static_cast<std::size_t>(gj)] = 1;
+    }
   }
 
   if (active_pars.empty() || total_p <= 0) {
-    return true;
+    return (handled_parents != nullptr);
   }
 
   const int nsub = NumberOfSubgrids;
@@ -1851,13 +2138,19 @@ bool enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
 
   enzo::device_pool::free_device_slab(d_dest_sid, dest_sid_bytes);
 
-  /* Adopt new kDeviceValid particle slabs on receiving subgrids and shrinking parents. */
+  /* Adopt new kDeviceValid particle slabs on local subgrids and shrinking parents.
+     Rare remote proxy child subgrids receive host-only slabs (no device state on proxy). */
   for (int sid = 0; sid < nsub; ++sid) {
     const int cnt = h_counts[sid];
     if (cnt > 0) {
-      SubgridPointers[sid]->AdoptNewDeviceParticleSlab(cnt,
-                                                       h_dst[static_cast<std::size_t>(sid)].d_slab,
-                                                       sub_bytes[static_cast<std::size_t>(sid)]);
+      grid *sub = SubgridPointers[sid];
+      if (sub->ProcessorNumber == MyProcessorNumber) {
+        sub->AdoptNewDeviceParticleSlab(cnt, h_dst[static_cast<std::size_t>(sid)].d_slab,
+                                        sub_bytes[static_cast<std::size_t>(sid)]);
+      } else {
+        sub->AdoptNewHostParticleSlabFromDevice(cnt, h_dst[static_cast<std::size_t>(sid)].d_slab,
+                                                sub_bytes[static_cast<std::size_t>(sid)]);
+      }
     }
   }
   for (int pi = 0; pi < npar; ++pi) {

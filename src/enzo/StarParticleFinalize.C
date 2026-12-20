@@ -70,8 +70,15 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   /* Update the star particle counters. */
 
+  const int prev_nsp = NumberOfStarParticles;
+  const PINT prev_nop = NumberOfOtherParticles;
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
+
+  if (AllStars != NULL || NumberOfStarParticles != prev_nsp ||
+      NumberOfOtherParticles != prev_nop) {
+    enzo::stars::InvalidateStarCache();
+  }
 
   if (AllStars == NULL) {
     OutputNow = FALSE;
@@ -80,6 +87,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
         enzo::print("CommunicationMergeStarParticle failed.\n");
         return FAIL;
       }
+      enzo::stars::InvalidateStarCache();
     }
     LCAPERF_STOP("StarParticleFinalize");
     return SUCCESS;
@@ -180,6 +188,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
       enzo::print("CommunicationMergeStarParticle failed.\n");
       return FAIL;
     }
+    enzo::stars::InvalidateStarCache();
   }
 
   /* Set minimum refinement level for metallicity if desired */

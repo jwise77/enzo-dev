@@ -31,7 +31,7 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
       FluxCorrection && enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    // Only deallocate fluxes for local grids
+    // Only process/deallocate fluxes for local grids
 
     if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
       if (FluxCorrection && !batched_add)
@@ -40,17 +40,26 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
           ENZO_FAIL("Error in grid->AddToBoundaryFluxes.\n");
         }
 
-      /* Delete fluxes pointed to by SubgridFluxesEstimate[subgrid]. */
-
       for (subgrid = 0; subgrid < NumberOfSubgrids[grid1]; subgrid++) {
         DeleteFluxes(SubgridFluxesEstimate[grid1][subgrid]);
-        delete SubgridFluxesEstimate[grid1][subgrid];
       }
     }
+  }
 
-    delete[] SubgridFluxesEstimate[grid1];
-    SubgridFluxesEstimate[grid1] = NULL;
-
-  }  // end of loop over grids
+  if (ReleaseLevelFluxArena(SubgridFluxesEstimate)) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      SubgridFluxesEstimate[grid1] = NULL;
+    }
+  } else {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
+        for (subgrid = 0; subgrid < NumberOfSubgrids[grid1]; subgrid++) {
+          delete SubgridFluxesEstimate[grid1][subgrid];
+        }
+      }
+      delete[] SubgridFluxesEstimate[grid1];
+      SubgridFluxesEstimate[grid1] = NULL;
+    }
+  }
   return SUCCESS;
 }

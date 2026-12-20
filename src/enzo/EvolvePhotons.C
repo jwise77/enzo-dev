@@ -69,6 +69,7 @@ double ReturnWallTime();
 void EnzoSetGrackleRTIntermediateStep(int step);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep);
+extern bool MorayCanComputeTempOnDevice() noexcept;
 
 #define REPORT_PERF
 
@@ -314,7 +315,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     /* create temperature fields for Compton heating */
 
-    if (RadiationXRayComptonHeating) {
+    const bool dev_moray_temp = MorayCanComputeTempOnDevice();
+    if (RadiationXRayComptonHeating && !dev_moray_temp) {
       rt_status = SUCCESS;
       for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
         enzo_omp::ParallelExceptionGuard comp_exc;
@@ -339,7 +341,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
       }
     }
     /* Initialize Temperature Field for H2 shielding approximation */
-    if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
+    if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
       for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->InitializeTemperatureFieldForH2Shield() == FAIL) {
@@ -641,7 +643,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     /* Clean up temperature field */
 
-    if (RadiationXRayComptonHeating) {
+    if (RadiationXRayComptonHeating && !dev_moray_temp) {
       rt_status = SUCCESS;
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
         enzo_omp::ParallelExceptionGuard fin_comp_exc;
@@ -665,7 +667,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
         ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
       }
     }
-    if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50)
+    if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp)
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->FinalizeTemperatureFieldForH2Shield() == FAIL) {

@@ -27,10 +27,14 @@
 #include <stdio.h>
 #include <math.h>
 #include <cstdint>
+#include <cstring>
+#include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDevicePool.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
@@ -41,6 +45,9 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "FastSiblingLocator.h"
+#include "Hierarchy.h"
+#include "TopGridData.h"
 #include "communication.h"
 
 int CopyPotentialFieldAverage = 0;
@@ -62,6 +69,105 @@ PotBatchState &pot_batch_state() {
   return st;
 }
 
+bool compute_potential_overlap_box(grid *dst, grid *src,
+                                   const FLOAT EdgeOffset[MAX_DIMENSION], bool only_boundary,
+                                   int Start[MAX_DIMENSION], int Dim[MAX_DIMENSION],
+                                   int StartOther[MAX_DIMENSION], int OtherDim[MAX_DIMENSION]) {
+  const int rank = dst->GetGridRank();
+  FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
+  FLOAT OtherGridLeft[MAX_DIMENSION], OtherGridRight[MAX_DIMENSION];
+  const FLOAT dst_dx = dst->ReturnGravitatingMassFieldCellSize();
+  const FLOAT src_dx = src->ReturnGravitatingMassFieldCellSize();
+  for (int dim = 0; dim < rank; ++dim) {
+    GridLeft[dim] = dst->ReturnGravitatingMassFieldLeftEdge(dim) + EdgeOffset[dim];
+    GridRight[dim] = GridLeft[dim] + dst->ReturnGravitatingMassFieldDimension(dim) * dst_dx;
+    if (only_boundary) {
+      OtherGridLeft[dim] = src->ReturnGravitatingMassFieldLeftEdge(dim) + src_dx;
+      OtherGridRight[dim] = src->ReturnGravitatingMassFieldLeftEdge(dim) +
+                            (src->ReturnGravitatingMassFieldDimension(dim) - 1) * src_dx;
+    } else {
+      OtherGridLeft[dim] = src->GetGridLeftEdge(dim);
+      OtherGridRight[dim] = src->GetGridRightEdge(dim);
+    }
+    if (GridLeft[dim] >= OtherGridRight[dim] || GridRight[dim] <= OtherGridLeft[dim]) {
+      return false;
+    }
+  }
+  for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
+    Start[dim] = 0;
+    Dim[dim] = 1;
+    StartOther[dim] = 0;
+    OtherDim[dim] = 1;
+  }
+  for (int dim = 0; dim < rank; ++dim) {
+    if (dst->GetGridDimension(dim) > 1) {
+      const FLOAT Left = enzo::max(GridLeft[dim], OtherGridLeft[dim]);
+      const FLOAT Right = enzo::min(GridRight[dim], OtherGridRight[dim]);
+      const FLOAT cw = dst->GetCellWidth(dim, 0);
+      Start[dim] = enzo::nint((Left - GridLeft[dim]) / cw);
+      const int End = enzo::nint((Right - GridLeft[dim]) / cw) - 1;
+      if (End - Start[dim] < 0) {
+        return false;
+      }
+      Dim[dim] = End - Start[dim] + 1;
+      StartOther[dim] = enzo::nint((Left - src->ReturnGravitatingMassFieldLeftEdge(dim)) / cw);
+      OtherDim[dim] = src->ReturnGravitatingMassFieldDimension(dim);
+    }
+  }
+  return true;
+}
+
+void finalize_pot_dests(std::unordered_map<grid *, std::size_t> &dest_index,
+                        std::vector<PotDestDesc> &dest_descs,
+                        std::vector<std::vector<PotOverlapDesc>> &overlaps_by_dest,
+                        std::vector<PotDestDesc> &out_dests,
+                        std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell,
+                        std::vector<std::size_t> *src_ov_buf_off = nullptr,
+                        std::vector<std::size_t> *out_ov_buf_off = nullptr) {
+  out_dests.clear();
+  out_overlaps.clear();
+  if (out_ov_buf_off != nullptr) {
+    out_ov_buf_off->clear();
+  }
+  out_max_n_shell = 0;
+  out_dests.reserve(dest_descs.size());
+  std::size_t flat_in = 0;
+  std::vector<std::size_t> ov_base(dest_descs.size(), 0);
+  if (src_ov_buf_off != nullptr) {
+    for (std::size_t d = 0; d < dest_descs.size(); ++d) {
+      ov_base[d] = flat_in;
+      flat_in += overlaps_by_dest[d].size();
+    }
+  }
+  for (std::size_t d = 0; d < dest_descs.size(); ++d) {
+    const auto &ovs = overlaps_by_dest[d];
+    if (ovs.empty()) {
+      continue;
+    }
+    PotDestDesc dd = dest_descs[d];
+    if (dd.d_dst == nullptr || dd.gdim0 < 2 || dd.gdim1 < 2 || dd.gdim2 < 2) {
+      continue;
+    }
+    dd.n_shell = 2 * dd.gdim0 * dd.gdim1 + 2 * dd.gdim0 * (dd.gdim2 - 2) +
+                 2 * (dd.gdim1 - 2) * (dd.gdim2 - 2);
+    dd.ov_off = static_cast<int>(out_overlaps.size());
+    dd.ov_cnt = static_cast<int>(ovs.size());
+    for (std::size_t oi = 0; oi < ovs.size(); ++oi) {
+      out_overlaps.push_back(ovs[oi]);
+      if (src_ov_buf_off != nullptr && out_ov_buf_off != nullptr) {
+        out_ov_buf_off->push_back((*src_ov_buf_off)[ov_base[d] + oi]);
+      }
+    }
+    if (dd.n_shell > out_max_n_shell) {
+      out_max_n_shell = dd.n_shell;
+    }
+    out_dests.push_back(dd);
+  }
+  dest_index.clear();
+  dest_descs.clear();
+  overlaps_by_dest.clear();
+}
+
 }  // namespace
 
 namespace enzo::grav {
@@ -81,33 +187,392 @@ void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
     st.overlaps_by_dest.clear();
     return;
   }
+  finalize_pot_dests(st.dest_index, st.dest_descs, st.overlaps_by_dest, out_dests, out_overlaps,
+                     out_max_n_shell);
+}
 
-  out_dests.reserve(st.dest_descs.size());
-  for (std::size_t d = 0; d < st.dest_descs.size(); ++d) {
-    const auto &ovs = st.overlaps_by_dest[d];
-    if (ovs.empty()) {
-      continue;
-    }
-    PotDestDesc dd = st.dest_descs[d];
-    if (dd.d_dst == nullptr || dd.gdim0 < 2 || dd.gdim1 < 2 || dd.gdim2 < 2) {
-      continue;
-    }
-    dd.n_shell = 2 * dd.gdim0 * dd.gdim1 + 2 * dd.gdim0 * (dd.gdim2 - 2) +
-                 2 * (dd.gdim1 - 2) * (dd.gdim2 - 2);
-    dd.ov_off = static_cast<int>(out_overlaps.size());
-    dd.ov_cnt = static_cast<int>(ovs.size());
-    for (const PotOverlapDesc &ov : ovs) {
-      out_overlaps.push_back(ov);
-    }
-    if (dd.n_shell > out_max_n_shell) {
-      out_max_n_shell = dd.n_shell;
-    }
-    out_dests.push_back(dd);
+int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
+                              const PotOverlapDesc *h_overlaps, int noverlaps, int max_n_shell,
+                              bool override_do_avg, bool do_avg_override) {
+  if (ndest <= 0 || noverlaps <= 0 || max_n_shell <= 0) {
+    return SUCCESS;
+  }
+  const std::size_t dest_raw_bytes = static_cast<std::size_t>(ndest) * sizeof(PotDestDesc);
+  const std::size_t ov_raw_bytes = static_cast<std::size_t>(noverlaps) * sizeof(PotOverlapDesc);
+  const std::size_t dest_bytes = enzo::target::align_up_bytes(dest_raw_bytes);
+  const std::size_t ov_bytes = enzo::target::align_up_bytes(ov_raw_bytes);
+  const std::size_t slab_bytes = dest_bytes + ov_bytes;
+
+  std::uint8_t *d_slab = nullptr;
+  const PotDestDesc *d_dests = nullptr;
+  const PotOverlapDesc *d_overlaps = nullptr;
+  if (enzo::target::unified_memory_compiled()) {
+    d_dests = h_dests;
+    d_overlaps = h_overlaps;
+  } else {
+    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
+    auto *d_d = reinterpret_cast<PotDestDesc *>(d_slab);
+    auto *d_o = reinterpret_cast<PotOverlapDesc *>(d_slab + dest_bytes);
+    enzo::device_pool::memcpy_h2d(d_d, h_dests, dest_raw_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    enzo::device_pool::memcpy_h2d(d_o, h_overlaps, ov_raw_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    d_dests = d_d;
+    d_overlaps = d_o;
   }
 
-  st.dest_index.clear();
-  st.dest_descs.clear();
-  st.overlaps_by_dest.clear();
+  enzo::exec::ExecPolicy pol;
+  pol.allow_gpu = true;
+  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](int w) {
+    const int d = w / max_n_shell;
+    const PotDestDesc &dd = d_dests[d];
+    const int idx = w - d * max_n_shell;
+    if (idx >= dd.n_shell) {
+      return;
+    }
+    enzo::grav::apply_pot_boundary_shell_cell(dd, d_overlaps, idx, override_do_avg,
+                                              do_avg_override);
+  });
+
+  if (d_slab != nullptr) {
+    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+  }
+  return SUCCESS;
+}
+
+void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
+                                     SiblingGridList *SiblingList, TopGridData *MetaData,
+                                     bool use_fast_sib, LevelPotentialExchangePlan &plan) {
+  plan = LevelPotentialExchangePlan{};
+  if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 ||
+      MetaData->TopGridRank != 3) {
+    return;
+  }
+
+  std::unordered_map<grid *, std::size_t> loc_idx;
+  std::vector<PotDestDesc> loc_dests;
+  std::vector<std::vector<PotOverlapDesc>> loc_ovs;
+
+  struct RawRemoteFace {
+    int peer = 0;
+    grid *dst = nullptr;
+    grid *src = nullptr;
+    int s0 = 0, s1 = 0, s2 = 0;
+    int d0 = 0, d1 = 0, d2 = 0;
+    int so0 = 0, so1 = 0, so2 = 0;
+    int odim0 = 1, odim1 = 1;
+    std::size_t elems = 0;
+  };
+  std::map<int, std::vector<RawRemoteFace>> send_by_peer;
+  std::map<int, std::vector<RawRemoteFace>> recv_by_peer;
+
+  auto record_dest = [&](std::unordered_map<grid *, std::size_t> &idx_map,
+                         std::vector<PotDestDesc> &dests,
+                         std::vector<std::vector<PotOverlapDesc>> &ovs, grid *dst) -> std::size_t {
+    auto it = idx_map.find(dst);
+    if (it != idx_map.end()) {
+      return it->second;
+    }
+    const std::size_t slot = dests.size();
+    idx_map.emplace(dst, slot);
+    PotDestDesc dd{};
+    dd.d_dst = dst->GetDevicePotentialField();
+    dd.gdim0 = dst->ReturnGravitatingMassFieldDimension(0);
+    dd.gdim1 = dst->ReturnGravitatingMassFieldDimension(1);
+    dd.gdim2 = dst->ReturnGravitatingMassFieldDimension(2);
+    dests.push_back(dd);
+    ovs.emplace_back();
+    return slot;
+  };
+
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *dst = Grids[g1]->GridData;
+    const int dst_proc = dst->ReturnProcessorNumber();
+    const int nsib = use_fast_sib ? SiblingList[g1].NumberOfSiblings : NumberOfGrids;
+
+    auto process_src = [&](grid *src) {
+      const int src_proc = src->ReturnProcessorNumber();
+      const FLOAT cle_lo[3] = {dst->GetCellLeftEdge(0, 0), dst->GetCellLeftEdge(1, 0),
+                               dst->GetCellLeftEdge(2, 0)};
+      const FLOAT cle_hi[3] = {dst->GetCellLeftEdge(0, dst->GetGridDimension(0) - 1),
+                               dst->GetCellLeftEdge(1, dst->GetGridDimension(1) - 1),
+                               dst->GetCellLeftEdge(2, dst->GetGridDimension(2) - 1)};
+      enzo::geo::enumerate_periodic_images_3d(
+          3, cle_lo, cle_hi, MetaData->LeftFaceBoundaryCondition,
+          MetaData->RightFaceBoundaryCondition, DomainLeftEdge, DomainRightEdge,
+          /*include_zero_shift=*/true, [&](const FLOAT EdgeOffset[MAX_DIMENSION]) {
+            int Start[MAX_DIMENSION], Dim[MAX_DIMENSION], StartOther[MAX_DIMENSION],
+                OtherDim[MAX_DIMENSION];
+            if (!compute_potential_overlap_box(dst, src, EdgeOffset, /*only_boundary=*/true, Start,
+                                               Dim, StartOther, OtherDim)) {
+              return;
+            }
+            if (dst_proc != src_proc) {
+              plan.global_xrank_overlaps++;
+              const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
+                                        static_cast<std::size_t>(Dim[1]) *
+                                        static_cast<std::size_t>(Dim[2]);
+              if (src_proc == MyProcessorNumber) {
+                send_by_peer[dst_proc].push_back({dst_proc, dst, src, Start[0], Start[1], Start[2],
+                                                  Dim[0], Dim[1], Dim[2], StartOther[0],
+                                                  StartOther[1], StartOther[2], OtherDim[0],
+                                                  OtherDim[1], elems});
+              } else if (dst_proc == MyProcessorNumber) {
+                recv_by_peer[src_proc].push_back({src_proc, dst, src, Start[0], Start[1], Start[2],
+                                                  Dim[0], Dim[1], Dim[2], StartOther[0],
+                                                  StartOther[1], StartOther[2], OtherDim[0],
+                                                  OtherDim[1], elems});
+              }
+            } else if (dst_proc == MyProcessorNumber) {
+              Real *d_src = src->GetDevicePotentialField();
+              Real *d_dst = dst->GetDevicePotentialField();
+              if (d_src == nullptr || d_dst == nullptr) {
+                return;
+              }
+              const std::size_t slot = record_dest(loc_idx, loc_dests, loc_ovs, dst);
+              PotOverlapDesc ov{};
+              ov.d_src = d_src;
+              ov.s0 = Start[0];
+              ov.s1 = Start[1];
+              ov.s2 = Start[2];
+              ov.d0 = Dim[0];
+              ov.d1 = Dim[1];
+              ov.d2 = Dim[2];
+              ov.so0 = StartOther[0];
+              ov.so1 = StartOther[1];
+              ov.so2 = StartOther[2];
+              ov.odim0 = OtherDim[0];
+              ov.odim1 = OtherDim[1];
+              loc_ovs[slot].push_back(ov);
+            }
+          });
+    };
+
+    for (int s2 = 0; s2 < nsib; ++s2) {
+      grid *src = use_fast_sib ? SiblingList[g1].GridList[s2] : Grids[s2]->GridData;
+      process_src(src);
+    }
+    if (use_fast_sib) {
+      process_src(dst);
+    }
+  }
+
+  finalize_pot_dests(loc_idx, loc_dests, loc_ovs, plan.local_dests, plan.local_overlaps,
+                     plan.max_local_shell);
+
+  for (const auto &kv : send_by_peer) {
+    const std::size_t peer_off = plan.total_send_elems;
+    for (const RawRemoteFace &rf : kv.second) {
+      PotFacePackDesc fd{};
+      fd.d_src = rf.src->GetDevicePotentialField();
+      fd.odim0 = rf.odim0;
+      fd.odim1 = rf.odim1;
+      fd.so0 = rf.so0;
+      fd.so1 = rf.so1;
+      fd.so2 = rf.so2;
+      fd.d0 = rf.d0;
+      fd.d1 = rf.d1;
+      fd.d2 = rf.d2;
+      fd.buf_off = plan.total_send_elems;
+      plan.send_faces.push_back(fd);
+      plan.total_send_elems += rf.elems;
+    }
+    plan.send_spans.push_back({kv.first, peer_off, plan.total_send_elems - peer_off});
+  }
+
+  // Group inbound overlaps per local destination grid in canonical (peer, grid1, s2) order.
+  std::unordered_map<grid *, std::size_t> recv_idx;
+  std::vector<PotDestDesc> recv_dests_raw;
+  std::vector<std::vector<PotOverlapDesc>> recv_ovs_raw;
+  std::vector<std::vector<std::size_t>> recv_offs_by_dest;
+  for (const auto &kv : recv_by_peer) {
+    const std::size_t peer_off = plan.total_recv_elems;
+    for (const RawRemoteFace &rf : kv.second) {
+      auto it = recv_idx.find(rf.dst);
+      std::size_t slot = 0;
+      if (it == recv_idx.end()) {
+        slot = recv_dests_raw.size();
+        recv_idx.emplace(rf.dst, slot);
+        PotDestDesc dd{};
+        dd.d_dst = rf.dst->GetDevicePotentialField();
+        dd.gdim0 = rf.dst->ReturnGravitatingMassFieldDimension(0);
+        dd.gdim1 = rf.dst->ReturnGravitatingMassFieldDimension(1);
+        dd.gdim2 = rf.dst->ReturnGravitatingMassFieldDimension(2);
+        recv_dests_raw.push_back(dd);
+        recv_ovs_raw.emplace_back();
+        recv_offs_by_dest.emplace_back();
+      } else {
+        slot = it->second;
+      }
+      PotOverlapDesc ov{};
+      ov.d_src = nullptr;
+      ov.s0 = rf.s0;
+      ov.s1 = rf.s1;
+      ov.s2 = rf.s2;
+      ov.d0 = rf.d0;
+      ov.d1 = rf.d1;
+      ov.d2 = rf.d2;
+      ov.so0 = 0;
+      ov.so1 = 0;
+      ov.so2 = 0;
+      ov.odim0 = rf.d0;
+      ov.odim1 = rf.d1;
+      recv_ovs_raw[slot].push_back(ov);
+      recv_offs_by_dest[slot].push_back(plan.total_recv_elems);
+      plan.total_recv_elems += rf.elems;
+    }
+    plan.recv_spans.push_back({kv.first, peer_off, plan.total_recv_elems - peer_off});
+  }
+
+  std::vector<std::size_t> flat_recv_offs;
+  for (const auto &v : recv_offs_by_dest) {
+    flat_recv_offs.insert(flat_recv_offs.end(), v.begin(), v.end());
+  }
+  finalize_pot_dests(recv_idx, recv_dests_raw, recv_ovs_raw, plan.recv_dests, plan.recv_overlaps,
+                     plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
+}
+
+int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
+                                         Real *h_send, Real *d_send, Real *h_recv, Real *d_recv) {
+#ifdef USE_MPI
+  constexpr int kPotFaceTag = MPI_SENDREGION_TAG + 74;
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  const bool usm = enzo::target::unified_memory_compiled();
+  std::vector<MPI_Request> requests;
+  requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
+
+  // 1) Post 1 MPI_Irecv per incoming peer rank.
+  for (const PotPeerSpan &sp : plan.recv_spans) {
+    if (sp.count == 0) {
+      continue;
+    }
+    MPI_Request req = MPI_REQUEST_NULL;
+    Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+        (d_recv != nullptr) ? (d_recv + sp.offset) : (h_recv + sp.offset);
+#else
+        h_recv + sp.offset;
+#endif
+    MPI_Irecv(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPotFaceTag, MPI_COMM_WORLD, &req);
+    requests.push_back(req);
+  }
+
+  // 2) Pack all outbound boundary faces in 1 batched GPU kernel + 1 D2H + 1 MPI_Isend per peer.
+  if (!plan.send_faces.empty() && plan.total_send_elems > 0) {
+    int max_face_elems = 0;
+    for (const PotFacePackDesc &fd : plan.send_faces) {
+      const int n = fd.d0 * fd.d1 * fd.d2;
+      if (n > max_face_elems) {
+        max_face_elems = n;
+      }
+    }
+    const int nfaces = static_cast<int>(plan.send_faces.size());
+    const std::size_t desc_bytes = plan.send_faces.size() * sizeof(PotFacePackDesc);
+    const PotFacePackDesc *d_faces = nullptr;
+    PotFacePackDesc *d_faces_alloc = nullptr;
+    if (usm) {
+      d_faces = plan.send_faces.data();
+    } else {
+      d_faces_alloc =
+          static_cast<PotFacePackDesc *>(enzo::device_pool::alloc_device_slab(desc_bytes));
+      enzo::device_pool::memcpy_h2d(d_faces_alloc, plan.send_faces.data(), desc_bytes, level,
+                                    enzo::target::FieldGroupIndex::kCount);
+      d_faces = d_faces_alloc;
+    }
+    Real *out_buf = usm ? h_send : d_send;
+    enzo::exec::ExecPolicy pol;
+    pol.allow_gpu = true;
+    enzo::exec::parallel_for_1d(nfaces * max_face_elems, pol, [=](int w) {
+      const int fi = w / max_face_elems;
+      const int idx = w - fi * max_face_elems;
+      const PotFacePackDesc fd = d_faces[fi];
+      const int plane = fd.d0 * fd.d1;
+      const int tot = plane * fd.d2;
+      if (idx >= tot || fd.d_src == nullptr) {
+        return;
+      }
+      const int k = idx / plane;
+      const int rem = idx - k * plane;
+      const int j = rem / fd.d0;
+      const int i = rem - j * fd.d0;
+      const std::size_t sidx =
+          (static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1) +
+           static_cast<std::size_t>(j + fd.so1)) *
+              static_cast<std::size_t>(fd.odim0) +
+          static_cast<std::size_t>(i + fd.so0);
+      out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+    });
+    if (d_faces_alloc != nullptr) {
+      enzo::device_pool::free_device_slab(d_faces_alloc, desc_bytes);
+    }
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_d2h(h_send, d_send, plan.total_send_elems * sizeof(Real), level,
+                                    enzo::target::FieldGroupIndex::kPotential);
+    }
+#endif
+    for (const PotPeerSpan &sp : plan.send_spans) {
+      if (sp.count == 0) {
+        continue;
+      }
+      MPI_Request req = MPI_REQUEST_NULL;
+      Real *ptr =
+#ifdef ENZO_GPU_AWARE_MPI
+          (d_send != nullptr) ? (d_send + sp.offset) : (h_send + sp.offset);
+#else
+          h_send + sp.offset;
+#endif
+      MPI_Isend(ptr, enzo::mpi_count(sp.count), mpi_real, sp.peer, kPotFaceTag, MPI_COMM_WORLD,
+                &req);
+      requests.push_back(req);
+    }
+  }
+
+  // 3) Overlap rank-local shell copies on GPU while MPI super-buffers are in flight.
+  if (!plan.local_dests.empty()) {
+    ApplyPotentialBatchDevice(plan.local_dests.data(), static_cast<int>(plan.local_dests.size()),
+                              plan.local_overlaps.data(),
+                              static_cast<int>(plan.local_overlaps.size()), plan.max_local_shell,
+                              /*override_do_avg=*/true, /*do_avg_override=*/do_avg);
+  }
+
+  // 4) Complete MPI super-buffer transfers.
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+
+  // 5) 1 H2D + 1 batched GPU scatter/average kernel for all inbound cross-rank faces.
+  if (!plan.recv_dests.empty() && plan.total_recv_elems > 0) {
+    Real *in_buf = usm ? h_recv : d_recv;
+#ifndef ENZO_GPU_AWARE_MPI
+    if (!usm) {
+      enzo::device_pool::memcpy_h2d(d_recv, h_recv, plan.total_recv_elems * sizeof(Real), level,
+                                    enzo::target::FieldGroupIndex::kPotential);
+    }
+#endif
+    std::vector<PotOverlapDesc> bound_ovs = plan.recv_overlaps;
+    for (std::size_t i = 0; i < bound_ovs.size(); ++i) {
+      bound_ovs[i].d_src = in_buf + plan.recv_ov_buf_off[i];
+    }
+    ApplyPotentialBatchDevice(plan.recv_dests.data(), static_cast<int>(plan.recv_dests.size()),
+                              bound_ovs.data(), static_cast<int>(bound_ovs.size()),
+                              plan.max_recv_shell, /*override_do_avg=*/true,
+                              /*do_avg_override=*/do_avg);
+  }
+#else
+  (void)level;
+  (void)h_send;
+  (void)d_send;
+  (void)h_recv;
+  (void)d_recv;
+  if (!plan.local_dests.empty()) {
+    ApplyPotentialBatchDevice(plan.local_dests.data(), static_cast<int>(plan.local_dests.size()),
+                              plan.local_overlaps.data(),
+                              static_cast<int>(plan.local_overlaps.size()), plan.max_local_shell,
+                              /*override_do_avg=*/true, /*do_avg_override=*/do_avg);
+  }
+#endif
+  return SUCCESS;
 }
 
 }  // namespace enzo::grav
@@ -125,52 +590,9 @@ int grid::FlushCopyPotentialBatch() {
   std::vector<PotOverlapDesc> h_overlaps;
   int max_n_shell = 0;
   enzo::grav::ExtractCopyPotentialBatch(h_dests, h_overlaps, max_n_shell);
-
-  const int ndest = static_cast<int>(h_dests.size());
-  if (ndest == 0 || max_n_shell <= 0) {
-    return SUCCESS;
-  }
-
-  const std::size_t dest_bytes = enzo::target::align_up_bytes(h_dests.size() * sizeof(PotDestDesc));
-  const std::size_t ov_bytes =
-      enzo::target::align_up_bytes(h_overlaps.size() * sizeof(PotOverlapDesc));
-  const std::size_t slab_bytes = dest_bytes + ov_bytes;
-
-  std::uint8_t *d_slab = nullptr;
-  const PotDestDesc *d_dests = nullptr;
-  const PotOverlapDesc *d_overlaps = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_dests = h_dests.data();
-    d_overlaps = h_overlaps.data();
-  } else {
-    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
-    auto *d_d = reinterpret_cast<PotDestDesc *>(d_slab);
-    auto *d_o = reinterpret_cast<PotOverlapDesc *>(d_slab + dest_bytes);
-    enzo::device_pool::memcpy_h2d(d_d, h_dests.data(), h_dests.size() * sizeof(PotDestDesc), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    enzo::device_pool::memcpy_h2d(d_o, h_overlaps.data(),
-                                  h_overlaps.size() * sizeof(PotOverlapDesc), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    d_dests = d_d;
-    d_overlaps = d_o;
-  }
-
-  enzo::exec::ExecPolicy pol;
-  pol.allow_gpu = true;
-  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](int w) {
-    const int d = w / max_n_shell;
-    const PotDestDesc &dd = d_dests[d];
-    const int idx = w - d * max_n_shell;
-    if (idx >= dd.n_shell) {
-      return;
-    }
-    enzo::grav::apply_pot_boundary_shell_cell(dd, d_overlaps, idx, false, false);
-  });
-
-  if (d_slab != nullptr) {
-    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
-  }
-  return SUCCESS;
+  return enzo::grav::ApplyPotentialBatchDevice(h_dests.data(), static_cast<int>(h_dests.size()),
+                                               h_overlaps.data(),
+                                               static_cast<int>(h_overlaps.size()), max_n_shell);
 }
 
 int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
@@ -317,8 +739,7 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
     Real *d_dst = this->GetDevicePotentialField();
     Real *d_src = nullptr;
-    Real *d_tmp_other = nullptr;
-    std::size_t tmp_bytes = 0;
+    std::optional<enzo::device_pool::ScopedStagingBuffer> remote_stage;
     if (ProcessorNumber == OtherGrid->ProcessorNumber) {
       OtherGrid->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       d_src = OtherGrid->GetDevicePotentialField();
@@ -359,14 +780,15 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
         return SUCCESS;
       }
     } else {
-      tmp_bytes = static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
+      const std::size_t tmp_bytes =
+          static_cast<std::size_t>(OtherDim[0]) * OtherDim[1] * OtherDim[2] * sizeof(Real);
       if (enzo::target::unified_memory_compiled()) {
         d_src = OtherGrid->PotentialField;
       } else {
-        d_tmp_other = static_cast<Real *>(enzo::device_pool::alloc_device_slab(tmp_bytes));
-        enzo::device_pool::memcpy_h2d(d_tmp_other, OtherGrid->PotentialField, tmp_bytes, 0,
-                                      enzo::target::FieldGroupIndex::kPotential);
-        d_src = d_tmp_other;
+        remote_stage.emplace(tmp_bytes);
+        std::memcpy(remote_stage->host(), OtherGrid->PotentialField, tmp_bytes);
+        remote_stage->upload(tmp_bytes, 0, enzo::target::FieldGroupIndex::kPotential);
+        d_src = reinterpret_cast<Real *>(remote_stage->device());
       }
     }
     const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
@@ -406,9 +828,6 @@ int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           static_cast<std::size_t>(i + so0);
       d_dst[tidx] = do_avg ? (Real(0.5) * (d_dst[tidx] + d_src[oidx])) : d_src[oidx];
     });
-    if (d_tmp_other != nullptr) {
-      enzo::device_pool::free_device_slab(d_tmp_other, tmp_bytes);
-    }
   } else {
     int i, j, k, thisindex, otherindex, OnBoundary;
     for (k = 0; k < Dim[2]; k++)

@@ -988,9 +988,9 @@ struct DevicePhotonQueue {
     if (count == 0 || d_slab == nullptr)
       return;
     dst.resize_uninit(count);
-    // Coalesce all 17 SoA fields into 1 pinned D2H transfer when layout is compact
-    // (or pack on GPU via 1 launch + 1 pinned D2H when count << capacity).
-    if (count * 2 >= capacity || layout.total_bytes <= std::size_t(256 * 1024)) {
+    // Always compact-pack count < capacity slots on GPU so D2H transfers strictly
+    // pack_l.total_bytes instead of the full preallocated queue capacity.
+    if (count == capacity || enzo::target::unified_memory_compiled()) {
       enzo::device_pool::ScopedStagingBuffer stage(layout.total_bytes);
       enzo::device_pool::memcpy_d2h(stage.host(), d_slab, layout.total_bytes, 0,
                                     enzo::target::FieldGroupIndex::kRtFields);

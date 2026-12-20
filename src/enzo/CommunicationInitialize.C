@@ -16,6 +16,9 @@
 #endif /* USE_MPI */
 #ifdef _OPENMP
 #include <omp.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #ifndef __APPLE__
 #include <sched.h>
 #endif
@@ -113,6 +116,25 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   }
 
 #ifdef _OPENMP
+#ifdef __GLIBC__
+  // Bound glibc malloc arenas in hybrid OpenMP+MPI runs to prevent cross-thread
+  // arena retention / RSS drift (override via MALLOC_ARENA_MAX or ENZO_MALLOC_ARENA_MAX;
+  // set ENZO_MALLOC_ARENA_MAX=0 to opt out).
+  if (omp_get_max_threads() > 1 && std::getenv("MALLOC_ARENA_MAX") == nullptr) {
+    const char *env_am = std::getenv("ENZO_MALLOC_ARENA_MAX");
+    int arena_max = 2;
+    if (env_am != nullptr && env_am[0] != '\0') {
+      char *end = nullptr;
+      const long v = std::strtol(env_am, &end, 10);
+      if (end != env_am && v >= 0) {
+        arena_max = static_cast<int>(v);
+      }
+    }
+    if (arena_max > 0) {
+      (void)mallopt(M_ARENA_MAX, arena_max);
+    }
+  }
+#endif
   int CoresPerProcessor = 1;
 #pragma omp parallel default(shared)
   {

@@ -124,9 +124,13 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
           }
         } else if (NumberOfProcessors > 1) {
           for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-            CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-            Grids[grid1]->GridData->InterpolateBoundaryFromParent(
-                Grids[grid1]->ParentGrid->GridData);
+            const int child_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+            const int parent_proc = Grids[grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (child_proc == MyProcessorNumber && parent_proc != MyProcessorNumber) {
+              CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+              Grids[grid1]->GridData->InterpolateBoundaryFromParent(
+                  Grids[grid1]->ParentGrid->GridData);
+            }
           }
         }
 
@@ -253,17 +257,32 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
 
         if (NumberOfProcessors > 1) {
 #ifdef FAST_SIB
-          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-              Grids[grid1]->GridData->CheckForOverlap(
-                  SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
-                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              continue;
+            }
+            for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+              grid *sib = SiblingList[grid1].GridList[grid2];
+              if (sib->ReturnProcessorNumber() != MyProcessorNumber) {
+                Grids[grid1]->GridData->CheckForOverlap(sib, MetaData->LeftFaceBoundaryCondition,
+                                                        MetaData->RightFaceBoundaryCondition,
+                                                        &grid::CopyZonesFromGrid);
+              }
+            }
+          }
 #else
-          for (grid1 = StartGrid; grid1 < EndGrid; grid1++)
-            for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-              Grids[grid1]->GridData->CheckForOverlap(
-                  Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-                  MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+          for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
+            if (Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              continue;
+            }
+            for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
+              if (Grids[grid2]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+                Grids[grid1]->GridData->CheckForOverlap(
+                    Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
+                    MetaData->RightFaceBoundaryCondition, &grid::CopyZonesFromGrid);
+              }
+            }
+          }
 #endif
         }
 

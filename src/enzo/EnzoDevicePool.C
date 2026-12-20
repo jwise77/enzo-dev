@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +49,8 @@ constexpr std::size_t kDefaultPinnedHostPoolMaxBytes = 4096ull * 1024ull * 1024u
 constexpr std::size_t kDefaultHostPoolMaxCachedBytes = 256ull * 1024ull * 1024ull;
 #endif
 
+constexpr std::size_t kMiB = 1024ull * 1024ull;
+
 std::size_t host_pool_max_cached_bytes() noexcept {
   static std::size_t cap = []() noexcept -> std::size_t {
     const char *env = std::getenv("ENZO_HOST_POOL_MAX_MB");
@@ -55,7 +58,7 @@ std::size_t host_pool_max_cached_bytes() noexcept {
       char *end = nullptr;
       const long long mb = std::strtoll(env, &end, 10);
       if (end != env && mb >= 0) {
-        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+        return static_cast<std::size_t>(mb) * kMiB;
       }
     }
     return kDefaultHostPoolMaxCachedBytes;
@@ -72,34 +75,65 @@ const char *kTransferGroupNames[kNumTransferGroups] = {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
 constexpr std::size_t kDefaultDevicePoolMaxCachedBytes = 4096ull * 1024ull * 1024ull;
 
+std::atomic<std::size_t> g_initial_vram_free_bytes{0};
+std::atomic<std::size_t> g_initial_vram_total_bytes{0};
+std::atomic<std::size_t> g_cached_auto_dev_pool_cap{0};
+std::atomic<std::size_t> g_cached_auto_pin_pool_cap{0};
+
 std::size_t device_pool_max_cached_bytes() noexcept {
-  static std::size_t cap = []() noexcept -> std::size_t {
+  static const long long env_mb = []() noexcept -> long long {
     const char *env = std::getenv("ENZO_DEVICE_POOL_MAX_MB");
     if (env != nullptr && env[0] != '\0') {
       char *end = nullptr;
       const long long mb = std::strtoll(env, &end, 10);
       if (end != env && mb >= 0) {
-        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+        return mb;
       }
     }
-    return kDefaultDevicePoolMaxCachedBytes;
+    return -1;
   }();
-  return cap;
+  if (env_mb >= 0) {
+    return static_cast<std::size_t>(env_mb) * kMiB;
+  }
+  const std::size_t cached = g_cached_auto_dev_pool_cap.load(std::memory_order_acquire);
+  if (cached > 0) {
+    return cached;
+  }
+  std::size_t free_b = 0, total_b = 0;
+  if (query_vram_info(&free_b, &total_b) && total_b > 0) {
+    const std::size_t cap = compute_adaptive_pool_cap(free_b, total_b);
+    g_cached_auto_dev_pool_cap.store(cap, std::memory_order_release);
+    return cap;
+  }
+  return kDefaultDevicePoolMaxCachedBytes;
 }
 
 std::size_t pinned_host_pool_max_bytes() noexcept {
-  static std::size_t cap = []() noexcept -> std::size_t {
+  static const long long env_mb = []() noexcept -> long long {
     const char *env = std::getenv("ENZO_PINNED_HOST_POOL_MAX_MB");
     if (env != nullptr && env[0] != '\0') {
       char *end = nullptr;
       const long long mb = std::strtoll(env, &end, 10);
       if (end != env && mb >= 0) {
-        return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
+        return mb;
       }
     }
-    return kDefaultPinnedHostPoolMaxBytes;
+    return -1;
   }();
-  return cap;
+  if (env_mb >= 0) {
+    return static_cast<std::size_t>(env_mb) * kMiB;
+  }
+  const std::size_t cached = g_cached_auto_pin_pool_cap.load(std::memory_order_acquire);
+  if (cached > 0) {
+    return cached;
+  }
+  std::size_t free_b = 0, total_b = 0;
+  if (query_vram_info(&free_b, &total_b) && total_b > 0) {
+    const std::size_t cap = compute_adaptive_pool_cap(free_b, total_b);
+    g_cached_auto_pin_pool_cap.store(cap, std::memory_order_release);
+    return cap;
+  }
+  return kDefaultPinnedHostPoolMaxBytes;
 }
 
 #if defined(__unix__)
@@ -344,8 +378,105 @@ struct AtomicPoolStats {
   std::atomic<std::uint64_t> host_pinned_peak_bytes{0};
   std::atomic<std::uint64_t> host_pin_registrations{0};
   std::atomic<std::uint64_t> dev_managed_fallbacks{0};
+  std::atomic<std::uint64_t> dev_managed_fallback_bytes{0};
+  std::atomic<std::uint64_t> pressure_eviction_count{0};
+  std::atomic<std::uint64_t> pressure_eviction_bytes{0};
   AtomicGroupStats groups[kNumTransferGroups];
 };
+
+bool read_host_meminfo(std::size_t &total_bytes, std::size_t &avail_bytes) noexcept {
+  total_bytes = 0;
+  avail_bytes = 0;
+#ifdef __linux__
+  FILE *fp = std::fopen("/proc/meminfo", "r");
+  if (fp == nullptr) {
+    return false;
+  }
+  char line[256];
+  std::size_t mem_free_kb = 0;
+  bool got_total = false;
+  bool got_avail = false;
+  bool got_free = false;
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    unsigned long long val = 0;
+    if (!got_total && std::sscanf(line, "MemTotal: %llu kB", &val) == 1) {
+      total_bytes = static_cast<std::size_t>(val) * 1024ull;
+      got_total = true;
+    } else if (!got_avail && std::sscanf(line, "MemAvailable: %llu kB", &val) == 1) {
+      avail_bytes = static_cast<std::size_t>(val) * 1024ull;
+      got_avail = true;
+    } else if (!got_free && std::sscanf(line, "MemFree: %llu kB", &val) == 1) {
+      mem_free_kb = static_cast<std::size_t>(val);
+      got_free = true;
+    }
+    if (got_total && got_avail) {
+      break;
+    }
+  }
+  std::fclose(fp);
+  if (!got_avail && got_free) {
+    avail_bytes = mem_free_kb * 1024ull;
+    got_avail = true;
+  }
+  return got_total && got_avail;
+#else
+  return false;
+#endif
+}
+
+struct SwapMonitorState {
+  std::mutex mtx;
+  std::uint64_t prev_h2d_bytes = 0;
+  std::uint64_t prev_h2d_calls = 0;
+  double prev_h2d_s = 0.0;
+  std::uint64_t prev_d2h_bytes = 0;
+  std::uint64_t prev_d2h_calls = 0;
+  double prev_d2h_s = 0.0;
+  std::uint64_t prev_evictions = 0;
+  std::uint64_t prev_evict_bytes = 0;
+  std::uint64_t prev_managed_fallbacks = 0;
+  std::array<GroupTransferStats, kNumTransferGroups> prev_groups{};
+  bool has_emitted_mid_run = false;
+  std::chrono::steady_clock::time_point last_warn_tp{};
+};
+
+SwapMonitorState &swap_monitor_state() noexcept {
+  static SwapMonitorState st;
+  return st;
+}
+
+double swap_warn_pct_threshold() noexcept {
+  static const double pct = []() noexcept -> double {
+    const char *env = std::getenv("ENZO_VRAM_SWAP_WARN_PCT");
+    if (env != nullptr && env[0] != '\0') {
+      if (std::strcmp(env, "off") == 0 || std::strcmp(env, "OFF") == 0) {
+        return 0.0;
+      }
+      char *end = nullptr;
+      const double v = std::strtod(env, &end);
+      if (end != env && v >= 0.0) {
+        return v;
+      }
+    }
+    return 25.0;
+  }();
+  return pct;
+}
+
+double swap_warn_interval_s() noexcept {
+  static const double sec = []() noexcept -> double {
+    const char *env = std::getenv("ENZO_VRAM_SWAP_WARN_INTERVAL_S");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const double v = std::strtod(env, &end);
+      if (end != env && v >= 0.0) {
+        return v;
+      }
+    }
+    return 30.0;
+  }();
+  return sec;
+}
 
 AtomicPoolStats &atomic_stats() noexcept {
   static AtomicPoolStats s;
@@ -755,13 +886,367 @@ PoolStats stats() noexcept {
   out.host_pinned_bytes = s.host_pinned_bytes.load(std::memory_order_relaxed);
   out.host_pinned_peak_bytes = s.host_pinned_peak_bytes.load(std::memory_order_relaxed);
   out.host_pin_registrations = s.host_pin_registrations.load(std::memory_order_relaxed);
+  out.dev_managed_fallbacks = s.dev_managed_fallbacks.load(std::memory_order_relaxed);
+  out.dev_managed_fallback_bytes = s.dev_managed_fallback_bytes.load(std::memory_order_relaxed);
+  out.pressure_eviction_count = s.pressure_eviction_count.load(std::memory_order_relaxed);
+  out.pressure_eviction_bytes = s.pressure_eviction_bytes.load(std::memory_order_relaxed);
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     out.groups[g].h2d_bytes = s.groups[g].h2d_bytes.load(std::memory_order_relaxed);
     out.groups[g].h2d_calls = s.groups[g].h2d_calls.load(std::memory_order_relaxed);
     out.groups[g].d2h_bytes = s.groups[g].d2h_bytes.load(std::memory_order_relaxed);
     out.groups[g].d2h_calls = s.groups[g].d2h_calls.load(std::memory_order_relaxed);
   }
+  {
+    HostPoolState &hp = host_pool();
+    std::lock_guard<std::mutex> lock(hp.mtx);
+    out.host_cached_bytes = static_cast<std::uint64_t>(hp.cached_bytes);
+  }
+  {
+    DevicePoolState &dp = device_pool_state();
+    std::lock_guard<std::mutex> lock(dp.mtx);
+    out.dev_cached_bytes = static_cast<std::uint64_t>(dp.cached_bytes);
+  }
   return out;
+}
+
+std::size_t compute_adaptive_pool_cap(std::size_t free_bytes, std::size_t total_bytes) noexcept {
+  if (total_bytes == 0) {
+    return 4096ull * kMiB;
+  }
+  const std::size_t ten_pct = std::clamp<std::size_t>(total_bytes / 10u, 256ull * kMiB,
+                                                      8192ull * kMiB);
+  const std::size_t half_free = free_bytes / 2u;
+  const std::size_t raw = std::min(ten_pct, half_free);
+  const std::size_t floored = std::max<std::size_t>(raw, std::min<std::size_t>(64ull * kMiB, half_free));
+  return (floored / kMiB) * kMiB;
+}
+
+std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
+                                          long long env_low_water_mb) noexcept {
+  if (env_low_water_mb >= 0) {
+    return static_cast<std::size_t>(env_low_water_mb) * kMiB;
+  }
+  return std::clamp<std::size_t>(total_bytes / 5u, 256ull * kMiB, 12288ull * kMiB);
+}
+
+bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
+                                      std::size_t total_bytes, std::size_t resident_bytes,
+                                      std::size_t min_level_bytes, bool vram_ok,
+                                      long long env_low_water_mb) noexcept {
+  if (evict_mode == 0 || resident_bytes == 0) {
+    return false;
+  }
+  if (evict_mode >= 2) {
+    return true;
+  }
+  if (vram_ok && total_bytes > 0) {
+    const std::size_t low_water = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+    return free_bytes < low_water;
+  }
+  return resident_bytes >= min_level_bytes;
+}
+
+bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  std::size_t fb = 0, tb = 0;
+  if (!cuda_pin_runtime().query_vram_free(fb, tb)) {
+    return false;
+  }
+  std::size_t expected_tot = 0;
+  if (g_initial_vram_total_bytes.compare_exchange_strong(expected_tot, tb,
+                                                         std::memory_order_acq_rel)) {
+    g_initial_vram_free_bytes.store(fb, std::memory_order_release);
+  }
+  if (free_bytes != nullptr) {
+    *free_bytes = fb;
+  }
+  if (total_bytes != nullptr) {
+    *total_bytes = tb;
+  }
+  return true;
+#else
+  if (free_bytes != nullptr) {
+    *free_bytes = 0;
+  }
+  if (total_bytes != nullptr) {
+    *total_bytes = 0;
+  }
+  return false;
+#endif
+}
+
+void record_pressure_eviction(std::size_t evicted_bytes) noexcept {
+  if (evicted_bytes == 0) {
+    return;
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.pressure_eviction_count.fetch_add(1, std::memory_order_relaxed);
+  st.pressure_eviction_bytes.fetch_add(static_cast<std::uint64_t>(evicted_bytes),
+                                       std::memory_order_relaxed);
+}
+
+bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept {
+  if (in.warn_pct_threshold <= 0.0 && !in.final_summary) {
+    return false;
+  }
+  const std::uint64_t win_bytes = in.win_h2d_bytes + in.win_d2h_bytes;
+  const double win_xfer_s = in.win_h2d_s + in.win_d2h_s;
+  const bool pct_hit = (in.warn_pct_threshold > 0.0 && in.window_wall_s > 0.0 &&
+                        win_bytes >= kMiB &&
+                        (100.0 * win_xfer_s / in.window_wall_s) >= in.warn_pct_threshold);
+  const std::size_t usable_vram =
+      (in.vram_info_valid && in.vram_initial_free_bytes > 0)
+          ? in.vram_initial_free_bytes
+          : (in.vram_info_valid ? in.vram_total_bytes : 0);
+  const bool churn_hit = (usable_vram > 0 && win_bytes > 2u * static_cast<std::uint64_t>(usable_vram) &&
+                          in.win_evictions > 0);
+  const bool uvm_hit = (in.win_managed_fallbacks > 0);
+  return pct_hit || churn_hit || uvm_hit;
+}
+
+bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
+                              std::size_t buf_size) noexcept {
+  if (buf == nullptr || buf_size == 0) {
+    return false;
+  }
+  constexpr double kInvMiB = 1.0 / static_cast<double>(kMiB);
+  constexpr double kInvGB = 1.0e-9;
+
+  const std::uint64_t dev_tot = in.cum.dev_pool_hits + in.cum.dev_pool_misses;
+  const double dev_hit_pct =
+      (dev_tot > 0)
+          ? (100.0 * static_cast<double>(in.cum.dev_pool_hits) / static_cast<double>(dev_tot))
+          : 0.0;
+  const double win_xfer_s = in.win_h2d_s + in.win_d2h_s;
+  const double xfer_pct =
+      (in.window_wall_s > 0.0) ? (100.0 * win_xfer_s / in.window_wall_s) : 0.0;
+  const double est_slowdown =
+      (in.window_wall_s > 0.0)
+          ? (1.0 / std::max(1.0 - win_xfer_s / in.window_wall_s, 0.05))
+          : 1.0;
+  const double win_h2d_gbs =
+      (in.win_h2d_s > 0.0) ? (static_cast<double>(in.win_h2d_bytes) * kInvGB / in.win_h2d_s) : 0.0;
+  const double win_d2h_gbs =
+      (in.win_d2h_s > 0.0) ? (static_cast<double>(in.win_d2h_bytes) * kInvGB / in.win_d2h_s) : 0.0;
+
+  // Identify top 3 swapping field groups in this window.
+  struct GrpEntry {
+    std::size_t idx = 0;
+    std::uint64_t total_bytes = 0;
+    std::uint64_t h2d_bytes = 0;
+    std::uint64_t d2h_bytes = 0;
+    std::uint64_t calls = 0;
+  };
+  std::array<GrpEntry, kNumTransferGroups> ranked{};
+  for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
+    ranked[g] = {g, in.win_groups[g].h2d_bytes + in.win_groups[g].d2h_bytes,
+                 in.win_groups[g].h2d_bytes, in.win_groups[g].d2h_bytes,
+                 in.win_groups[g].h2d_calls + in.win_groups[g].d2h_calls};
+  }
+  std::sort(ranked.begin(), ranked.end(), [](const GrpEntry &a, const GrpEntry &b) {
+    return a.total_bytes > b.total_bytes;
+  });
+
+  char top_grp_buf[256];
+  std::size_t tg_off = 0;
+  top_grp_buf[0] = '\0';
+  for (int k = 0; k < 3; ++k) {
+    if (ranked[k].total_bytes == 0 || tg_off >= sizeof(top_grp_buf)) {
+      break;
+    }
+    const int n = std::snprintf(
+        top_grp_buf + tg_off, sizeof(top_grp_buf) - tg_off,
+        "%s%s(%.1f MiB, %llu calls)", (k > 0) ? ", " : "", kTransferGroupNames[ranked[k].idx],
+        static_cast<double>(ranked[k].total_bytes) * kInvMiB,
+        static_cast<unsigned long long>(ranked[k].calls));
+    if (n <= 0) {
+      break;
+    }
+    tg_off += std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(top_grp_buf) - tg_off - 1);
+  }
+  if (tg_off == 0) {
+    std::snprintf(top_grp_buf, sizeof(top_grp_buf), "none");
+  }
+
+  const std::size_t os_reserved =
+      (in.vram_info_valid && in.vram_initial_free_bytes > 0 &&
+       in.vram_total_bytes >= in.vram_initial_free_bytes)
+          ? (in.vram_total_bytes - in.vram_initial_free_bytes)
+          : 0;
+  const char *tag = in.final_summary ? "FINAL" : "WINDOW";
+  std::size_t off = 0;
+  auto append = [&](const char *fmt, ...) {
+    if (off >= buf_size) {
+      return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    const int n = std::vsnprintf(buf + off, buf_size - off, fmt, args);
+    va_end(args);
+    if (n > 0) {
+      off += std::min<std::size_t>(static_cast<std::size_t>(n), buf_size - off - 1);
+    }
+  };
+
+  append(
+      "[OMP_GPU_WARN] Rank %d excessive host-device swapping detected (%s, wall=%.3f s):\n",
+      in.mpi_rank, tag, in.window_wall_s);
+  if (in.vram_info_valid) {
+    append(
+        "  [1/3 Memory] VRAM total=%.1f MiB, free=%.1f MiB, os/display_reserved=%.1f MiB | "
+        "DevPool live=%.1f MiB, cached=%.1f MiB, peak=%.1f MiB (%.1f%% hit) | "
+        "ManagedFallback=%llu (%.1f MiB)\n",
+        static_cast<double>(in.vram_total_bytes) * kInvMiB,
+        static_cast<double>(in.vram_free_bytes) * kInvMiB,
+        static_cast<double>(os_reserved) * kInvMiB,
+        static_cast<double>(in.cum.dev_live_bytes) * kInvMiB,
+        static_cast<double>(in.cum.dev_cached_bytes) * kInvMiB,
+        static_cast<double>(in.cum.dev_peak_bytes) * kInvMiB, dev_hit_pct,
+        static_cast<unsigned long long>(in.cum.dev_managed_fallbacks),
+        static_cast<double>(in.cum.dev_managed_fallback_bytes) * kInvMiB);
+  } else {
+    append(
+        "  [1/3 Memory] VRAM info unavailable | "
+        "DevPool live=%.1f MiB, cached=%.1f MiB, peak=%.1f MiB (%.1f%% hit) | "
+        "ManagedFallback=%llu (%.1f MiB)\n",
+        static_cast<double>(in.cum.dev_live_bytes) * kInvMiB,
+        static_cast<double>(in.cum.dev_cached_bytes) * kInvMiB,
+        static_cast<double>(in.cum.dev_peak_bytes) * kInvMiB, dev_hit_pct,
+        static_cast<unsigned long long>(in.cum.dev_managed_fallbacks),
+        static_cast<double>(in.cum.dev_managed_fallback_bytes) * kInvMiB);
+  }
+  if (in.host_mem_valid) {
+    append(
+        "               HostPool live=%.1f MiB, peak=%.1f MiB | PinnedHost peak=%.1f MiB | "
+        "NodeRAM used=%.1f / %.1f MiB (avail=%.1f MiB)\n",
+        static_cast<double>(in.cum.host_live_bytes) * kInvMiB,
+        static_cast<double>(in.cum.host_peak_bytes) * kInvMiB,
+        static_cast<double>(in.cum.host_pinned_peak_bytes) * kInvMiB,
+        static_cast<double>(in.host_total_bytes - in.host_avail_bytes) * kInvMiB,
+        static_cast<double>(in.host_total_bytes) * kInvMiB,
+        static_cast<double>(in.host_avail_bytes) * kInvMiB);
+  } else {
+    append(
+        "               HostPool live=%.1f MiB, peak=%.1f MiB | PinnedHost peak=%.1f MiB\n",
+        static_cast<double>(in.cum.host_live_bytes) * kInvMiB,
+        static_cast<double>(in.cum.host_peak_bytes) * kInvMiB,
+        static_cast<double>(in.cum.host_pinned_peak_bytes) * kInvMiB);
+  }
+  append(
+      "  [2/3 Traffic] Window H2D=%.2f MiB (%llu calls, %.1f ms, %.2f GB/s) | "
+      "D2H=%.2f MiB (%llu calls, %.1f ms, %.2f GB/s) | Evictions=%llu (%.1f MiB)\n",
+      static_cast<double>(in.win_h2d_bytes) * kInvMiB,
+      static_cast<unsigned long long>(in.win_h2d_calls), in.win_h2d_s * 1e3, win_h2d_gbs,
+      static_cast<double>(in.win_d2h_bytes) * kInvMiB,
+      static_cast<unsigned long long>(in.win_d2h_calls), in.win_d2h_s * 1e3, win_d2h_gbs,
+      static_cast<unsigned long long>(in.win_evictions),
+      static_cast<double>(in.win_evict_bytes) * kInvMiB);
+  append(
+      "                Cumulative H2D=%.2f MiB (%llu calls) | D2H=%.2f MiB (%llu calls) | "
+      "TopGroups: %s\n",
+      static_cast<double>(in.cum.h2d_bytes) * kInvMiB,
+      static_cast<unsigned long long>(in.cum.h2d_calls),
+      static_cast<double>(in.cum.d2h_bytes) * kInvMiB,
+      static_cast<unsigned long long>(in.cum.d2h_calls), top_grp_buf);
+  append(
+      "  [3/3 Impact] PCIe share=%.1f%% (threshold=%.1f%%), est_slowdown=%.2fx%s. "
+      "Remediation: add GPUs/MPI ranks, or tune ENZO_VRAM_HEADROOM_MB / ENZO_EVICT_LOW_WATER_MB.\n",
+      xfer_pct, in.warn_pct_threshold, est_slowdown,
+      (in.win_managed_fallbacks > 0) ? " (+ UVM page-fault amplification)" : "");
+  return off > 0;
+}
+
+bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_rank) noexcept {
+  if (!enzo::target::gpu_active() && !final_summary) {
+    return false;
+  }
+  const PoolStats cur = stats();
+  SwapMonitorState &ms = swap_monitor_state();
+  SwapWarningInputs in;
+  in.mpi_rank = mpi_rank;
+  in.final_summary = final_summary;
+  in.window_wall_s = window_wall_s;
+  in.warn_pct_threshold = swap_warn_pct_threshold();
+  in.cum = cur;
+
+  {
+    std::lock_guard<std::mutex> lock(ms.mtx);
+    if (final_summary) {
+      in.win_h2d_bytes = cur.h2d_bytes;
+      in.win_h2d_calls = cur.h2d_calls;
+      in.win_h2d_s = cur.h2d_time_s;
+      in.win_d2h_bytes = cur.d2h_bytes;
+      in.win_d2h_calls = cur.d2h_calls;
+      in.win_d2h_s = cur.d2h_time_s;
+      in.win_evictions = cur.pressure_eviction_count;
+      in.win_evict_bytes = cur.pressure_eviction_bytes;
+      in.win_managed_fallbacks = cur.dev_managed_fallbacks;
+      in.win_groups = cur.groups;
+    } else {
+      in.win_h2d_bytes = cur.h2d_bytes - ms.prev_h2d_bytes;
+      in.win_h2d_calls = cur.h2d_calls - ms.prev_h2d_calls;
+      in.win_h2d_s = std::max(0.0, cur.h2d_time_s - ms.prev_h2d_s);
+      in.win_d2h_bytes = cur.d2h_bytes - ms.prev_d2h_bytes;
+      in.win_d2h_calls = cur.d2h_calls - ms.prev_d2h_calls;
+      in.win_d2h_s = std::max(0.0, cur.d2h_time_s - ms.prev_d2h_s);
+      in.win_evictions = cur.pressure_eviction_count - ms.prev_evictions;
+      in.win_evict_bytes = cur.pressure_eviction_bytes - ms.prev_evict_bytes;
+      in.win_managed_fallbacks = cur.dev_managed_fallbacks - ms.prev_managed_fallbacks;
+      for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
+        in.win_groups[g].h2d_bytes = cur.groups[g].h2d_bytes - ms.prev_groups[g].h2d_bytes;
+        in.win_groups[g].h2d_calls = cur.groups[g].h2d_calls - ms.prev_groups[g].h2d_calls;
+        in.win_groups[g].d2h_bytes = cur.groups[g].d2h_bytes - ms.prev_groups[g].d2h_bytes;
+        in.win_groups[g].d2h_calls = cur.groups[g].d2h_calls - ms.prev_groups[g].d2h_calls;
+      }
+      ms.prev_h2d_bytes = cur.h2d_bytes;
+      ms.prev_h2d_calls = cur.h2d_calls;
+      ms.prev_h2d_s = cur.h2d_time_s;
+      ms.prev_d2h_bytes = cur.d2h_bytes;
+      ms.prev_d2h_calls = cur.d2h_calls;
+      ms.prev_d2h_s = cur.d2h_time_s;
+      ms.prev_evictions = cur.pressure_eviction_count;
+      ms.prev_evict_bytes = cur.pressure_eviction_bytes;
+      ms.prev_managed_fallbacks = cur.dev_managed_fallbacks;
+      ms.prev_groups = cur.groups;
+    }
+  }
+
+  std::size_t vfree = 0, vtot = 0;
+  in.vram_info_valid = query_vram_info(&vfree, &vtot);
+  in.vram_free_bytes = vfree;
+  in.vram_total_bytes = vtot;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+  in.vram_initial_free_bytes = g_initial_vram_free_bytes.load(std::memory_order_acquire);
+#endif
+  in.host_mem_valid = read_host_meminfo(in.host_total_bytes, in.host_avail_bytes);
+
+  if (!should_emit_swap_warning(in)) {
+    return false;
+  }
+
+  if (!final_summary) {
+    const double min_interval = swap_warn_interval_s();
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(ms.mtx);
+    if (ms.has_emitted_mid_run && min_interval > 0.0) {
+      const double elapsed =
+          std::chrono::duration<double>(now - ms.last_warn_tp).count();
+      if (elapsed < min_interval) {
+        return false;
+      }
+    }
+    ms.has_emitted_mid_run = true;
+    ms.last_warn_tp = now;
+  }
+
+  char buf[2048];
+  if (format_vram_swap_warning(in, buf, sizeof(buf))) {
+    std::fputs(buf, stderr);
+    std::fflush(stderr);
+    return true;
+  }
+  return false;
 }
 
 void reset_stats() noexcept {
@@ -787,11 +1272,29 @@ void reset_stats() noexcept {
                                  std::memory_order_relaxed);
   s.host_pin_registrations.store(0, std::memory_order_relaxed);
   s.dev_managed_fallbacks.store(0, std::memory_order_relaxed);
+  s.dev_managed_fallback_bytes.store(0, std::memory_order_relaxed);
+  s.pressure_eviction_count.store(0, std::memory_order_relaxed);
+  s.pressure_eviction_bytes.store(0, std::memory_order_relaxed);
   for (std::size_t g = 0; g < kNumTransferGroups; ++g) {
     s.groups[g].h2d_bytes.store(0, std::memory_order_relaxed);
     s.groups[g].h2d_calls.store(0, std::memory_order_relaxed);
     s.groups[g].d2h_bytes.store(0, std::memory_order_relaxed);
     s.groups[g].d2h_calls.store(0, std::memory_order_relaxed);
+  }
+  {
+    SwapMonitorState &ms = swap_monitor_state();
+    std::lock_guard<std::mutex> lock(ms.mtx);
+    ms.prev_h2d_bytes = 0;
+    ms.prev_h2d_calls = 0;
+    ms.prev_h2d_s = 0.0;
+    ms.prev_d2h_bytes = 0;
+    ms.prev_d2h_calls = 0;
+    ms.prev_d2h_s = 0.0;
+    ms.prev_evictions = 0;
+    ms.prev_evict_bytes = 0;
+    ms.prev_managed_fallbacks = 0;
+    ms.prev_groups = {};
+    ms.has_emitted_mid_run = false;
   }
 }
 
@@ -866,6 +1369,9 @@ void print_transfer_report(double total_wall_s) noexcept {
     }
   }
   std::fflush(stdout);
+  if (total_wall_s > 0.0) {
+    (void)check_vram_swap_warning(total_wall_s, /*final_summary=*/true, 0);
+  }
 }
 
 std::size_t round_up_pool_bin(std::size_t bytes) noexcept {
@@ -1137,7 +1643,10 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     d_ptr = cuda_pin_runtime().alloc_managed(bin);
     if (d_ptr != nullptr) {
       is_managed = true;
-      atomic_stats().dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+      AtomicPoolStats &st_m = atomic_stats();
+      st_m.dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+      st_m.dev_managed_fallback_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                                std::memory_order_relaxed);
     }
   }
 #endif
@@ -1157,7 +1666,10 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       d_ptr = cuda_pin_runtime().alloc_managed(bin);
       if (d_ptr != nullptr) {
         is_managed = true;
-        atomic_stats().dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        AtomicPoolStats &st_m = atomic_stats();
+        st_m.dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        st_m.dev_managed_fallback_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                                  std::memory_order_relaxed);
       }
     }
 #endif
@@ -1265,6 +1777,10 @@ bool warmup_device() noexcept {
 #pragma omp target map(from : probe_ok) device(dev)
   {
     probe_ok = 1;
+  }
+  if (probe_ok == 1) {
+    std::size_t fb = 0, tb = 0;
+    (void)query_vram_info(&fb, &tb);
   }
   return probe_ok == 1;
 #else

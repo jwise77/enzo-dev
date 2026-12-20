@@ -52,6 +52,7 @@ struct fluxes {
 
 void InitializeFluxes(fluxes *Fluxes);
 void DeleteFluxes(fluxes *Fluxes);
+bool ReleaseLevelFluxArena(fluxes ***SubgridFluxesEstimate);
 void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, bool prefer_device);
 void RequireFluxesOnDevice(fluxes *Fluxes, int rank, int nfields, enzo::target::AccessMode mode);
 void RequireFluxesOnHost(fluxes *Fluxes, enzo::target::AccessMode mode);

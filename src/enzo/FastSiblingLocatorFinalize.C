@@ -60,6 +60,16 @@ int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh) {
   /* Delete the mesh itself. */
 
   delete[] Mesh->HeadOfChain;
+  delete[] Mesh->ChainOffsets;
+  delete[] Mesh->ChainGrids;
+  delete[] Mesh->OutsideGrids;
+  Mesh->HeadOfChain = NULL;
+  Mesh->OutsideMesh = NULL;
+  Mesh->ChainOffsets = NULL;
+  Mesh->ChainGrids = NULL;
+  Mesh->OutsideGrids = NULL;
+  Mesh->OutsideCount = 0;
+  Mesh->MeshSize = 0;
 
   return SUCCESS;
 }
