@@ -97,6 +97,23 @@ option(ENZO_BUILD_TOOLS "Build auxiliary Enzo tools (inits, enzohop, ring, anyl,
 option(ENZO_UNITY_BUILD "Enable CMake unity builds for faster clean C++ compiles" OFF)
 set(ENZO_UNITY_BUILD_BATCH_SIZE 16 CACHE STRING "Unity build batch size for C++ sources")
 
+# Cross-language GNU LTO Fortran ABI type-mismatch checking
+if (ENZO_CHECK_FORTRAN_ABI)
+    if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+        message(FATAL_ERROR
+            "ENZO_CHECK_FORTRAN_ABI=ON requires GNU C++ (g++) and Fortran (gfortran) compilers.")
+    endif()
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -flto=auto")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -flto=auto")
+    set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -flto=auto")
+    add_link_options(-flto=auto -Wlto-type-mismatch -Werror=lto-type-mismatch)
+    if (ENZO_ENABLE_PCH)
+        set(ENZO_ENABLE_PCH OFF)
+        message(STATUS "ENZO_CHECK_FORTRAN_ABI=ON: disabling PCH for GCC LTO compatibility")
+    endif()
+    message(STATUS "Cross-language Fortran ABI LTO checking enabled (-flto=auto -Werror=lto-type-mismatch)")
+endif()
+
 function(enzo_enable_cxx_pch target pch_file)
     if (NOT ENZO_ENABLE_PCH OR CMAKE_CXX_COMPILER MATCHES "nvcc")
         return()
@@ -162,8 +179,10 @@ elseif (DEFINED CMAKE_CXX_COMPILER_LAUNCHER
 endif()
 
 # Auto-select a fast linker (mold -> lld -> gold) on non-Apple Unix platforms
-# when no explicit -fuse-ld= flag was provided and OpenMP target offloading is inactive.
+# when no explicit -fuse-ld= flag was provided, OpenMP target offloading is inactive,
+# and GCC LTO Fortran ABI checking is inactive (lld/mold do not support GCC GIMPLE LTO).
 if (ENZO_USE_FAST_LINKER AND UNIX AND NOT APPLE AND NOT ENZO_OMP_OFFLOAD
+    AND NOT ENZO_CHECK_FORTRAN_ABI
     AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-fuse-ld=")
     include(CheckLinkerFlag)
     foreach(_enzo_ld IN ITEMS mold lld gold)

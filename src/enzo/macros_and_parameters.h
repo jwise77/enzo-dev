@@ -33,8 +33,6 @@
 
 using enzo::Coord;
 using enzo::Real;
-using Eint = enzo::Int;
-using Euint = enzo::UInt;
 using PINT = enzo::ParticleID;
 using FLOAT = enzo::Coord;
 

@@ -30,7 +30,7 @@ Eint StarParticlePopIII_IMFInitialize(void);
 Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
+PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
                                   Eint TotalStarParticleCountPrevious[]);
 

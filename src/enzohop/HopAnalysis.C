@@ -254,7 +254,7 @@ int main(int argc, char *argv[]) {
   /* Initialize Particle List info */
 
   ListOfParticles *ListOfParticlesHead[NUM_PARTICLE_TYPES];
-  Eint TotalNumberOfParticles[NUM_PARTICLE_TYPES];
+  PINT TotalNumberOfParticles[NUM_PARTICLE_TYPES];
   for (i = 0; i < NUM_PARTICLE_TYPES; i++) {
     ListOfParticlesHead[i] = NULL;
     TotalNumberOfParticles[i] = 0;

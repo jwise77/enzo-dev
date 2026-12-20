@@ -44,7 +44,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
   Eint dim;
 
   Eint component_rank_attr;
-  Eint component_size_attr;
+  std::int64_t component_size_attr;
   Eint field_rank_attr;
   Eint field_dims_attr[3];
 
@@ -123,10 +123,10 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
   }
 
   if (io_log)
-    enzo::print(log, "  Grid Elements {}\n", (Eint)dimm);
+    enzo::print(log, "  Grid Elements {}\n", (unsigned long long)dimm);
 
   component_rank_attr = Npart;
-  component_size_attr = dimm;
+  component_size_attr = static_cast<std::int64_t>(dimm);
 
   field_rank_attr = Rank;
 
@@ -163,21 +163,8 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
  
   */
 
-  Eint ll = sizeof(Eint);
-
-  switch (ll) {
-    case 4:
-      int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
-      int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
-      break;
-    case 8:
-      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
-      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
-      break;
-    default:
-      int_mem_type_id = enzo::hdf5_mem_type<std::int64_t>();
-      int_file_type_id = enzo::hdf5_file_type<std::int64_t>();
-  }
+  int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
+  int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
 
   // If Rank = 3, chunk in planes of Y*Z
 
@@ -274,12 +261,13 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
       enzo::print(log, "H5Screate_simple: {}\n", (long)attr_dsp_id);
     assert(attr_dsp_id != HDF_FAIL);
 
-    attr_id = H5Acreate(dset_id, "Component_Size", int_file_type_id, attr_dsp_id, H5P_DEFAULT);
+    attr_id = H5Acreate(dset_id, "Component_Size", enzo::hdf5_file_type<std::int64_t>(),
+                        attr_dsp_id, H5P_DEFAULT);
     if (io_log)
       enzo::print(log, "H5Acreate: {}\n", (long)attr_id);
     assert(attr_id != HDF_FAIL);
 
-    h5_status = H5Awrite(attr_id, int_mem_type_id, &component_size_attr);
+    h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<std::int64_t>(), &component_size_attr);
     if (io_log)
       enzo::print(log, "H5Awrite: {}\n", h5_status);
     assert(h5_status != HDF_FAIL);

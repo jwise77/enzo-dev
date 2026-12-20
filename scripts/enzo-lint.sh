@@ -5,6 +5,7 @@
 #   scripts/enzo-lint.sh format-check [--lang all|cpp|fortran] [--all | --base <ref>] [--optional] [-j <jobs>]
 #   scripts/enzo-lint.sh lint         [--lang all|cpp|fortran] [--tool auto|clang-tidy|cpplint|fortitude]
 #                                     [--build-dir <dir>] [--all | --base <ref>] [--optional] [-j <jobs>]
+#   scripts/enzo-lint.sh fortran-abi  [--optional] [-j <jobs>]
 
 set -euo pipefail
 
@@ -19,12 +20,14 @@ Usage:
   scripts/enzo-lint.sh format-check [--lang all|cpp|fortran] [--all | --base <ref>] [--optional] [-j <jobs>]
   scripts/enzo-lint.sh lint         [--lang all|cpp|fortran] [--tool auto|clang-tidy|cpplint|fortitude]
                                     [--build-dir <dir>] [--all | --base <ref>] [--optional] [-j <jobs>]
+  scripts/enzo-lint.sh fortran-abi  [--optional] [-j <jobs>]
 
 Subcommands:
   format        Format matching sources in-place (clang-format, fprettify, findent).
   format-check  Verify formatting without modifying files.
   lint          Run C/C++ linters (clang-tidy preferred, cpplint fallback) and/or
-                Fortran linter (fortitude on free-form .F90/.f90).
+                Fortran linter (fortitude on free-form .F90/.f90) + Fortran ABI check.
+  fortran-abi   Verify C++ FORTRAN_NAME(...) declarations against gfortran -fc-prototypes-external.
 
 Options:
   --lang <name>         Target language scope: all (default), cpp, or fortran.
@@ -108,7 +111,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "${SUBCMD}" in
-    format|format-check|lint) ;;
+    format|format-check|lint|fortran-abi) ;;
     *)
         echo "Error: Unknown subcommand '${SUBCMD}'" >&2
         usage >&2
@@ -297,7 +300,7 @@ if [ "${LANG_SCOPE}" = "all" ] || [ "${LANG_SCOPE}" = "fortran" ]; then
     mapfile -t F77_FILES < <(filter_files_by_ignore "${RAW_LIST}" "${REPO_ROOT}/.fortran-format-ignore" ".F,.f")
 fi
 
-if [ ${#CPP_FILES[@]} -eq 0 ] && [ ${#F90_FILES[@]} -eq 0 ] && [ ${#F77_FILES[@]} -eq 0 ]; then
+if [ "${SUBCMD}" != "fortran-abi" ] && [ ${#CPP_FILES[@]} -eq 0 ] && [ ${#F90_FILES[@]} -eq 0 ] && [ ${#F77_FILES[@]} -eq 0 ]; then
     echo "No matching source files to process."
     exit 0
 fi
@@ -871,7 +874,7 @@ def check_one(path):
         pp = subprocess.run(
             [
                 gfortran_bin, "-E", "-cpp", "-P",
-                "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8", "-DLARGE_INTS", "-DCONFIG_PINT_8",
+                "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
                 f'-DENZO_FORTRAN_FILE="{os.path.basename(path)}"',
                 "-Isrc/enzo", "-Isrc/inits", path,
             ],
@@ -917,10 +920,318 @@ print(f"Done (fortitude: {len(f90_files)} free-form Fortran files clean).")
 PY
 }
 
+run_fortran_abi() {
+    local gfortran_bin=""
+    if command -v gfortran >/dev/null 2>&1; then
+        gfortran_bin="$(command -v gfortran)"
+    fi
+    if [ -z "${gfortran_bin}" ]; then
+        if [ "${OPTIONAL}" -eq 1 ]; then
+            echo "gfortran not found; skipping fortran-abi check."
+            return 0
+        fi
+        echo "Error: gfortran not found on PATH." >&2
+        return 1
+    fi
+
+    echo "Checking C++ <-> Fortran ABI prototypes via gfortran -fc-prototypes-external (jobs: ${NJOBS})..."
+    python3 - "${gfortran_bin}" "${REPO_ROOT}" "${NJOBS}" <<'PY'
+import concurrent.futures
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+
+gfortran_bin = sys.argv[1]
+repo_root = sys.argv[2]
+njobs = int(sys.argv[3])
+
+ignore_file = os.path.join(repo_root, ".fortran-format-ignore")
+ignore_pats = []
+if os.path.isfile(ignore_file):
+    with open(ignore_file, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                ignore_pats.append(line.rstrip("/"))
+
+def is_ignored(relpath):
+    base = os.path.basename(relpath)
+    for pat in ignore_pats:
+        if fnmatch.fnmatch(relpath, pat) or fnmatch.fnmatch(base, pat):
+            return True
+        if pat.endswith("/*") and relpath.startswith(pat[:-1]):
+            return True
+    return False
+
+fort_exts = (".F", ".F90", ".f", ".f90")
+cpp_exts = (".C", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp")
+
+fort_files = []
+cpp_files = []
+for root_dir in ("src/enzo", "src/inits", "tests/unit"):
+    abs_root = os.path.join(repo_root, root_dir)
+    if not os.path.isdir(abs_root):
+        continue
+    for cur, _, fnames in os.walk(abs_root):
+        for fn in fnames:
+            rel = os.path.relpath(os.path.join(cur, fn), repo_root).replace(os.sep, "/")
+            if fn.endswith(fort_exts):
+                if not is_ignored(rel):
+                    fort_files.append(rel)
+            elif fn.endswith(cpp_exts):
+                cpp_files.append(rel)
+
+fort_files.sort()
+cpp_files.sort()
+
+# Extract external procedure definitions defined inside each Fortran file
+def_re = re.compile(r"^\s*(?:subroutine|function|(?:integer|real|logical|complex|double\s+precision|character|R_PREC|P_PREC|PINT_PREC)[^!\n]*\bfunction)\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", re.IGNORECASE | re.MULTILINE)
+proto_re = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_\s\*]*?)\s+([a-zA-Z_][a-zA-Z0-9_]*)_\s*\(([^)]*)\)\s*;", re.MULTILINE)
+
+def norm_type(tok):
+    s = tok.strip()
+    # Remove parameter name and array dimensions
+    s = re.sub(r"\s+", " ", s)
+    # Strip trailing identifier or array declarator
+    is_ptr = False
+    if "[" in s:
+        is_ptr = True
+        s = re.sub(r"\[[^\]]*\]", "", s).strip()
+    # Strip trailing parameter name (not a type keyword)
+    type_keywords = {
+        "void", "int", "unsigned", "signed", "short", "long", "char", "float", "double",
+        "bool", "const", "volatile", "restrict", "size_t", "std::size_t", "std::int32_t",
+        "std::int64_t", "std::uint32_t", "std::uint64_t", "int32_t", "int64_t", "uint32_t",
+        "uint64_t", "Real", "Coord", "FLOAT", "FortranCoord", "PINT", "enzo::Real",
+        "enzo::Coord", "enzo::ParticleID", "CFI_cdesc_t", "__GFORTRAN_FLOAT_COMPLEX",
+        "__GFORTRAN_DOUBLE_COMPLEX", "__GFORTRAN_LONG_DOUBLE_COMPLEX", "complex",
+        "std::complex<float>", "std::complex<double>", "std::complex<long double>",
+        "float _Complex", "double _Complex", "long double _Complex", "ftnlen", "char*",
+        "Eint", "Euint", "enzo::Int", "enzo::UInt", "int*", "double*", "float*",
+    }
+    if "*" in s:
+        is_ptr = True
+    # Split off trailing name if present
+    s_no_ptr = s.replace("*", " * ")
+    parts = [p for p in s_no_ptr.split() if p]
+    if parts and parts[-1] not in ("*", "const", "volatile", "restrict") and parts[-1] not in type_keywords:
+        if len(parts) >= 2:
+            parts = parts[:-1]
+    s = " ".join(parts)
+    if "*" in s:
+        is_ptr = True
+    # Remove qualifiers and pointer stars
+    s = re.sub(r"\b(const|volatile|restrict)\b", "", s)
+    s = s.replace("*", " ")
+    s = re.sub(r"\s+", " ", s).strip()
+
+    # Canonicalize scalar type
+    mapping = {
+        "void": "void",
+        "int": "int32",
+        "signed int": "int32",
+        "unsigned": "uint32",
+        "unsigned int": "uint32",
+        "std::int32_t": "int32",
+        "int32_t": "int32",
+        "std::uint32_t": "uint32",
+        "uint32_t": "uint32",
+        "std::int64_t": "int64",
+        "int64_t": "int64",
+        "std::uint64_t": "uint64",
+        "uint64_t": "uint64",
+        "long": "int64",
+        "long int": "int64",
+        "long long": "int64",
+        "long long int": "int64",
+        "unsigned long": "uint64",
+        "unsigned long long": "uint64",
+        "size_t": "size_t",
+        "std::size_t": "size_t",
+        "ftnlen": "size_t",
+        "char": "char",
+        "bool": "bool",
+        "float": "float32",
+        "double": "float64",
+        "long double": "float128",
+        "Real": "float64",
+        "enzo::Real": "float64",
+        "Coord": "float64",
+        "FLOAT": "float64",
+        "FortranCoord": "float64",
+        "enzo::Coord": "float64",
+        "PINT": "int64",
+        "enzo::ParticleID": "int64",
+        "CFI_cdesc_t": "char_desc",
+        "__GFORTRAN_FLOAT_COMPLEX": "complex64",
+        "std::complex<float>": "complex64",
+        "float _Complex": "complex64",
+        "__GFORTRAN_DOUBLE_COMPLEX": "complex128",
+        "std::complex<double>": "complex128",
+        "double _Complex": "complex128",
+        "__GFORTRAN_LONG_DOUBLE_COMPLEX": "complex256",
+        "std::complex<long double>": "complex256",
+        "long double _Complex": "complex256",
+    }
+    base = mapping.get(s, f"raw:{s}")
+    if base == "void" and is_ptr:
+        return "void*"
+    if base == "char" and is_ptr:
+        return "char*"
+    if base == "char_desc":
+        return "char*"
+    return f"{base}*" if is_ptr else base
+
+def split_args(arg_str):
+    s = arg_str.strip()
+    if not s or s == "void":
+        return []
+    args = []
+    cur = []
+    depth = 0
+    for ch in s:
+        if ch in "(<[":
+            depth += 1
+        elif ch in ")>]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            args.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        args.append("".join(cur).strip())
+    return args
+
+def inspect_fortran(relpath):
+    res = subprocess.run(
+        [
+            gfortran_bin, "-cpp", "-fsyntax-only", "-fc-prototypes-external",
+            "-fno-second-underscore", "-ffixed-line-length-none", "-ffree-line-length-none",
+            "-std=legacy", "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
+            "-DUSE_MPI", "-DUSE_HDF5_GROUPS", "-DTRANSFER", "-DSAB",
+            "-Isrc/enzo", "-Isrc/inits",
+            relpath,
+        ],
+        cwd=repo_root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode != 0:
+        return relpath, {}, f"gfortran -fc-prototypes-external failed: {res.stderr.strip()}"
+    protos = {}
+    for m in proto_re.finditer(res.stdout):
+        ret_raw, sym, args_raw = m.group(1), m.group(2).lower(), m.group(3)
+        ret = norm_type(ret_raw)
+        args = [norm_type(a) for a in split_args(args_raw)]
+        protos[sym] = (ret, args, relpath)
+    return relpath, protos, ""
+
+fort_protos = {}
+fort_errors = []
+with concurrent.futures.ThreadPoolExecutor(max_workers=njobs) as pool:
+    for relpath, protos, err in pool.map(inspect_fortran, fort_files):
+        if err:
+            fort_errors.append((relpath, err))
+        for sym, info in protos.items():
+            # Keep first definition; skip external helper duplicates like f_error
+            if sym not in fort_protos:
+                fort_protos[sym] = info
+
+if fort_errors:
+    for rel, err in fort_errors[:10]:
+        print(f"Warning: {rel}: {err}", file=sys.stderr)
+
+# Collect C++ extern "C" FORTRAN_NAME(...) declarations
+cpp_decl_re = re.compile(
+    r"\b([a-zA-Z_][a-zA-Z0-9_\s\*]*?)\s+FORTRAN_NAME\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\)\s*\(([^;{}]*)\)\s*;",
+    re.MULTILINE,
+)
+
+mismatches = []
+checked = 0
+for rel in cpp_files:
+    full = os.path.join(repo_root, rel)
+    try:
+        with open(full, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        continue
+    if "FORTRAN_NAME" not in text:
+        continue
+    # Strip C/C++ comments to avoid matching commented-out declarations
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    for m in cpp_decl_re.finditer(text):
+        ret_raw, sym_raw, args_raw = m.group(1), m.group(2), m.group(3)
+        sym = sym_raw.lower()
+        if sym not in fort_protos:
+            continue
+        checked += 1
+        # Check for trailing return type / extern "C" prefix cleanup
+        ret_clean = re.sub(r'\bextern\s+"C"\b|\bextern\b', "", ret_raw).strip()
+        if not ret_clean:
+            continue
+        cpp_ret = norm_type(ret_clean)
+        cpp_args = [norm_type(a) for a in split_args(args_raw)]
+        fort_ret, fort_args, fort_file = fort_protos[sym]
+        # Ignore benign trailing hidden char length args on Fortran side if C++ omits or passes int/size_t
+        c_cmp = list(cpp_args)
+        f_cmp = list(fort_args)
+        while f_cmp and f_cmp[-1] == "size_t" and (len(f_cmp) > len(c_cmp)):
+            f_cmp.pop()
+        # Normalize char_desc/int64 hidden lengths
+        if cpp_ret != fort_ret:
+            mismatches.append(f"{rel}: {sym} return mismatch: C++={cpp_ret} vs Fortran({fort_file})={fort_ret}")
+            continue
+        if len(c_cmp) != len(f_cmp):
+            mismatches.append(f"{rel}: {sym} arg count mismatch: C++={len(c_cmp)} ({c_cmp}) vs Fortran({fort_file})={len(f_cmp)} ({f_cmp})")
+            continue
+        for idx, (ca, fa) in enumerate(zip(c_cmp, f_cmp), 1):
+            if ca == fa:
+                continue
+            # Allow void* wildcard
+            if ca == "void*" or fa == "void*":
+                continue
+            # Allow size_t / int32 / int64 for trailing hidden char len
+            if fa == "size_t" and ca in ("int32", "int64", "size_t") and idx > f_cmp.count("char*"):
+                continue
+            # Skip unknown raw types unless both sides are known
+            if ca.startswith("raw:") or fa.startswith("raw:"):
+                continue
+            mismatches.append(f"{rel}: {sym} arg #{idx} mismatch: C++={ca} vs Fortran({fort_file})={fa}")
+
+if mismatches:
+    print(f"Fortran ABI check found {len(mismatches)} mismatch(es) across {checked} declaration(s):", file=sys.stderr)
+    for msg in mismatches[:50]:
+        print(f"  {msg}", file=sys.stderr)
+    if len(mismatches) > 50:
+        print(f"  ... and {len(mismatches) - 50} more.", file=sys.stderr)
+    sys.exit(1)
+
+print(f"Done (fortran-abi: {checked} C++ FORTRAN_NAME declaration(s) checked against {len(fort_protos)} Fortran prototype(s), 0 mismatches).")
+PY
+}
+
+if [ "${SUBCMD}" = "fortran-abi" ]; then
+    run_fortran_abi
+    exit $?
+fi
+
 if ! run_cpp_lint; then
     OVERALL_RC=1
 fi
 if ! run_fortran_lint; then
     OVERALL_RC=1
+fi
+if [ "${LANG_SCOPE}" = "all" ] || [ "${LANG_SCOPE}" = "fortran" ]; then
+    if [ "${TOOL}" = "auto" ]; then
+        if ! run_fortran_abi; then
+            OVERALL_RC=1
+        fi
+    fi
 fi
 exit "${OVERALL_RC}"

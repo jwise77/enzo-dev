@@ -48,7 +48,8 @@
 /* function prototypes */
 
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, Eint level);
-Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Eint &FlaggedGrids);
+Eint FindSubgrids(HierarchyEntry *Grid, Eint level, std::int64_t &TotalFlaggedCells,
+                  Eint &FlaggedGrids);
 void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
 Eint ReportMemoryUsage(const char *header = NULL);
 Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level, bool AllLocal);
@@ -131,7 +132,8 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   bool MoveStars = true;
   std::int64_t ncells;
   Eint i, j, k, grids, subgrids, MoveParticles;
-  Eint TotalFlaggedCells, FlaggedGrids;
+  std::int64_t TotalFlaggedCells;
+  Eint FlaggedGrids;
   LevelHierarchyEntry *Temp;
 
   if (_first) {
@@ -536,7 +538,7 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     reduction(+ : TotalFlaggedCells, FlaggedGrids)
 #endif
           for (j = 0; j < grids; j++) {
-            Eint local_cells = 0;
+            std::int64_t local_cells = 0;
             Eint local_grids = 0;
             exc_guard.run([&]() -> Eint {
               return FindSubgrids(GridHierarchyPointer[fs_order[j]], i, local_cells, local_grids);
@@ -549,10 +551,10 @@ Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
           }
         }
       }
-      Eint FlaggedCounts[2] = {TotalFlaggedCells, FlaggedGrids};
+      std::int64_t FlaggedCounts[2] = {TotalFlaggedCells, static_cast<std::int64_t>(FlaggedGrids)};
       CommunicationSumValues(FlaggedCounts, 2);
       TotalFlaggedCells = FlaggedCounts[0];
-      FlaggedGrids = FlaggedCounts[1];
+      FlaggedGrids = static_cast<Eint>(FlaggedCounts[1]);
       if (debug) {
         enzo::print("RebuildHierarchy[{}]: Flagged {}/{} grids. {} flagged cells\n", i,
                     FlaggedGrids, grids, TotalFlaggedCells);

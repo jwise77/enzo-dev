@@ -10,9 +10,27 @@ set(ENZO_MEMORY_POOL_SIZE "100000" CACHE STRING "Memory pool size")
 # Numeric Precisions
 set(ENZO_PRECISION "64" CACHE STRING "Baryon floating point precision (32, 64)")
 set(ENZO_PARTICLES "64" CACHE STRING "Particle position precision (32, 64, 128)")
-set(ENZO_INTEGERS "64" CACHE STRING "Integer size (32, 64)")
-set(ENZO_PARTICLE_IDS "64" CACHE STRING "Particle ID integer size (32, 64)")
 set(ENZO_IO_PRECISION "32" CACHE STRING "IO precision (32, 64)")
+
+# Transitional guards for retired variable-precision integer options
+if (DEFINED ENZO_INTEGERS AND NOT "${ENZO_INTEGERS}" STREQUAL "")
+    if (ENZO_INTEGERS EQUAL 32)
+        message(WARNING "ENZO_INTEGERS is deprecated and ignored; Enzo now permanently uses 32-bit int.")
+    else()
+        message(FATAL_ERROR
+            "ENZO_INTEGERS=${ENZO_INTEGERS} is no longer supported; "
+            "general integers are permanently 32-bit int and particle IDs (PINT) are permanently 64-bit std::int64_t.")
+    endif()
+endif()
+if (DEFINED ENZO_PARTICLE_IDS AND NOT "${ENZO_PARTICLE_IDS}" STREQUAL "")
+    if (ENZO_PARTICLE_IDS EQUAL 64)
+        message(WARNING "ENZO_PARTICLE_IDS is deprecated and ignored; PINT is now permanently 64-bit std::int64_t.")
+    else()
+        message(FATAL_ERROR
+            "ENZO_PARTICLE_IDS=${ENZO_PARTICLE_IDS} is no longer supported; "
+            "particle IDs (PINT) are permanently 64-bit std::int64_t.")
+    endif()
+endif()
 
 # Feature Flags
 option(ENZO_USE_MPI "Enable MPI support" ON)
@@ -52,6 +70,7 @@ option(ENZO_USE_GRACKLE "Enable Grackle chemistry and cooling library" OFF)
 option(ENZO_PERFORMANCE "Enable performance and timing measurements" ON)
 option(ENZO_LOG2ALLOC "Enable power of 2 block size allocations" OFF)
 option(ENZO_USE_UUID "Enable UUID functionality" ON)
+option(ENZO_CHECK_FORTRAN_ABI "Enable cross-language GNU LTO Fortran ABI type-mismatch checking" OFF)
 
 # Assemble preprocessor definitions into global variable ENZO_COMPILE_DEFINITIONS
 set(ENZO_COMPILE_DEFINITIONS
@@ -82,22 +101,6 @@ elseif (ENZO_PARTICLES EQUAL 128)
     list(APPEND ENZO_COMPILE_DEFINITIONS CONFIG_PFLOAT_16)
 else()
     message(FATAL_ERROR "Invalid ENZO_PARTICLES value '${ENZO_PARTICLES}'. Must be 32, 64, or 128.")
-endif()
-
-if (ENZO_INTEGERS EQUAL 32)
-    list(APPEND ENZO_COMPILE_DEFINITIONS SMALL_INTS)
-elseif (ENZO_INTEGERS EQUAL 64)
-    list(APPEND ENZO_COMPILE_DEFINITIONS LARGE_INTS)
-else()
-    message(FATAL_ERROR "Invalid ENZO_INTEGERS value '${ENZO_INTEGERS}'. Must be 32 or 64.")
-endif()
-
-if (ENZO_PARTICLE_IDS EQUAL 32)
-    list(APPEND ENZO_COMPILE_DEFINITIONS CONFIG_PINT_4)
-elseif (ENZO_PARTICLE_IDS EQUAL 64)
-    list(APPEND ENZO_COMPILE_DEFINITIONS CONFIG_PINT_8)
-else()
-    message(FATAL_ERROR "Invalid ENZO_PARTICLE_IDS value '${ENZO_PARTICLE_IDS}'. Must be 32 or 64.")
 endif()
 
 if (ENZO_IO_PRECISION EQUAL 32)

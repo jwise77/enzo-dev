@@ -9,8 +9,7 @@
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
 
-using Eint = enzo::Int;
-using Euint = enzo::UInt;
+using PINT = enzo::ParticleID;
 
 #ifndef NULL
 #define NULL 0

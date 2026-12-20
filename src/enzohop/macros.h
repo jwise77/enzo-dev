@@ -3,6 +3,8 @@
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
 
+using PINT = enzo::ParticleID;
+
 #define SIZE_OF_FLOAT sizeof(float)
 #define SIZE_OF_INT sizeof(int)
 #define MAX_LINE_LENGTH 256

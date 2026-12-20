@@ -220,7 +220,8 @@ void enzo::level::LevelPipeline::InitProtoSubgridFromMask(ProtoSubgrid *ps, cons
 }
 
 bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count,
-                                                         Eint level, Eint &TotalFlaggedCells,
+                                                         Eint level,
+                                                         std::int64_t &TotalFlaggedCells,
                                                          Eint &FlaggedGrids) {
   if (!enzo::target::gpu_active() || count <= 0 || Grids == NULL) {
     return false;

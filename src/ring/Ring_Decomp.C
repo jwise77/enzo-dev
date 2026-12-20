@@ -81,8 +81,8 @@ int main(int argc, char *argv[]) {
   double *outbuff = NULL;
   ;
 
-  Eint dbuff_size;
-  Eint TotalParticleCount;
+  std::int64_t dbuff_size;
+  PINT TotalParticleCount;
   Eint NumberOfParticles;
   Eint ParticleRank;
 
@@ -376,7 +376,7 @@ int main(int argc, char *argv[]) {
     enzo::print(log, "H5Aopen with Name = Component_Size\n");
   assert(attr_id != h5_error);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<PINT>(), &TotalParticleCount);
   if (io_log)
     enzo::print(log, "H5Aread: {}\n", h5_status);
   assert(h5_status != h5_error);
@@ -457,9 +457,9 @@ int main(int argc, char *argv[]) {
   // to keep FakePC % Ncpu = 0
   // Set the xyz values to -1.0 so they are excluded
 
-  Eint FakeParticleCount;
-  Eint Fakes;
-  Eint ParticlesPerCPU;
+  PINT FakeParticleCount;
+  PINT Fakes;
+  PINT ParticlesPerCPU;
   Eint nfake;
 
   if (TotalParticleCount % ncpu == 0) {
@@ -1292,13 +1292,13 @@ int main(int argc, char *argv[]) {
           enzo::print(log, "H5Aclose: {}\n", h5_status);
         assert(h5_status != h5_error);
 
-        attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(),
+        attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<PINT>(),
                             attr_dsp_id, H5P_DEFAULT);
         if (io_log)
           enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
         assert(attr_id != h5_error);
 
-        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
+        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<PINT>(), &TotalParticleCount);
         if (io_log)
           enzo::print(log, "H5Awrite: {}\n", h5_status);
         assert(h5_status != h5_error);
@@ -1721,13 +1721,13 @@ int main(int argc, char *argv[]) {
           enzo::print(log, "H5Aclose: {}\n", h5_status);
         assert(h5_status != h5_error);
 
-        attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(),
+        attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<PINT>(),
                             attr_dsp_id, H5P_DEFAULT);
         if (io_log)
           enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
         assert(attr_id != h5_error);
 
-        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
+        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<PINT>(), &TotalParticleCount);
         if (io_log)
           enzo::print(log, "H5Awrite: {}\n", h5_status);
         assert(h5_status != h5_error);
@@ -2148,13 +2148,13 @@ int main(int argc, char *argv[]) {
         enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert(h5_status != h5_error);
 
-      attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+      attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<PINT>(), attr_dsp_id,
                           H5P_DEFAULT);
       if (io_log)
         enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert(attr_id != h5_error);
 
-      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
+      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<PINT>(), &TotalParticleCount);
       if (io_log)
         enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert(h5_status != h5_error);
@@ -2586,13 +2586,13 @@ int main(int argc, char *argv[]) {
         enzo::print(log, "H5Aclose: {}\n", h5_status);
       assert(h5_status != h5_error);
 
-      attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+      attr_id = H5Acreate(dset_id, "TotalParticleCount", enzo::hdf5_file_type<PINT>(), attr_dsp_id,
                           H5P_DEFAULT);
       if (io_log)
         enzo::print(log, "H5Acreate with Name = TotalParticleCount\n");
       assert(attr_id != h5_error);
 
-      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &TotalParticleCount);
+      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<PINT>(), &TotalParticleCount);
       if (io_log)
         enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert(h5_status != h5_error);

@@ -10,8 +10,7 @@
 #include "EnzoParamIO.h"
 
 using enzo::Real;
-using Eint = enzo::Int;
-using Euint = enzo::UInt;
+using PINT = enzo::ParticleID;
 using FLOAT = enzo::Real;
 
 /* Modifiable Parameters */

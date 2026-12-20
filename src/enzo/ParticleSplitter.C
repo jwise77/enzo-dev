@@ -47,7 +47,7 @@ Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyE
 Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                           Eint NumberOfGrids,
                                           Eint TotalStarParticleCountPrevious[]);
-Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
+PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
                                   Eint TotalStarParticleCountPrevious[]);
 
@@ -200,8 +200,9 @@ Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGrid
 /* Find the total number of particles in all grids
    to update MetaData->NumberOfParticles */
 
-Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
-  Eint level, TotalNumberOfParticles = 0;
+PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
+  Eint level;
+  PINT TotalNumberOfParticles = 0;
   LevelHierarchyEntry *Temp;
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)

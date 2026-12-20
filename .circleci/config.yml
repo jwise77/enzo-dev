@@ -114,7 +114,7 @@ commands:
             if [ ! -e << parameters.skipfile >> ]; then
               git checkout << parameters.tag >>
               if [ -f CMakeLists.txt ]; then
-                cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
+                cmake -B build -S . -G Ninja -DCMAKE_PREFIX_PATH="$HOME/local;$HOME/grackle" -DGRACKLE_ROOT="$HOME/local" -DHYPRE_ROOT="$HOME/local" -DCMAKE_BUILD_TYPE=Release -DENZO_USE_GRACKLE=ON -DENZO_USE_HYPRE=ON
                 if [ "<< parameters.tag >>" = "tip" ]; then
                   (set -o pipefail; cmake --build build --parallel 6 2>&1 | tee build.log)
                   ! grep -iE "warning:" build.log
@@ -156,8 +156,10 @@ commands:
             do
             try_config prec$prec-part$part -DENZO_PRECISION=$prec -DENZO_PARTICLES=$part
             done ; done
-            # test 32-bit integers and 32-bit particle IDs (with PCH disabled to catch missing includes)
-            try_config ints32 -DENZO_INTEGERS=32 -DENZO_PARTICLE_IDS=32 -DENZO_ENABLE_PCH=OFF
+            # test with PCH disabled to catch missing includes
+            try_config nopch -DENZO_ENABLE_PCH=OFF
+            # test cross-language C++ <-> Fortran ABI via GNU LTO
+            try_config fortran-abi -DENZO_CHECK_FORTRAN_ABI=ON
             # test without mpi
             # hypre is built against MPI, so it cannot be used without it
             try_config nompi -DENZO_USE_MPI=OFF -DENZO_USE_HYPRE=OFF

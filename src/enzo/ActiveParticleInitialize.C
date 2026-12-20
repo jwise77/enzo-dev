@@ -30,7 +30,7 @@
 
 #define NO_DEBUG
 
-Eint FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
+PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 
 #ifdef TRANSFER
 void DeleteGlobalRadiationSources(void);

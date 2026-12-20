@@ -37,34 +37,17 @@ inline constexpr int coord_print_digits = 21;
     "EnzoTypes.h: Must define exactly one of CONFIG_PFLOAT_4, CONFIG_PFLOAT_8, or CONFIG_PFLOAT_16."
 #endif
 
-// --- Configurable simulation & Fortran integer precision (ENZO_INTEGERS) ---
-#if defined(SMALL_INTS)
-using Int = std::int32_t;
-using UInt = std::uint32_t;
-inline constexpr int int_bits = 32;
-#elif defined(LARGE_INTS)
-using Int = std::int64_t;
-using UInt = std::uint64_t;
-inline constexpr int int_bits = 64;
-#else
-#error "EnzoTypes.h: Must define exactly one of SMALL_INTS or LARGE_INTS."
-#endif
+// --- Fixed 32-bit simulation & Fortran integer ABI ---
+static_assert(sizeof(int) == 4, "Enzo requires 32-bit int");
+static_assert(sizeof(unsigned int) == 4, "Enzo requires 32-bit unsigned int");
 
-// --- Particle ID & global particle count integer (ENZO_PARTICLE_IDS) ---
-#if defined(CONFIG_PINT_4)
-using ParticleID = std::int32_t;
-inline constexpr int pint_bits = 32;
-#elif defined(CONFIG_PINT_8)
+// --- Unconditional 64-bit particle ID & global particle count integer ---
 using ParticleID = std::int64_t;
 inline constexpr int pint_bits = 64;
-#else
-#error "EnzoTypes.h: Must define exactly one of CONFIG_PINT_4 or CONFIG_PINT_8."
-#endif
 
 // --- Compile-time invariants ---
 static_assert(sizeof(Real) == (real_bits / 8), "Real byte size mismatch");
-static_assert(sizeof(Int) == (int_bits / 8), "Int byte size mismatch");
-static_assert(sizeof(ParticleID) == (pint_bits / 8), "ParticleID byte size mismatch");
+static_assert(sizeof(ParticleID) == 8, "ParticleID must be 64-bit");
 static_assert(sizeof(Coord) >= sizeof(Real),
               "Coordinate precision (ENZO_PARTICLES) must be >= baryon precision (ENZO_PRECISION)");
 

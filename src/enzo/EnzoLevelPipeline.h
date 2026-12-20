@@ -124,7 +124,7 @@ struct LevelPipeline {
 
   // ---- Low-level device batch operations (implemented in Grid_*.C) ----
   static bool FindSubgridsLevelDevice(HierarchyEntry *Grids[], Eint count, Eint level,
-                                      Eint &TotalFlaggedCells, Eint &FlaggedGrids);
+                                      std::int64_t &TotalFlaggedCells, Eint &FlaggedGrids);
   static void InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g, const std::uint8_t *mask);
 
   static bool DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], Eint StartGrid,

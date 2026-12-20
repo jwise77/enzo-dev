@@ -92,7 +92,7 @@ Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData
   /* Make a local list of massive particles inside the refine region. */
 
   Eint face, side, dim1, dim2, NumberOfParticles = 0;
-  Eint TotalNumberOfParticles, ParticlesLeft;
+  PINT TotalNumberOfParticles, ParticlesLeft;
   FLOAT *ParticlePos[MAX_DIMENSION];
 
   // Count number of massive particles first, then allocate memory

@@ -69,7 +69,7 @@ class Star {
 
   // Routines
   star_type ReturnType(void) { return type; };
-  Eint ReturnID(void) { return Identifier; };
+  PINT ReturnID(void) { return Identifier; };
   double ReturnMass(void) { return Mass; };
   Real ReturnBirthTime(void) { return BirthTime; };
   double ReturnFinalMass(void) { return FinalMass; };

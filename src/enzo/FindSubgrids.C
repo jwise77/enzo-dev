@@ -30,7 +30,8 @@
 Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
                                     Eint &NumberOfSubgrids);
 
-Eint FindSubgrids(HierarchyEntry *Grid, Eint level, Eint &TotalFlaggedCells, Eint &FlaggedGrids) {
+Eint FindSubgrids(HierarchyEntry *Grid, Eint level, std::int64_t &TotalFlaggedCells,
+                  Eint &FlaggedGrids) {
   /* declarations */
 #ifdef MPI_INSTRUMENTATION
   Eint GridMemory, NumberOfCells, CellsTotal, Particles;

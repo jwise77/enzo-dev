@@ -246,7 +246,7 @@ ENZO_HOST_DEVICE constexpr int sign(T a) noexcept {
   return (a > T(0)) ? 1 : -1;
 }
 
-template <typename IntT = Int, typename RealT>
+template <typename IntT = int, typename RealT>
 ENZO_HOST_DEVICE constexpr IntT nint(RealT a) noexcept {
   return static_cast<IntT>(a + RealT(0.5) * static_cast<RealT>(sign(a)));
 }

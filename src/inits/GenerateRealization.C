@@ -42,7 +42,8 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
   Eint *ParticleTypeField;
 
   FLOAT GrowthFunction, aye = 1.0, ayed, Temp;
-  Eint i, j, k, dim, size, index, NumberOfParticles, MaxDimsThisLevel[3];
+  Eint i, j, k, dim, index, NumberOfParticles, MaxDimsThisLevel[3];
+  std::size_t size;
   std::int64_t big;
 
   FILE *dumpfile;
@@ -103,7 +104,7 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
     size = 1, NumberOfParticles = 1;
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      size *= (Parameters->ParticleDims[dim] + ((dim == 0) ? 2 : 0));
+      size *= static_cast<std::size_t>(Parameters->ParticleDims[dim] + ((dim == 0) ? 2 : 0));
       NumberOfParticles *= Parameters->ParticleDims[dim];
       enzo::print(stderr, "PARTICLEDIMS {} are {}\n", dim, Parameters->ParticleDims[dim]);
     }
@@ -348,7 +349,7 @@ Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) 
     size = 1;
 
     for (dim = 0; dim < Parameters->Rank; dim++)
-      size *= (Parameters->GridDims[dim] + ((dim == 0) ? 2 : 0));
+      size *= static_cast<std::size_t>(Parameters->GridDims[dim] + ((dim == 0) ? 2 : 0));
 
 #ifdef RH_M
     big = ((std::int64_t)(size) * (std::int64_t)(sizeof(FLOAT)));

@@ -3,7 +3,6 @@
 #  Robert Harkness, 26th June 2006
 #=======================================================================
 #
-# ENZO_INT is SMALL_INTS for 32 bits or LARGE_INTS for 64 bits
 # ENZO_XPR is r4 (32 bits) or r8 (64 bits) for float and real
 
 null :=
@@ -11,8 +10,6 @@ hdf5 := hdf5
 
 ENZO_PPR = p8
 ENZO_XPR = r8
-ENZO_INT = LARGE_INTS
-#ENZO_INT = SMALL_INTS
 
 SYSTEM := $(shell uname -s)
 UNAMEM := $(shell uname -m)
@@ -86,11 +83,7 @@ OBJ = MPIO_SSring.o \
 	Enzo_Dims_create.o \
 	Mpich_V1_Dims_create.o
 
-ifeq ($(ENZO_INT),SMALL_INTS)
-  EXENAME := MPIO_Zring_32
-else
-  EXENAME := MPIO_Zring_64
-endif
+EXENAME := MPIO_Zring
 
 #-------------------  macro definitions -------------------------------
 
@@ -111,9 +104,9 @@ include ${INCLUDE_MAKEFILE}
 	${CPP} ${DEFINES} -P ${CPP_FLAG} $< > $*.f
 	${FC} ${FC_OPT} ${DEBUG} ${OPTS} $*.f 
 .C.o:
-	${CCxx} ${CCxx_OPT} -D${ENZO_INT} -D${ENZO_XPR} -D${ENZO_END} ${DEBUG} ${OPTS} $*.C
+	${CCxx} ${CCxx_OPT} -D${ENZO_XPR} -D${ENZO_END} ${DEBUG} ${OPTS} $*.C
 .c.o:
-	${CC} ${CC_OPT} -D${ENZO_INT} -D${ENZO_XPR} -D${ENZO_END} ${DEBUG} ${OPTS} -c $<
+	${CC} ${CC_OPT} -D${ENZO_XPR} -D${ENZO_END} ${DEBUG} ${OPTS} -c $<
 
 #-------------------------  main targets ------------------------------
 
