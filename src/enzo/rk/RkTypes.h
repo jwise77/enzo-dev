@@ -79,10 +79,10 @@ struct RkEqLayout {
 struct RkStageParams {
   RkEqLayout eq{};
   enzo::eos::Params eos_p{};
-  int stage = 0;           /* 0 = 1st step, 1 = 2nd step */
-  int recon = 1;           /* RkReconMode */
-  int riemann = 1;         /* RkRiemannMode */
-  int coordinate = 0;      /* Cartesian=0, Spherical=1, Cylindrical=2 */
+  int stage = 0;      /* 0 = 1st step, 1 = 2nd step */
+  int recon = 1;      /* RkReconMode */
+  int riemann = 1;    /* RkRiemannMode */
+  int coordinate = 0; /* Cartesian=0, Spherical=1, Cylindrical=2 */
   int comoving = 0;
   int flux_correction = 1;
   int nghost = 3;
@@ -205,7 +205,8 @@ struct RkOverlapSession {
   std::size_t off_flags = 0;
   std::size_t off_grid_fail = 0;
   std::vector<RkGridDesc> h_descs;
-  std::vector<int> grid_order_idx;
+  std::uint8_t *async_dep_tok = nullptr;
+  bool async_pending = false;
   RkStageParams stage_params{};
   int level = 0;
   int stage = 0;
@@ -249,16 +250,15 @@ struct NonIdealGridDesc {
 struct NonIdealMHDParams {
   enzo::eos::Params eos_p{};
   int use_viscosity = 0;
-  int external_gravity = 0;
   Real viscosity_coeff = Real(0.0);
   Real tiny_val = Real(1.0e-20);
   Real mu = Real(0.6);
   /* Double-precomputed unit prefactors to prevent FP32 overflow on zoom grids. */
-  double nH2_pref = 1.0;        /* DensityUnits / (Mu * mh) */
+  double nH2_pref = 1.0; /* DensityUnits / (Mu * mh) */
   double temp_units = 1.0;
-  double inv_res_units = 1.0;   /* TimeUnits / LengthUnits^2 */
-  double ad_pref = 1.0;         /* (1.4/(3.5e13*3e-16)) / (TimeUnits * sqrt(DensityUnits)) */
-  double omega_gm_len3 = 0.0;   /* GravConst * M / LengthUnits^3 */
+  double inv_res_units = 1.0; /* TimeUnits / LengthUnits^2 */
+  double ad_pref = 1.0;       /* (1.4/(3.5e13*3e-16)) / (TimeUnits * sqrt(DensityUnits)) */
+  double omega_gm_len3 = 0.0; /* GravConst * M / LengthUnits^3 */
   double time_units = 1.0;
 };
 

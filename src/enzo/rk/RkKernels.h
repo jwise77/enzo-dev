@@ -104,9 +104,9 @@ inline Real ppm_quartic_edge(Real am1, Real a, Real ap1, Real ap2) noexcept {
   const Real ap2map1 = ap2 - ap1;
   Real dap1 = Real(0.0);
   if (ap2map1 * ap1ma > Real(0.0)) {
-    const Real m = enzo::min(Real(0.5) * enzo::abs(ap2ma),
-                             enzo::min(Real(2.0) * enzo::abs(ap1ma),
-                                       Real(2.0) * enzo::abs(ap2map1)));
+    const Real m =
+        enzo::min(Real(0.5) * enzo::abs(ap2ma),
+                  enzo::min(Real(2.0) * enzo::abs(ap1ma), Real(2.0) * enzo::abs(ap2map1)));
     dap1 = static_cast<Real>(enzo::sign(ap2ma)) * m;
   }
 
@@ -115,8 +115,7 @@ inline Real ppm_quartic_edge(Real am1, Real a, Real ap1, Real ap2) noexcept {
   Real da = Real(0.0);
   if (ap1ma * amam1 > Real(0.0)) {
     const Real m = enzo::min(Real(0.5) * enzo::abs(ap1mam1),
-                             enzo::min(Real(2.0) * enzo::abs(amam1),
-                                       Real(2.0) * enzo::abs(ap1ma)));
+                             enzo::min(Real(2.0) * enzo::abs(amam1), Real(2.0) * enzo::abs(ap1ma)));
     da = static_cast<Real>(enzo::sign(ap1mam1)) * m;
   }
   return a + Real(0.5) * ap1ma - dap1 / Real(6.0) + da / Real(6.0);
@@ -149,9 +148,9 @@ inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, R
     const Real ap2map1 = ap2 - ap1;
     Real dap1 = Real(0.0);
     if (ap2map1 * ap1ma > Real(0.0)) {
-      const Real m = enzo::min(Real(0.5) * enzo::abs(ap2ma),
-                               enzo::min(Real(2.0) * enzo::abs(ap1ma),
-                                         Real(2.0) * enzo::abs(ap2map1)));
+      const Real m =
+          enzo::min(Real(0.5) * enzo::abs(ap2ma),
+                    enzo::min(Real(2.0) * enzo::abs(ap1ma), Real(2.0) * enzo::abs(ap2map1)));
       dap1 = static_cast<Real>(enzo::sign(ap2ma)) * m;
     }
     const Real amam2 = a - am2;
@@ -159,9 +158,9 @@ inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, R
     const Real amam1 = a - am1;
     Real dam1 = Real(0.0);
     if (amam1 * am1mam2 > Real(0.0)) {
-      const Real m = enzo::min(Real(0.5) * enzo::abs(amam2),
-                               enzo::min(Real(2.0) * enzo::abs(am1mam2),
-                                         Real(2.0) * enzo::abs(amam1)));
+      const Real m =
+          enzo::min(Real(0.5) * enzo::abs(amam2),
+                    enzo::min(Real(2.0) * enzo::abs(am1mam2), Real(2.0) * enzo::abs(amam1)));
       dam1 = static_cast<Real>(enzo::sign(amam2)) * m;
     }
     const Real adl = ap1 - Real(0.5) * dap1;
@@ -414,8 +413,7 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   s.pt = s.p + Real(0.5) * s.B2 + (eq.cr_model ? s.Pcr : Real(0.0));
   const Real gp_gas = (sp.eos_p.eos_type > 0) ? (s.rho * s.cs * s.cs) : (sp.gamma * s.p);
   const Real gp = gp_gas + (eq.cr_model ? sp.cr_gamma * s.Pcr : Real(0.0));
-  const Real disc =
-      enzo::max(Real(0.0), (gp + s.B2) * (gp + s.B2) - Real(4.0) * gp * s.Bx * s.Bx);
+  const Real disc = enzo::max(Real(0.0), (gp + s.B2) * (gp + s.B2) - Real(4.0) * gp * s.Bx * s.Bx);
   s.cf = enzo::sqrt((gp + s.B2 + enzo::sqrt(disc)) / (Real(2.0) * s.rho));
 
   U[eq.iD] = s.rho;
@@ -458,17 +456,15 @@ inline void apply_dedner_glm_flux(Real flux[kMaxRkCoreEq], const Real Ul[kMaxRkC
                                   const Real Ur[kMaxRkCoreEq], const RkStageParams &sp,
                                   bool accumulate_bx) noexcept {
   const auto &eq = sp.eq;
-  const Real bx_glm =
-      Ul[eq.iPhi] + Real(0.5) * (Ur[eq.iPhi] - Ul[eq.iPhi]) -
-      Real(0.5) * sp.c_h * (Ur[eq.iBx] - Ul[eq.iBx]);
+  const Real bx_glm = Ul[eq.iPhi] + Real(0.5) * (Ur[eq.iPhi] - Ul[eq.iPhi]) -
+                      Real(0.5) * sp.c_h * (Ur[eq.iBx] - Ul[eq.iBx]);
   if (accumulate_bx) {
     flux[eq.iBx] += bx_glm;
   } else {
     flux[eq.iBx] = bx_glm;
   }
-  const Real phi_glm =
-      Ul[eq.iBx] + Real(0.5) * (Ur[eq.iBx] - Ul[eq.iBx]) -
-      Real(0.5) / sp.c_h * (Ur[eq.iPhi] - Ul[eq.iPhi]);
+  const Real phi_glm = Ul[eq.iBx] + Real(0.5) * (Ur[eq.iBx] - Ul[eq.iBx]) -
+                       Real(0.5) / sp.c_h * (Ur[eq.iPhi] - Ul[eq.iPhi]);
   flux[eq.iPhi] = phi_glm * (sp.c_h * sp.c_h);
 }
 
@@ -491,10 +487,9 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
   const Real sap = side.vx + side.cf;
   const Real cs2_p = (sp.eos_p.eos_type > 0) ? (side.rho * side.cs * side.cs) : (sp.gamma * side.p);
   if ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
-      (enzo::abs(side.By) <= enzo::real_epsilon) &&
-      (enzo::abs(side.Bz) <= enzo::real_epsilon) && (Bx * Bx >= cs2_p) &&
-      ((enzo::abs(S - sam) <= enzo::real_epsilon) ||
-       (enzo::abs(S - sap) <= enzo::real_epsilon))) {
+      (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
+      (Bx * Bx >= cs2_p) &&
+      ((enzo::abs(S - sam) <= enzo::real_epsilon) || (enzo::abs(S - sap) <= enzo::real_epsilon))) {
     st.vy_s = side.vy;
     st.vz_s = side.vz;
     st.By_s = side.By;
@@ -516,8 +511,8 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
 }
 
 inline void fill_hlld_conserved(Real U[kMaxRkCoreEq], Real rho, Real S_M, Real vy, Real vz,
-                                Real etot, Real eint, Real Bx, Real By, Real Bz, Real Phi,
-                                Real Ecr, const RkEqLayout &eq) noexcept {
+                                Real etot, Real eint, Real Bx, Real By, Real Bz, Real Phi, Real Ecr,
+                                const RkEqLayout &eq) noexcept {
   U[eq.iD] = rho;
   U[eq.iS1] = rho * S_M;
   U[eq.iS2] = rho * vy;
@@ -672,10 +667,9 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   const Real S_M =
       ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) /
       ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
-  const Real pt_s =
-      ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
-       sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) /
-      ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
+  const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
+                     sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) /
+                    ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
 
   const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
   const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
@@ -790,9 +784,9 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
       enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic, sp.eos_p);
       p_or_e = p;
     }
-    const Real p_floor =
-        (sp.eos_p.eos_type > 0) ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
-                                : (gd.min_coeff * rho);
+    const Real p_floor = (sp.eos_p.eos_type > 0)
+                             ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
+                             : (gd.min_coeff * rho);
     out[0] = rho;
     out[1] = enzo::max(p_or_e, p_floor);
     out[2] = vx;
@@ -812,9 +806,9 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
       enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic, sp.eos_p);
       p_or_e = p;
     }
-    const Real p_floor =
-        (sp.eos_p.eos_type > 0) ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
-                                : (gd.min_coeff * rho);
+    const Real p_floor = (sp.eos_p.eos_type > 0)
+                             ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
+                             : (gd.min_coeff * rho);
     out[0] = rho;
     out[1] = enzo::max(p_or_e, p_floor);
     out[2] = vx;
@@ -823,9 +817,9 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
   }
 }
 
-inline void load_clamped_swept_core(const RkGridDesc &gd, std::size_t base_cell,
-                                    std::size_t s_axis, int axis, int pos, int line_dim,
-                                    const RkStageParams &sp, Real dst[kMaxRkCoreEq]) noexcept {
+inline void load_clamped_swept_core(const RkGridDesc &gd, std::size_t base_cell, std::size_t s_axis,
+                                    int axis, int pos, int line_dim, const RkStageParams &sp,
+                                    Real dst[kMaxRkCoreEq]) noexcept {
   const int cp = (pos < 0) ? 0 : ((pos >= line_dim) ? (line_dim - 1) : pos);
   load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(cp) * s_axis, axis, sp, dst);
 }
@@ -842,11 +836,10 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
       (axis == 0) ? std::size_t(1)
                   : ((axis == 1) ? static_cast<std::size_t>(d0)
                                  : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
-  const std::size_t base_cell =
-      (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
-       static_cast<std::size_t>(base_j)) *
-          static_cast<std::size_t>(d0) +
-      static_cast<std::size_t>(base_i);
+  const std::size_t base_cell = (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(base_j)) *
+                                    static_cast<std::size_t>(d0) +
+                                static_cast<std::size_t>(base_i);
 
   const int iprim = f_idx + sp.nghost - 1;
   const int recon = (sp.fallback > 0) ? static_cast<int>(RkReconMode::kZero) : sp.recon;
@@ -924,9 +917,12 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     Real q2[kMaxRkCoreEq] = {};
     Real q3[kMaxRkCoreEq] = {};
     for (int f = 0; f < nc; ++f) {
-      q1[f] = ppm_quartic_edge(ps[1][f], ps[2][f], ps[3][f], ps[4][f]); /* cell f_idx+1 -> edge f_idx+1 */
-      q2[f] = ppm_quartic_edge(ps[2][f], ps[3][f], ps[4][f], ps[5][f]); /* cell f_idx+2 -> edge f_idx+2 */
-      q3[f] = ppm_quartic_edge(ps[3][f], ps[4][f], ps[5][f], ps[6][f]); /* cell f_idx+3 -> edge f_idx+3 */
+      q1[f] = ppm_quartic_edge(ps[1][f], ps[2][f], ps[3][f],
+                               ps[4][f]); /* cell f_idx+1 -> edge f_idx+1 */
+      q2[f] = ppm_quartic_edge(ps[2][f], ps[3][f], ps[4][f],
+                               ps[5][f]); /* cell f_idx+2 -> edge f_idx+2 */
+      q3[f] = ppm_quartic_edge(ps[3][f], ps[4][f], ps[5][f],
+                               ps[6][f]); /* cell f_idx+3 -> edge f_idx+3 */
     }
     /* Left state comes from cell i_diss = f_idx (iprim = c_l = f_idx + 2, ps index 3). */
     for (int f = 0; f < nc; ++f) {
@@ -1000,11 +996,10 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
       (axis == 0) ? std::size_t(1)
                   : ((axis == 1) ? static_cast<std::size_t>(d0)
                                  : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
-  const std::size_t base_cell =
-      (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
-       static_cast<std::size_t>(base_j)) *
-          static_cast<std::size_t>(d0) +
-      static_cast<std::size_t>(base_i);
+  const std::size_t base_cell = (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(base_j)) *
+                                    static_cast<std::size_t>(d0) +
+                                static_cast<std::size_t>(base_i);
 
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
@@ -1020,10 +1015,9 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
       Real val = Real(0.0);
       if (bf >= 0) {
         if (use_zero) {
-          const std::size_t c = base_cell +
-                                static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim
-                                                                                    : (iprim + 1)) *
-                                    s_axis;
+          const std::size_t c =
+              base_cell +
+              static_cast<std::size_t>((f_dens_flux >= Real(0.0)) ? iprim : (iprim + 1)) * s_axis;
           val = load_species_frac(slab, fs, bf, f_dens, c);
         } else if (f_dens_flux >= Real(0.0)) {
           val = plm_left_state(
@@ -1109,8 +1103,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   const int d1 = gd.dims[1];
   const int plane = d0 * d1;
   const std::size_t igrid =
-      (static_cast<std::size_t>(k) * static_cast<std::size_t>(d1) +
-       static_cast<std::size_t>(j)) *
+      (static_cast<std::size_t>(k) * static_cast<std::size_t>(d1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(d0) +
       static_cast<std::size_t>(i);
   const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
@@ -1153,9 +1146,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
             dtdy * (load_bf(slab, fs, f_v2, igrid + d0) - load_bf(slab, fs, f_v2, igrid - d0)));
       }
       if (gd.rank > 2) {
-        divVdt += static_cast<Real>(
-            dtdz *
-            (load_bf(slab, fs, f_v3, igrid + plane) - load_bf(slab, fs, f_v3, igrid - plane)));
+        divVdt += static_cast<Real>(dtdz * (load_bf(slab, fs, f_v3, igrid + plane) -
+                                            load_bf(slab, fs, f_v3, igrid - plane)));
       }
       Real eint = enzo::max(load_bf(slab, fs, f_ge, igrid), gd.min_coeff * rho);
       Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
@@ -1175,20 +1167,21 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
       const FLOAT dtdy = (gd.rank > 1) ? (FLOAT(0.5) * dt / dy) : FLOAT(0.0);
       const FLOAT dtdz = (gd.rank > 2) ? (FLOAT(0.5) * dt / dz) : FLOAT(0.0);
       const Real sin_yc = std::sin(static_cast<Real>(yc));
-      Real divVdt = static_cast<Real>(
-          dtdx * (xr * xr * load_bf(slab, fs, f_v1, igrid + 1) -
-                  xl * xl * load_bf(slab, fs, f_v1, igrid - 1)) /
-          (xc * xc));
+      Real divVdt = static_cast<Real>(dtdx *
+                                      (xr * xr * load_bf(slab, fs, f_v1, igrid + 1) -
+                                       xl * xl * load_bf(slab, fs, f_v1, igrid - 1)) /
+                                      (xc * xc));
       if (gd.rank > 1) {
         divVdt += static_cast<Real>(
-            dtdy * (std::sin(static_cast<Real>(yr)) * load_bf(slab, fs, f_v2, igrid + d0) -
-                    std::sin(static_cast<Real>(yl)) * load_bf(slab, fs, f_v2, igrid - d0)) /
+            dtdy *
+            (std::sin(static_cast<Real>(yr)) * load_bf(slab, fs, f_v2, igrid + d0) -
+             std::sin(static_cast<Real>(yl)) * load_bf(slab, fs, f_v2, igrid - d0)) /
             (xc * sin_yc));
       }
       if (gd.rank > 2) {
         divVdt += static_cast<Real>(
-            dtdz * (load_bf(slab, fs, f_v3, igrid + plane) -
-                    load_bf(slab, fs, f_v3, igrid - plane)) /
+            dtdz *
+            (load_bf(slab, fs, f_v3, igrid + plane) - load_bf(slab, fs, f_v3, igrid - plane)) /
             (xc * sin_yc));
       }
       Real eint = load_bf(slab, fs, f_ge, igrid);
@@ -1204,16 +1197,15 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     const Real dtdx = static_cast<Real>(FLOAT(0.5) * dt / dx / a);
     const Real dtdy = (gd.rank > 1) ? static_cast<Real>(FLOAT(0.5) * dt / dy / a) : Real(0.0);
     const Real dtdz = (gd.rank > 2) ? static_cast<Real>(FLOAT(0.5) * dt / dz / a) : Real(0.0);
-    const Real dEcrx = dtdx * (load_bf(slab, fs, f_cr, igrid + 1) -
-                               load_bf(slab, fs, f_cr, igrid - 1));
-    const Real dEcry = (gd.rank > 1)
-                           ? dtdy * (load_bf(slab, fs, f_cr, igrid + d0) -
-                                     load_bf(slab, fs, f_cr, igrid - d0))
-                           : Real(0.0);
-    const Real dEcrz = (gd.rank > 2)
-                           ? dtdz * (load_bf(slab, fs, f_cr, igrid + plane) -
-                                     load_bf(slab, fs, f_cr, igrid - plane))
-                           : Real(0.0);
+    const Real dEcrx =
+        dtdx * (load_bf(slab, fs, f_cr, igrid + 1) - load_bf(slab, fs, f_cr, igrid - 1));
+    const Real dEcry =
+        (gd.rank > 1)
+            ? dtdy * (load_bf(slab, fs, f_cr, igrid + d0) - load_bf(slab, fs, f_cr, igrid - d0))
+            : Real(0.0);
+    const Real dEcrz = (gd.rank > 2) ? dtdz * (load_bf(slab, fs, f_cr, igrid + plane) -
+                                               load_bf(slab, fs, f_cr, igrid - plane))
+                                     : Real(0.0);
     Real divVdt = dtdx * (load_bf(slab, fs, f_v1, igrid + 1) - load_bf(slab, fs, f_v1, igrid - 1));
     if (gd.rank > 1) {
       divVdt += dtdy * (load_bf(slab, fs, f_v2, igrid + d0) - load_bf(slab, fs, f_v2, igrid - d0));
@@ -1308,8 +1300,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   if (sp.has_gravity_src && gd.has_accel && gd.accel_slab != nullptr) {
     const Real gx = gd.accel_slab[igrid];
     const Real gy = (gd.rank > 1) ? gd.accel_slab[gd.accel_stride + igrid] : Real(0.0);
-    const Real gz = (gd.rank > 2) ? gd.accel_slab[std::size_t(2) * gd.accel_stride + igrid]
-                                  : Real(0.0);
+    const Real gz =
+        (gd.rank > 2) ? gd.accel_slab[std::size_t(2) * gd.accel_stride + igrid] : Real(0.0);
     dU_base[static_cast<std::size_t>(eq.iS1) * du_stride] += dt * gx * rho;
     dU_base[static_cast<std::size_t>(eq.iS2) * du_stride] += dt * gy * rho;
     dU_base[static_cast<std::size_t>(eq.iS3) * du_stride] += dt * gz * rho;
@@ -1366,9 +1358,8 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     }
     const int sdir = sp.shearing_dir;
     const int s_field = (sdir == 0) ? eq.iS1 : ((sdir == 1) ? eq.iS2 : eq.iS3);
-    const Real shear_term =
-        dt * Real(2.0) * rho * sp.velocity_gradient * sp.angular_velocity * sp.angular_velocity *
-        xPos[sdir];
+    const Real shear_term = dt * Real(2.0) * rho * sp.velocity_gradient * sp.angular_velocity *
+                            sp.angular_velocity * xPos[sdir];
     dU_base[static_cast<std::size_t>(s_field) * du_stride] += shear_term;
     dU_base[static_cast<std::size_t>(eq.iEtot) * du_stride] += shear_term * vels[sdir];
   }
@@ -1398,8 +1389,8 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real vy_old = old_slab[static_cast<std::size_t>(f_v2) * ofs + igrid];
   const Real vz_old = old_slab[static_cast<std::size_t>(f_v3) * ofs + igrid];
   const Real etot_old = old_slab[static_cast<std::size_t>(f_te) * ofs + igrid];
-  const Real eint_old = eq.dual_energy ? old_slab[static_cast<std::size_t>(f_ge) * ofs + igrid]
-                                       : Real(0.0);
+  const Real eint_old =
+      eq.dual_energy ? old_slab[static_cast<std::size_t>(f_ge) * ofs + igrid] : Real(0.0);
 
   const Real rho = slab[static_cast<std::size_t>(f_d) * fs + igrid];
   const Real vx = slab[static_cast<std::size_t>(f_v1) * fs + igrid];
@@ -1426,10 +1417,10 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
                       c2 * du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
   const Real Tau_new = c1 * rho_old * etot_old + omc1 * rho * etot +
                        c2 * du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
-  const Real Eint_new =
-      eq.dual_energy ? (c1 * rho_old * eint_old + omc1 * rho * eint +
-                        c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
-                     : Real(0.0);
+  const Real Eint_new = eq.dual_energy
+                            ? (c1 * rho_old * eint_old + omc1 * rho * eint +
+                               c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
+                            : Real(0.0);
 
   const Real vx_new = S1_new / D_new;
   const Real vy_new = S2_new / D_new;
@@ -1512,13 +1503,37 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
         }
         slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
       }
-      /* Convert any remaining non-renormed colour fields from mass fraction to density. */
-      for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
-        const int bf = gd.bf_map[f];
-        if (bf >= 0) {
-          slab[static_cast<std::size_t>(bf) * fs + igrid] *= D_new;
-        }
+      /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
+         conservatively below without multiplying density-valued colours by D_new. */
+    }
+  }
+  /* Conservatively update all non-renormalized passive/colour fields (covers
+     MultiSpecies == 0 with NColor > 0, NoMultiSpeciesButColors == 1, and
+     MixSpeciesAndColors == 0 with metallicities/colours alongside species). */
+  const int unrenorm_start =
+      (eq.nspecies_renorm > 0 && eq.no_ms_but_colors == 1) ? eq.neq : (eq.neq + eq.nspecies_renorm);
+  if (eq.no_ms_but_colors == 1 && eq.nspecies_renorm > 0) {
+    /* Fields [eq.neq, eq.neq + eq.nspecies_renorm) were already updated above. */
+    for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
       }
+      slab[static_cast<std::size_t>(bf) * fs + igrid] =
+          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
+          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
+          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
+    }
+  } else {
+    for (int f = unrenorm_start; f < eq.ntotal; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
+      }
+      slab[static_cast<std::size_t>(bf) * fs + igrid] =
+          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
+          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
+          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
     }
   }
 
@@ -1552,8 +1567,14 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
         eint1 > Real(0.5) * eint_sync) {
       eint_sync = eint1;
     }
+    if (eint_sync != eint_sync) {
+      return 1;
+    }
     eint_sync = enzo::max(eint_sync, sp.emin);
     const Real etot_sync = eint_sync + Real(0.5) * v2 + Real(0.5) * b2_over_rho;
+    if (etot_sync != etot_sync) {
+      return 1;
+    }
     slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_sync;
     slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_sync;
 
@@ -1572,7 +1593,8 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   }
 
   /* Update electron density on this active cell if MultiSpecies > 0. */
-  if (sp.multispecies > 0 && gd.de_idx >= 0) {
+  if (sp.multispecies > 0 && gd.de_idx >= 0 && gd.hii_idx >= 0 && gd.heii_idx >= 0 &&
+      gd.heiii_idx >= 0) {
     Real de = slab[static_cast<std::size_t>(gd.hii_idx) * fs + igrid] +
               Real(0.25) * slab[static_cast<std::size_t>(gd.heii_idx) * fs + igrid] +
               Real(0.5) * slab[static_cast<std::size_t>(gd.heiii_idx) * fs + igrid];
@@ -1598,21 +1620,18 @@ inline Real compute_resistivity_cell(const NonIdealGridDesc &gd, std::size_t igr
   const Real vx = slab[static_cast<std::size_t>(gd.v1) * fs + igrid];
   const Real vy = (gd.v2 >= 0) ? slab[static_cast<std::size_t>(gd.v2) * fs + igrid] : Real(0.0);
   const Real vz = (gd.v3 >= 0) ? slab[static_cast<std::size_t>(gd.v3) * fs + igrid] : Real(0.0);
-  const Real bx = (gd.is_mhd && gd.b1 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b1) * fs + igrid]
-                      : Real(0.0);
-  const Real by = (gd.is_mhd && gd.b2 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b2) * fs + igrid]
-                      : Real(0.0);
-  const Real bz = (gd.is_mhd && gd.b3 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b3) * fs + igrid]
-                      : Real(0.0);
+  const Real bx =
+      (gd.is_mhd && gd.b1 >= 0) ? slab[static_cast<std::size_t>(gd.b1) * fs + igrid] : Real(0.0);
+  const Real by =
+      (gd.is_mhd && gd.b2 >= 0) ? slab[static_cast<std::size_t>(gd.b2) * fs + igrid] : Real(0.0);
+  const Real bz =
+      (gd.is_mhd && gd.b3 >= 0) ? slab[static_cast<std::size_t>(gd.b3) * fs + igrid] : Real(0.0);
   const Real ge = (gd.dual_energy && gd.ge >= 0)
                       ? slab[static_cast<std::size_t>(gd.ge) * fs + igrid]
                       : Real(0.0);
-  Real eint = enzo::eos::extract_internal_energy(
-      slab[static_cast<std::size_t>(gd.te) * fs + igrid], ge, rho, vx, vy, vz, bx, by, bz,
-      gd.dual_energy != 0, gd.is_mhd != 0);
+  Real eint = enzo::eos::extract_internal_energy(slab[static_cast<std::size_t>(gd.te) * fs + igrid],
+                                                 ge, rho, vx, vy, vz, bx, by, bz,
+                                                 gd.dual_energy != 0, gd.is_mhd != 0);
   Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
   enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
                   np.eos_p);
@@ -1630,8 +1649,8 @@ inline Real compute_viscosity_cell(const NonIdealGridDesc &gd, int i, int j, std
     return np.viscosity_coeff;
   }
   const double alpha = 0.1;
-  const double x = static_cast<double>(gd.left_edge[0]) + (static_cast<double>(i) + 0.5) *
-                                                              static_cast<double>(gd.dx[0]);
+  const double x = static_cast<double>(gd.left_edge[0]) +
+                   (static_cast<double>(i) + 0.5) * static_cast<double>(gd.dx[0]);
   const double y = (gd.rank > 1) ? (static_cast<double>(gd.left_edge[1]) +
                                     (static_cast<double>(j) + 0.5) * static_cast<double>(gd.dx[1]))
                                  : 0.5;
@@ -1646,21 +1665,18 @@ inline Real compute_viscosity_cell(const NonIdealGridDesc &gd, int i, int j, std
   const Real vx = slab[static_cast<std::size_t>(gd.v1) * fs + igrid];
   const Real vy = (gd.v2 >= 0) ? slab[static_cast<std::size_t>(gd.v2) * fs + igrid] : Real(0.0);
   const Real vz = (gd.v3 >= 0) ? slab[static_cast<std::size_t>(gd.v3) * fs + igrid] : Real(0.0);
-  const Real bx = (gd.is_mhd && gd.b1 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b1) * fs + igrid]
-                      : Real(0.0);
-  const Real by = (gd.is_mhd && gd.b2 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b2) * fs + igrid]
-                      : Real(0.0);
-  const Real bz = (gd.is_mhd && gd.b3 >= 0)
-                      ? slab[static_cast<std::size_t>(gd.b3) * fs + igrid]
-                      : Real(0.0);
+  const Real bx =
+      (gd.is_mhd && gd.b1 >= 0) ? slab[static_cast<std::size_t>(gd.b1) * fs + igrid] : Real(0.0);
+  const Real by =
+      (gd.is_mhd && gd.b2 >= 0) ? slab[static_cast<std::size_t>(gd.b2) * fs + igrid] : Real(0.0);
+  const Real bz =
+      (gd.is_mhd && gd.b3 >= 0) ? slab[static_cast<std::size_t>(gd.b3) * fs + igrid] : Real(0.0);
   const Real ge = (gd.dual_energy && gd.ge >= 0)
                       ? slab[static_cast<std::size_t>(gd.ge) * fs + igrid]
                       : Real(0.0);
-  Real eint = enzo::eos::extract_internal_energy(
-      slab[static_cast<std::size_t>(gd.te) * fs + igrid], ge, rho, vx, vy, vz, bx, by, bz,
-      gd.dual_energy != 0, gd.is_mhd != 0);
+  Real eint = enzo::eos::extract_internal_energy(slab[static_cast<std::size_t>(gd.te) * fs + igrid],
+                                                 ge, rho, vx, vy, vz, bx, by, bz,
+                                                 gd.dual_energy != 0, gd.is_mhd != 0);
   Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
   enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
                   np.eos_p);
@@ -1758,9 +1774,8 @@ inline void ambipolar_D_cell(const NonIdealGridDesc &gd, int m, int ex, int ey, 
   const int rem = m - ek * ex * ey;
   const int ej = rem / ex;
   const int ei = rem - ej * ex;
-  const std::size_t ig = static_cast<std::size_t>((gd.start[0] - 1 + ei) +
-                                                  (gd.start[1] - jmp + ej) * d0 +
-                                                  (gd.start[2] - kmp + ek) * plane);
+  const std::size_t ig = static_cast<std::size_t>(
+      (gd.start[0] - 1 + ei) + (gd.start[1] - jmp + ej) * d0 + (gd.start[2] - kmp + ek) * plane);
   const Real *b1 = slab + static_cast<std::size_t>(gd.b1) * fs;
   const Real *b2 = slab + static_cast<std::size_t>(gd.b2) * fs;
   const Real *b3 = slab + static_cast<std::size_t>(gd.b3) * fs;
@@ -1894,15 +1909,13 @@ inline void viscosity_stencil_cell(const NonIdealGridDesc &gd, int n, int n_act,
   const Real div_v = ux + vy + wz;
   phi_buf[n] = static_cast<double>(Real(2.0) * (ux * ux + vy * vy + wz * wz) +
                                    (uy + vx) * (uy + vx) + (uz + wx) * (uz + wx) +
-                                   (vz + wy) * (vz + wy) -
-                                   (Real(2.0) / Real(3.0)) * div_v * div_v);
+                                   (vz + wy) * (vz + wy) - (Real(2.0) / Real(3.0)) * div_v * div_v);
 }
 
 inline void viscosity_update_cell(const NonIdealGridDesc &gd, int n, int n_act, int ax, int ay,
                                   int d0, int plane, Real rdt, Real *slab, std::size_t fs,
-                                  const double *visc_buf, const double *phi_buf,
-                                  const double *d2vx, const double *d2vy,
-                                  const double *d2vz) noexcept {
+                                  const double *visc_buf, const double *phi_buf, const double *d2vx,
+                                  const double *d2vy, const double *d2vz) noexcept {
   const int ak = n / (ax * ay);
   const int rem = n - ak * ax * ay;
   const int aj = rem / ax;
@@ -1914,21 +1927,18 @@ inline void viscosity_update_cell(const NonIdealGridDesc &gd, int n, int n_act, 
   const Real vz_o = slab[static_cast<std::size_t>(gd.v3) * fs + ig];
   const Real nu = static_cast<Real>(visc_buf[n]);
   const Real third = Real(1.0) / Real(3.0);
-  const Real dvx = rdt * nu *
-                   static_cast<Real>((d2vx[0 * n_act + n] + d2vx[1 * n_act + n] +
-                                      d2vx[2 * n_act + n]) +
-                                     third * (d2vx[0 * n_act + n] + d2vy[3 * n_act + n] +
-                                              d2vz[3 * n_act + n]));
-  const Real dvy = rdt * nu *
-                   static_cast<Real>((d2vy[0 * n_act + n] + d2vy[1 * n_act + n] +
-                                      d2vy[2 * n_act + n]) +
-                                     third * (d2vx[3 * n_act + n] + d2vy[1 * n_act + n] +
-                                              d2vz[4 * n_act + n]));
-  const Real dvz = rdt * nu *
-                   static_cast<Real>((d2vz[0 * n_act + n] + d2vz[1 * n_act + n] +
-                                      d2vz[2 * n_act + n]) +
-                                     third * (d2vx[4 * n_act + n] + d2vy[4 * n_act + n] +
-                                              d2vz[2 * n_act + n]));
+  const Real dvx =
+      rdt * nu *
+      static_cast<Real>((d2vx[0 * n_act + n] + d2vx[1 * n_act + n] + d2vx[2 * n_act + n]) +
+                        third * (d2vx[0 * n_act + n] + d2vy[3 * n_act + n] + d2vz[3 * n_act + n]));
+  const Real dvy =
+      rdt * nu *
+      static_cast<Real>((d2vy[0 * n_act + n] + d2vy[1 * n_act + n] + d2vy[2 * n_act + n]) +
+                        third * (d2vx[3 * n_act + n] + d2vy[1 * n_act + n] + d2vz[4 * n_act + n]));
+  const Real dvz =
+      rdt * nu *
+      static_cast<Real>((d2vz[0 * n_act + n] + d2vz[1 * n_act + n] + d2vz[2 * n_act + n]) +
+                        third * (d2vx[4 * n_act + n] + d2vy[4 * n_act + n] + d2vz[2 * n_act + n]));
   slab[static_cast<std::size_t>(gd.v1) * fs + ig] = vx_o + dvx;
   slab[static_cast<std::size_t>(gd.v2) * fs + ig] = vy_o + dvy;
   slab[static_cast<std::size_t>(gd.v3) * fs + ig] = vz_o + dvz;

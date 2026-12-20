@@ -642,6 +642,11 @@ struct SiblingHaloSessionImpl {
 #endif
 
   void release() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (async_local_pending) {
+#pragma omp taskwait depend(in : local_dep_tok)
+    }
+#endif
     if (d_local_blocks != nullptr) {
       enzo::device_pool::free_device_slab(d_local_blocks, local_blocks_bytes);
       d_local_blocks = nullptr;
@@ -649,6 +654,14 @@ struct SiblingHaloSessionImpl {
     }
     local_blocks.clear();
 #ifdef USE_MPI
+    if (!requests.empty()) {
+      for (MPI_Request &req : requests) {
+        if (req != MPI_REQUEST_NULL) {
+          MPI_Cancel(&req);
+        }
+      }
+      MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+    }
     recv_blocks.clear();
     requests.clear();
     send_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);

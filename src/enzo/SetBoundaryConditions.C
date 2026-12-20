@@ -471,6 +471,16 @@ int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
                                   TopGridData *MetaData, ExternalBoundary *Exterior,
                                   LevelHierarchyEntry *Level,
                                   enzo::amr::SiblingHaloSession *defer_sibling_session) {
+  if (defer_sibling_session != nullptr) {
+    for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
+      if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
+          MetaData->RightFaceBoundaryCondition[dim] == reflecting) {
+        ENZO_FAIL(
+            "SetBoundaryConditionsDeferred does not support reflecting boundaries when deferring "
+            "sibling halo exchange.\n");
+      }
+    }
+  }
 #ifdef FAST_SIB
   return SetBoundaryConditionsImpl(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                    Level, true, defer_sibling_session);

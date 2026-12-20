@@ -550,12 +550,12 @@ Real grid::ComputeTimeStep() {
             const Real dty = (cfy + enzo::abs(BaryonField[Vel2Num][idx])) / dy_eff;
             const Real dtz = (cfz + enzo::abs(BaryonField[Vel3Num][idx])) / dz_eff;
             const Real dt_cell = Real(1.0) / (dtx + dty + dtz);
-            if (dt_cell < dt_min_ct) {
-              dt_min_ct = dt_cell;
-            }
-            if (dt_min_ct != dt_min_ct) {
+            if (dt_cell != dt_cell) {
               ENZO_VFAIL("dt failure at ({}, {}, {}): d={}, p={}, B=({}, {}, {})\n", i, j, k, rho,
                          pressure_field[idx], bx, by, bz);
+            }
+            if (dt_cell < dt_min_ct) {
+              dt_min_ct = dt_cell;
             }
           }
         }
@@ -585,8 +585,7 @@ Real grid::ComputeTimeStep() {
     } else {
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
           FAIL) {
-        enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
-        exit(FAIL);
+        ENZO_FAIL("ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
       }
     }
     const enzo::eos::EOSParams ep = make_cfl_eos_params(GridRank, units.TemperatureUnits,

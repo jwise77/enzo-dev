@@ -149,7 +149,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
     enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
   }
   if (MaxDivB > MaxTolerance && debug1 && debug2 && debug) {
-    enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
+    enzo::print(stderr, "++++ DivB larger than tolerable.  Some stats: ++++\n");
     if (is_rk && PhiNum >= 0) {
       enzo::print(stderr,
                   " ++++ L1 norm             L0 norm           L1/GridSize        Max        "

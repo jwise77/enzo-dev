@@ -616,7 +616,9 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         }
       }
       enzo::device_pool::ScopedBatchZero batch_zero_sflux;
-      const bool prefer_dev = enzo::target::gpu_active();
+      const bool force_cpu_stage0 =
+          (UseSGSModel != 0) || (HydroMethod == MHD_RK && UseMagneticSupernovaFeedback != 0);
+      const bool prefer_dev = enzo::target::gpu_active() && !force_cpu_stage0;
       for (int i = 0; i < nloc; ++i) {
         loc_grids[i]->SubgridFluxStorage = const_cast<fluxes **>(loc_sflux[i]);
         loc_grids[i]->NumberOfSubgrids = loc_nsub[i];
@@ -645,10 +647,27 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
   const bool need_stage1_grav = (SelfGravity != 0 && UseHydro != 0);
+  bool vram_fits_overlap = true;
+  if (enzo::target::gpu_active() && nloc > 0) {
+    std::size_t free_b = 0, total_b = 0;
+    if (enzo::device_pool::query_vram_info(&free_b, &total_b) && free_b > 0) {
+      const std::size_t usable = free_b / 2u;
+      const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
+      const std::size_t budget_b = (usable > floor_b) ? usable : floor_b;
+      const std::size_t ntot = static_cast<std::size_t>(
+          ((HydroMethod == MHD_RK) ? NEQ_MHD : NEQ_HYDRO) + NSpecies + NColor);
+      std::size_t est_b = 0;
+      for (int i = 0; i < nloc; ++i) {
+        est_b += static_cast<std::size_t>(loc_grids[i]->GetGridSize()) * ntot * std::size_t(2) *
+                 sizeof(Real);
+      }
+      vram_fits_overlap = (est_b <= budget_b);
+    }
+  }
   const bool can_overlap =
-      allow_halo_overlap && enzo::target::gpu_active() && NumberOfProcessors > 1 &&
-      enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 && !UseMHDCT &&
-      !has_reflecting_bc && !need_stage1_grav && !UseSGSModel &&
+      allow_halo_overlap && enzo::target::gpu_active() && vram_fits_overlap &&
+      NumberOfProcessors > 1 && enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 &&
+      !UseMHDCT && !has_reflecting_bc && !need_stage1_grav && !UseSGSModel &&
       !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
 
   if (can_overlap) {

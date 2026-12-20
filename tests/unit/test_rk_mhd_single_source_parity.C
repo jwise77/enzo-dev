@@ -54,6 +54,7 @@
 
 #include "BrickBatch.h"
 #include "EnzoEOS.h"
+#include "EnzoHydroStageCommon.h"
 #include "EnzoTarget.h"
 #include "EnzoTestHelpers.h"
 #include "rk/RkKernels.h"
@@ -465,7 +466,8 @@ void test_nonideal_mhd_smoke() {
   grid g;
   std::size_t stride = 0;
   int nf = 0;
-  const std::vector<Real> init = make_smooth_wave_state(n_act, true, 1, false, stride, nf, &g, g_rank);
+  const std::vector<Real> init =
+      make_smooth_wave_state(n_act, true, 1, false, stride, nf, &g, g_rank);
   g.SetTimeStep(Real(1.0e-4));
   ENZO_TEST_REQUIRE(g.AddViscosity() == SUCCESS);
   ENZO_TEST_REQUIRE(g.AddResistivity() == SUCCESS);
@@ -545,10 +547,10 @@ void test_overlap_vs_full_parity() {
     ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&p_ov, 1, 1, 0, &nsub, &sf,
                                            static_cast<int>(enzo::rk::RkRegionMode::kInteriorOnly),
                                            &dep_tok, &sess) == SUCCESS);
-    ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(
-                          &p_ov, 1, 1, 0, &nsub, &sf,
-                          static_cast<int>(enzo::rk::RkRegionMode::kBoundaryAndUpdate), &dep_tok,
-                          &sess) == SUCCESS);
+    ENZO_TEST_REQUIRE(
+        grid::SolveRK2_Batch(&p_ov, 1, 1, 0, &nsub, &sf,
+                             static_cast<int>(enzo::rk::RkRegionMode::kBoundaryAndUpdate), &dep_tok,
+                             &sess) == SUCCESS);
     g_full.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     g_ov.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const double rel = max_rel_diff_active(g_full.GetBaryonSlabHost(), g_ov.GetBaryonSlabHost(),
@@ -567,6 +569,248 @@ void test_overlap_vs_full_parity() {
 }
 
 }  // namespace
+
+void test_metal_color_advection_parity() {
+  struct ColorCase {
+    const char *name;
+    int ms;
+    int mix;
+  };
+  const ColorCase cases[] = {
+      {"MS0_Mix0", 0, 0},
+      {"MS1_Mix0", 1, 0},
+      {"MS1_Mix1", 1, 1},
+  };
+  constexpr int n_act = 8;
+  constexpr int ngh = 3;
+  constexpr int nd = n_act + 2 * ngh;
+  constexpr Real kRho = Real(2.0);
+  constexpr Real kZ = Real(0.05);
+  constexpr Real kMetalDens = kRho * kZ;
+  for (const auto &cc : cases) {
+    TopGridData meta;
+    const int dims[3] = {n_act, n_act, n_act};
+    init_common_meta(meta, 3, dims);
+    setup_rk_indices(/*is_mhd=*/false, /*dual_energy=*/0, /*ms=*/cc.ms);
+    MixSpeciesAndColors = cc.mix;
+    NColor = 1;
+    NoMultiSpeciesButColors = 0;
+    ReconstructionMethod = PLM;
+    RiemannSolver = HLL;
+
+    auto init_uniform_metal = [&](grid &g, std::size_t &stride_out, int &nf_out, int &metal_f_out) {
+      int gdims[3] = {nd, nd, nd};
+      FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      g.SetProcessorNumber(g_rank);
+      g.PrepareGrid(3, gdims, left, right, 0);
+      g.SetTime(FLOAT(0.1));
+      g.SetTimeStep(Real(1.0e-3));
+      g.SetHydroParameters(Real(0.4), 0, 0, 0);
+      int ftypes[MAX_NUMBER_OF_BARYON_FIELDS];
+      int nf_add = 0;
+      ftypes[nf_add++] = Density;
+      ftypes[nf_add++] = TotalEnergy;
+      ftypes[nf_add++] = Velocity1;
+      ftypes[nf_add++] = Velocity2;
+      ftypes[nf_add++] = Velocity3;
+      if (cc.ms > 0) {
+        ftypes[nf_add++] = ElectronDensity;
+        ftypes[nf_add++] = HIDensity;
+        ftypes[nf_add++] = HIIDensity;
+        ftypes[nf_add++] = HeIDensity;
+        ftypes[nf_add++] = HeIIDensity;
+        ftypes[nf_add++] = HeIIIDensity;
+      }
+      metal_f_out = nf_add;
+      ftypes[nf_add++] = Metallicity;
+      ENZO_TEST_REQUIRE(g.AddFields(ftypes, nf_add) == SUCCESS);
+      nf_out = nf_add;
+      stride_out = static_cast<std::size_t>(g.GetBaryonFieldStride());
+      g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *slab = g.GetBaryonSlabHost();
+      const Real vx = Real(0.2);
+      const Real p = Real(1.0);
+      const Real etot = p / ((Gamma - Real(1.0)) * kRho) + Real(0.5) * vx * vx;
+      const int total = nd * nd * nd;
+      for (int idx = 0; idx < total; ++idx) {
+        slab[static_cast<std::size_t>(0) * stride_out + idx] = kRho;
+        slab[static_cast<std::size_t>(1) * stride_out + idx] = etot;
+        slab[static_cast<std::size_t>(2) * stride_out + idx] = vx;
+        slab[static_cast<std::size_t>(3) * stride_out + idx] = Real(0.0);
+        slab[static_cast<std::size_t>(4) * stride_out + idx] = Real(0.0);
+        if (cc.ms > 0) {
+          slab[static_cast<std::size_t>(5) * stride_out + idx] = Real(0.0) * kRho;
+          slab[static_cast<std::size_t>(6) * stride_out + idx] = Real(0.71) * kRho;
+          slab[static_cast<std::size_t>(7) * stride_out + idx] = Real(0.0) * kRho;
+          slab[static_cast<std::size_t>(8) * stride_out + idx] = Real(0.24) * kRho;
+          slab[static_cast<std::size_t>(9) * stride_out + idx] = Real(0.0) * kRho;
+          slab[static_cast<std::size_t>(10) * stride_out + idx] = Real(0.0) * kRho;
+        }
+        slab[static_cast<std::size_t>(metal_f_out) * stride_out + idx] = kMetalDens;
+      }
+    };
+
+    const auto saved_mode = enzo::target::device_mode();
+    const bool has_gpu = enzo::target::gpu_active();
+    if (has_gpu) {
+      enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+    }
+    grid g_cpu;
+    std::size_t stride_c = 0;
+    int nf_c = 0, metal_f = 0;
+    init_uniform_metal(g_cpu, stride_c, nf_c, metal_f);
+    g_cpu.CopyBaryonFieldToOldBaryonField();
+    grid *gp_c = &g_cpu;
+    const int nsub = 0;
+    fluxes *const *sf = nullptr;
+    ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_c, 1, 0, 0, &nsub, &sf) == SUCCESS);
+    ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_c, 1, 1, 0, &nsub, &sf) == SUCCESS);
+    g_cpu.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real *c_slab = g_cpu.GetBaryonSlabHost();
+    double max_metal_err = 0.0;
+    for (int k = ngh; k < nd - ngh; ++k) {
+      for (int j = ngh; j < nd - ngh; ++j) {
+        for (int i = ngh; i < nd - ngh; ++i) {
+          const std::size_t idx = static_cast<std::size_t>(i + nd * (j + nd * k));
+          const double m =
+              static_cast<double>(c_slab[static_cast<std::size_t>(metal_f) * stride_c + idx]);
+          max_metal_err = std::max(max_metal_err, std::abs(m - static_cast<double>(kMetalDens)));
+        }
+      }
+    }
+    ENZO_TEST_REQUIRE(max_metal_err < 1.0e-12);
+    std::vector<Real> cpu_out(static_cast<std::size_t>(nf_c) * stride_c);
+    std::memcpy(cpu_out.data(), c_slab, cpu_out.size() * sizeof(Real));
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (has_gpu) {
+      enzo::target::set_device_mode(saved_mode);
+      grid g_gpu;
+      std::size_t stride_g = 0;
+      int nf_g = 0, metal_fg = 0;
+      init_uniform_metal(g_gpu, stride_g, nf_g, metal_fg);
+      g_gpu.CopyBaryonFieldToOldBaryonField();
+      grid *gp_g = &g_gpu;
+      ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_g, 1, 0, 0, &nsub, &sf) == SUCCESS);
+      ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_g, 1, 1, 0, &nsub, &sf) == SUCCESS);
+      g_gpu.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const double rel =
+          max_rel_diff_active(cpu_out.data(), g_gpu.GetBaryonSlabHost(), stride_g, nf_g, nd, ngh);
+      ENZO_TEST_REQUIRE(rel < 1.0e-12);
+      if (g_rank == 0) {
+        std::printf("  [PASS] test_metal_color_%s (metal_err=%.3e, CPU vs GPU=%.3e)\n", cc.name,
+                    max_metal_err, rel);
+      }
+    } else
+#endif
+    {
+      if (has_gpu) {
+        enzo::target::set_device_mode(saved_mode);
+      }
+      if (g_rank == 0) {
+        std::printf("  [PASS] test_metal_color_%s (metal_err=%.3e)\n", cc.name, max_metal_err);
+      }
+    }
+  }
+}
+
+void test_subgrid_flux_accumulation_parity() {
+  TopGridData meta;
+  const int n_act = 12;
+  const int dims[3] = {n_act, n_act, n_act};
+  init_common_meta(meta, 3, dims);
+  setup_rk_indices(/*is_mhd=*/false, /*dual_energy=*/0, /*ms=*/0);
+  ReconstructionMethod = PLM;
+  RiemannSolver = HLL;
+  FluxCorrection = 1;
+
+  auto make_subflux = [](fluxes &sf) {
+    InitializeFluxes(&sf);
+    for (int axis = 0; axis < 3; ++axis) {
+      for (int d = 0; d < 3; ++d) {
+        sf.LeftFluxStartGlobalIndex[axis][d] = 4;
+        sf.LeftFluxEndGlobalIndex[axis][d] = 7;
+        sf.RightFluxStartGlobalIndex[axis][d] = 4;
+        sf.RightFluxEndGlobalIndex[axis][d] = 7;
+      }
+      sf.LeftFluxEndGlobalIndex[axis][axis] = 4;
+      sf.RightFluxStartGlobalIndex[axis][axis] = 7;
+      sf.RightFluxEndGlobalIndex[axis][axis] = 7;
+    }
+  };
+
+  const auto saved_mode = enzo::target::device_mode();
+  const bool has_gpu = enzo::target::gpu_active();
+  if (has_gpu) {
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+  }
+  grid g_cpu;
+  std::size_t stride_c = 0;
+  int nf_c = 0;
+  make_smooth_wave_state(n_act, false, 0, false, stride_c, nf_c, &g_cpu, g_rank);
+  g_cpu.CopyBaryonFieldToOldBaryonField();
+  fluxes sf_cpu;
+  make_subflux(sf_cpu);
+  fluxes *sf_cpu_arr[1] = {&sf_cpu};
+  enzo::hydro::AllocateAndZeroSubgridFluxes(sf_cpu_arr, 1, 3, nf_c, /*prefer_device=*/false);
+  grid *gp_c = &g_cpu;
+  const int nsub = 1;
+  fluxes *const *sf_cptr = sf_cpu_arr;
+  ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_c, 1, 0, 0, &nsub, &sf_cptr) == SUCCESS);
+  RequireFluxesOnHost(&sf_cpu, enzo::target::AccessMode::kReadOnly);
+  double max_cpu_flux = 0.0;
+  for (int i = 0; i < 16; ++i) {
+    max_cpu_flux =
+        std::max(max_cpu_flux, std::abs(static_cast<double>(sf_cpu.LeftFluxes[0][0][i])));
+  }
+  ENZO_TEST_REQUIRE(std::isfinite(max_cpu_flux) && max_cpu_flux > 0.0);
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (has_gpu) {
+    enzo::target::set_device_mode(saved_mode);
+    grid g_gpu;
+    std::size_t stride_g = 0;
+    int nf_g = 0;
+    make_smooth_wave_state(n_act, false, 0, false, stride_g, nf_g, &g_gpu, g_rank);
+    g_gpu.CopyBaryonFieldToOldBaryonField();
+    fluxes sf_gpu;
+    make_subflux(sf_gpu);
+    fluxes *sf_gpu_arr[1] = {&sf_gpu};
+    enzo::hydro::AllocateAndZeroSubgridFluxes(sf_gpu_arr, 1, 3, nf_g, /*prefer_device=*/true);
+    grid *gp_g = &g_gpu;
+    fluxes *const *sf_gptr = sf_gpu_arr;
+    ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp_g, 1, 0, 0, &nsub, &sf_gptr) == SUCCESS);
+    RequireFluxesOnHost(&sf_gpu, enzo::target::AccessMode::kReadOnly);
+    double max_rel = 0.0;
+    for (int axis = 0; axis < 3; ++axis) {
+      for (int f = 0; f < nf_g; ++f) {
+        for (int i = 0; i < 16; ++i) {
+          const double va = static_cast<double>(sf_cpu.LeftFluxes[f][axis][i]);
+          const double vb = static_cast<double>(sf_gpu.LeftFluxes[f][axis][i]);
+          const double denom = std::max({std::abs(va), std::abs(vb), 1.0});
+          max_rel = std::max(max_rel, std::abs(va - vb) / denom);
+        }
+      }
+    }
+    ENZO_TEST_REQUIRE(max_rel < 1.0e-12);
+    DeleteFluxes(&sf_gpu);
+    if (g_rank == 0) {
+      std::printf("  [PASS] test_subgrid_flux_accumulation_parity (max_flux=%.3e, rel=%.3e)\n",
+                  max_cpu_flux, max_rel);
+    }
+  } else
+#endif
+  {
+    if (has_gpu) {
+      enzo::target::set_device_mode(saved_mode);
+    }
+    if (g_rank == 0) {
+      std::printf("  [PASS] test_subgrid_flux_accumulation_parity (max_flux=%.3e)\n", max_cpu_flux);
+    }
+  }
+  DeleteFluxes(&sf_cpu);
+}
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 #ifdef USE_MPI
@@ -587,6 +831,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_eos_and_cfl_helpers();
   test_rk_mhd_diagnose();
   test_rk_solver_modes_and_cpu_gpu_parity();
+  test_metal_color_advection_parity();
+  test_subgrid_flux_accumulation_parity();
   test_nonideal_mhd_smoke();
   test_overlap_vs_full_parity();
 

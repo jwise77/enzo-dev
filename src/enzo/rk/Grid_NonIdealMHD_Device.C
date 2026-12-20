@@ -37,7 +37,6 @@ enzo::rk::NonIdealMHDParams build_nonideal_params(FLOAT time) {
   enzo::rk::NonIdealMHDParams np{};
   np.eos_p = enzo::eos::make_params_at_time(EOSType, time);
   np.use_viscosity = UseViscosity;
-  np.external_gravity = ExternalGravity;
   np.viscosity_coeff = ViscosityCoefficient;
   np.tiny_val = tiny_number;
   np.mu = Mu;
@@ -73,7 +72,10 @@ bool populate_nonideal_desc(grid *g, bool on_device, enzo::rk::NonIdealGridDesc 
   }
   int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0;
   int b1_n = 0, b2_n = 0, b3_n = 0, phi_n = 0;
-  g->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n, phi_n);
+  if (g->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n, phi_n) ==
+      FAIL) {
+    return false;
+  }
   gd.dens = d_n;
   gd.ge = ge_n;
   gd.te = te_n;
@@ -119,8 +121,8 @@ bool populate_nonideal_desc(grid *g, bool on_device, enzo::rk::NonIdealGridDesc 
   return (gd.baryon_slab != nullptr);
 }
 
-int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
-                        const enzo::rk::NonIdealMHDParams &np, bool on_device) {
+int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
+                        bool on_device) {
   const int n_act = gd.active_size;
   const int ax = gd.active[0];
   const int ay = gd.active[1];
@@ -167,8 +169,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
       const double eta = static_cast<double>(enzo::rk::compute_resistivity_cell(gd, ig, np));
       eta_buf[n] = eta;
       if (eta > 0.0) {
-        const double d1_v = 0.3 * static_cast<double>(gd.dx_min) / eta *
-                            static_cast<double>(gd.dx_min);
+        const double d1_v =
+            0.3 * static_cast<double>(gd.dx_min) / eta * static_cast<double>(gd.dx_min);
         if (d1_v < dt_res) {
           dt_res = d1_v;
         }
@@ -187,8 +189,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
       const double eta = static_cast<double>(enzo::rk::compute_resistivity_cell(gd, ig, np));
       eta_buf[n] = eta;
       if (eta > 0.0) {
-        const double d1_v = 0.3 * static_cast<double>(gd.dx_min) / eta *
-                            static_cast<double>(gd.dx_min);
+        const double d1_v =
+            0.3 * static_cast<double>(gd.dx_min) / eta * static_cast<double>(gd.dx_min);
         if (d1_v < dt_res) {
           dt_res = d1_v;
         }
@@ -202,6 +204,13 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
   FLOAT step_dt = static_cast<FLOAT>(dt_res);
 
   while (dt_total < dt_fixed) {
+    if (!(step_dt > 0) || !std::isfinite(static_cast<double>(step_dt)) ||
+        !(dt_total + step_dt > dt_total)) {
+      if (on_device) {
+        enzo::device_pool::free_device_slab(ws, ws_bytes);
+      }
+      return FAIL;
+    }
     const Real rdt = static_cast<Real>(step_dt);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device) {
@@ -212,9 +221,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
         enzo::rk::resistivity_stencil_cell(gd, n, ax, ay, d0, plane, slab, fs, d2bx0, d2bx1, d2bx2,
                                            d2by0, d2by1, d2by2, d2bz0, d2bz1, d2bz2, j2_buf);
       }
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(slab, eta_buf, d2bx0, d2bx1, d2bx2, d2by0, d2by1, d2by2, d2bz0, d2bz1, d2bz2, \
-                  j2_buf)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
+        slab, eta_buf, d2bx0, d2bx1, d2bx2, d2by0, d2by1, d2by2, d2bz0, d2bz1, d2bz2, j2_buf)
       for (int n = 0; n < n_act; ++n) {
         enzo::rk::resistivity_update_cell(gd, n, ax, ay, d0, plane, rdt, slab, fs, eta_buf, d2bx0,
                                           d2bx1, d2bx2, d2by0, d2by1, d2by2, d2bz0, d2bz1, d2bz2,
@@ -245,8 +253,8 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd,
   return SUCCESS;
 }
 
-int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd,
-                      const enzo::rk::NonIdealMHDParams &np, bool on_device) {
+int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
+                      bool on_device) {
   const int n_all = gd.total_size;
   const int n_act = gd.active_size;
   const int d0 = gd.dims[0];
@@ -284,15 +292,16 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd,
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device) {
     const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(slab) reduction(min : dt_ad)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(slab) \
+    reduction(min : dt_ad)
     for (int m = 0; m < n_ext; ++m) {
       const int ek = m / (ex * ey);
       const int rem = m - ek * ex * ey;
       const int ej = rem / ex;
       const int ei = rem - ej * ex;
-      const std::size_t ig = static_cast<std::size_t>(
-          (gd.start[0] - 1 + ei) + (gd.start[1] - jmp + ej) * d0 + (gd.start[2] - kmp + ek) * plane);
+      const std::size_t ig =
+          static_cast<std::size_t>((gd.start[0] - 1 + ei) + (gd.start[1] - jmp + ej) * d0 +
+                                   (gd.start[2] - kmp + ek) * plane);
       const double rho = static_cast<double>(slab[static_cast<std::size_t>(gd.dens) * fs + ig]);
       const double bx = static_cast<double>(slab[static_cast<std::size_t>(gd.b1) * fs + ig]);
       const double by = static_cast<double>(slab[static_cast<std::size_t>(gd.b2) * fs + ig]);
@@ -313,8 +322,9 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd,
       const int rem = m - ek * ex * ey;
       const int ej = rem / ex;
       const int ei = rem - ej * ex;
-      const std::size_t ig = static_cast<std::size_t>(
-          (gd.start[0] - 1 + ei) + (gd.start[1] - jmp + ej) * d0 + (gd.start[2] - kmp + ek) * plane);
+      const std::size_t ig =
+          static_cast<std::size_t>((gd.start[0] - 1 + ei) + (gd.start[1] - jmp + ej) * d0 +
+                                   (gd.start[2] - kmp + ek) * plane);
       const double rho = static_cast<double>(slab[static_cast<std::size_t>(gd.dens) * fs + ig]);
       const double bx = static_cast<double>(slab[static_cast<std::size_t>(gd.b1) * fs + ig]);
       const double by = static_cast<double>(slab[static_cast<std::size_t>(gd.b2) * fs + ig]);
@@ -329,11 +339,20 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd,
     }
   }
 
-  enzo::print("AD time step = {}\n", enzo::full_prec(static_cast<FLOAT>(dt_ad)));
+  if (debug1) {
+    enzo::print("AD time step = {}\n", enzo::full_prec(static_cast<FLOAT>(dt_ad)));
+  }
 
   FLOAT dt_total = 0;
   FLOAT step_dt = static_cast<FLOAT>(dt_ad);
   while (dt_total < dt_fixed) {
+    if (!(step_dt > 0) || !std::isfinite(static_cast<double>(step_dt)) ||
+        !(dt_total + step_dt > dt_total)) {
+      if (on_device) {
+        enzo::device_pool::free_device_slab(ws, ws_bytes);
+      }
+      return FAIL;
+    }
     const Real rdt = static_cast<Real>(step_dt);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device) {
@@ -374,8 +393,8 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd,
   return SUCCESS;
 }
 
-int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd,
-                      const enzo::rk::NonIdealMHDParams &np, bool on_device) {
+int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonIdealMHDParams &np,
+                      bool on_device) {
   const int n_act = gd.active_size;
   const int ax = gd.active[0];
   const int ay = gd.active[1];
@@ -414,11 +433,12 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd,
       const int gi_j = gd.start[1] + aj;
       const std::size_t ig =
           static_cast<std::size_t>(gi_i + gi_j * d0 + (gd.start[2] + ak) * plane);
-      const double nu = static_cast<double>(enzo::rk::compute_viscosity_cell(gd, gi_i, gi_j, ig, np));
+      const double nu =
+          static_cast<double>(enzo::rk::compute_viscosity_cell(gd, gi_i, gi_j, ig, np));
       visc_buf[n] = nu;
       if (nu > 0.0) {
-        const double d1_v = 0.1 * static_cast<double>(gd.dx_min) / nu *
-                            static_cast<double>(gd.dx_min);
+        const double d1_v =
+            0.1 * static_cast<double>(gd.dx_min) / nu * static_cast<double>(gd.dx_min);
         if (d1_v < dt_vis) {
           dt_vis = d1_v;
         }
@@ -436,11 +456,12 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd,
       const int gi_j = gd.start[1] + aj;
       const std::size_t ig =
           static_cast<std::size_t>(gi_i + gi_j * d0 + (gd.start[2] + ak) * plane);
-      const double nu = static_cast<double>(enzo::rk::compute_viscosity_cell(gd, gi_i, gi_j, ig, np));
+      const double nu =
+          static_cast<double>(enzo::rk::compute_viscosity_cell(gd, gi_i, gi_j, ig, np));
       visc_buf[n] = nu;
       if (nu > 0.0) {
-        const double d1_v = 0.1 * static_cast<double>(gd.dx_min) / nu *
-                            static_cast<double>(gd.dx_min);
+        const double d1_v =
+            0.1 * static_cast<double>(gd.dx_min) / nu * static_cast<double>(gd.dx_min);
         if (d1_v < dt_vis) {
           dt_vis = d1_v;
         }
@@ -453,6 +474,13 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd,
   FLOAT dt_total = 0;
   FLOAT step_dt = static_cast<FLOAT>(dt_vis);
   while (dt_total < dt_fixed) {
+    if (!(step_dt > 0) || !std::isfinite(static_cast<double>(step_dt)) ||
+        !(dt_total + step_dt > dt_total)) {
+      if (on_device) {
+        enzo::device_pool::free_device_slab(ws, ws_bytes);
+      }
+      return FAIL;
+    }
     const Real rdt = static_cast<Real>(step_dt);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device) {

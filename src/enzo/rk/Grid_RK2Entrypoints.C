@@ -146,8 +146,10 @@ void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
     }
     if (sf->FluxDeviceSlab != nullptr && sf->FluxSlabBytes > 0) {
       enzo::device_pool::zero_device_slab(sf->FluxDeviceSlab, sf->FluxSlabBytes);
+      sf->FluxDeviceValid = true;
     }
     if (sf->LeftFluxes[0][0] == nullptr) {
+      sf->FluxHostValid = false;
       continue;
     }
     for (int flux = 0; flux < GridRank; ++flux) {
@@ -162,6 +164,7 @@ void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
         }
       }
     }
+    sf->FluxHostValid = true;
   }
   batch_zero.flush();
 }
@@ -173,8 +176,9 @@ int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int
   }
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;
+  const bool prefer_dev = enzo::target::gpu_active() && (UseSGSModel == 0);
   enzo::hydro::AllocateAndZeroSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridRank,
-                                            NumberOfBaryonFields, enzo::target::gpu_active());
+                                            NumberOfBaryonFields, prefer_dev);
   grid *self = this;
   fluxes *const *sf = SubgridFluxes;
   return grid::SolveRK2_Batch(&self, 1, /*stage=*/0, level, &NumberOfSubgrids, &sf,
@@ -200,8 +204,10 @@ int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int leve
   TIMER_START("MHDRK2");
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;
+  const bool prefer_dev =
+      enzo::target::gpu_active() && (UseSGSModel == 0) && (UseMagneticSupernovaFeedback == 0);
   enzo::hydro::AllocateAndZeroSubgridFluxes(SubgridFluxes, NumberOfSubgrids, GridRank,
-                                            NumberOfBaryonFields, enzo::target::gpu_active());
+                                            NumberOfBaryonFields, prefer_dev);
   grid *self = this;
   fluxes *const *sf = SubgridFluxes;
   const int ret =

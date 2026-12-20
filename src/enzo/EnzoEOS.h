@@ -96,7 +96,7 @@ struct EOSParams {
   Real eos_cs = static_cast<Real>(1.0);
   Real eos_gamma = static_cast<Real>(1.4);
   Real eos_rho_cr = static_cast<Real>(1.0);
-  Real eos_pmin_coeff = static_cast<Real>(0.0);
+  double eos_pmin_coeff = 0.0;
   Real min_support_coeff = static_cast<Real>(0.0);
   Real temp_units = static_cast<Real>(1.0);
   Real tiny_val = static_cast<Real>(1.0e-20);
@@ -440,9 +440,9 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
     return res;
   }
   if (p.eos_type == 6) {
-    const Real ratio = rho / p.eos_rho_cr;
-    const Real pmin = p.eos_pmin_coeff * ratio * ratio;
-    res.pressure = gm1 * rho * eint + pmin;
+    const double ratio_d = static_cast<double>(rho) / static_cast<double>(p.eos_rho_cr);
+    const double pmin_d = p.eos_pmin_coeff * ratio_d * ratio_d;
+    res.pressure = gm1 * rho * eint + static_cast<Real>(pmin_d);
     const Real poverrho = enzo::max(res.pressure / rho, p.tiny_val);
     res.cs = enzo::sqrt(p.gamma * poverrho);
     return res;
@@ -644,8 +644,7 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
         (denu > 0.0) ? (static_cast<double>(EOSCriticalDensity) / denu) : 1.0;
     ep.eos_rho_cr = static_cast<Real>(rho_cr_code);
     if (EOSType == 6 && denu > 0.0 && velu > 0.0) {
-      ep.eos_pmin_coeff = static_cast<Real>(1.0e4 * rho_cr_code / enzo::phys::mh *
-                                            enzo::phys::kboltz / (velu * velu));
+      ep.eos_pmin_coeff = 1.0e4 * rho_cr_code / enzo::phys::mh * enzo::phys::kboltz / (velu * velu);
     }
   }
   ep.min_support_coeff = min_support_coeff;
