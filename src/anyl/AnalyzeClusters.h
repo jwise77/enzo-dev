@@ -7,7 +7,9 @@
 /
 ************************************************************************/
 
+#ifndef MAX_PROFILES
 #define MAX_PROFILES 200  //############# I found it finally!!!
+#endif
 
 struct AnalyzeClusterParameters {
   /* Radial profile parameters (in Mpc). */

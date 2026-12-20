@@ -178,6 +178,14 @@ inline constexpr std::size_t enzo_ceil_pow2(std::size_t n) noexcept {
   }
   return p;
 }
+static_assert(enzo_ceil_pow2(0) == 1);
+static_assert(enzo_ceil_pow2(1) == 1);
+static_assert(enzo_ceil_pow2(2) == 2);
+static_assert(enzo_ceil_pow2(3) == 4);
+static_assert(enzo_ceil_pow2(5) == 8);
+static_assert(enzo_ceil_pow2(16) == 16);
+static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
+              (std::size_t{1} << (sizeof(std::size_t) * 8 - 1)));
 #define ceil_log2(size) enzo_ceil_pow2(static_cast<std::size_t>((size) > 1 ? (size) : 1))
 
 /* Macros for grid indices (with and without ghost zones, and

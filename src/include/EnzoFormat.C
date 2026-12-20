@@ -1,6 +1,7 @@
 #include "EnzoFormat.h"
 
 #include <cstring>
+#include <iterator>
 
 #if defined(ENZO_USE_STD_FORMAT)
 #define ENZO_FMT_NS std
@@ -29,19 +30,47 @@ void vprint_impl(std::FILE *fp, std::string_view fmt, ENZO_FMT_NS::format_args a
   }
 }
 
+struct BoundedBufState {
+  char *out = nullptr;
+  std::size_t rem = 0;
+  std::size_t written = 0;
+};
+
+struct BoundedCharIter {
+  using iterator_category = std::output_iterator_tag;
+  using value_type = void;
+  using difference_type = std::ptrdiff_t;
+  using pointer = void;
+  using reference = void;
+
+  BoundedBufState *state = nullptr;
+
+  BoundedCharIter &operator*() noexcept { return *this; }
+  BoundedCharIter &operator++() noexcept { return *this; }
+  BoundedCharIter operator++(int) noexcept { return *this; }
+  BoundedCharIter &operator=(char c) noexcept {
+    if (state->rem > 0) {
+      *state->out++ = c;
+      --state->rem;
+      ++state->written;
+    }
+    return *this;
+  }
+};
+
 std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fmt,
                                 ENZO_FMT_NS::format_args args) {
   if (buf == nullptr || size == 0) {
     return 0;
   }
-  const std::string s = vformat_impl(fmt, args);
-  const std::size_t max_len = size - 1;
-  const std::size_t n = (s.size() < max_len) ? s.size() : max_len;
-  if (n > 0) {
-    std::memcpy(buf, s.data(), n);
-  }
-  buf[n] = '\0';
-  return n;
+  BoundedBufState state{buf, size - 1, 0};
+#if defined(ENZO_USE_STD_FORMAT)
+  std::vformat_to(BoundedCharIter{&state}, fmt, args);
+#else
+  fmt::vformat_to(BoundedCharIter{&state}, fmt::string_view(fmt.data(), fmt.size()), args);
+#endif
+  buf[state.written] = '\0';
+  return state.written;
 }
 
 }  // namespace detail

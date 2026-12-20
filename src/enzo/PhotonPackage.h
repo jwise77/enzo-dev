@@ -29,27 +29,7 @@
 #define ENZO_PHOTON_INLINE inline
 #endif
 
-#define ENZO_PHOTON_SOA_PAYLOAD_FIELDS(X)              \
-  X(enzo::Real, Photons, enzo::Real(0))                \
-  X(enzo::Coord, Radius, enzo::Coord(0))               \
-  X(enzo::Coord, SourcePositionX, enzo::Coord(0))      \
-  X(enzo::Coord, SourcePositionY, enzo::Coord(0))      \
-  X(enzo::Coord, SourcePositionZ, enzo::Coord(0))      \
-  X(std::int64_t, ipix, 0)                             \
-  X(std::int32_t, level, 0)                            \
-  X(std::int32_t, Type, 0)                             \
-  X(enzo::Real, Energy, enzo::Real(0))                 \
-  X(double, CrossSection, 0.0)                         \
-  X(enzo::Real, ColumnDensity, enzo::Real(0))          \
-  X(enzo::Real, SourcePositionDiff, enzo::Real(0))     \
-  X(enzo::Coord, EmissionTimeInterval, enzo::Coord(0)) \
-  X(enzo::Coord, EmissionTime, enzo::Coord(0))         \
-  X(enzo::Coord, CurrentTime, enzo::Coord(0))          \
-  X(std::int32_t, SuperSourceID, -1)
-
-#define ENZO_PHOTON_SOA_FIELDS(X)   \
-  ENZO_PHOTON_SOA_PAYLOAD_FIELDS(X) \
-  X(std::int32_t, GridFlatID, -1)
+#include "PhotonPackageFields.def"
 
 ENZO_BEGIN_DECLARE_TARGET
 

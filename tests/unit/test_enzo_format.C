@@ -196,6 +196,18 @@ int main() {
   ENZO_TEST_REQUIRE(std::strcmp(bname, "grid0001.cpu0000") == 0);
   std::fclose(fp2);
 
+  // 12. format_to_buf edge cases (nullptr, size == 0, size == 1, exact fit)
+  ENZO_TEST_REQUIRE(enzo::format_to_buf(nullptr, 16, "abc") == 0);
+  char edge_buf[4] = {'A', 'B', 'C', 'D'};
+  ENZO_TEST_REQUIRE(enzo::format_to_buf(edge_buf, 0, "abc") == 0);
+  ENZO_TEST_REQUIRE(edge_buf[0] == 'A');
+  ENZO_TEST_REQUIRE(enzo::format_to_buf(edge_buf, 1, "abc") == 0);
+  ENZO_TEST_REQUIRE(edge_buf[0] == '\0');
+  ENZO_TEST_REQUIRE(enzo::format_to_buf(edge_buf, 4, "xyz") == 3);
+  ENZO_TEST_REQUIRE(std::strcmp(edge_buf, "xyz") == 0);
+  ENZO_TEST_REQUIRE(enzo::format_to_buf(edge_buf, 4, "wxyz9") == 3);
+  ENZO_TEST_REQUIRE(std::strcmp(edge_buf, "wxy") == 0);
+
   std::puts("test_enzo_format PASSED");
   return 0;
 }
