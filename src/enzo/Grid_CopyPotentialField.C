@@ -354,6 +354,10 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
+  plan.local_dest_grids.clear();
+  for (const auto &kv : loc_idx) {
+    plan.local_dest_grids.push_back(kv.first);
+  }
   finalize_pot_dests(loc_idx, loc_dests, loc_ovs, plan.local_dests, plan.local_overlaps,
                      plan.max_local_shell);
 
@@ -424,6 +428,10 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   std::vector<std::size_t> flat_recv_offs;
   for (const auto &v : recv_offs_by_dest) {
     flat_recv_offs.insert(flat_recv_offs.end(), v.begin(), v.end());
+  }
+  plan.recv_dest_grids.clear();
+  for (const auto &kv : recv_idx) {
+    plan.recv_dest_grids.push_back(kv.first);
   }
   finalize_pot_dests(recv_idx, recv_dests_raw, recv_ovs_raw, plan.recv_dests, plan.recv_overlaps,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
@@ -531,6 +539,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                               plan.local_overlaps.data(),
                               static_cast<int>(plan.local_overlaps.size()), plan.max_local_shell,
                               /*override_do_avg=*/true, /*do_avg_override=*/do_avg);
+    for (grid *dg : plan.local_dest_grids) {
+      dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
+    }
   }
 
   // 4) Complete MPI super-buffer transfers.
@@ -555,6 +566,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                               bound_ovs.data(), static_cast<int>(bound_ovs.size()),
                               plan.max_recv_shell, /*override_do_avg=*/true,
                               /*do_avg_override=*/do_avg);
+    for (grid *dg : plan.recv_dest_grids) {
+      dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
+    }
   }
 #else
   (void)level;

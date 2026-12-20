@@ -134,6 +134,8 @@ void InitGlobals() {
   SelfGravity = 1;
   GravitationalConstant = Real(1.0);
   BaryonSelfGravityApproximation = 0;
+  ShearingBoundaryDirection = -1;
+  QuantumPressure = 0;
   MaximumRefinementLevel = 2;
   RefineBy = 2;
   FluxCorrection = FALSE;
@@ -318,6 +320,11 @@ void TestMultiRankPotentialExchange() {
   }
 
   // Case B: two adjacent level-0 grids across x=0.5 (rank 0 and rank 1 % nprocs).
+  // Use outflow BCs so g0's i=d0-1 seam overlaps exclusively with g1 (no periodic wrap).
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    md.LeftFaceBoundaryCondition[d] = outflow;
+    md.RightFaceBoundaryCondition[d] = outflow;
+  }
   const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
   grid g0, g1;
   g0.SetProcessorNumber(0);
@@ -408,7 +415,10 @@ void TestMultiRankPotentialExchange() {
       const int i = d0 - 1;
       const int j = d1 / 2;
       const int k = d2 / 2;
-      const int i_other = i - (d0 - 2 * NumberOfGhostZones);
+      const FLOAT dx = g0.ReturnGravitatingMassFieldCellSize();
+      const int i_other = enzo::nint((g0.ReturnGravitatingMassFieldLeftEdge(0) + FLOAT(i) * dx -
+                                      g1.ReturnGravitatingMassFieldLeftEdge(0)) /
+                                     dx);
       const Real g0_init =
           Real(10.0) + Real(0.01) * Real(i) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
       const Real g1_init =
@@ -429,7 +439,10 @@ void TestMultiRankPotentialExchange() {
       const int i = d0 - 1;
       const int j = d1 / 2;
       const int k = d2 / 2;
-      const int i_other = i - (d0 - 2 * NumberOfGhostZones);
+      const FLOAT dx = g0.ReturnGravitatingMassFieldCellSize();
+      const int i_other = enzo::nint((g0.ReturnGravitatingMassFieldLeftEdge(0) + FLOAT(i) * dx -
+                                      g1.ReturnGravitatingMassFieldLeftEdge(0)) /
+                                     dx);
       const Real g1_init =
           Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
       const int seam_idx = (k * d1 + j) * d0 + i;
@@ -480,6 +493,8 @@ void TestMultiRankPDFStages() {
     FLOAT r1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
     g0.PrepareGrid(3, dims, l0, r0, 0);
     g1.PrepareGrid(3, dims, l1, r1, 0);
+    g0.SetGravityParameters(TopGridPeriodic);
+    g1.SetGravityParameters(TopGridPeriodic);
 
     Real uvel[3] = {Real(0.1), Real(-0.05), Real(0.02)};
     Real ub[3] = {Real(0.0), Real(0.0), Real(0.0)};
@@ -562,9 +577,10 @@ void TestMultiRankPDFStages() {
           REQUIRE(std::isfinite(static_cast<double>(gmf[i])));
           sum += static_cast<double>(gmf[i]);
         }
-        // Each grid carries uniform gas density (1.2 or 0.8) plus 16 particles of mass 0.5.
+        // Each grid carries uniform gas density (1.2 or 0.8) plus 16 particles of mass 0.5
+        // (particle density contributes sum(m_p / dx^3) ~ 8 * 16^3 = 32768 on a 16^3 top grid).
         REQUIRE(sum > 8.0);
-        REQUIRE(sum < 5000.0);
+        REQUIRE(sum < 1.0e6);
       }
     } else {
       // On CPU builds, verify the device entry points cleanly return false (no crash/hang).
@@ -612,6 +628,10 @@ void TestSubgridParticlesAndCopyZonesXrank() {
   parent.PrepareGrid(3, pdims, pl, pr, 0);
   child_loc.PrepareGrid(3, cdims, cll, clr, 1);
   child_rem.PrepareGrid(3, cdims, crl, crr, 1);
+  child_loc.SetGridID(0);
+  child_rem.SetGridID(1);
+  child_loc.SetNumberOfParticles(0);
+  child_rem.SetNumberOfParticles(0);
 
   if (MyProcessorNumber == 0) {
     const int np = 8;
@@ -811,9 +831,11 @@ void TestPhotonQueueCompactAndStarCache() {
     if (!enzo::target::unified_memory_compiled()) {
       const std::size_t expected_compact =
           enzo_rt::DevicePhotonQueue::ComputeLayout(16).total_bytes;
+      const std::size_t full_cap_bytes =
+          enzo_rt::DevicePhotonQueue::ComputeLayout(1024).total_bytes;
       const std::uint64_t moved = st1.d2h_bytes - st0.d2h_bytes;
       REQUIRE(moved == expected_compact);
-      REQUIRE(moved < q.layout.total_bytes / 16);
+      REQUIRE(moved < full_cap_bytes / 16);
     }
     q.release();
   }
@@ -960,6 +982,7 @@ void TestCpuHaloCtpAndCsrFsl() {
     for (int i = 0; i < ngrids; ++i) {
       local_sum += tg[i].ReturnNumberOfParticles();
       if (tg[i].ReturnNumberOfParticles() > 0) {
+        tg[i].RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
         const FLOAT *py = tg[i].GetParticlePositionHost(1);
         const FLOAT *pz = tg[i].GetParticlePositionHost(2);
         for (int p = 0; p < tg[i].ReturnNumberOfParticles(); ++p) {

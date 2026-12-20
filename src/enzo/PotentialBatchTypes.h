@@ -22,6 +22,7 @@
 struct HierarchyEntry;
 struct SiblingGridList;
 struct TopGridData;
+class grid;
 
 namespace enzo::grav {
 
@@ -73,6 +74,7 @@ struct PotDestDesc {
 struct LevelPotentialExchangePlan {
   int global_xrank_overlaps = 0;
   std::vector<PotDestDesc> local_dests;
+  std::vector<grid *> local_dest_grids;
   std::vector<PotOverlapDesc> local_overlaps;
   int max_local_shell = 0;
   std::vector<PotPeerSpan> send_spans;
@@ -80,6 +82,7 @@ struct LevelPotentialExchangePlan {
   std::size_t total_send_elems = 0;
   std::vector<PotPeerSpan> recv_spans;
   std::vector<PotDestDesc> recv_dests;
+  std::vector<grid *> recv_dest_grids;
   std::vector<PotOverlapDesc> recv_overlaps;
   std::vector<std::size_t> recv_ov_buf_off;
   int max_recv_shell = 0;
