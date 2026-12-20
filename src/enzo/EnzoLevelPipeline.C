@@ -175,7 +175,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                         const std::vector<int> &hydro_order, int NumberOfGrids,
                                         int local_grids, int level, TopGridData *MetaData,
                                         Real *norm, Real top_grid_dt, int LevelCycleCount[],
-                                        bool copy_potential_to_baryon) {
+                                        bool copy_potential_to_baryon, bool call_problem_specific) {
   enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
   const int grav_max_t = static_cast<int>(enzo_omp::max_threads());
   const WorkPartition grav_part =
@@ -194,8 +194,10 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
     for (int idx = 0; idx < NumberOfGrids; ++idx) {
       const int g1 = hydro_order[idx];
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-        CallProblemSpecificRoutines(MetaData, Grids[g1], g1, norm, top_grid_dt, level,
-                                    LevelCycleCount);
+        if (call_problem_specific) {
+          CallProblemSpecificRoutines(MetaData, Grids[g1], g1, norm, top_grid_dt, level,
+                                      LevelCycleCount);
+        }
         gbatch.push_back(Grids[g1]->GridData);
       }
     }
@@ -209,7 +211,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
   auto run_grav_grid = [&](int g1) {
     START_LOAD_TIMER;
     const bool is_loc_g = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
-    if (!use_grav_pot_batch || !is_loc_g) {
+    if (call_problem_specific && (!use_grav_pot_batch || !is_loc_g)) {
       CallProblemSpecificRoutines(MetaData, Grids[g1], g1, norm, top_grid_dt, level,
                                   LevelCycleCount);
     }
@@ -717,7 +719,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       }
 #endif
       ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
-                          top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false);
+                          top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
+                          /*call_problem_specific=*/false);
 #ifdef SAB
 #ifdef FAST_SIB
       if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,

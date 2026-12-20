@@ -157,14 +157,19 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
       enzo::eos::compute_cell_pressure(rho, te, ge, vx, vy, vz, bx, by, bz, cr, num_dens, n_h2, ep);
 
   if (ep.hydro_method == MHD_Li) {
-    /* Match legacy mhd_dt.F (Rank_Hack = 3, dy/dz default to 1.0, Godunov 1/(dtx+dty+dtz)). */
+    /* Match legacy mhd_dt.F bit-for-bit (Rank_Hack = 3, dy/dz default to 1.0,
+       dinv = 1/sqrt(rho), va^2 = (B*dinv)^2, Godunov 1/(dtx+dty+dtz)). */
+    const Real dinv = Real(1.0) / enzo::sqrt(rho);
+    const Real bxa = (bx * dinv) * (bx * dinv);
+    const Real bya = (by * dinv) * (by * dinv);
+    const Real bza = (bz * dinv) * (bz * dinv);
     const Real cs2 = ep.gamma * pres / rho;
-    const Real b2 = bx * bx + by * by + bz * bz;
-    const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2));
-    const Real cfy = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2));
-    const Real cfz = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2));
+    const Real mx = cs2 + bxa + bya + bza;
     const Real dy_eff = (ep.rank > 1) ? static_cast<Real>(dy) : Real(1.0);
     const Real dz_eff = (ep.rank > 2) ? static_cast<Real>(dz) : Real(1.0);
+    const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bxa, mx, cs2));
+    const Real cfy = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bya, mx, cs2));
+    const Real cfz = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bza, mx, cs2));
     const Real dtx = (cfx + enzo::abs(vx)) / static_cast<Real>(dx);
     const Real dty = (cfy + enzo::abs(vy)) / dy_eff;
     const Real dtz = (cfz + enzo::abs(vz)) / dz_eff;
@@ -541,11 +546,15 @@ Real grid::ComputeTimeStep() {
             const Real bx = BaryonField[B1Num][idx];
             const Real by = BaryonField[B2Num][idx];
             const Real bz = BaryonField[B3Num][idx];
-            const Real b2 = bx * bx + by * by + bz * bz;
+            const Real dinv = Real(1.0) / enzo::sqrt(rho);
+            const Real bxa = (bx * dinv) * (bx * dinv);
+            const Real bya = (by * dinv) * (by * dinv);
+            const Real bza = (bz * dinv) * (bz * dinv);
             const Real cs2 = Gamma * pressure_field[idx] / rho;
-            const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2));
-            const Real cfy = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2));
-            const Real cfz = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2));
+            const Real mx = cs2 + bxa + bya + bza;
+            const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bxa, mx, cs2));
+            const Real cfy = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bya, mx, cs2));
+            const Real cfz = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bza, mx, cs2));
             const Real dtx = (cfx + enzo::abs(BaryonField[Vel1Num][idx])) / dx_eff;
             const Real dty = (cfy + enzo::abs(BaryonField[Vel2Num][idx])) / dy_eff;
             const Real dtz = (cfz + enzo::abs(BaryonField[Vel3Num][idx])) / dz_eff;
@@ -595,10 +604,10 @@ Real grid::ComputeTimeStep() {
     const FLOAT dx = CellWidth[0][0];
     const FLOAT dy = (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0);
     const FLOAT dz = (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0);
-    const Real dxinv = Real(1.0) / (static_cast<Real>(dx) * afloat);
-    const Real dyinv = (GridRank > 1) ? Real(1.0) / (static_cast<Real>(dy) * afloat) : Real(0.0);
-    const Real dzinv = (GridRank > 2) ? Real(1.0) / (static_cast<Real>(dz) * afloat) : Real(0.0);
-    Real dt_temp = ep.tiny_val;
+    const FLOAT dxinv = FLOAT(1.0) / dx / a;
+    const FLOAT dyinv = (GridRank > 1) ? FLOAT(1.0) / dy / a : FLOAT(0.0);
+    const FLOAT dzinv = (GridRank > 2) ? FLOAT(1.0) / dz / a : FLOAT(0.0);
+    Real dt_temp = Real(1.0e-20);
     const int n_all = GridDimension[0] * GridDimension[1] * GridDimension[2];
     for (int n = 0; n < n_all; ++n) {
       const Real rho = BaryonField[DensNum][n];

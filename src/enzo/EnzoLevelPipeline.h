@@ -100,7 +100,8 @@ struct LevelPipeline {
   static void ComputeLevelGravity(HierarchyEntry *Grids[], const std::vector<int> &hydro_order,
                                   int NumberOfGrids, int local_grids, int level,
                                   TopGridData *MetaData, Real *norm, Real top_grid_dt,
-                                  int LevelCycleCount[], bool copy_potential_to_baryon = true);
+                                  int LevelCycleCount[], bool copy_potential_to_baryon = true,
+                                  bool call_problem_specific = true);
 
   // Attempts flat-batched PPM DirectEuler evolution (GPU single-source or CPU
   // flat OpenMP). Returns true if ALL local grids were solved; otherwise returns

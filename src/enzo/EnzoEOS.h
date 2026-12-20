@@ -400,7 +400,7 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
   const Real gm1 = enzo::max(p.gamma - static_cast<Real>(1.0), p.tiny_val);
   if (p.eos_type == 0) {
     res.pressure = gm1 * rho * eint;
-    const Real poverrho = enzo::max(res.pressure / rho, p.tiny_val);
+    const Real poverrho = res.pressure / rho;
     res.cs = enzo::sqrt(p.gamma * poverrho);
     return res;
   }
@@ -550,12 +550,16 @@ namespace enzo::mhd {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-inline Real fast_magnetosonic_speed2(Real bcomp, Real b2, Real rho, Real cs2) noexcept {
-  const Real ca2 = bcomp * bcomp / rho;
-  const Real temp1 = cs2 + b2 / rho;
+inline Real fast_magnetosonic_speed2_from_va2(Real va_comp2, Real total_va2_plus_cs2,
+                                              Real cs2) noexcept {
   const Real disc =
-      enzo::max(temp1 * temp1 - static_cast<Real>(4.0) * cs2 * ca2, static_cast<Real>(0.0));
-  return static_cast<Real>(0.5) * (temp1 + enzo::sqrt(disc));
+      enzo::max(total_va2_plus_cs2 * total_va2_plus_cs2 - static_cast<Real>(4.0) * cs2 * va_comp2,
+                static_cast<Real>(0.0));
+  return static_cast<Real>(0.5) * (total_va2_plus_cs2 + enzo::sqrt(disc));
+}
+
+inline Real fast_magnetosonic_speed2(Real bcomp, Real b2, Real rho, Real cs2) noexcept {
+  return fast_magnetosonic_speed2_from_va2(bcomp * bcomp / rho, cs2 + b2 / rho, cs2);
 }
 
 ENZO_END_DECLARE_TARGET
